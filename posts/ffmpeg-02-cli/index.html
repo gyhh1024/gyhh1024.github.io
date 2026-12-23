@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="FFmpeg 02 · 命令行实战 — gyhh1024.github.io">
+<title>FFmpeg 02 · 命令行实战 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">FFmpeg 02 · 命令行实战</h1>
+  <div class="post-meta">
+    <time datetime="2026-10-28">2026-10-28</time>
+    <span>&middot;</span>
+    <span>5 min read</span>
+    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
+    <a href="/tags/FFmpeg/" class="tag">FFmpeg</a>
+    <a href="/tags/%E9%9F%B3%E8%A7%86%E9%A2%91/" class="tag">音视频</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>拆解任何一条 ffmpeg 命令的结构：全局参数、输入参数、输出参数各管什么，顺序为什么重要。</li><li>收集一套日常高频命令：格式转换、提取音频、剪辑、拼接、加水印、加字幕，每条都可直接运行。</li><li>分清 CRF 与目标码率两种码率控制思路，知道什么场景该用哪个。</li><li>认识硬件加速参数的入口，判断什么时候值得启用。</li></ul>
+<h2>解剖一条 ffmpeg 命令</h2>
+<p>上一章把瓶子与酒的概念捋清了，这一章让工具先跑起来。ffmpeg 的官方语法可以浓缩成一行：</p>
+<pre><code class="language-text">ffmpeg [全局参数] {[输入参数] -i 输入} ... {[输出参数] 输出} ...
+
+示例：ffmpeg -y -i in.mp4 -ss 10 -vf scale=1280:-2 -c:v libx264 -crf 23 out.mp4
+  -y                  全局：输出已存在时直接覆盖，不询问
+  -i in.mp4           输入文件
+  -ss 10              输出参数：丢弃前 10 秒再写
+  -vf / -c:v / -crf   输出参数：滤镜、视频编码器、质量模式
+  out.mp4             输出文件
+</code></pre>
+<p>关键规则只有一条：参数只作用于紧随其后的那个输入或输出——放在 <code>-i</code> 之前就是输入参数，放在输出文件名之前就是输出参数。分不清归属时，回到这条规则就明白了。</p>
+<h3>最常用参数速查表</h3>
+<table><thead><tr><th>参数</th><th>作用</th></tr></thead><tbody>
+<tr><td>-y</td><td>输出已存在时直接覆盖</td></tr>
+<tr><td>-ss / -t</td><td>起点 / 时长</td></tr>
+<tr><td>-c:v / -c:a</td><td>视频 / 音频编码器；copy 表示不重编码</td></tr>
+<tr><td>-b:v / -b:a</td><td>视频 / 音频目标码率</td></tr>
+<tr><td>-crf</td><td>质量模式参数（x264 默认 23）</td></tr>
+<tr><td>-vf / -af</td><td>简单滤镜链</td></tr>
+<tr><td>-r / -s / -ar</td><td>帧率 / 分辨率 / 音频采样率</td></tr>
+<tr><td>-f</td><td>强制指定容器格式</td></tr>
+</tbody></table>
+<p>任何一条 ffmpeg 命令，幕后都在跑同一条流水线：解封装（Demux）、解码（Decode）、滤镜（Filter）、编码（Encode）、封装（Mux）。<code>-vf</code>、<code>-af</code> 作用在解码之后、编码之前；写 <code>-c copy</code> 则整条中段被跳过，只重新打包，快如闪电但什么也改不了。上一章的&quot;瓶子与酒&quot;在这里得到呼应：<code>-c:v</code> 在挑酒，<code>-f</code> 在挑瓶子。</p>
+<h2>实战清单</h2>
+<p>以下命令假设输入为 <code>in.mp4</code>，均可在装好 FFmpeg 的终端直接运行。</p>
+<h3>格式转换与提取音频</h3>
+<pre><code class="language-bash"><span class="c1"># 换瓶子：只重新封装，秒级完成，无损</span>
+<span class="built_in">ffmpeg</span> <span class="p">-</span>i <span class="k">in</span><span class="p">.</span>mp4 <span class="p">-</span>c copy out<span class="p">.</span>mkv
+<span class="c1"># 真正压缩：视频重编码（CRF 质量模式），音频转 AAC</span>
+<span class="built_in">ffmpeg</span> <span class="p">-</span>i <span class="k">in</span><span class="p">.</span>mp4 <span class="p">-</span>c<span class="p">:</span>v libx264 <span class="p">-</span>preset medium <span class="p">-</span>crf <span class="mi">23</span> <span class="p">-</span>c<span class="p">:</span>a aac <span class="p">-</span>b<span class="p">:</span>a <span class="p">1</span><span class="p">2</span><span class="p">8</span>k out<span class="p">.</span>mp4
+<span class="c1"># 无损抽出 MP4 里已有的音轨</span>
+<span class="built_in">ffmpeg</span> <span class="p">-</span>i <span class="k">in</span><span class="p">.</span>mp4 <span class="p">-</span>vn <span class="p">-</span>c<span class="p">:</span>a copy out<span class="p">.</span>m4a
+<span class="c1"># 转成 MP3（VBR 质量 2 约合 190 kbps 档）</span>
+<span class="built_in">ffmpeg</span> <span class="p">-</span>i <span class="k">in</span><span class="p">.</span>mp4 <span class="p">-</span>vn <span class="p">-</span>c<span class="p">:</span>a libmp3lame <span class="p">-</span>q<span class="p">:</span>a <span class="mi">2</span> out<span class="p">.</span>mp3
+</code></pre>
+<p><code>-vn</code> 表示丢弃视频流。抽出来的 <code>m4a</code> 能否直接 copy，取决于源文件里装的是不是 AAC——用 ffprobe 先确认。</p>
+<h3>剪辑与拼接</h3>
+<pre><code class="language-bash"><span class="c1"># 从第 10 秒截 30 秒；-ss 放在 -i 之前，先快速定位再解码，速度快</span>
+<span class="built_in">ffmpeg</span> <span class="p">-</span>ss <span class="mi">10</span> <span class="p">-</span>i <span class="k">in</span><span class="p">.</span>mp4 <span class="p">-</span>t <span class="mi">30</span> <span class="p">-</span>c copy <span class="built_in">cut</span><span class="p">.</span>mp4
+<span class="c1"># 拼接：先写清单，再用 concat demuxer（推荐做法）</span>
+<span class="built_in">printf</span> <span class="s2">&quot;file 'a.mp4'\nfile 'b.mp4'\n&quot;</span> <span class="p">&gt;</span> list<span class="p">.</span>txt
+<span class="built_in">ffmpeg</span> <span class="p">-</span>f concat <span class="p">-</span>safe <span class="mi">0</span> <span class="p">-</span>i list<span class="p">.</span>txt <span class="p">-</span>c copy joined<span class="p">.</span>mp4
+</code></pre>
+<p><code>-c copy</code> 模式下切口只能落在关键帧上，所以片段开头可能比预想的多出几秒；删掉 <code>-c copy</code> 改为重编码，切口就精确了。拼接则要求两个文件编码参数一致，否则 copy 出的成品会花屏或时长错乱。</p>
+<h3>加水印与加字幕</h3>
+<pre><code class="language-bash"><span class="c1"># 右下角叠加 png：先把 logo 缩到宽 120，再叠加并留 20 像素边距</span>
+<span class="built_in">ffmpeg</span> <span class="p">-</span>i <span class="k">in</span><span class="p">.</span>mp4 <span class="p">-</span>i logo<span class="p">.</span>png <span class="p">-</span>filter_complex <span class="p">\</span>
+  <span class="s2">&quot;[1:v]scale=120:-1[wm];[0:v][wm]overlay=W-w-20:H-h-20&quot;</span> <span class="p">-</span>c<span class="p">:</span>a copy out<span class="p">.</span>mp4
+<span class="c1"># 硬字幕：烧进画面（subtitles 滤镜依赖编译时的 libass）</span>
+<span class="built_in">ffmpeg</span> <span class="p">-</span>i <span class="k">in</span><span class="p">.</span>mp4 <span class="p">-</span>vf <span class="s2">&quot;subtitles=subs.srt&quot;</span> <span class="p">-</span>c<span class="p">:</span>a copy out<span class="p">.</span>mp4
+<span class="c1"># 软字幕：作为可开关的字幕轨塞进 MP4</span>
+<span class="built_in">ffmpeg</span> <span class="p">-</span>i <span class="k">in</span><span class="p">.</span>mp4 <span class="p">-</span>i subs<span class="p">.</span>srt <span class="p">-</span>map <span class="mi">0</span> <span class="p">-</span>c copy <span class="p">-</span>c<span class="p">:</span>s mov_text out<span class="p">.</span>mp4
+</code></pre>
+<p>多输入时，各路流要在 <code>filter_complex</code> 里用 <code>[0:v]</code>、<code>[1:v]</code> 编号引用；<code>W</code>、<code>H</code> 是主画面宽高，<code>w</code>、<code>h</code> 是水印宽高。烧录字幕必然触发重编码，软字幕则可以全程 copy。</p>
+<h2>码率控制：画质与体积的天平</h2>
+<h3>CRF：先定质量，码率自己浮</h3>
+<p>CRF（Constant Rate Factor）是 x264 的质量模式：给出 0 到 51 的质量目标，编码器据此决定每个片段用多少码率——动作复杂的镜头多花，静止的少花。经验值：18 近乎视觉无损，23 是默认值，28 起明显有损。x265 的默认 CRF 是 28，VP9 同样用 <code>-crf</code> 但取值范围是 0 到 63（不同编码器的默认值随版本略有差异，用前查一下）。压片存档用 CRF 最省心。</p>
+<h3>目标码率：先定体积，质量自己浮</h3>
+<p>直播与带宽敏感场景需要码率可预测：<code>-b:v 2M</code> 是单 pass 平均码率（ABR）；two-pass 则先完整分析一遍复杂度再精编码，同码率下画质分布更均匀。体积估算只取决于码率：</p>
+<span class="math-display" data-latex="%5Ctext%7Bsize%7D%20%5Capprox%20%5Cfrac%7B%5Ctext%7Bbitrate%7D%20%5Ctimes%20t%7D%7B8%7D">\text{size} \approx \frac{\text{bitrate} \times t}{8}</span>
+<p>以 2 Mbps 压 10 分钟视频，结果约 150 MB。两条路线一句话总结：存档选 CRF，直播与限带宽选目标码率。</p>
+<h3>硬件加速一瞥</h3>
+<pre><code class="language-bash"><span class="c1"># 看这份构建里有哪些硬件编码器（输出取决于编译选项）</span>
+<span class="built_in">ffmpeg</span> <span class="p">-</span>hide_banner <span class="p">-</span>encoders <span class="p">|</span> <span class="built_in">grep</span> <span class="p">-</span>iE <span class="s2">&quot;nvenc|qsv|videotoolbox&quot;</span>
+<span class="c1"># NVIDIA 显卡编码一例；Intel/Apple 平台对应 h264_qsv / h264_videotoolbox</span>
+<span class="built_in">ffmpeg</span> <span class="p">-</span>i <span class="k">in</span><span class="p">.</span>mp4 <span class="p">-</span>c<span class="p">:</span>v h264_nvenc <span class="p">-</span>preset p5 <span class="p">-</span>b<span class="p">:</span>v <span class="p">4</span>M <span class="p">-</span>c<span class="p">:</span>a copy out<span class="p">.</span>mp4
+</code></pre>
+<p>硬件编码把 CPU 换成专用电路，速度高、功耗低，适合实时任务；同码率下画质通常略逊于 x264 的 medium 档。NVENC 的预设值与画质表现随显卡代次与驱动版本变化，启用前先用自己的素材做 A/B 对比。</p>
+<h2>常见的坑</h2>
+<ul><li>症状：剪辑出的片段开头有黑场或提前几秒。原因：<code>-c copy</code> 只能从关键帧切起，需要精确就允许重编码。</li><li>症状：报错提示滤镜与流复制不能同时使用。原因：滤镜需要解码后的原始帧，与 <code>-c copy</code> 互斥，二选一。</li><li>症状：用 concat 协议直接拼 MP4，成品时长错乱。原因：协议拼接只适合极简单场景，MP4 有全局索引，应改用 concat demuxer。</li><li>症状：批处理脚本卡住不动。原因：输出文件已存在，ffmpeg 在等人工确认；脚本里统一加 <code>-y</code>。</li><li>症状：subtitles 滤镜报找不到文件或字体。原因：Windows 路径的反斜杠与冒号需要转义，改用相对路径最省心。</li><li>症状：同时写了 <code>-b:v</code> 与 <code>-crf</code>，体积与画质都不符预期。原因：两者是两种模式，后者覆盖前者，只留一个。</li></ul>
+<h2>小结</h2>
+<ul><li>命令行骨架是&quot;全局 + 输入 + 输出&quot;，参数归属看它贴在谁身上。</li><li>六个日常任务本质上只有两招：换瓶子（copy）与重编码（编码器 + 滤镜）。</li><li>CRF 定质量、bitrate 定体积：存档选前者，直播与带宽受限选后者。</li><li>硬件加速换来速度与功耗优势，画质决策前先在自己的卡上实测。</li></ul>
+<h2>动手练习</h2>
+<ul><li>用 CRF 从 18 到 28 每隔 2 压一版，对比体积与单帧截图画质，找到自己的&quot;肉眼可接受&quot;点。提示：截单帧用 <code>-ss</code> 配合 <code>-frames:v 1</code>。</li><li>用 concat demuxer 与整体重编码两种方式拼接同两段素材，比较速度与画质。提示：前者要求源参数一致，后者更稳。</li><li>查出你机器上可用的硬件编码器名，用它压一段视频与 x264 结果对比。提示：<code>-encoders</code> 输出里搜 nvenc、qsv、videotoolbox。</li></ul>
+<p>命令行是把原理握在手里的最快方式，但黑盒里到底发生了什么？下一章拆开看：I/P/B 帧、GOP，以及 MP4 文件的内部结构。</p>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

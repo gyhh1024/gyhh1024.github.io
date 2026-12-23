@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="微积分 03 · 积分 — gyhh1024.github.io">
+<title>微积分 03 · 积分 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">微积分 03 · 积分</h1>
+  <div class="post-meta">
+    <time datetime="2026-11-19">2026-11-19</time>
+    <span>&middot;</span>
+    <span>9 min read</span>
+    <a href="/categories/math/" class="cat">数学基础</a>
+    <a href="/tags/%E5%BE%AE%E7%A7%AF%E5%88%86/" class="tag">微积分</a>
+    <a href="/tags/%E6%95%B0%E5%AD%A6%E5%9F%BA%E7%A1%80/" class="tag">数学基础</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>理解不定积分（Indefinite Integral）是求导的逆运算，并熟记基本积分表</li><li>掌握第一换元法（凑微分）与第二换元法（三角代换）</li><li>会用分部积分（Integration by Parts）处理乘积型积分，包括循环型</li><li>从黎曼和（Riemann Sum）理解定积分（Definite Integral），说清微积分基本定理（Fundamental Theorem of Calculus）</li><li>用定积分计算面积、旋转体体积与变力做功</li></ul>
+<h3>从逆问题说起</h3>
+<p>上一章我们已知函数求导数；这一章反过来：已知 <span class="math-inline" data-latex="f%28x%29">f(x)</span>，找函数 <span class="math-inline" data-latex="F%28x%29">F(x)</span> 使 <span class="math-inline" data-latex="F%27%28x%29%3Df%28x%29">F'(x)=f(x)</span>。这样的 <span class="math-inline" data-latex="F">F</span> 叫 <span class="math-inline" data-latex="f">f</span> 的一个原函数（Antiderivative），<span class="math-inline" data-latex="f">f</span> 的全部原函数写作</p>
+<span class="math-display" data-latex="%5Cint%20f%28x%29%5C%2Cdx%20%3D%20F%28x%29%2BC">\int f(x)\,dx = F(x)+C</span>
+<p>称为不定积分，<span class="math-inline" data-latex="C">C</span> 是任意常数。为什么是“全部”？因为区间上导数恒为零的函数只能是常数，所以两个原函数最多相差一个常数。积分与微分互为逆运算：</p>
+<span class="math-display" data-latex="%5Cleft%28%5Cint%20f%28x%29%5C%2Cdx%5Cright%29%27%3Df%28x%29%2C%20%5Cqquad%20%5Cint%20F%27%28x%29%5C%2Cdx%3DF%28x%29%2BC">\left(\int f(x)\,dx\right)'=f(x), \qquad \int F'(x)\,dx=F(x)+C</span>
+<p>基本积分表就是把上一章的求导公式倒着读。下面列出最常用的几条：</p>
+<table><thead><tr><th>被积函数</th><th>原函数</th><th>被积函数</th><th>原函数</th></tr></thead><tbody>
+<tr><td><span class="math-inline" data-latex="x%5En%5C%20%28n%5Cne%20-1%29">x^n\ (n\ne -1)</span></td><td><span class="math-inline" data-latex="%5Cfrac%7Bx%5E%7Bn%2B1%7D%7D%7Bn%2B1%7D%2BC">\frac{x^{n+1}}{n+1}+C</span></td><td><span class="math-inline" data-latex="%5Cfrac%7B1%7D%7Bx%7D">\frac{1}{x}</span></td><td>$\ln</td><td>x</td><td>+C$</td></tr>
+<tr><td><span class="math-inline" data-latex="e%5Ex">e^x</span></td><td><span class="math-inline" data-latex="e%5Ex%2BC">e^x+C</span></td><td><span class="math-inline" data-latex="a%5Ex">a^x</span></td><td><span class="math-inline" data-latex="%5Cfrac%7Ba%5Ex%7D%7B%5Cln%20a%7D%2BC">\frac{a^x}{\ln a}+C</span></td></tr>
+<tr><td><span class="math-inline" data-latex="%5Csin%20x">\sin x</span></td><td><span class="math-inline" data-latex="-%5Ccos%20x%2BC">-\cos x+C</span></td><td><span class="math-inline" data-latex="%5Ccos%20x">\cos x</span></td><td><span class="math-inline" data-latex="%5Csin%20x%2BC">\sin x+C</span></td></tr>
+<tr><td><span class="math-inline" data-latex="%5Csec%5E2%20x">\sec^2 x</span></td><td><span class="math-inline" data-latex="%5Ctan%20x%2BC">\tan x+C</span></td><td><span class="math-inline" data-latex="%5Cfrac%7B1%7D%7B1%2Bx%5E2%7D">\frac{1}{1+x^2}</span></td><td><span class="math-inline" data-latex="%5Carctan%20x%2BC">\arctan x+C</span></td></tr>
+<tr><td><span class="math-inline" data-latex="%5Cfrac%7B1%7D%7B%5Csqrt%7B1-x%5E2%7D%7D">\frac{1}{\sqrt{1-x^2}}</span></td><td><span class="math-inline" data-latex="%5Carcsin%20x%2BC">\arcsin x+C</span></td><td><span class="math-inline" data-latex="%5Ctan%20x">\tan x</span></td><td>$-\ln</td><td>\cos x</td><td>+C$</td></tr>
+</tbody></table>
+<p>比如 <span class="math-inline" data-latex="%5Cint%283x%5E2%2B2x-1%29%5C%2Cdx%3Dx%5E3%2Bx%5E2-x%2BC">\int(3x^2+2x-1)\,dx=x^3+x^2-x+C</span>，求导回去就能验算。积分的难处不在定义，而在于<strong>没有一条像链式法则那样通用的“逆链式法则”</strong>，所以要准备几种变形方法。</p>
+<h3>第一换元法：凑微分</h3>
+<p>如果被积函数能写成 <span class="math-inline" data-latex="f%28g%28x%29%29g%27%28x%29">f(g(x))g'(x)</span>，那么</p>
+<span class="math-display" data-latex="%5Cint%20f%28g%28x%29%29g%27%28x%29%5C%2Cdx%3D%5Cint%20f%28u%29%5C%2Cdu">\int f(g(x))g'(x)\,dx=\int f(u)\,du</span>
+<p>把 <span class="math-inline" data-latex="g%28x%29">g(x)</span> 换成 <span class="math-inline" data-latex="u">u</span> 后，问题化为对 <span class="math-inline" data-latex="u">u</span> 的基本积分。操作上的关键是凑出 <span class="math-inline" data-latex="g%27%28x%29dx%3Dd%28g%28x%29%29">g'(x)dx=d(g(x))</span>。</p>
+<p>例：<span class="math-inline" data-latex="%5Cint%202x%5Ccos%28x%5E2%29%5C%2Cdx">\int 2x\cos(x^2)\,dx</span>。注意到 <span class="math-inline" data-latex="2x%5C%2Cdx%3Dd%28x%5E2%29">2x\,dx=d(x^2)</span>，于是</p>
+<span class="math-display" data-latex="%5Cint%202x%5Ccos%28x%5E2%29%5C%2Cdx%3D%5Cint%5Ccos%20u%5C%2Cdu%3D%5Csin%20u%2BC%3D%5Csin%28x%5E2%29%2BC">\int 2x\cos(x^2)\,dx=\int\cos u\,du=\sin u+C=\sin(x^2)+C</span>
+<p>例：<span class="math-inline" data-latex="%5Cint%5Cfrac%7Bx%7D%7B1%2Bx%5E2%7D%5C%2Cdx">\int\frac{x}{1+x^2}\,dx</span>。这里 <span class="math-inline" data-latex="x%5C%2Cdx%3D%5Cfrac%7B1%7D%7B2%7Dd%281%2Bx%5E2%29">x\,dx=\frac{1}{2}d(1+x^2)</span>，所以</p>
+<span class="math-display" data-latex="%5Cint%5Cfrac%7Bx%7D%7B1%2Bx%5E2%7D%5C%2Cdx%3D%5Cfrac%7B1%7D%7B2%7D%5Cint%5Cfrac%7Bd%281%2Bx%5E2%29%7D%7B1%2Bx%5E2%7D%3D%5Cfrac%7B1%7D%7B2%7D%5Cln%281%2Bx%5E2%29%2BC">\int\frac{x}{1+x^2}\,dx=\frac{1}{2}\int\frac{d(1+x^2)}{1+x^2}=\frac{1}{2}\ln(1+x^2)+C</span>
+<p>凑微分靠的是对导数公式的熟悉程度，多练几次就能一眼看出“谁是谁的导数”。</p>
+<h3>第二换元法：换掉根号</h3>
+<p>当被积函数含有根式、直接凑不出时，反向操作：令 <span class="math-inline" data-latex="x%3D%5Cvarphi%28t%29">x=\varphi(t)</span>，把 <span class="math-inline" data-latex="dx">dx</span> 换成 <span class="math-inline" data-latex="%5Cvarphi%27%28t%29dt">\varphi'(t)dt</span>。三角代换是最常见的一类：</p>
+<ul><li>含 <span class="math-inline" data-latex="%5Csqrt%7Ba%5E2-x%5E2%7D">\sqrt{a^2-x^2}</span>，取 <span class="math-inline" data-latex="x%3Da%5Csin%20t">x=a\sin t</span>；</li><li>含 <span class="math-inline" data-latex="%5Csqrt%7Ba%5E2%2Bx%5E2%7D">\sqrt{a^2+x^2}</span>，取 <span class="math-inline" data-latex="x%3Da%5Ctan%20t">x=a\tan t</span>；</li><li>含 <span class="math-inline" data-latex="%5Csqrt%7Bx%5E2-a%5E2%7D">\sqrt{x^2-a^2}</span>，取 <span class="math-inline" data-latex="x%3Da%5Csec%20t">x=a\sec t</span>。</li></ul>
+<p>例：<span class="math-inline" data-latex="%5Cint%5Csqrt%7B1-x%5E2%7D%5C%2Cdx">\int\sqrt{1-x^2}\,dx</span>。令 <span class="math-inline" data-latex="x%3D%5Csin%20t">x=\sin t</span>，<span class="math-inline" data-latex="t%5Cin%28-%5Cfrac%7B%5Cpi%7D%7B2%7D%2C%5Cfrac%7B%5Cpi%7D%7B2%7D%29">t\in(-\frac{\pi}{2},\frac{\pi}{2})</span>，则 <span class="math-inline" data-latex="dx%3D%5Ccos%20t%5C%2Cdt">dx=\cos t\,dt</span>，</p>
+<span class="math-display" data-latex="%5Cint%5Csqrt%7B1-x%5E2%7D%5C%2Cdx%3D%5Cint%5Ccos%5E2%20t%5C%2Cdt%3D%5Cfrac%7B1%7D%7B2%7D%5Cint%281%2B%5Ccos%202t%29%5C%2Cdt%3D%5Cfrac%7Bt%7D%7B2%7D%2B%5Cfrac%7B%5Csin%202t%7D%7B4%7D%2BC">\int\sqrt{1-x^2}\,dx=\int\cos^2 t\,dt=\frac{1}{2}\int(1+\cos 2t)\,dt=\frac{t}{2}+\frac{\sin 2t}{4}+C</span>
+<p>回代时用 <span class="math-inline" data-latex="t%3D%5Carcsin%20x">t=\arcsin x</span>，<span class="math-inline" data-latex="%5Csin%202t%3D2%5Csin%20t%5Ccos%20t%3D2x%5Csqrt%7B1-x%5E2%7D">\sin 2t=2\sin t\cos t=2x\sqrt{1-x^2}</span>，得到</p>
+<span class="math-display" data-latex="%5Cint%5Csqrt%7B1-x%5E2%7D%5C%2Cdx%3D%5Cfrac%7B1%7D%7B2%7D%5Carcsin%20x%2B%5Cfrac%7B1%7D%7B2%7Dx%5Csqrt%7B1-x%5E2%7D%2BC">\int\sqrt{1-x^2}\,dx=\frac{1}{2}\arcsin x+\frac{1}{2}x\sqrt{1-x^2}+C</span>
+<p>第二换元法做完一定要回代；如果是定积分，还要记得把积分上下限一起换成 <span class="math-inline" data-latex="t">t</span> 的范围。</p>
+<h3>分部积分</h3>
+<p>两个函数相乘时，积分没有直接的“乘积公式”，但由 <span class="math-inline" data-latex="%28uv%29%27%3Du%27v%2Buv%27">(uv)'=u'v+uv'</span> 两边积分，移项可得</p>
+<span class="math-display" data-latex="%5Cint%20u%5C%2Cdv%3Duv-%5Cint%20v%5C%2Cdu">\int u\,dv=uv-\int v\,du</span>
+<p>这就是分部积分公式。它把积分 <span class="math-inline" data-latex="%5Cint%20u%5C%2Cdv">\int u\,dv</span> 换成了 <span class="math-inline" data-latex="%5Cint%20v%5C%2Cdu">\int v\,du</span>，目标通常是让新积分更简单。选取 <span class="math-inline" data-latex="u">u</span> 的原则是：求导后更简单的部分取作 <span class="math-inline" data-latex="u">u</span>，剩下容易积分的部分取作 <span class="math-inline" data-latex="dv">dv</span>；对数函数、反三角函数常常优先当 <span class="math-inline" data-latex="u">u</span>。</p>
+<p>例 1：<span class="math-inline" data-latex="%5Cint%20xe%5Ex%5C%2Cdx">\int xe^x\,dx</span>。取 <span class="math-inline" data-latex="u%3Dx">u=x</span>，<span class="math-inline" data-latex="dv%3De%5Ex%20dx">dv=e^x dx</span>，则</p>
+<span class="math-display" data-latex="%5Cint%20xe%5Ex%5C%2Cdx%3Dxe%5Ex-%5Cint%20e%5Ex%5C%2Cdx%3De%5Ex%28x-1%29%2BC">\int xe^x\,dx=xe^x-\int e^x\,dx=e^x(x-1)+C</span>
+<p>例 2：<span class="math-inline" data-latex="%5Cint%5Cln%20x%5C%2Cdx">\int\ln x\,dx</span>。取 <span class="math-inline" data-latex="u%3D%5Cln%20x">u=\ln x</span>，<span class="math-inline" data-latex="dv%3Ddx">dv=dx</span>，则</p>
+<span class="math-display" data-latex="%5Cint%5Cln%20x%5C%2Cdx%3Dx%5Cln%20x-%5Cint%20x%5Ccdot%5Cfrac%7B1%7D%7Bx%7D%5C%2Cdx%3Dx%5Cln%20x-x%2BC">\int\ln x\,dx=x\ln x-\int x\cdot\frac{1}{x}\,dx=x\ln x-x+C</span>
+<p><strong>循环型</strong>是分部积分里最有意思的情形。计算 <span class="math-inline" data-latex="I%3D%5Cint%20e%5Ex%5Csin%20x%5C%2Cdx">I=\int e^x\sin x\,dx</span>，取 <span class="math-inline" data-latex="u%3D%5Csin%20x">u=\sin x</span>，<span class="math-inline" data-latex="dv%3De%5Ex%20dx">dv=e^x dx</span>：</p>
+<span class="math-display" data-latex="I%3De%5Ex%5Csin%20x-%5Cint%20e%5Ex%5Ccos%20x%5C%2Cdx">I=e^x\sin x-\int e^x\cos x\,dx</span>
+<p>再对 <span class="math-inline" data-latex="%5Cint%20e%5Ex%5Ccos%20x%5C%2Cdx">\int e^x\cos x\,dx</span> 做一次分部，取 <span class="math-inline" data-latex="u%3D%5Ccos%20x">u=\cos x</span>，得到 <span class="math-inline" data-latex="%5Cint%20e%5Ex%5Ccos%20x%5C%2Cdx%3De%5Ex%5Ccos%20x%2BI">\int e^x\cos x\,dx=e^x\cos x+I</span>。代回上式：</p>
+<span class="math-display" data-latex="I%3De%5Ex%5Csin%20x-e%5Ex%5Ccos%20x-I">I=e^x\sin x-e^x\cos x-I</span>
+<p>移项解出 <span class="math-inline" data-latex="I%3D%5Cfrac%7Be%5Ex%28%5Csin%20x-%5Ccos%20x%29%7D%7B2%7D%2BC">I=\frac{e^x(\sin x-\cos x)}{2}+C</span>。两次分部后回到了原积分，这不是白做，而是得到一个关于 <span class="math-inline" data-latex="I">I</span> 的方程；解方程时千万别漏掉常数 <span class="math-inline" data-latex="C">C</span>。下面用数值导数验证例 1 的结果：</p>
+<pre><code class="language-python"><span class="k">import</span> math
+
+<span class="c1"># 检验 F(x) = (x-1)e^x 的导数是否为 x*e^x</span>
+<span class="k">def</span> <span class="nf">F</span><span class="p">(</span>x<span class="p">)</span><span class="o">:</span>
+    <span class="k">return</span> <span class="p">(</span>x <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="o">*</span> math<span class="p">.</span><span class="nf">exp</span><span class="p">(</span>x<span class="p">)</span>
+
+<span class="k">for</span> x <span class="k">in</span> <span class="p">[</span><span class="o">-</span><span class="mi">1.0</span><span class="p">,</span> <span class="mi">0.0</span><span class="p">,</span> <span class="mi">0.5</span><span class="p">,</span> <span class="mi">1.5</span><span class="p">]</span><span class="o">:</span>
+    h <span class="o">=</span> <span class="mi">1e-6</span>
+    dF <span class="o">=</span> <span class="p">(</span><span class="nf">F</span><span class="p">(</span>x <span class="o">+</span> h<span class="p">)</span> <span class="o">-</span> <span class="nf">F</span><span class="p">(</span>x <span class="o">-</span> h<span class="p">)</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="mi">2</span> <span class="o">*</span> h<span class="p">)</span>
+    <span class="built_in">print</span><span class="p">(</span><span class="s2">f&quot;x={x:&gt;4}  F'={dF:.8f}  x*e^x={x * math.exp(x):.8f}&quot;</span><span class="p">)</span>
+</code></pre>
+<h3>定积分与微积分基本定理</h3>
+<p>不定积分给出的是函数族，定积分则是一个数。把区间 <span class="math-inline" data-latex="%5Ba%2Cb%5D">[a,b]</span> 切成 <span class="math-inline" data-latex="n">n</span> 段，第 <span class="math-inline" data-latex="i">i</span> 段长 <span class="math-inline" data-latex="%5CDelta%20x_i">\Delta x_i</span>，在其中任取一点 <span class="math-inline" data-latex="%5Cxi_i">\xi_i</span>，作和</p>
+<span class="math-display" data-latex="S_n%3D%5Csum_%7Bi%3D1%7D%5E%7Bn%7Df%28%5Cxi_i%29%5CDelta%20x_i">S_n=\sum_{i=1}^{n}f(\xi_i)\Delta x_i</span>
+<p>当分割越来越细（最大段长趋于零）时，若这个和趋于同一个数，就称 <span class="math-inline" data-latex="f">f</span> 在 <span class="math-inline" data-latex="%5Ba%2Cb%5D">[a,b]</span> 上可积，并记</p>
+<span class="math-display" data-latex="%5Cint_a%5Eb%20f%28x%29%5C%2Cdx%3D%5Clim_%7B%5C%7C%5CDelta%5C%7C%5Cto%200%7D%5Csum_%7Bi%3D1%7D%5E%7Bn%7Df%28%5Cxi_i%29%5CDelta%20x_i">\int_a^b f(x)\,dx=\lim_{\|\Delta\|\to 0}\sum_{i=1}^{n}f(\xi_i)\Delta x_i</span>
+<p>几何上，它是曲线与 <span class="math-inline" data-latex="x">x</span> 轴之间带符号的面积：<span class="math-inline" data-latex="x">x</span> 轴上方记正，下方记负。连续函数一定可积。定积分满足线性性质与区间可加性，并且 <span class="math-inline" data-latex="%5Cint_a%5Eb%3D-%5Cint_b%5Ea">\int_a^b=-\int_b^a</span>。下面的代码用左、中、右三种取点方式逼近 <span class="math-inline" data-latex="%5Cint_0%5E1%20x%5E2%20dx">\int_0^1 x^2 dx</span>：</p>
+<pre><code class="language-python"><span class="c1"># 用黎曼和估计 ∫_0^1 x^2 dx（精确值 1/3）</span>
+<span class="k">def</span> <span class="nf">f</span><span class="p">(</span>x<span class="p">)</span><span class="o">:</span>
+    <span class="k">return</span> x <span class="o">*</span> x
+
+<span class="k">for</span> n <span class="k">in</span> <span class="p">[</span><span class="mi">10</span><span class="p">,</span> <span class="mi">100</span><span class="p">,</span> <span class="mi">1000</span><span class="p">,</span> <span class="mi">10000</span><span class="p">]</span><span class="o">:</span>
+    dx <span class="o">=</span> <span class="mi">1</span> <span class="o">/</span> n
+    left <span class="o">=</span> <span class="built_in">sum</span><span class="p">(</span><span class="nf">f</span><span class="p">(</span>i <span class="o">*</span> dx<span class="p">)</span> <span class="k">for</span> i <span class="k">in</span> <span class="built_in">range</span><span class="p">(</span>n<span class="p">)</span><span class="p">)</span> <span class="o">*</span> dx
+    mid <span class="o">=</span> <span class="built_in">sum</span><span class="p">(</span><span class="nf">f</span><span class="p">(</span><span class="p">(</span>i <span class="o">+</span> <span class="mi">0.5</span><span class="p">)</span> <span class="o">*</span> dx<span class="p">)</span> <span class="k">for</span> i <span class="k">in</span> <span class="built_in">range</span><span class="p">(</span>n<span class="p">)</span><span class="p">)</span> <span class="o">*</span> dx
+    right <span class="o">=</span> <span class="built_in">sum</span><span class="p">(</span><span class="nf">f</span><span class="p">(</span><span class="p">(</span>i <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">*</span> dx<span class="p">)</span> <span class="k">for</span> i <span class="k">in</span> <span class="built_in">range</span><span class="p">(</span>n<span class="p">)</span><span class="p">)</span> <span class="o">*</span> dx
+    <span class="built_in">print</span><span class="p">(</span><span class="s2">f&quot;n={n:&gt;5}  左={left:.6f}  中={mid:.6f}  右={right:.6f}&quot;</span><span class="p">)</span>
+</code></pre>
+<p>可以观察到三点：<span class="math-inline" data-latex="n">n</span> 越大三者都越接近 <span class="math-inline" data-latex="1%2F3">1/3</span>；左和偏小、右和偏大；中点和中点法收敛得更快。这不是巧合：函数连续时黎曼和必然收敛，而中点法每把 <span class="math-inline" data-latex="n">n</span> 翻倍，误差大约缩小到原来的四分之一（<span class="math-inline" data-latex="O%281%2Fn%5E2%29">O(1/n^2)</span>），左、右黎曼和则只缩小到二分之一（<span class="math-inline" data-latex="O%281%2Fn%29">O(1/n)</span>）。数值计算关心的正是这种收敛速度。</p>
+<p>定积分还有一个几何上很直观的性质——积分中值定理：若 <span class="math-inline" data-latex="f">f</span> 在 <span class="math-inline" data-latex="%5Ba%2Cb%5D">[a,b]</span> 上连续，则存在 <span class="math-inline" data-latex="%5Cxi%5Cin%5Ba%2Cb%5D">\xi\in[a,b]</span>，使</p>
+<span class="math-display" data-latex="%5Cint_a%5Eb%20f%28x%29%5C%2Cdx%3Df%28%5Cxi%29%28b-a%29">\int_a^b f(x)\,dx=f(\xi)(b-a)</span>
+<p>也就是说，曲边梯形的面积总能等于某个高度 <span class="math-inline" data-latex="f%28%5Cxi%29">f(\xi)</span> 乘以底边宽度，平均意义下存在一条“等高”的矩形。它常用来估计积分的大小。这只是数值近似，真正让定积分变得好用的是一个惊人的结论——<strong>微积分基本定理</strong>：若 <span class="math-inline" data-latex="f">f</span> 在 <span class="math-inline" data-latex="%5Ba%2Cb%5D">[a,b]</span> 上连续，<span class="math-inline" data-latex="F">F</span> 是它的一个原函数，则</p>
+<span class="math-display" data-latex="%5Cint_a%5Eb%20f%28x%29%5C%2Cdx%3DF%28b%29-F%28a%29">\int_a^b f(x)\,dx=F(b)-F(a)</span>
+<p>它还有“变上限积分”的版本：令 <span class="math-inline" data-latex="F%28x%29%3D%5Cint_a%5Ex%20f%28t%29%5C%2Cdt">F(x)=\int_a^x f(t)\,dt</span>，则 <span class="math-inline" data-latex="F%27%28x%29%3Df%28x%29">F'(x)=f(x)</span>。直观上，面积函数每向右走一点，新增的是一条高为 <span class="math-inline" data-latex="f%28x%29">f(x)</span> 的窄条。推论是</p>
+<span class="math-display" data-latex="%5Cfrac%7Bd%7D%7Bdx%7D%5Cint_a%5E%7Bg%28x%29%7Df%28t%29%5C%2Cdt%3Df%28g%28x%29%29%5C%2Cg%27%28x%29">\frac{d}{dx}\int_a^{g(x)}f(t)\,dt=f(g(x))\,g'(x)</span>
+<p>微积分基本定理把“求面积”这种看似需要无限求和的问题，变成了“找原函数再相减”的有限计算。例：<span class="math-inline" data-latex="%5Cint_0%5E1%20x%5E2dx%3D%5Cleft%5B%5Cfrac%7Bx%5E3%7D%7B3%7D%5Cright%5D_0%5E1%3D%5Cfrac%7B1%7D%7B3%7D">\int_0^1 x^2dx=\left[\frac{x^3}{3}\right]_0^1=\frac{1}{3}</span>；<span class="math-inline" data-latex="%5Cint_0%5E%7B%5Cpi%2F2%7D%5Csin%20x%5C%2Cdx%3D%5B-%5Ccos%20x%5D_0%5E%7B%5Cpi%2F2%7D%3D1">\int_0^{\pi/2}\sin x\,dx=[-\cos x]_0^{\pi/2}=1</span>；<span class="math-inline" data-latex="%5Cint_1%5Ee%5Cln%20x%5C%2Cdx%3D%5Bx%5Cln%20x-x%5D_1%5Ee%3D1">\int_1^e\ln x\,dx=[x\ln x-x]_1^e=1</span>。变上限求导也有直接的应用，比如 <span class="math-inline" data-latex="%5Cfrac%7Bd%7D%7Bdx%7D%5Cint_0%5E%7Bx%5E2%7D%5Csin%20t%5C%2Cdt%3D2x%5Csin%28x%5E2%29">\frac{d}{dx}\int_0^{x^2}\sin t\,dt=2x\sin(x^2)</span>。</p>
+<p>下面的程序一边用中点法数值计算 <span class="math-inline" data-latex="F%28x%29%3D%5Cint_0%5Ex%20t%5E2dt">F(x)=\int_0^x t^2dt</span>，一边用中心差分求 <span class="math-inline" data-latex="F%27%28x%29">F'(x)</span>，结果应当等于 <span class="math-inline" data-latex="x%5E2">x^2</span>：</p>
+<pre><code class="language-python"><span class="c1"># 验证变上限积分：F(x) = ∫_0^x t^2 dt 的导数应为 x^2</span>
+<span class="k">def</span> <span class="nf">F</span><span class="p">(</span>x<span class="p">,</span> n<span class="o">=</span><span class="mi">20000</span><span class="p">)</span><span class="o">:</span>
+    dx <span class="o">=</span> x <span class="o">/</span> n
+    <span class="k">return</span> <span class="built_in">sum</span><span class="p">(</span><span class="p">(</span><span class="p">(</span>i <span class="o">+</span> <span class="mi">0.5</span><span class="p">)</span> <span class="o">*</span> dx<span class="p">)</span> <span class="o">*</span><span class="o">*</span> <span class="mi">2</span> <span class="k">for</span> i <span class="k">in</span> <span class="built_in">range</span><span class="p">(</span>n<span class="p">)</span><span class="p">)</span> <span class="o">*</span> dx
+
+<span class="k">for</span> x <span class="k">in</span> <span class="p">[</span><span class="mi">0.5</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">,</span> <span class="mi">1.5</span><span class="p">]</span><span class="o">:</span>
+    h <span class="o">=</span> <span class="mi">1e-4</span>
+    derivative <span class="o">=</span> <span class="p">(</span><span class="nf">F</span><span class="p">(</span>x <span class="o">+</span> h<span class="p">)</span> <span class="o">-</span> <span class="nf">F</span><span class="p">(</span>x <span class="o">-</span> h<span class="p">)</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="mi">2</span> <span class="o">*</span> h<span class="p">)</span>
+    <span class="built_in">print</span><span class="p">(</span><span class="s2">f&quot;x={x}  F'≈{derivative:.6f}  x^2={x * x:.6f}  F(x)≈{x ** 3 / 3:.6f}&quot;</span><span class="p">)</span>
+</code></pre>
+<h3>面积、体积与变力做功</h3>
+<p><strong>平面面积</strong>：若在 <span class="math-inline" data-latex="%5Ba%2Cb%5D">[a,b]</span> 上 <span class="math-inline" data-latex="f%28x%29%5Cge%20g%28x%29">f(x)\ge g(x)</span>，两块曲线之间的面积为</p>
+<span class="math-display" data-latex="A%3D%5Cint_a%5Eb%5Cbig%28f%28x%29-g%28x%29%5Cbig%29%5C%2Cdx">A=\int_a^b\big(f(x)-g(x)\big)\,dx</span>
+<p>例如 <span class="math-inline" data-latex="y%3Dx">y=x</span> 与 <span class="math-inline" data-latex="y%3Dx%5E2">y=x^2</span> 在 <span class="math-inline" data-latex="%5B0%2C1%5D">[0,1]</span> 上围成的面积是 <span class="math-inline" data-latex="%5Cint_0%5E1%28x-x%5E2%29dx%3D%5Cfrac%7B1%7D%7B6%7D">\int_0^1(x-x^2)dx=\frac{1}{6}</span>。如果两条曲线交叉，要先求交点、分段积分，或者整体加绝对值。</p>
+<p><strong>旋转体体积</strong>：将 <span class="math-inline" data-latex="y%3Df%28x%29">y=f(x)</span> 在 <span class="math-inline" data-latex="%5Ba%2Cb%5D">[a,b]</span> 上的图形绕 <span class="math-inline" data-latex="x">x</span> 轴旋转，用圆盘法（Disk Method）把每一薄片看成半径 <span class="math-inline" data-latex="%7Cf%28x%29%7C">|f(x)|</span> 的圆盘，体积为</p>
+<span class="math-display" data-latex="V%3D%5Cpi%5Cint_a%5Eb%5Cbig%5Bf%28x%29%5Cbig%5D%5E2%5C%2Cdx">V=\pi\int_a^b\big[f(x)\big]^2\,dx</span>
+<p>例如 <span class="math-inline" data-latex="y%3D%5Csqrt%7Bx%7D">y=\sqrt{x}</span> 在 <span class="math-inline" data-latex="%5B0%2C1%5D">[0,1]</span> 上绕 <span class="math-inline" data-latex="x">x</span> 轴旋转，<span class="math-inline" data-latex="V%3D%5Cpi%5Cint_0%5E1%20x%5C%2Cdx%3D%5Cfrac%7B%5Cpi%7D%7B2%7D">V=\pi\int_0^1 x\,dx=\frac{\pi}{2}</span>。若中间是空的，就用外半径的平方减内半径的平方，这叫垫圈法（Washer Method）。</p>
+<p><strong>变力做功</strong>：恒力做功是力乘位移，变力则把过程切成小段，每段力近似不变，于是</p>
+<span class="math-display" data-latex="W%3D%5Cint_a%5Eb%20F%28x%29%5C%2Cdx">W=\int_a^b F(x)\,dx</span>
+<p>比如弹簧的拉力满足胡克定律（Hooke's Law）<span class="math-inline" data-latex="F%28x%29%3Dkx">F(x)=kx</span>。取 <span class="math-inline" data-latex="k%3D100%5C%20%5Cmathrm%7BN%2Fm%7D">k=100\ \mathrm{N/m}</span>，从平衡位置拉到 <span class="math-inline" data-latex="x%3D0.1%5C%20%5Cmathrm%7Bm%7D">x=0.1\ \mathrm{m}</span>，做功</p>
+<span class="math-display" data-latex="W%3D%5Cint_0%5E%7B0.1%7D100x%5C%2Cdx%3D%5Cleft%5B50x%5E2%5Cright%5D_0%5E%7B0.1%7D%3D0.5%5C%20%5Cmathrm%7BJ%7D">W=\int_0^{0.1}100x\,dx=\left[50x^2\right]_0^{0.1}=0.5\ \mathrm{J}</span>
+<p>可见“积分”不是什么抽象符号，它就是“把无穷多个小贡献加起来”的正式写法。</p>
+<h3>常见的坑</h3>
+<ol><li><strong>不定积分忘写 <span class="math-inline" data-latex="%2BC">+C</span>。</strong> 不定积分表示的是函数族；做定积分时 <span class="math-inline" data-latex="C">C</span> 会相减抵消，但不定积分环节漏掉它，后面代值或比较时容易出错。</li><li><strong>换元不换 <span class="math-inline" data-latex="dx">dx</span>，或换完不回代。</strong> 第一换元要凑出 <span class="math-inline" data-latex="g%27%28x%29dx">g'(x)dx</span>，第二换元要写出 <span class="math-inline" data-latex="%5Cvarphi%27%28t%29dt">\varphi'(t)dt</span>；定积分换元时还必须同步更换上下限，回代和换限只做一半都会算错。</li><li><strong>分部积分把 <span class="math-inline" data-latex="u">u</span> 和 <span class="math-inline" data-latex="dv">dv</span> 选反。</strong> 若 <span class="math-inline" data-latex="%5Cint%20xe%5Ex%20dx">\int xe^x dx</span> 取 <span class="math-inline" data-latex="u%3De%5Ex">u=e^x</span>、<span class="math-inline" data-latex="dv%3Dx%5C%2Cdx">dv=x\,dx</span>，新积分 <span class="math-inline" data-latex="%5Cint%20%5Cfrac%7Bx%5E2%7D%7B2%7De%5Ex%20dx">\int \frac{x^2}{2}e^x dx</span> 反而更复杂。循环型要在第二次分部后移项，别丢掉系数与符号。</li><li><strong>把定积分等同于面积。</strong> 函数在 <span class="math-inline" data-latex="x">x</span> 轴下方时积分为负；求几何面积要对 <span class="math-inline" data-latex="%7Cf%28x%29%7C">|f(x)|</span> 积分或分段处理。两条曲线交叉时也应分段。</li><li><strong>忽略可积条件就套牛顿-莱布尼茨公式。</strong> 比如 <span class="math-inline" data-latex="%5Cint_%7B-1%7D%5E%7B1%7D%5Cfrac%7B1%7D%7Bx%5E2%7Ddx">\int_{-1}^{1}\frac{1}{x^2}dx</span> 在 <span class="math-inline" data-latex="0">0</span> 处无界，不能直接代原函数得 <span class="math-inline" data-latex="-2">-2</span>；这个积分发散。先确认被积函数在区间上连续或有界。</li></ol>
+<h3>小结</h3>
+<ul><li>不定积分是求导的逆运算，基本积分表来自求导公式的反向记忆，结果要带 <span class="math-inline" data-latex="%2BC">+C</span>。</li><li>第一换元法凑微分，第二换元法换根号；三角代换之后记得回代或换限。</li><li>分部积分公式 <span class="math-inline" data-latex="%5Cint%20u%5C%2Cdv%3Duv-%5Cint%20v%5C%2Cdu">\int u\,dv=uv-\int v\,du</span> 处理乘积，循环型通过移项解方程。</li><li>定积分是黎曼和的极限，微积分基本定理把它与原函数联系起来，是整章的核心。</li><li>面积、旋转体体积、变力做功都是“分割—近似—求和—取极限”这一思路的具体化。</li></ul>
+<h3>动手练习</h3>
+<ol><li>计算 <span class="math-inline" data-latex="%5Cint%5Cfrac%7Bx%7D%7B1%2Bx%5E2%7D%5C%2Cdx">\int\frac{x}{1+x^2}\,dx</span>，并对结果求导验证。提示：分子的 <span class="math-inline" data-latex="x">x</span> 是分母导数的一半，凑微分后是 <span class="math-inline" data-latex="%5Cln">\ln</span>。</li><li>用分部积分计算 <span class="math-inline" data-latex="%5Cint%20e%5Ex%5Ccos%20x%5C%2Cdx">\int e^x\cos x\,dx</span>。提示：两次分部后会回到原积分，移项时记得除以 <span class="math-inline" data-latex="2">2</span>。</li><li>用 Python 的左、中点黎曼和估计 <span class="math-inline" data-latex="%5Cint_0%5E1%20x%5E2dx">\int_0^1 x^2dx</span>，观察 <span class="math-inline" data-latex="n">n</span> 翻倍时误差如何变化；再求 <span class="math-inline" data-latex="y%3D%5Csqrt%7Bx%7D">y=\sqrt{x}</span> 与 <span class="math-inline" data-latex="y%3Dx%5E2">y=x^2</span> 所围图形的面积。提示：两曲线交于 <span class="math-inline" data-latex="%280%2C0%29">(0,0)</span> 与 <span class="math-inline" data-latex="%281%2C1%29">(1,1)</span>，面积为 <span class="math-inline" data-latex="%5Cint_0%5E1%28%5Csqrt%7Bx%7D-x%5E2%29dx">\int_0^1(\sqrt{x}-x^2)dx</span>。</li></ol>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="OpenCV 06 · 视频处理与 DNN 实战 — gyhh1024.github.io">
+<title>OpenCV 06 · 视频处理与 DNN 实战 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">OpenCV 06 · 视频处理与 DNN 实战</h1>
+  <div class="post-meta">
+    <time datetime="2026-10-18">2026-10-18</time>
+    <span>&middot;</span>
+    <span>8 min read</span>
+    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
+    <a href="/tags/OpenCV/" class="tag">OpenCV</a>
+    <a href="/tags/%E5%9B%BE%E5%83%8F%E5%A4%84%E7%90%86/" class="tag">图像处理</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>用帧间差分和 MOG2 背景减除把运动目标从画面里&quot;抠&quot;出来</li><li>掌握 cv2.dnn 加载 ONNX 模型做推理的通用四步</li><li>完成&quot;移动目标计数器&quot;综合项目，把整条流水线串起来</li><li>记住视频处理里最见效的几个性能优化手段</li></ul>
+<p>上一章我们把相机的参数摸清了；这一章回到最常见的工作形态——对着一段持续到来的视频流稳定地干活。这也是全系列的收官章：读帧、绘图、滤波、轮廓、跟踪的思路，将全部串进同一条流水线。</p>
+<h2>运动检测：帧差与背景减除</h2>
+<h3>帧间差分</h3>
+<p>最朴素的想法：相邻两帧相减。没动的地方差值接近 0，动过的地方差值很大。帧间差分（frame differencing）的核心就一行：<code>diff = cv2.absdiff(gray_prev, gray_curr)</code>，再阈值化。它快得飞起，但有两个天生缺陷：目标一动不动就从画面里&quot;消失&quot;，慢速移动也几乎检不出来。</p>
+<h3>背景减除：MOG2</h3>
+<p>背景减除（background subtraction）维护一个会自我更新的&quot;背景模型&quot;，把当前帧与背景模型相比，差异明显的前景像素标出来。MOG2（Mixture of Gaussians v2）给每个像素建立若干高斯分布的混合模型，能适应光照的缓慢变化，还能顺手标注阴影：</p>
+<pre><code class="language-python"><span class="k">import</span> <span class="built_in">cv2</span>
+
+cap <span class="o">=</span> <span class="built_in">cv2</span><span class="p">.</span><span class="nf">VideoCapture</span><span class="p">(</span><span class="s2">&quot;street.mp4&quot;</span><span class="p">)</span>
+backsub <span class="o">=</span> <span class="built_in">cv2</span><span class="p">.</span><span class="nf">createBackgroundSubtractorMOG2</span><span class="p">(</span>history<span class="o">=</span><span class="mi">300</span><span class="p">,</span> varThreshold<span class="o">=</span><span class="mi">40</span><span class="p">,</span>
+                                             detectShadows<span class="o">=</span><span class="literal">True</span><span class="p">)</span>
+
+<span class="k">while</span> <span class="literal">True</span><span class="o">:</span>
+    ret<span class="p">,</span> frame <span class="o">=</span> cap<span class="p">.</span><span class="nf">read</span><span class="p">(</span><span class="p">)</span>
+    <span class="k">if</span> <span class="k">not</span> ret<span class="o">:</span>
+        <span class="k">break</span>
+    fg <span class="o">=</span> backsub<span class="p">.</span><span class="nf">apply</span><span class="p">(</span>frame<span class="p">)</span>
+    <span class="c1"># 阴影像素值是 127，前景是 255；阈值 200 一刀切掉阴影</span>
+    _<span class="p">,</span> fg <span class="o">=</span> <span class="built_in">cv2</span><span class="p">.</span><span class="nf">threshold</span><span class="p">(</span>fg<span class="p">,</span> <span class="mi">200</span><span class="p">,</span> <span class="mi">255</span><span class="p">,</span> <span class="built_in">cv2</span><span class="p">.</span>THRESH_BINARY<span class="p">)</span>
+    <span class="built_in">cv2</span><span class="p">.</span><span class="nf">imshow</span><span class="p">(</span><span class="s2">&quot;frame&quot;</span><span class="p">,</span> frame<span class="p">)</span>
+    <span class="built_in">cv2</span><span class="p">.</span><span class="nf">imshow</span><span class="p">(</span><span class="s2">&quot;foreground&quot;</span><span class="p">,</span> fg<span class="p">)</span>
+    <span class="k">if</span> <span class="built_in">cv2</span><span class="p">.</span><span class="nf">waitKey</span><span class="p">(</span><span class="mi">30</span><span class="p">)</span> <span class="o">&amp;</span> <span class="mi">0xFF</span> <span class="o">=</span><span class="o">=</span> <span class="built_in">ord</span><span class="p">(</span><span class="s2">'q'</span><span class="p">)</span><span class="o">:</span>
+        <span class="k">break</span>
+
+cap<span class="p">.</span><span class="nf">release</span><span class="p">(</span><span class="p">)</span>
+<span class="built_in">cv2</span><span class="p">.</span><span class="nf">destroyAllWindows</span><span class="p">(</span><span class="p">)</span>
+</code></pre>
+<p>两个参数的心法：history 是背景学习的记忆长度，太小会把静止的目标&quot;吸进背景&quot;；varThreshold 决定判定前景的灵敏度。原始掩码总是毛毛糙糙，后面都要接一轮形态学清理——开运算去孤立噪点，闭运算把目标身上的洞补上：</p>
+<pre><code class="language-python">kernel <span class="o">=</span> <span class="built_in">cv2</span><span class="p">.</span><span class="nf">getStructuringElement</span><span class="p">(</span><span class="built_in">cv2</span><span class="p">.</span>MORPH_ELLIPSE<span class="p">,</span> <span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="mi">5</span><span class="p">)</span><span class="p">)</span>
+fg <span class="o">=</span> <span class="built_in">cv2</span><span class="p">.</span><span class="nf">morphologyEx</span><span class="p">(</span>fg<span class="p">,</span> <span class="built_in">cv2</span><span class="p">.</span>MORPH_OPEN<span class="p">,</span> kernel<span class="p">)</span>
+fg <span class="o">=</span> <span class="built_in">cv2</span><span class="p">.</span><span class="nf">morphologyEx</span><span class="p">(</span>fg<span class="p">,</span> <span class="built_in">cv2</span><span class="p">.</span>MORPH_CLOSE<span class="p">,</span> kernel<span class="p">)</span>
+</code></pre>
+<h2>DNN 模块：让预训练模型上工</h2>
+<h3>概念</h3>
+<p>cv2.dnn 是 OpenCV 内置的推理（inference）引擎，能直接加载 ONNX、TensorFlow 等主流格式训练好的模型，不需要任何深度学习框架在场，CPU 就能跑中小模型。无论分类还是检测，流程固定四步：读模型 → blobFromImage 预处理 → setInput 加 forward → 按模型的输出格式解析结果。</p>
+<h3>最小示例：ONNX 分类</h3>
+<pre><code class="language-python"><span class="k">import</span> <span class="built_in">cv2</span>
+
+net <span class="o">=</span> <span class="built_in">cv2</span><span class="p">.</span>dnn<span class="p">.</span><span class="nf">readNetFromONNX</span><span class="p">(</span><span class="s2">&quot;mobilenet.onnx&quot;</span><span class="p">)</span>
+img <span class="o">=</span> <span class="built_in">cv2</span><span class="p">.</span><span class="nf">imread</span><span class="p">(</span><span class="s2">&quot;test.jpg&quot;</span><span class="p">)</span>
+
+<span class="c1"># scalefactor、mean、swapRB 必须与模型训练时的预处理一致</span>
+blob <span class="o">=</span> <span class="built_in">cv2</span><span class="p">.</span>dnn<span class="p">.</span><span class="nf">blobFromImage</span><span class="p">(</span>img<span class="p">,</span> scalefactor<span class="o">=</span><span class="mi">1.0</span> <span class="o">/</span> <span class="mi">255</span><span class="p">,</span> size<span class="o">=</span><span class="p">(</span><span class="mi">224</span><span class="p">,</span> <span class="mi">224</span><span class="p">)</span><span class="p">,</span>
+                             mean<span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">,</span> swapRB<span class="o">=</span><span class="literal">True</span><span class="p">,</span> crop<span class="o">=</span><span class="literal">False</span><span class="p">)</span>
+net<span class="p">.</span><span class="nf">setInput</span><span class="p">(</span>blob<span class="p">)</span>
+out <span class="o">=</span> net<span class="p">.</span><span class="nf">forward</span><span class="p">(</span><span class="p">)</span>
+<span class="built_in">print</span><span class="p">(</span>out<span class="p">.</span>shape<span class="p">)</span>    <span class="c1"># 分类模型通常是 (1, 类别数)，每列是各类得分</span>
+</code></pre>
+<p>blob（NCHW 四维张量）这个词不用怕，它就是&quot;给神经网络喂的标准化图像批&quot;。三个预处理参数是精度生死线：blobFromImage 内部先减 mean 再乘 scalefactor；swapRB 负责 BGR 转 RGB——OpenCV 读图是 BGR，而多数模型按 RGB 训练，忘了传 True 是&quot;模型能跑但结果离谱&quot;的头号原因。</p>
+<p>目标检测模型的输出布局各不相同（YOLO 系尤其爱变），通用后处理是：按置信度过滤候选框，再用 <code>cv2.dnn.NMSBoxes</code> 做非极大值抑制（Non-Maximum Suppression，把同一物体的重叠框只留最好的那个），最后画框标注。具体解析代码要以所用模型的文档为准。</p>
+<h3>换后端与加速</h3>
+<p>net.setPreferableBackend(cv2.dnn.DNN_BACKEND_OPENCV) 与 net.setPreferableTarget(cv2.dnn.DNN_TARGET_CPU) 是默认组合；安装了带 CUDA 支持的 OpenCV 构建后，可以切到 DNN_BACKEND_CUDA 加 DNN_TARGET_CUDA，检测帧率常有数倍提升。后端可用性取决于你的 OpenCV 构建方式，属于环境敏感配置。</p>
+<h2>综合项目：移动目标计数器</h2>
+<h3>需求与设计</h3>
+<p>在视频里画一条计数线，目标从上往下越过它就计一次数。流水线：MOG2 前景 → 阈值去阴影 → 形态学清理 → findContours → 面积过滤 → 取质心；质心跟踪用最朴素的最近邻配对——当前帧质心落在上一帧质心 60 像素内就算同一个目标，跨线即计数。</p>
+<pre><code class="language-python"><span class="k">import</span> <span class="built_in">cv2</span>
+
+LINE_Y <span class="o">=</span> <span class="mi">240</span>                       <span class="c1"># 计数线的 y 坐标，按视频分辨率调</span>
+MIN_AREA <span class="o">=</span> <span class="mi">1200</span>                    <span class="c1"># 小于此面积的轮廓视为噪声</span>
+backsub <span class="o">=</span> <span class="built_in">cv2</span><span class="p">.</span><span class="nf">createBackgroundSubtractorMOG2</span><span class="p">(</span>history<span class="o">=</span><span class="mi">300</span><span class="p">,</span> varThreshold<span class="o">=</span><span class="mi">40</span><span class="p">)</span>
+kernel <span class="o">=</span> <span class="built_in">cv2</span><span class="p">.</span><span class="nf">getStructuringElement</span><span class="p">(</span><span class="built_in">cv2</span><span class="p">.</span>MORPH_ELLIPSE<span class="p">,</span> <span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="mi">5</span><span class="p">)</span><span class="p">)</span>
+
+cap <span class="o">=</span> <span class="built_in">cv2</span><span class="p">.</span><span class="nf">VideoCapture</span><span class="p">(</span><span class="s2">&quot;street.mp4&quot;</span><span class="p">)</span>
+prev_centers <span class="o">=</span> <span class="p">{</span><span class="p">}</span>                  <span class="c1"># 目标id -&gt; 上一帧质心 (x, y)</span>
+next_id <span class="o">=</span> <span class="mi">0</span>
+count <span class="o">=</span> <span class="mi">0</span>
+
+<span class="k">while</span> <span class="literal">True</span><span class="o">:</span>
+    ret<span class="p">,</span> frame <span class="o">=</span> cap<span class="p">.</span><span class="nf">read</span><span class="p">(</span><span class="p">)</span>
+    <span class="k">if</span> <span class="k">not</span> ret<span class="o">:</span>
+        <span class="k">break</span>
+
+    fg <span class="o">=</span> backsub<span class="p">.</span><span class="nf">apply</span><span class="p">(</span>frame<span class="p">)</span>
+    _<span class="p">,</span> fg <span class="o">=</span> <span class="built_in">cv2</span><span class="p">.</span><span class="nf">threshold</span><span class="p">(</span>fg<span class="p">,</span> <span class="mi">200</span><span class="p">,</span> <span class="mi">255</span><span class="p">,</span> <span class="built_in">cv2</span><span class="p">.</span>THRESH_BINARY<span class="p">)</span>
+    fg <span class="o">=</span> <span class="built_in">cv2</span><span class="p">.</span><span class="nf">morphologyEx</span><span class="p">(</span>fg<span class="p">,</span> <span class="built_in">cv2</span><span class="p">.</span>MORPH_OPEN<span class="p">,</span> kernel<span class="p">)</span>
+    fg <span class="o">=</span> <span class="built_in">cv2</span><span class="p">.</span><span class="nf">morphologyEx</span><span class="p">(</span>fg<span class="p">,</span> <span class="built_in">cv2</span><span class="p">.</span>MORPH_CLOSE<span class="p">,</span> kernel<span class="p">)</span>
+
+    contours<span class="p">,</span> _ <span class="o">=</span> <span class="built_in">cv2</span><span class="p">.</span><span class="nf">findContours</span><span class="p">(</span>fg<span class="p">,</span> <span class="built_in">cv2</span><span class="p">.</span>RETR_EXTERNAL<span class="p">,</span>
+                                   <span class="built_in">cv2</span><span class="p">.</span>CHAIN_APPROX_SIMPLE<span class="p">)</span>
+    detections <span class="o">=</span> <span class="p">[</span><span class="p">]</span>
+    <span class="k">for</span> cnt <span class="k">in</span> contours<span class="o">:</span>
+        <span class="k">if</span> <span class="built_in">cv2</span><span class="p">.</span><span class="nf">contourArea</span><span class="p">(</span>cnt<span class="p">)</span> <span class="o">&lt;</span> MIN_AREA<span class="o">:</span>
+            <span class="k">continue</span>
+        x<span class="p">,</span> y<span class="p">,</span> w<span class="p">,</span> h <span class="o">=</span> <span class="built_in">cv2</span><span class="p">.</span><span class="nf">boundingRect</span><span class="p">(</span>cnt<span class="p">)</span>
+        detections<span class="p">.</span><span class="nf">append</span><span class="p">(</span><span class="p">(</span>x <span class="o">+</span> w <span class="o">/</span><span class="o">/</span> <span class="mi">2</span><span class="p">,</span> y <span class="o">+</span> h <span class="o">/</span><span class="o">/</span> <span class="mi">2</span><span class="p">,</span> <span class="p">(</span>x<span class="p">,</span> y<span class="p">,</span> w<span class="p">,</span> h<span class="p">)</span><span class="p">)</span><span class="p">)</span>
+
+    <span class="c1"># 最近邻配对：把当前帧质心挂到上一帧的目标 id 上</span>
+    new_centers <span class="o">=</span> <span class="p">{</span><span class="p">}</span>
+    <span class="k">for</span> cx<span class="p">,</span> cy<span class="p">,</span> box <span class="k">in</span> detections<span class="o">:</span>
+        matched <span class="o">=</span> <span class="literal">None</span>
+        <span class="k">for</span> oid<span class="p">,</span> <span class="p">(</span>px<span class="p">,</span> py<span class="p">)</span> <span class="k">in</span> prev_centers<span class="p">.</span><span class="nf">items</span><span class="p">(</span><span class="p">)</span><span class="o">:</span>
+            <span class="k">if</span> <span class="built_in">abs</span><span class="p">(</span>px <span class="o">-</span> cx<span class="p">)</span> <span class="o">&lt;</span> <span class="mi">60</span> <span class="k">and</span> <span class="built_in">abs</span><span class="p">(</span>py <span class="o">-</span> cy<span class="p">)</span> <span class="o">&lt;</span> <span class="mi">60</span><span class="o">:</span>
+                matched <span class="o">=</span> oid
+                <span class="k">break</span>
+        <span class="k">if</span> matched <span class="k">is</span> <span class="literal">None</span><span class="o">:</span>            <span class="c1"># 新目标登场</span>
+            matched <span class="o">=</span> next_id
+            next_id <span class="o">+</span><span class="o">=</span> <span class="mi">1</span>
+        new_centers<span class="p">[</span>matched<span class="p">]</span> <span class="o">=</span> <span class="p">(</span>cx<span class="p">,</span> cy<span class="p">)</span>
+        <span class="c1"># 上一帧在线上方、这一帧到了线下方：完成一次跨越</span>
+        <span class="k">if</span> prev_centers <span class="k">and</span> matched <span class="k">in</span> prev_centers <span class="p">\</span>
+                <span class="k">and</span> prev_centers<span class="p">[</span>matched<span class="p">]</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">&lt;</span> LINE_Y <span class="o">&lt;</span><span class="o">=</span> cy<span class="o">:</span>
+            count <span class="o">+</span><span class="o">=</span> <span class="mi">1</span>
+        <span class="built_in">cv2</span><span class="p">.</span><span class="nf">rectangle</span><span class="p">(</span>frame<span class="p">,</span> box<span class="p">[</span><span class="o">:</span><span class="mi">2</span><span class="p">]</span><span class="p">,</span>
+                      <span class="p">(</span>box<span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> box<span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="p">,</span> box<span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">+</span> box<span class="p">[</span><span class="mi">3</span><span class="p">]</span><span class="p">)</span><span class="p">,</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">255</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+
+    prev_centers <span class="o">=</span> new_centers
+    <span class="built_in">cv2</span><span class="p">.</span><span class="nf">line</span><span class="p">(</span>frame<span class="p">,</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> LINE_Y<span class="p">)</span><span class="p">,</span> <span class="p">(</span>frame<span class="p">.</span>shape<span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="p">,</span> LINE_Y<span class="p">)</span><span class="p">,</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">255</span><span class="p">)</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+    <span class="built_in">cv2</span><span class="p">.</span><span class="nf">putText</span><span class="p">(</span>frame<span class="p">,</span> <span class="s2">f&quot;Count: {count}&quot;</span><span class="p">,</span> <span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">40</span><span class="p">)</span><span class="p">,</span>
+                <span class="built_in">cv2</span><span class="p">.</span>FONT_HERSHEY_SIMPLEX<span class="p">,</span> <span class="mi">1.2</span><span class="p">,</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">255</span><span class="p">,</span> <span class="mi">255</span><span class="p">)</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+    <span class="built_in">cv2</span><span class="p">.</span><span class="nf">imshow</span><span class="p">(</span><span class="s2">&quot;counter&quot;</span><span class="p">,</span> frame<span class="p">)</span>
+    <span class="k">if</span> <span class="built_in">cv2</span><span class="p">.</span><span class="nf">waitKey</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span> <span class="o">&amp;</span> <span class="mi">0xFF</span> <span class="o">=</span><span class="o">=</span> <span class="built_in">ord</span><span class="p">(</span><span class="s2">'q'</span><span class="p">)</span><span class="o">:</span>
+        <span class="k">break</span>
+
+cap<span class="p">.</span><span class="nf">release</span><span class="p">(</span><span class="p">)</span>
+<span class="built_in">cv2</span><span class="p">.</span><span class="nf">destroyAllWindows</span><span class="p">(</span><span class="p">)</span>
+</code></pre>
+<p>这个跟踪逻辑在目标交叉时会串号、遮挡时会分裂出重复 id，教学版够用；生产环境要换成更完善的跟踪方案（IoU 匹配、SORT 一类），思路不变：检测负责位置，跟踪负责身份。</p>
+<h3>性能优化要点</h3>
+<ul><li>降采样：处理前把帧缩小一半，像素量降到四分之一，滤波和轮廓分析都受益；结果坐标乘回去即可。</li><li>ROI：只处理业务关心的区域，比如计数线附近的一条横带，画面其余部分直接跳过。</li><li>通道与精度：全程用灰度 uint8 运算，能不转彩色就不转。</li><li>读写分离：把 cap.read() 放进独立线程，用 queue.Queue 缓冲，解码慢就不再拖累处理循环（下面是接在计数器脚本里用的读取线程）：</li></ul>
+<pre><code class="language-python"><span class="k">import</span> queue
+<span class="k">import</span> threading
+
+<span class="k">def</span> <span class="nf">reader</span><span class="p">(</span>cap<span class="p">,</span> q<span class="p">)</span><span class="o">:</span>
+    <span class="k">while</span> <span class="literal">True</span><span class="o">:</span>
+        ret<span class="p">,</span> frame <span class="o">=</span> cap<span class="p">.</span><span class="nf">read</span><span class="p">(</span><span class="p">)</span>
+        <span class="k">if</span> <span class="k">not</span> ret<span class="o">:</span>
+            <span class="k">break</span>
+        q<span class="p">.</span><span class="nf">put</span><span class="p">(</span>frame<span class="p">)</span>
+    q<span class="p">.</span><span class="nf">put</span><span class="p">(</span><span class="literal">None</span><span class="p">)</span>                    <span class="c1"># 结束标记</span>
+
+q <span class="o">=</span> queue<span class="p">.</span><span class="nf">Queue</span><span class="p">(</span>maxsize<span class="o">=</span><span class="mi">8</span><span class="p">)</span>
+threading<span class="p">.</span><span class="nf">Thread</span><span class="p">(</span>target<span class="o">=</span>reader<span class="p">,</span> args<span class="o">=</span><span class="p">(</span>cap<span class="p">,</span> q<span class="p">)</span><span class="p">,</span> daemon<span class="o">=</span><span class="literal">True</span><span class="p">)</span><span class="p">.</span><span class="nf">start</span><span class="p">(</span><span class="p">)</span>
+</code></pre>
+<ul><li>检测降频：DNN 检测不必每帧都跑，每 N 帧跑一次，中间帧用便宜的质心跟踪维持目标身份。</li><li>后端加速：有余力时把 DNN 切到 CUDA 后端，或用 OpenVINO 后端提升 CPU 推理速度。</li></ul>
+<h2>常见的坑</h2>
+<ul><li>症状：前景掩码里目标周围有一圈灰影。原因：那是 MOG2 标注的阴影（像素值 127），后续步骤前先用 threshold(…, 200, …) 切掉。</li><li>症状：静止的目标越停越&quot;消失&quot;。原因：history 太短，背景模型把目标学了进去；参数要贴合场景节奏。</li><li>症状：DNN 输出乱七八糟但程序不报错。原因：blobFromImage 的 mean、scalefactor、swapRB 或 size 与训练预处理不一致，对照模型文档逐项核对。</li><li>症状：同一物体被框出一堆重叠框。原因：没做 NMS，或置信度阈值给得太低。</li><li>症状：VideoWriter 生成的文件打不开。原因：fps、帧尺寸与实际不符，或编码器不支持（第一章的老朋友，在长视频项目里更常见）。</li><li>症状：多线程读帧后偶尔卡死。原因：有界 Queue 满时 put 会阻塞，消费端必须每帧 get；队列要有界以防内存膨胀。</li></ul>
+<h2>小结</h2>
+<ul><li>帧差最便宜但对静止目标无效；MOG2 自适应背景且标注阴影，是运动检测的默认选择</li><li>cv2.dnn 四步固定流程：读模型、blobFromImage、setInput、forward；预处理参数必须对齐训练配置</li><li>计数器项目的骨架：背景减除 → 形态学 → 轮廓 → 质心跟踪 → 跨线判定</li><li>提速三板斧：降采样、ROI、检测降频；再配合读写分离与硬件后端</li></ul>
+<h2>动手练习</h2>
+<ul><li>把计数器改成双向统计：上行、下行各一个数（提示：记录跨越方向，比较 prev_centers 里 y 的变化方向）。</li><li>用手机拍 10 秒门口视频完整跑通项目（提示：LINE_Y 和 MIN_AREA 要按视频分辨率和目标大小重新标定）。</li><li>把 DNN 检测接进流水线：只统计&quot;人&quot;这一类跨线（提示：解析输出时保留类别索引，计数前按类别过滤）。</li></ul>
+<p>全系列到这里收官了。六章从一块数组出发，走过滤波、轮廓、特征、标定，最后汇入视频与深度学习的实战。想继续深入，有两个方向值得走：一是把 cv2.dnn 换成完整的深度学习工作流，二是钻研多相机几何与 SLAM——无论选哪条路，这一系列打下的地基都在脚下。</p>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

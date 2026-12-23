@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="C++ 02 · RAII 与智能指针 — gyhh1024.github.io">
+<title>C++ 02 · RAII 与智能指针 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">C++ 02 · RAII 与智能指针</h1>
+  <div class="post-meta">
+    <time datetime="2026-11-04">2026-11-04</time>
+    <span>&middot;</span>
+    <span>8 min read</span>
+    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
+    <a href="/tags/C%2B%2B/" class="tag">C++</a>
+    <a href="/tags/%E7%8E%B0%E4%BB%A3C%2B%2B/" class="tag">现代C++</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>复述内存、文件、锁三类资源的典型泄漏场景，说出它们的共同根源</li><li>一句话讲清 RAII：把资源生命周期绑定到栈对象的生命周期上</li><li>正确选择 unique_ptr、shared_ptr、weak_ptr 三种所有权模型</li><li>亲手实现一个 RAII 文件守卫类，理解智能指针的底层逻辑</li><li>说清 make_shared 相比 shared_ptr&lt;T&gt;(new T) 的差异</li></ul>
+<h2>资源泄漏：三个熟悉的翻车现场</h2>
+<p>上一章我们搭好了工具链，并说好&quot;资源控制权在自己手里&quot;。这一章先回答由此而来的第一个问题：手里的资源怎么保证被释放。先看一个&quot;看起来没问题&quot;的函数：</p>
+<pre><code class="language-cpp"><span class="k">#include &lt;iostream&gt;</span>
+
+<span class="kt">bool</span> <span class="nf">load_config</span><span class="p">(</span><span class="kt">bool</span> corrupted<span class="p">)</span> <span class="p">{</span>
+    <span class="k">auto</span><span class="o">*</span> <span class="built_in">data</span> <span class="o">=</span> <span class="k">new</span> <span class="kt">int</span><span class="p">[</span><span class="mi">1000</span><span class="p">]</span><span class="p">;</span>               <span class="c1">// 1. 申请资源</span>
+    <span class="k">for</span> <span class="p">(</span><span class="kt">int</span> i <span class="o">=</span> <span class="mi">0</span><span class="p">;</span> i <span class="o">&lt;</span> <span class="mi">1000</span><span class="p">;</span> <span class="o">+</span><span class="o">+</span>i<span class="p">)</span> <span class="built_in">data</span><span class="p">[</span>i<span class="p">]</span> <span class="o">=</span> i<span class="p">;</span>
+    <span class="k">if</span> <span class="p">(</span>corrupted<span class="p">)</span> <span class="p">{</span>
+        <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;数据损坏，提前返回\n&quot;</span><span class="p">;</span>
+        <span class="k">return</span> <span class="literal">false</span><span class="p">;</span>                         <span class="c1">// 2. 提前返回，跳过了 delete</span>
+    <span class="p">}</span>
+    <span class="k">delete</span><span class="p">[</span><span class="p">]</span> <span class="built_in">data</span><span class="p">;</span>                            <span class="c1">// 3. 只有&quot;正常路径&quot;才释放</span>
+    <span class="k">return</span> <span class="literal">true</span><span class="p">;</span>
+<span class="p">}</span>
+
+<span class="kt">int</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span>
+    <span class="nf">load_config</span><span class="p">(</span><span class="literal">true</span><span class="p">)</span><span class="p">;</span>    <span class="c1">// 每调用一次，就永久丢一块内存</span>
+    <span class="nf">load_config</span><span class="p">(</span><span class="literal">false</span><span class="p">)</span><span class="p">;</span>   <span class="c1">// 正常路径不泄漏，但这条规则只存在于你的脑子里</span>
+<span class="p">}</span>
+</code></pre>
+<p>它的 bug 不在语法而在结构：释放动作依赖&quot;程序员记得&quot;，而不是&quot;语言保证&quot;。换三张皮还是同一个 bug：</p>
+<ul><li>内存：new 之后提前 return、continue，或中途抛异常，delete 被跳过；</li><li>文件：fopen 之后忘了 fclose，缓冲区没刷新，数据迟迟没有落盘，进程占用的句柄越来越多；</li><li>锁：lock() 之后临界区里抛了异常，unlock() 永远轮不到，其他线程集体卡死。</li></ul>
+<p>三类资源的共同点是&quot;获取与释放必须严格配对&quot;，而手动配对在异常与提前返回面前不堪一击。</p>
+<h3>RAII：让析构函数替你干活</h3>
+<p>RAII（Resource Acquisition Is Initialization，资源获取即初始化）只有一句话：把资源包进对象——构造函数里获取，析构函数（Destructor）里释放。C++ 对栈对象有一条铁律：离开作用域时析构函数一定被调用，无论正常返回、提前返回，还是异常展开（Stack Unwinding）。于是&quot;正确释放&quot;不再依赖记性，而是依赖语言规则本身。</p>
+<p>标准库的容器就是 RAII 的模范生：vector 析构时自动释放内部数组。上一章我们敢把 vector 到处传值，靠的正是它。</p>
+<h2>智能指针三件套</h2>
+<h3>unique_ptr：独占所有权</h3>
+<p>std::unique_ptr（C++11）表达&quot;这个资源归我独有&quot;：同一时刻只有一个指针持有资源，不可拷贝、只能移动，离开作用域自动调用 delete。它的大小等于裸指针，默认删除器下零运行时开销，应当是默认选项。配合 C++14 引入的 std::make_unique 创建：</p>
+<pre><code class="language-cpp"><span class="k">#include &lt;iostream&gt;</span>
+<span class="k">#include &lt;memory&gt;</span>
+<span class="k">#include &lt;string&gt;</span>
+
+<span class="k">struct</span> Song <span class="p">{</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">string</span> title<span class="p">;</span>
+    <span class="k">explicit</span> <span class="nf">Song</span><span class="p">(</span><span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">string</span> t<span class="p">)</span> <span class="o">:</span> <span class="nf">title</span><span class="p">(</span><span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">move</span><span class="p">(</span>t<span class="p">)</span><span class="p">)</span> <span class="p">{</span>
+        <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;构造: &quot;</span> <span class="o">&lt;</span><span class="o">&lt;</span> title <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">'\n'</span><span class="p">;</span>
+    <span class="p">}</span>
+    <span class="o">~</span><span class="nf">Song</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;析构: &quot;</span> <span class="o">&lt;</span><span class="o">&lt;</span> title <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">'\n'</span><span class="p">;</span> <span class="p">}</span>
+<span class="p">}</span><span class="p">;</span>
+
+<span class="kt">int</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span>
+    <span class="k">auto</span> a <span class="o">=</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">make_unique</span><span class="o">&lt;</span>Song<span class="o">&gt;</span><span class="p">(</span><span class="s2">&quot;晴天&quot;</span><span class="p">)</span><span class="p">;</span>   <span class="c1">// 独占所有权</span>
+    <span class="k">auto</span> b <span class="o">=</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">make_unique</span><span class="o">&lt;</span>Song<span class="o">&gt;</span><span class="p">(</span><span class="s2">&quot;稻香&quot;</span><span class="p">)</span><span class="p">;</span>
+    <span class="c1">// auto c(a);                     // 编译错误：unique_ptr 禁止拷贝</span>
+    <span class="k">auto</span> c <span class="o">=</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">move</span><span class="p">(</span>a<span class="p">)</span><span class="p">;</span>            <span class="c1">// 所有权从 a 转移到 c，a 变为空</span>
+    <span class="k">if</span> <span class="p">(</span><span class="o">!</span>a<span class="p">)</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;a 已交出所有权\n&quot;</span><span class="p">;</span>
+
+    b <span class="o">=</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">move</span><span class="p">(</span>c<span class="p">)</span><span class="p">;</span>                 <span class="c1">// 移动赋值：b 原来的《稻香》先析构</span>
+<span class="p">}</span>   <span class="c1">// 作用域结束，幸存的 unique_ptr 自动释放</span>
+</code></pre>
+<p>运行输出依次是：两行构造日志、&quot;a 已交出所有权&quot;、移动赋值处析构《稻香》、main 结束时析构《晴天》——每块资源恰好一次 delete，全程由析构函数完成。</p>
+<h3>shared_ptr 与 weak_ptr：共享与观察</h3>
+<p>std::shared_ptr 用引用计数（Reference Counting）实现共享所有权：拷贝时计数加一、析构时减一，归零才释放资源；计数本身用原子操作实现，多线程增减计数是安全的。但当两个对象互相持有 shared_ptr 时，计数永远无法归零，这就是循环引用（Circular Reference）：</p>
+<pre><code class="language-cpp"><span class="k">#include &lt;iostream&gt;</span>
+<span class="k">#include &lt;memory&gt;</span>
+<span class="k">#include &lt;string&gt;</span>
+
+<span class="k">struct</span> Owner <span class="p">{</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">string</span> name<span class="p">;</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">shared_ptr</span><span class="o">&lt;</span>Owner<span class="o">&gt;</span> next<span class="p">;</span>   <span class="c1">// 双向都用 shared_ptr：制造循环</span>
+    <span class="o">~</span><span class="nf">Owner</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> name <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot; 被析构\n&quot;</span><span class="p">;</span> <span class="p">}</span>
+<span class="p">}</span><span class="p">;</span>
+
+<span class="kt">int</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span>
+    <span class="p">{</span>
+        <span class="k">auto</span> a <span class="o">=</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">make_shared</span><span class="o">&lt;</span>Owner<span class="o">&gt;</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+        <span class="k">auto</span> b <span class="o">=</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">make_shared</span><span class="o">&lt;</span>Owner<span class="o">&gt;</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+        a<span class="o">-</span><span class="o">&gt;</span>name <span class="o">=</span> <span class="s2">&quot;A&quot;</span><span class="p">;</span>
+        b<span class="o">-</span><span class="o">&gt;</span>name <span class="o">=</span> <span class="s2">&quot;B&quot;</span><span class="p">;</span>
+        a<span class="o">-</span><span class="o">&gt;</span>next <span class="o">=</span> b<span class="p">;</span>   <span class="c1">// b 的引用计数变为 2</span>
+        b<span class="o">-</span><span class="o">&gt;</span>next <span class="o">=</span> a<span class="p">;</span>   <span class="c1">// a 的引用计数也变为 2</span>
+    <span class="p">}</span>                  <span class="c1">// 局部变量析构：两个计数都从 2 减到 1，永远到不了 0</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;作用域结束了，却没有任何析构输出——内存泄漏\n&quot;</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre>
+<p>解法是问自己一句：这条边到底是&quot;拥有&quot;还是&quot;知道&quot;？观察者持有被观察对象、孩子拥有父母，都不合理。把&quot;知道&quot;的那条边换成 std::weak_ptr——只观察、不计数的弱引用（Weak Reference），使用时通过 lock() 临时升级为 shared_ptr：</p>
+<pre><code class="language-cpp"><span class="k">#include &lt;iostream&gt;</span>
+<span class="k">#include &lt;memory&gt;</span>
+<span class="k">#include &lt;string&gt;</span>
+
+<span class="k">struct</span> Owner <span class="p">{</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">string</span> name<span class="p">;</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">shared_ptr</span><span class="o">&lt;</span>Owner<span class="o">&gt;</span> next<span class="p">;</span>   <span class="c1">// 正向：拥有</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">weak_ptr</span><span class="o">&lt;</span>Owner<span class="o">&gt;</span> prev<span class="p">;</span>     <span class="c1">// 反向：只观察，不计数</span>
+    <span class="o">~</span><span class="nf">Owner</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> name <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot; 被析构\n&quot;</span><span class="p">;</span> <span class="p">}</span>
+<span class="p">}</span><span class="p">;</span>
+
+<span class="kt">int</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span>
+    <span class="k">auto</span> a <span class="o">=</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">make_shared</span><span class="o">&lt;</span>Owner<span class="o">&gt;</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+    <span class="k">auto</span> b <span class="o">=</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">make_shared</span><span class="o">&lt;</span>Owner<span class="o">&gt;</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+    a<span class="o">-</span><span class="o">&gt;</span>name <span class="o">=</span> <span class="s2">&quot;A&quot;</span><span class="p">;</span>
+    b<span class="o">-</span><span class="o">&gt;</span>name <span class="o">=</span> <span class="s2">&quot;B&quot;</span><span class="p">;</span>
+    a<span class="o">-</span><span class="o">&gt;</span>next <span class="o">=</span> b<span class="p">;</span>   <span class="c1">// b 的计数为 2</span>
+    b<span class="o">-</span><span class="o">&gt;</span>prev <span class="o">=</span> a<span class="p">;</span>   <span class="c1">// a 的计数仍是 1</span>
+
+    <span class="k">if</span> <span class="p">(</span><span class="k">auto</span> shared_prev <span class="o">=</span> b<span class="o">-</span><span class="o">&gt;</span>prev<span class="p">.</span><span class="nf">lock</span><span class="p">(</span><span class="p">)</span><span class="p">)</span>   <span class="c1">// 先升级成 shared_ptr 再访问</span>
+        <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;b 看到 &quot;</span> <span class="o">&lt;</span><span class="o">&lt;</span> shared_prev<span class="o">-</span><span class="o">&gt;</span>name <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">'\n'</span><span class="p">;</span>
+<span class="p">}</span>   <span class="c1">// 作用域结束：a 计数归零先析构，b 随之归零，两条析构日志齐全</span>
+</code></pre>
+<p>经验法则：默认 unique_ptr；确实需要共享才上 shared_ptr；共享出现回环时用 weak_ptr 打破。weak_ptr 指向的对象可能已死，lock() 得到的可能是空指针，必须判空再用。</p>
+<h3>自己写一个 RAII 文件守卫</h3>
+<p>理解了思想，亲手造一次轮子，顺带看清智能指针的底层逻辑：</p>
+<pre><code class="language-cpp"><span class="k">#include &lt;cstdio&gt;</span>
+<span class="k">#include &lt;iostream&gt;</span>
+<span class="k">#include &lt;stdexcept&gt;</span>
+
+<span class="k">class</span> FileGuard <span class="p">{</span>
+<span class="k">public</span><span class="o">:</span>
+    <span class="k">explicit</span> <span class="nf">FileGuard</span><span class="p">(</span><span class="k">const</span> <span class="kt">char</span><span class="o">*</span> path<span class="p">,</span> <span class="k">const</span> <span class="kt">char</span><span class="o">*</span> mode<span class="p">)</span>
+        <span class="o">:</span> <span class="nf">file_</span><span class="p">(</span><span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">fopen</span><span class="p">(</span>path<span class="p">,</span> mode<span class="p">)</span><span class="p">)</span> <span class="p">{</span>
+        <span class="k">if</span> <span class="p">(</span><span class="o">!</span>file_<span class="p">)</span> <span class="k">throw</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="nf">runtime_error</span><span class="p">(</span><span class="s2">&quot;无法打开文件&quot;</span><span class="p">)</span><span class="p">;</span>
+    <span class="p">}</span>
+    <span class="o">~</span><span class="nf">FileGuard</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span>
+        <span class="k">if</span> <span class="p">(</span>file_<span class="p">)</span> <span class="p">{</span>
+            <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">fclose</span><span class="p">(</span>file_<span class="p">)</span><span class="p">;</span>   <span class="c1">// 正常返回、提前 return、异常展开，三条路都会走到</span>
+            file_ <span class="o">=</span> <span class="literal">nullptr</span><span class="p">;</span>
+        <span class="p">}</span>
+    <span class="p">}</span>
+    <span class="nf">FileGuard</span><span class="p">(</span><span class="k">const</span> FileGuard<span class="o">&amp;</span><span class="p">)</span> <span class="o">=</span> <span class="k">delete</span><span class="p">;</span>             <span class="c1">// 独占资源，禁止拷贝</span>
+    FileGuard<span class="o">&amp;</span> <span class="k">operator</span><span class="o">=</span><span class="p">(</span><span class="k">const</span> FileGuard<span class="o">&amp;</span><span class="p">)</span> <span class="o">=</span> <span class="k">delete</span><span class="p">;</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">FILE</span><span class="o">*</span> <span class="nf">get</span><span class="p">(</span><span class="p">)</span> <span class="k">const</span> <span class="p">{</span> <span class="k">return</span> file_<span class="p">;</span> <span class="p">}</span>          <span class="c1">// 需要时借用裸指针</span>
+<span class="k">private</span><span class="o">:</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">FILE</span><span class="o">*</span> file_<span class="p">;</span>
+<span class="p">}</span><span class="p">;</span>
+
+<span class="kt">int</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span>
+    FileGuard <span class="nf">guard</span><span class="p">(</span><span class="s2">&quot;note.txt&quot;</span><span class="p">,</span> <span class="s2">&quot;w&quot;</span><span class="p">)</span><span class="p">;</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">fputs</span><span class="p">(</span><span class="s2">&quot;RAII 在看守这行字\n&quot;</span><span class="p">,</span> guard<span class="p">.</span><span class="nf">get</span><span class="p">(</span><span class="p">)</span><span class="p">)</span><span class="p">;</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;写入了 note.txt\n&quot;</span><span class="p">;</span>
+<span class="p">}</span>   <span class="c1">// 离开作用域自动关闭文件</span>
+</code></pre>
+<p>留意三个设计决定：拷贝被 = delete 明确禁止——资源独占，拷贝会带来双份释放；构造失败立刻抛异常——杜绝&quot;半初始化对象&quot;流落到外面；get() 只借用裸指针、绝不转移所有权。unique_ptr 的行为逻辑与此如出一辙，只是把资源类型与删除器做成了模板参数，并替你写好了这套样板。</p>
+<h3>make_shared 与 new 的差异</h3>
+<p>std::make_shared&lt;T&gt;(...) 与 std::shared_ptr&lt;T&gt;(new T(...)) 都能用，差异在幕后：</p>
+<ul><li>分配次数：后者两次堆分配——对象一次、引用计数的控制块（Control Block）一次；make_shared 把两者打包成一次分配，更快、对缓存更友好。</li><li>异常安全：C++17 之前，shared_ptr&lt;T&gt;(new T) 作为实参与其他求值交错时可能泄漏；make_shared 天然免疫这类问题。</li><li>代价：所有 weak_ptr 死光之前，对象那块内存不能提前归还（要与控制块同生共死）；make_shared 不能指定自定义删除器，构造函数为私有时也无法直接使用。</li></ul>
+<p>结论：优先 make_shared 与 make_unique，需要自定义删除器等特殊手段时再退回显式 new。</p>
+<h2>常见的坑</h2>
+<ul><li>两个 shared_ptr 由同一个裸指针构造：各自建一套计数，资源被释放两次。症状：崩溃点漂移到毫不相干的代码。改法：从 make_shared 出发，其余拷贝一律基于已有 shared_ptr。</li><li>循环引用让计数无法归零：症状是析构函数不执行、内存随时间缓慢上涨。把&quot;知道&quot;而非&quot;拥有&quot;的那条边换成 weak_ptr。</li><li>误以为 shared_ptr 的对象本身线程安全：计数是原子的，但两个线程同时写同一个对象仍是数据竞争。共享的只是生命周期，不是写权限。</li><li>lock() 不判空：weak_ptr 指向的对象可能已死，返回空 shared_ptr 直接解引用就是空指针崩溃。先判空，或用 expired() 预判。</li><li>把 get() 的返回值用来构造另一个智能指针或手动 delete：两套管理权打架，重复释放。get() 只用于借用，绝不转交所有权。</li></ul>
+<h2>小结</h2>
+<ul><li>三类资源泄漏同源：配对靠人记。RAII 把配对交给编译器：构造获取、析构释放，异常路径同样覆盖。</li><li>unique_ptr 零开销、独占所有权，是默认答案；转移所有权的唯一方式是移动。</li><li>shared_ptr 靠原子计数共享所有权；weak_ptr 只观察不计数，专治循环引用，使用前先 lock()。</li><li>手写 RAII 类的要点：构造即获取、失败即抛异常、禁止拷贝、析构无条件释放。</li><li>优先 make_shared/make_unique：少一次分配、异常安全；要自定义删除器时再退回显式 new。</li></ul>
+<h2>动手练习</h2>
+<ol><li>给 FileGuard 加&quot;以追加模式记录日志&quot;的用法，并在写入中途抛出异常，验证文件仍被正确关闭。提示：异常无论是否被 catch，析构函数都会执行。</li><li>用 std::vector&lt;int&gt; 改写 load_config，让泄漏根本不可能发生。提示：容器本身就是 RAII，不需要 new。</li><li>模拟缓存：map&lt;std::string, std::weak_ptr&lt;int&gt;&gt; 存若干条目，重置某条目的全部 shared_ptr 后再遍历缓存逐个 lock()。提示：expired() 为真说明对象已死，应从缓存移除。</li></ol>
+<p>移动语义是所有权转移背后的机制。下一章我们把 std::move 的真面目与五个特殊成员函数彻底讲清楚。</p>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

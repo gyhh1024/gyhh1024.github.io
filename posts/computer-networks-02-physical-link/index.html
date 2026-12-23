@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="计算机网络 02 · 物理层与数据链路层 — gyhh1024.github.io">
+<title>计算机网络 02 · 物理层与数据链路层 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">计算机网络 02 · 物理层与数据链路层</h1>
+  <div class="post-meta">
+    <time datetime="2026-09-09">2026-09-09</time>
+    <span>&middot;</span>
+    <span>8 min read</span>
+    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+    <a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BD%91%E7%BB%9C/" class="tag">计算机网络</a>
+    <a href="/tags/%E7%BD%91%E7%BB%9C%E5%8D%8F%E8%AE%AE/" class="tag">网络协议</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>理解编码与调制（Modulation）的区别，会用奈奎斯特定理与香农公式计算信道极限。</li><li>说清奇偶校验、校验和（Checksum）、循环冗余校验（Cyclic Redundancy Check, CRC）各自如何发现错误。</li><li>对比停止等待、回退 N 帧（Go-Back-N）、选择重传（Selective Repeat）三种可靠传输策略。</li><li>画出以太网帧结构，解释 MAC 地址与交换机自学习（Self-Learning）转发的全过程。</li></ul>
+<p>上一章我们建立了分层视角，本章下沉到最底下两层：物理层（Physical Layer）负责把比特变成能在介质上传播的信号，数据链路层（Data Link Layer）负责让相邻两个节点把帧（Frame）传得又对又稳。</p>
+<h2>物理层：把比特变成信号</h2>
+<h3>编码与调制</h3>
+<p>信源发出的是 0 和 1，但铜线里跑的是电压，光纤里跑的是光脉冲，空气里跑的是电磁波。把数字 0/1 直接映射成信号波形叫基带编码（Baseband Encoding）：最朴素的方案是高电平当 1、低电平当 0；早期以太网用的曼彻斯特编码（Manchester Encoding）让每个比特中间必有一次电平跳变，接收方靠跳变对齐时钟，顺便解决同步问题。</p>
+<p>若要利用无线电这类频带信道，就要用数字数据去调制（Modulation）载波：调幅（AM）改振幅、调频（FM）改频率、调相（PM）改相位，三者组合成正交振幅调制（Quadrature Amplitude Modulation, QAM）。Wi-Fi 常见的 256-QAM 把振幅与相位的组合扩展成 256 种码元（Symbol），每个码元携带 8 个比特。</p>
+<h3>两条公式：信道的天花板</h3>
+<p>任何信道的速率都有极限，两个公式从不同角度给出答案。奈奎斯特定理（Nyquist Theorem）针对无噪声理想信道，<span class="math-inline" data-latex="B">B</span> 为带宽（Hz），<span class="math-inline" data-latex="V">V</span> 为每码元可取的离散电平数：</p>
+<span class="math-display" data-latex="C%20%3D%202B%5Clog_2%20V">C = 2B\log_2 V</span>
+<p>香农公式（Shannon's Formula）考虑噪声，<span class="math-inline" data-latex="S%2FN">S/N</span> 为信噪比：</p>
+<span class="math-display" data-latex="C%20%3D%20B%5Clog_2%5Cleft%281%20%2B%20%5Cfrac%7BS%7D%7BN%7D%5Cright%29">C = B\log_2\left(1 + \frac{S}{N}\right)</span>
+<p>工程上信噪比常用分贝（decibel, dB）表示，换算关系为 <span class="math-inline" data-latex="SNR_%7BdB%7D%20%3D%2010%5Clog_%7B10%7D%28S%2FN%29">SNR_{dB} = 10\log_{10}(S/N)</span>。</p>
+<p>一道典型计算题：某信道带宽 3000 Hz，信噪比 30 dB，求最大信息速率。30 dB 意味着 <span class="math-inline" data-latex="S%2FN%20%3D%2010%5E%7B30%2F10%7D%20%3D%201000">S/N = 10^{30/10} = 1000</span>，代入香农公式：</p>
+<span class="math-display" data-latex="C%20%3D%203000%20%5Ctimes%20%5Clog_2%281%2B1000%29%20%5Capprox%203000%20%5Ctimes%209.97%20%5Capprox%2029900%20%5Ctext%7B%20b%2Fs%7D">C = 3000 \times \log_2(1+1000) \approx 3000 \times 9.97 \approx 29900 \text{ b/s}</span>
+<p>用 Python 验证，并顺手做一道奈奎斯特题（带宽 4000 Hz、16 种码元电平）：</p>
+<pre><code class="language-python"><span class="k">import</span> math
+
+<span class="c1"># 香农公式：带宽 3000 Hz，信噪比 30 dB</span>
+snr <span class="o">=</span> <span class="mi">10</span> <span class="o">*</span><span class="o">*</span> <span class="p">(</span><span class="mi">30</span> <span class="o">/</span> <span class="mi">10</span><span class="p">)</span>                 <span class="c1"># 30 dB 对应 S/N = 1000</span>
+<span class="built_in">print</span><span class="p">(</span><span class="s2">f&quot;香农极限: {3000 * math.log2(1 + snr):.0f} b/s&quot;</span><span class="p">)</span>   <span class="c1"># 约 29900</span>
+
+<span class="c1"># 奈奎斯特定理：带宽 4000 Hz，16 种码元电平</span>
+<span class="built_in">print</span><span class="p">(</span><span class="s2">f&quot;奈奎斯特极限: {2 * 4000 * math.log2(16):.0f} b/s&quot;</span><span class="p">)</span>  <span class="c1"># 32000</span>
+</code></pre>
+<p>注意两道题的层次差异：奈奎斯特给出&quot;码元速率上限&quot;，想突破只能增加电平数；香农给出&quot;信息速率的绝对天花板&quot;，电平加得再多，噪声也会淹没细小的电平差异。实际系统取两者中较小的那个。</p>
+<h2>数据链路层：把帧送对相邻节点</h2>
+<p>物理层只管搬运比特流，不保证内容没坏。链路层把比特流切成帧，负责定界、检错，必要时重传。</p>
+<h3>差错检测：奇偶校验、校验和与 CRC</h3>
+<ul><li>奇偶校验（Parity Check）：附加一位让整体 1 的个数为偶数（偶校验）。只能发现奇数个比特出错，两位同时翻转即漏检，如今很少单独使用。</li><li>校验和（Checksum）：把数据按固定宽度分段求和，取反后放入首部，接收方重算比对。TCP/IP 首部用的就是它，实现简单但检错能力一般。</li><li>循环冗余校验（Cyclic Redundancy Check, CRC）：把比特串看作多项式，除以双方约定的生成多项式，把余数作为帧检验序列（Frame Check Sequence, FCS）附在帧尾。检错能力远强于前两者，以太网帧尾的 4 字节 FCS 就是 CRC-32。</li></ul>
+<p>CRC 的多项式除法听起来吓人，用现成工具体会它的检错灵敏度即可——哪怕只改一个字符，CRC 也完全不同：</p>
+<pre><code class="language-python"><span class="k">import</span> zlib
+
+frame <span class="o">=</span> <span class="s2">b&quot;hello link layer&quot;</span>
+<span class="built_in">print</span><span class="p">(</span><span class="s2">f&quot;原始帧 FCS: {zlib.crc32(frame) &amp; 0xFFFFFFFF:08x}&quot;</span><span class="p">)</span>
+
+tampered <span class="o">=</span> <span class="s2">b&quot;hello linn layer&quot;</span>        <span class="c1"># 只改了一个字符</span>
+<span class="built_in">print</span><span class="p">(</span><span class="s2">f&quot;篡改后 FCS: {zlib.crc32(tampered) &amp; 0xFFFFFFFF:08x}&quot;</span><span class="p">)</span>
+</code></pre>
+<p>两次输出的 8 位十六进制数几乎必然毫无相似之处，这就是接收方一眼识破坏帧的底气。不过要记住：CRC 只防随机误码，不防恶意篡改——攻击者可以连同 FCS 一起重算，防篡改要靠第 6 章的消息认证机制。</p>
+<h3>可靠传输：确认与重传</h3>
+<p>检错只能发现坏帧，丢帧最终要靠自动重传请求（Automatic Repeat reQuest, ARQ）解决，核心动作是&quot;确认 + 超时重传&quot;。三种经典策略：</p>
+<ul><li>停止等待（Stop-and-Wait）：发一帧就停住等确认，收到才发下一帧。最简单，但信道利用率极低，约为 <span class="math-inline" data-latex="%5Cfrac%7BT%7D%7BT%20%2B%20RTT%7D">\frac{T}{T + RTT}</span>（<span class="math-inline" data-latex="T">T</span> 为单帧发送时延，忽略确认帧耗时），传播时延越长管道空转越严重。</li><li>回退 N 帧（Go-Back-N, GBN）：发送方连续发出一个窗口的帧；某帧超时后，从它起所有已发未确认的帧全部重发。接收方只按序接收，实现简单，但一帧出错会连累后面的好帧。</li><li>选择重传（Selective Repeat, SR）：接收方把失序但正确的帧先缓存，发送方只重传真正丢失的那几帧。效率最高，代价是双方都要更大的缓存与更复杂的状态。</li></ul>
+<p>三者的共同骨架是滑动窗口（Sliding Window）：窗口像序号轴上一个可滑动的区间，限制&quot;最多允许多少帧未确认&quot;。这套机制在 TCP 里被发扬光大，第 4 章还会再见到它。</p>
+<h2>以太网与交换机</h2>
+<h3>以太网帧结构</h3>
+<p>如今最常用的链路层协议是以太网（Ethernet, IEEE 802.3），帧结构如下（单位：字节）：</p>
+<pre><code class="language-text">| 前同步码 7 | 帧定界 1 | 目的MAC 6 | 源MAC 6 | 类型 2 | 数据 46~1500 | FCS 4 |
+ (不受CRC保护)         |&lt;-------------- CRC 保护范围 --------------&gt;|
+</code></pre>
+<ul><li>前同步码（Preamble）：一串交替的 1 和 0，让接收方时钟对齐，严格说它不属于帧。</li><li>类型（Type）：标明上层协议，0x0800 是 IPv4，0x0806 是 ARP。</li><li>数据字段 46～1500 字节：下限保证最短帧能让冲突检测起作用，上限 1500 就是以太网的最大传输单元（Maximum Transmission Unit, MTU），第 3 章 IP 分片会再遇到它。</li><li>FCS：接收方重算 CRC 并与帧尾比对，不一致直接丢弃。以太网只检错不重传，可靠交付交给上层。</li></ul>
+<h3>MAC 地址：链路层的身份证</h3>
+<p>媒体接入控制地址（Media Access Control Address, MAC 地址）长 48 位，写成六组十六进制，如 <code>A4-5F-2C-11-22-33</code>：前 3 字节是厂商标识（OUI），后 3 字节厂商自配。它理论上全球唯一，但只在本地链路有效——跨网段传输时每经过一台路由器，帧的源/目的 MAC 都会被改写，全局寻址是 IP 的事。全 1 地址 <code>ff:ff:ff:ff:ff:ff</code> 是广播地址，发给它意味着局域网内所有网卡都要收下。查看本机 MAC：Windows 用 <code>ipconfig /all</code>，Linux 用 <code>ip link</code>。</p>
+<h3>交换机自学习与转发</h3>
+<p>交换机（Switch）的核心是一张&quot;MAC 地址 到端口&quot;的映射表，这张表不用配置，全靠自学习：</p>
+<pre><code class="language-text">初始表为空。主机 A(MAC-a, 端口1) 向主机 C 发帧：
+
+1. 帧从端口 1 进入 -&gt; 登记: MAC-a 在端口 1      (自学习)
+2. 查表无 MAC-c   -&gt; 向其余所有端口泛洪(Flood)
+3. C 的回包从端口 3 进入 -&gt; 登记: MAC-c 在端口 3
+4. 之后 A 再发帧给 C -&gt; 查表命中端口 3, 精准转发, 不再泛洪
+</code></pre>
+<p>几个细节：表项有老化时间（通常几分钟），主机换端口也能自适应；交换机各端口带宽独立、按目的 MAC 精准转发，这与集线器（Hub）广播电信号有本质区别；早期共享式以太网靠载波监听多路访问/冲突检测（Carrier Sense Multiple Access with Collision Detection, CSMA/CD）仲裁信道，而全双工交换式以太网已基本不再需要它。大规模组网还要靠 VLAN 收敛广播域。至于主机怎么拿到对方的 MAC，下一章的 ARP 协议会给出答案。</p>
+<h2>常见的坑</h2>
+<ul><li><strong>以为 CRC 校验通过就等于内容可信</strong>：CRC 只防随机误码，攻击者可以连同 FCS 一起重算；防篡改要靠消息认证码或数字签名。</li><li><strong>以为以太网仍在用 CSMA/CD</strong>：那是共享总线时代仲裁冲突的机制；如今的全双工交换式以太网线路独立，没有冲突可检。</li><li><strong>把集线器当交换机</strong>：Hub 把信号广播到所有端口且半双工，Switch 按 MAC 精准转发且端口带宽独立，两者性能差一个数量级。</li><li><strong>以为可靠传输是链路层的职责</strong>：以太网检错后直接丢帧、不重传；可靠交付是 TCP 的事，Wi-Fi 的链路层重传是另一套独立机制。</li><li><strong>忽略 MTU 与最短帧</strong>：应用一次塞 2000 字节给 UDP 会在 IP 层分片，任一片丢失整包作废；数据不足 46 字节则必须填充，接收方按上层长度字段还原真实数据。</li></ul>
+<h2>小结</h2>
+<ul><li>物理层用编码承载基带信号、用调制适配频带信道；奈奎斯特限定码元速率，香农限定信息速率。</li><li>差错检测从弱到强：奇偶校验、校验和、CRC；以太网用 CRC-32 保护除前同步码外的整帧。</li><li>可靠传输靠&quot;确认 + 超时重传&quot;，停止等待、回退 N、选择重传是效率与复杂度的三级台阶。</li><li>以太网帧 = MAC 头 + 类型 + 数据 + FCS；MAC 地址只在本地链路有效，广播地址全 1。</li><li>交换机靠自学习建表：未知单播泛洪，已知单播精准转发，表项按老化时间刷新。</li></ul>
+<h2>动手练习</h2>
+<ol><li>运行两段 Python 代码，再把信噪比改成 20 dB 重算香农极限，观察速率掉到多少。提示：20 dB 对应 S/N = 100。</li><li>执行 <code>ip link</code>（或 <code>ipconfig /all</code>）找到无线网卡的 MAC 地址，用前 3 字节查一查注册厂商。提示：搜索&quot;OUI 查询&quot;可查到厂商库。</li><li>画一张两台交换机、三台主机的拓扑，模拟 A 第一次给 D 发帧的全过程，标出每步哪台交换机学到哪条表项、哪些端口收到泛洪帧。提示：别忘了两台交换机之间的级联端口也会被学习。</li></ol>
+<hr>
+<p>下一章进入网络层：IP 报文的字段、子网划分与 CIDR、ARP 与 ICMP、路由表与 NAT——这是全系列计算量最大、也最接近面试题的一章。</p>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="FFmpeg 04 · API 实战：解码并播放视频 — gyhh1024.github.io">
+<title>FFmpeg 04 · API 实战：解码并播放视频 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">FFmpeg 04 · API 实战：解码并播放视频</h1>
+  <div class="post-meta">
+    <time datetime="2026-10-30">2026-10-30</time>
+    <span>&middot;</span>
+    <span>7 min read</span>
+    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
+    <a href="/tags/FFmpeg/" class="tag">FFmpeg</a>
+    <a href="/tags/%E9%9F%B3%E8%A7%86%E9%A2%91/" class="tag">音视频</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>画出 libavformat、libavcodec、libswscale 与 AVPacket、AVFrame 的职责分工与数据流向。</li><li>写出完整的 C 程序：打开文件、定位视频流、解码循环、YUV 转 RGB，并把结果保存成图片。</li><li>用 PPM 文件&quot;看见&quot;解码结果，并知道接入 SDL2 显示只差三步。</li><li>建立 AVPacket 与 AVFrame 的引用计数纪律，内存不泄漏、不悬挂。</li></ul>
+<h2>四个主角</h2>
+<p>FFmpeg 把功能拆成了几个库：libavformat 管封装与解封装，libavcodec 管编解码，libswscale 管图像缩放与颜色空间转换，libavutil 提供内存、日志等公共设施。上一章的转码流水线，落到对象上是这幅图：</p>
+<pre><code class="language-text">AVFormatContext（demux 解封装）
+   │ av_read_frame() 产出
+   ▼
+ AVPacket（压缩数据 + 所属流的下标）
+   │ avcodec_send_packet() 喂给解码器
+   ▼
+AVCodecContext（decoder）
+   │ avcodec_receive_frame() 产出
+   ▼
+ AVFrame（解码后的原始帧，视频即 YUV 各平面）
+   │ sws_scale()：YUV → RGB24
+   ▼
+ 像素数据 → 写成 PPM 文件 / 交给 SDL2 渲染
+</code></pre>
+<p>两个核心结构必须分清：AVPacket 装&quot;压缩后&quot;的数据，AVFrame 装&quot;解码后&quot;的原始数据。它们都是引用计数（Reference Counting）对象：缓冲区可以被多方共享，谁用完谁调用对应的 unref 归还，最后一个持有者释放时内存才真正回收。这不是可选的礼貌，而是写 FFmpeg 程序的第一条纪律。</p>
+<h2>逐步构建解码程序</h2>
+<h3>第一步：打开文件，找到视频流</h3>
+<p><code>avformat_open_input</code> 只读文件头，此时流的宽高、编码参数还没读全，必须再调 <code>avformat_find_stream_info</code> 探测。找视频流不必手写循环遍历，<code>av_find_best_stream</code> 一步到位。老教程开头必写的 <code>av_register_all</code> 从 FFmpeg 4.0 起已经移除，不必再调。解码器的初始化是标准三连：用流的参数创建上下文、把 <code>AVCodecParameters</code> 拷进去、<code>avcodec_open2</code> 打开。</p>
+<h3>第二步：send/receive 解码循环</h3>
+<p>现代解码接口是&quot;喂包收帧&quot;的流水线：<code>avcodec_send_packet</code> 送进一个压缩包，<code>avcodec_receive_frame</code> 尝试取出解码帧。因为存在缓冲与 B 帧重排，送一个包不一定立刻出一帧，反过来看，循环必然是&quot;send 一次、receive 取到空为止&quot;。全部包读完后，再送一个 NULL 包触发 flush，滞留在解码器里的帧才会吐干净——少这一步，片尾会丢帧。</p>
+<h3>完整代码</h3>
+<p>下面的程序把前 10 帧解码并保存为 PPM 图片，适用于 FFmpeg 4.0 及以上版本：</p>
+<pre><code class="language-c"><span class="k">#include &lt;stdio.h&gt;</span>
+<span class="k">#include &lt;libavformat/avformat.h&gt;</span>
+<span class="k">#include &lt;libavcodec/avcodec.h&gt;</span>
+<span class="k">#include &lt;libswscale/swscale.h&gt;</span>
+<span class="k">#include &lt;libavutil/imgutils.h&gt;</span>
+
+<span class="k">static</span> <span class="kt">int</span> g_count <span class="o">=</span> <span class="mi">0</span><span class="p">;</span>                            <span class="c1">// 已保存帧数</span>
+
+<span class="k">static</span> <span class="kt">void</span> <span class="nf">save_rgb</span><span class="p">(</span><span class="k">const</span> <span class="kt">uint8_t</span> <span class="o">*</span>buf<span class="p">,</span> <span class="kt">int</span> size<span class="p">,</span> <span class="kt">int</span> w<span class="p">,</span> <span class="kt">int</span> h<span class="p">)</span>
+<span class="p">{</span>
+    <span class="kt">char</span> name<span class="p">[</span><span class="mi">64</span><span class="p">]</span><span class="p">;</span>
+    <span class="built_in">snprintf</span><span class="p">(</span>name<span class="p">,</span> <span class="k">sizeof</span><span class="p">(</span>name<span class="p">)</span><span class="p">,</span> <span class="s2">&quot;frame%03d.ppm&quot;</span><span class="p">,</span> g_count<span class="o">+</span><span class="o">+</span><span class="p">)</span><span class="p">;</span>
+    <span class="kt">FILE</span> <span class="o">*</span>f <span class="o">=</span> <span class="built_in">fopen</span><span class="p">(</span>name<span class="p">,</span> <span class="s2">&quot;wb&quot;</span><span class="p">)</span><span class="p">;</span>
+    <span class="k">if</span> <span class="p">(</span><span class="o">!</span>f<span class="p">)</span> <span class="k">return</span><span class="p">;</span>
+    <span class="built_in">fprintf</span><span class="p">(</span>f<span class="p">,</span> <span class="s2">&quot;P6\n%d %d\n255\n&quot;</span><span class="p">,</span> w<span class="p">,</span> h<span class="p">)</span><span class="p">;</span>          <span class="c1">// PPM 文本头</span>
+    <span class="built_in">fwrite</span><span class="p">(</span>buf<span class="p">,</span> <span class="mi">1</span><span class="p">,</span> size<span class="p">,</span> f<span class="p">)</span><span class="p">;</span>
+    <span class="built_in">fclose</span><span class="p">(</span>f<span class="p">)</span><span class="p">;</span>
+<span class="p">}</span>
+
+<span class="kt">int</span> <span class="nf">main</span><span class="p">(</span><span class="kt">int</span> argc<span class="p">,</span> <span class="kt">char</span> <span class="o">*</span><span class="o">*</span>argv<span class="p">)</span>
+<span class="p">{</span>
+    <span class="k">if</span> <span class="p">(</span>argc <span class="o">&lt;</span> <span class="mi">2</span><span class="p">)</span> <span class="p">{</span> <span class="built_in">printf</span><span class="p">(</span><span class="s2">&quot;用法: %s 输入文件\n&quot;</span><span class="p">,</span> argv<span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="p">)</span><span class="p">;</span> <span class="k">return</span> <span class="mi">1</span><span class="p">;</span> <span class="p">}</span>
+
+    <span class="cm">/* 1. 打开输入并探测流信息 */</span>
+    AVFormatContext <span class="o">*</span>ic <span class="o">=</span> <span class="literal">NULL</span><span class="p">;</span>
+    <span class="k">if</span> <span class="p">(</span><span class="nf">avformat_open_input</span><span class="p">(</span><span class="o">&amp;</span>ic<span class="p">,</span> argv<span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="p">,</span> <span class="literal">NULL</span><span class="p">,</span> <span class="literal">NULL</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">)</span> <span class="k">return</span> <span class="mi">1</span><span class="p">;</span>
+    <span class="k">if</span> <span class="p">(</span><span class="nf">avformat_find_stream_info</span><span class="p">(</span>ic<span class="p">,</span> <span class="literal">NULL</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">)</span> <span class="k">return</span> <span class="mi">1</span><span class="p">;</span>
+
+    <span class="cm">/* 2. 定位视频流，按流参数配置解码器 */</span>
+    <span class="kt">int</span> vi <span class="o">=</span> <span class="nf">av_find_best_stream</span><span class="p">(</span>ic<span class="p">,</span> AVMEDIA_TYPE_VIDEO<span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="literal">NULL</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">;</span>
+    <span class="k">if</span> <span class="p">(</span>vi <span class="o">&lt;</span> <span class="mi">0</span><span class="p">)</span> <span class="k">return</span> <span class="mi">1</span><span class="p">;</span>
+    <span class="k">const</span> AVCodec <span class="o">*</span>dec <span class="o">=</span> <span class="nf">avcodec_find_decoder</span><span class="p">(</span>ic<span class="o">-</span><span class="o">&gt;</span>streams<span class="p">[</span>vi<span class="p">]</span><span class="o">-</span><span class="o">&gt;</span>codecpar<span class="o">-</span><span class="o">&gt;</span>codec_id<span class="p">)</span><span class="p">;</span>
+    <span class="k">if</span> <span class="p">(</span><span class="o">!</span>dec<span class="p">)</span> <span class="k">return</span> <span class="mi">1</span><span class="p">;</span>
+    AVCodecContext <span class="o">*</span>dc <span class="o">=</span> <span class="nf">avcodec_alloc_context3</span><span class="p">(</span>dec<span class="p">)</span><span class="p">;</span>
+    <span class="nf">avcodec_parameters_to_context</span><span class="p">(</span>dc<span class="p">,</span> ic<span class="o">-</span><span class="o">&gt;</span>streams<span class="p">[</span>vi<span class="p">]</span><span class="o">-</span><span class="o">&gt;</span>codecpar<span class="p">)</span><span class="p">;</span>
+    <span class="k">if</span> <span class="p">(</span><span class="nf">avcodec_open2</span><span class="p">(</span>dc<span class="p">,</span> dec<span class="p">,</span> <span class="literal">NULL</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">)</span> <span class="k">return</span> <span class="mi">1</span><span class="p">;</span>
+    <span class="built_in">printf</span><span class="p">(</span><span class="s2">&quot;video: %dx%d pix_fmt=%s\n&quot;</span><span class="p">,</span> dc<span class="o">-</span><span class="o">&gt;</span>width<span class="p">,</span> dc<span class="o">-</span><span class="o">&gt;</span>height<span class="p">,</span>
+           <span class="nf">av_get_pix_fmt_name</span><span class="p">(</span>dc<span class="o">-</span><span class="o">&gt;</span>pix_fmt<span class="p">)</span><span class="p">)</span><span class="p">;</span>
+
+    <span class="cm">/* 3. 建 YUV → RGB24 转换器与输出缓冲 */</span>
+    <span class="k">struct</span> SwsContext <span class="o">*</span>sws <span class="o">=</span> <span class="nf">sws_getContext</span><span class="p">(</span>
+        dc<span class="o">-</span><span class="o">&gt;</span>width<span class="p">,</span> dc<span class="o">-</span><span class="o">&gt;</span>height<span class="p">,</span> dc<span class="o">-</span><span class="o">&gt;</span>pix_fmt<span class="p">,</span>
+        dc<span class="o">-</span><span class="o">&gt;</span>width<span class="p">,</span> dc<span class="o">-</span><span class="o">&gt;</span>height<span class="p">,</span> AV_PIX_FMT_RGB24<span class="p">,</span>
+        SWS_BILINEAR<span class="p">,</span> <span class="literal">NULL</span><span class="p">,</span> <span class="literal">NULL</span><span class="p">,</span> <span class="literal">NULL</span><span class="p">)</span><span class="p">;</span>
+    <span class="kt">int</span> size <span class="o">=</span> <span class="nf">av_image_get_buffer_size</span><span class="p">(</span>AV_PIX_FMT_RGB24<span class="p">,</span> dc<span class="o">-</span><span class="o">&gt;</span>width<span class="p">,</span> dc<span class="o">-</span><span class="o">&gt;</span>height<span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="p">;</span>
+    <span class="kt">uint8_t</span> <span class="o">*</span>buf <span class="o">=</span> <span class="nf">av_malloc</span><span class="p">(</span>size<span class="p">)</span><span class="p">;</span>
+    <span class="kt">uint8_t</span> <span class="o">*</span>dst<span class="p">[</span><span class="mi">4</span><span class="p">]</span><span class="p">;</span> <span class="kt">int</span> dst_stride<span class="p">[</span><span class="mi">4</span><span class="p">]</span><span class="p">;</span>
+    <span class="nf">av_image_fill_arrays</span><span class="p">(</span>dst<span class="p">,</span> dst_stride<span class="p">,</span> buf<span class="p">,</span> AV_PIX_FMT_RGB24<span class="p">,</span>
+                         dc<span class="o">-</span><span class="o">&gt;</span>width<span class="p">,</span> dc<span class="o">-</span><span class="o">&gt;</span>height<span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="p">;</span>
+
+    <span class="cm">/* 4. 解码循环：读包 → 送解码 → 收帧 → 转换 → 存图 */</span>
+    AVPacket <span class="o">*</span>pkt <span class="o">=</span> <span class="nf">av_packet_alloc</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+    AVFrame  <span class="o">*</span>frm <span class="o">=</span> <span class="nf">av_frame_alloc</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+    <span class="k">while</span> <span class="p">(</span>g_count <span class="o">&lt;</span> <span class="mi">10</span> <span class="o">&amp;</span><span class="o">&amp;</span> <span class="nf">av_read_frame</span><span class="p">(</span>ic<span class="p">,</span> pkt<span class="p">)</span> <span class="o">&gt;</span><span class="o">=</span> <span class="mi">0</span><span class="p">)</span> <span class="p">{</span>
+        <span class="k">if</span> <span class="p">(</span>pkt<span class="o">-</span><span class="o">&gt;</span>stream_index <span class="o">!</span><span class="o">=</span> vi<span class="p">)</span> <span class="p">{</span> <span class="nf">av_packet_unref</span><span class="p">(</span>pkt<span class="p">)</span><span class="p">;</span> <span class="k">continue</span><span class="p">;</span> <span class="p">}</span>
+        <span class="k">if</span> <span class="p">(</span><span class="nf">avcodec_send_packet</span><span class="p">(</span>dc<span class="p">,</span> pkt<span class="p">)</span> <span class="o">&gt;</span><span class="o">=</span> <span class="mi">0</span><span class="p">)</span>
+            <span class="k">while</span> <span class="p">(</span><span class="nf">avcodec_receive_frame</span><span class="p">(</span>dc<span class="p">,</span> frm<span class="p">)</span> <span class="o">&gt;</span><span class="o">=</span> <span class="mi">0</span><span class="p">)</span> <span class="p">{</span>
+                <span class="nf">sws_scale</span><span class="p">(</span>sws<span class="p">,</span> <span class="p">(</span><span class="k">const</span> <span class="kt">uint8_t</span> <span class="o">*</span><span class="k">const</span> <span class="o">*</span><span class="p">)</span>frm<span class="o">-</span><span class="o">&gt;</span>data<span class="p">,</span> frm<span class="o">-</span><span class="o">&gt;</span>linesize<span class="p">,</span>
+                          <span class="mi">0</span><span class="p">,</span> dc<span class="o">-</span><span class="o">&gt;</span>height<span class="p">,</span> dst<span class="p">,</span> dst_stride<span class="p">)</span><span class="p">;</span>
+                <span class="nf">save_rgb</span><span class="p">(</span>buf<span class="p">,</span> size<span class="p">,</span> dc<span class="o">-</span><span class="o">&gt;</span>width<span class="p">,</span> dc<span class="o">-</span><span class="o">&gt;</span>height<span class="p">)</span><span class="p">;</span>
+                <span class="nf">av_frame_unref</span><span class="p">(</span>frm<span class="p">)</span><span class="p">;</span>
+            <span class="p">}</span>
+        <span class="nf">av_packet_unref</span><span class="p">(</span>pkt<span class="p">)</span><span class="p">;</span>                       <span class="c1">// 数据已交出，立即归还引用</span>
+    <span class="p">}</span>
+
+    <span class="cm">/* 5. flush：送空包，取回 B 帧重排等滞留帧（可能再保存几帧） */</span>
+    <span class="nf">avcodec_send_packet</span><span class="p">(</span>dc<span class="p">,</span> <span class="literal">NULL</span><span class="p">)</span><span class="p">;</span>
+    <span class="k">while</span> <span class="p">(</span><span class="nf">avcodec_receive_frame</span><span class="p">(</span>dc<span class="p">,</span> frm<span class="p">)</span> <span class="o">&gt;</span><span class="o">=</span> <span class="mi">0</span><span class="p">)</span> <span class="p">{</span>
+        <span class="nf">sws_scale</span><span class="p">(</span>sws<span class="p">,</span> <span class="p">(</span><span class="k">const</span> <span class="kt">uint8_t</span> <span class="o">*</span><span class="k">const</span> <span class="o">*</span><span class="p">)</span>frm<span class="o">-</span><span class="o">&gt;</span>data<span class="p">,</span> frm<span class="o">-</span><span class="o">&gt;</span>linesize<span class="p">,</span>
+                  <span class="mi">0</span><span class="p">,</span> dc<span class="o">-</span><span class="o">&gt;</span>height<span class="p">,</span> dst<span class="p">,</span> dst_stride<span class="p">)</span><span class="p">;</span>
+        <span class="nf">save_rgb</span><span class="p">(</span>buf<span class="p">,</span> size<span class="p">,</span> dc<span class="o">-</span><span class="o">&gt;</span>width<span class="p">,</span> dc<span class="o">-</span><span class="o">&gt;</span>height<span class="p">)</span><span class="p">;</span>
+        <span class="nf">av_frame_unref</span><span class="p">(</span>frm<span class="p">)</span><span class="p">;</span>
+    <span class="p">}</span>
+
+    <span class="cm">/* 6. 收尾释放 */</span>
+    <span class="nf">av_frame_free</span><span class="p">(</span><span class="o">&amp;</span>frm<span class="p">)</span><span class="p">;</span> <span class="nf">av_packet_free</span><span class="p">(</span><span class="o">&amp;</span>pkt<span class="p">)</span><span class="p">;</span> <span class="nf">av_free</span><span class="p">(</span>buf<span class="p">)</span><span class="p">;</span>
+    <span class="nf">sws_freeContext</span><span class="p">(</span>sws<span class="p">)</span><span class="p">;</span> <span class="nf">avcodec_free_context</span><span class="p">(</span><span class="o">&amp;</span>dc<span class="p">)</span><span class="p">;</span> <span class="nf">avformat_close_input</span><span class="p">(</span><span class="o">&amp;</span>ic<span class="p">)</span><span class="p">;</span>
+    <span class="k">return</span> <span class="mi">0</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre>
+<h3>编译运行</h3>
+<pre><code class="language-bash"><span class="c1"># Linux / macOS（Windows 可在 MSYS2 环境用同样命令）</span>
+<span class="built_in">gcc</span> decode<span class="p">.</span>c <span class="p">-</span>o decode <span class="p">$</span><span class="p">(</span>pkg-config <span class="p">-</span><span class="p">-</span>cflags <span class="p">-</span><span class="p">-</span>libs libavformat libavcodec libswscale libavutil<span class="p">)</span>
+<span class="p">.</span><span class="p">/</span>decode <span class="built_in">test</span><span class="p">.</span>mp4      <span class="c1"># 当前目录生成 frame000.ppm 起的图片</span>
+</code></pre>
+<p>PPM 是最简单的图片格式：三行文本头加原始 RGB 字节，GIMP、IrfanView 等看图软件都能直接打开。选它当输出，是为了把&quot;解码&quot;和&quot;显示&quot;彻底解耦——先确保解码正确，再考虑播放。打开生成的图片，上一章的像素格式、这一章的解码循环，全都变成了看得见的东西。</p>
+<h3>接上 SDL2</h3>
+<p>显示只差三步：建纹理、更新纹理、呈现。渲染部分骨架如下（窗口与渲染器初始化略）：</p>
+<pre><code class="language-c">SDL_Texture <span class="o">*</span>tex <span class="o">=</span> <span class="nf">SDL_CreateTexture</span><span class="p">(</span>ren<span class="p">,</span> SDL_PIXELFORMAT_RGB24<span class="p">,</span>
+    SDL_TEXTUREACCESS_STREAMING<span class="p">,</span> w<span class="p">,</span> h<span class="p">)</span><span class="p">;</span>
+<span class="nf">SDL_UpdateTexture</span><span class="p">(</span>tex<span class="p">,</span> <span class="literal">NULL</span><span class="p">,</span> rgb_data<span class="p">,</span> rgb_stride<span class="p">)</span><span class="p">;</span>  <span class="c1">// 上传本帧像素</span>
+<span class="nf">SDL_RenderCopy</span><span class="p">(</span>ren<span class="p">,</span> tex<span class="p">,</span> <span class="literal">NULL</span><span class="p">,</span> <span class="literal">NULL</span><span class="p">)</span><span class="p">;</span>                <span class="c1">// 铺满画布</span>
+<span class="nf">SDL_RenderPresent</span><span class="p">(</span>ren<span class="p">)</span><span class="p">;</span>                              <span class="c1">// 呈现</span>
+<span class="nf">SDL_Delay</span><span class="p">(</span><span class="mi">1000</span> <span class="o">/</span> <span class="mi">30</span><span class="p">)</span><span class="p">;</span>                                <span class="c1">// 按 30 fps 粗略节拍</span>
+</code></pre>
+<p>真正意义上的播放还差按时间戳精确节拍、事件循环与音频，节奏问题留到最后一章用时钟的概念统一解决。</p>
+<h2>内存与引用计数注意事项</h2>
+<ul><li>AVPacket 的缓冲属于解封装器，<code>av_read_frame</code> 每次都会覆盖式填充，必须先 unref 再读下一包，否则既泄漏又可能读到被改写的内存。</li><li>送进解码器的包，解码器只是引用它，<code>send_packet</code> 返回后立即 unref 是标准姿势。</li><li>解码器扣住若干帧做 B 帧重排是正常行为；<code>receive_frame</code> 得到的帧完全归你，用完 <code>av_frame_unref</code>。</li><li>组合拳口诀：alloc 放循环外、unref 放循环内、free 放收尾，适用于所有 FFmpeg 程序。</li><li>网上 2015 年前的示例代码用 <code>avcodec_decode_video2</code>、<code>av_free_packet</code> 等老接口，FFmpeg 5.0 起已删除，需按 send/receive 模型重写。</li></ul>
+<h2>常见的坑</h2>
+<ul><li>症状：视频尾部丢了几帧。原因：没有送 flush（NULL 包），滞留的 B 帧没被吐出。</li><li>症状：程序跑得越久内存越大。原因：packet 或 frame 忘了 unref，引用计数不归零。</li><li>症状：画面呈碎条状错位。原因：<code>sws_scale</code> 的源 linesize 传了自算值，必须用 <code>frame-&gt;linesize</code>；linesize 含对齐填充，不是简单的宽乘字节数。</li><li>症状：编译报一大串&quot;未定义的引用&quot;。原因：只链接了 libavcodec，漏了 libavformat、libswscale 或 libavutil。</li><li>症状：人脸发蓝发绿。原因：YUV 与 RGB 互转时矩阵与源不一致（bt601 与 bt709），或把 planar 当 packed 读。</li><li>症状：只送包收不到帧。原因：只调 send 不调 receive，解码器输入队列满后返回 EAGAIN，必须先把帧取走。</li></ul>
+<h2>小结</h2>
+<ul><li>四个库各管一段：avformat 出包、avcodec 出帧、swscale 换颜色空间、avutil 打杂。</li><li>解码固定三拍：打开并找流，send 喂包、receive 收帧，最后 NULL 包 flush 收尾。</li><li>AVPacket/AVFrame 是引用计数对象，&quot;循环外 alloc、循环内 unref、结尾 free&quot;是铁的纪律。</li><li>显示从 PPM 起步最稳，SDL2 三步（建纹理、更新、呈现）即可升级为实时渲染。</li></ul>
+<h2>动手练习</h2>
+<ul><li>把保存上限从 10 帧改成 100 帧，快速翻看图片是否构成连续动画。提示：静止素材看不出差别，换 testsrc2 试。</li><li>把 <code>sws_getContext</code> 的目标宽高设成一半，实现&quot;解码即缩放&quot;。提示：转换器同时负责缩放与换色，一步完成。</li><li>打印每帧的 pts 与流的平均帧率。提示：<code>AVStream-&gt;avg_frame_rate</code> 配合 <code>av_q2d</code> 折算。</li></ul>
+<p>显示有了雏形，下一章把流水线倒过来跑：编码原始帧、封装成 MP4，再把它推上直播流。</p>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

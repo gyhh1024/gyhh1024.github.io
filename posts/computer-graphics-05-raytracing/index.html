@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="计算机图形学 05 · 光线追踪入门 — gyhh1024.github.io">
+<title>计算机图形学 05 · 光线追踪入门 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">计算机图形学 05 · 光线追踪入门</h1>
+  <div class="post-meta">
+    <time datetime="2026-10-10">2026-10-10</time>
+    <span>&middot;</span>
+    <span>7 min read</span>
+    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+    <a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E5%9B%BE%E5%BD%A2%E5%AD%A6/" class="tag">计算机图形学</a>
+    <a href="/tags/%E6%B8%B2%E6%9F%93/" class="tag">渲染</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>完成思维转换：光从眼睛&quot;倒着&quot;走，以及这为什么可行</li><li>推导并实现光线与球、光线与三角形的求交</li><li>写出 Whitted 递归光线追踪的骨架，处理反射与折射</li><li>建立软阴影、全局光照、路径追踪、降噪与实时光追的认知地图</li></ul>
+<h2>反过来追光</h2>
+<p>前四章的管线把光照简化成&quot;直接照亮&quot;：光从光源直射表面，一步到位。可现实里光会反射、折射，在缝隙间弹来弹去。光线追踪（Ray Tracing）换了思路：不把物体表面投影成像，而是从相机出发，对每个像素发射一条光线（Ray），问&quot;它最先撞到什么，那里是什么材质&quot;。</p>
+<p>物理上光子从光源出发、弹射若干次后进入人眼；但绝大多数光子根本不会进眼睛，正向模拟浪费得惊人。好在光路可逆：沿反方向追踪找到的光路与正向完全等价，于是只计算&quot;看得见&quot;的光。这一思维转换是整个分支的基石。</p>
+<p>数学上，光线是一个参数方程：从原点 <span class="math-inline" data-latex="%5Cmathbf%7Bo%7D">\mathbf{o}</span> 出发、方向 <span class="math-inline" data-latex="%5Cmathbf%7Bd%7D">\mathbf{d}</span>（约定为单位向量），线上任意一点：</p>
+<span class="math-display" data-latex="%5Cmathbf%7Br%7D%28t%29%20%3D%20%5Cmathbf%7Bo%7D%20%2B%20t%5Cmathbf%7Bd%7D%2C%5Cquad%20t%20%3E%200">\mathbf{r}(t) = \mathbf{o} + t\mathbf{d},\quad t &gt; 0</span>
+<p>求交（Intersection）就是解方程：把 <span class="math-inline" data-latex="%5Cmathbf%7Br%7D%28t%29">\mathbf{r}(t)</span> 代入几何体的表面方程，取最小的正根 <span class="math-inline" data-latex="t">t</span>——那是光线最先撞到的点。</p>
+<h2>与球求交：一元二次方程</h2>
+<p>球面方程最经典：点 <span class="math-inline" data-latex="%5Cmathbf%7Bp%7D">\mathbf{p}</span> 在以 <span class="math-inline" data-latex="%5Cmathbf%7Bc%7D">\mathbf{c}</span> 为球心、<span class="math-inline" data-latex="r">r</span> 为半径的球面上，当且仅当 <span class="math-inline" data-latex="%7C%5Cmathbf%7Bp%7D%20-%20%5Cmathbf%7Bc%7D%7C%5E2%20%3D%20r%5E2">|\mathbf{p} - \mathbf{c}|^2 = r^2</span>。把光线方程代入、展开整理，得到一元二次方程：</p>
+<span class="math-display" data-latex="t%5E2%28%5Cmathbf%7Bd%7D%5Ccdot%5Cmathbf%7Bd%7D%29%20%2B%202t%5C%2C%5Cmathbf%7Bd%7D%5Ccdot%28%5Cmathbf%7Bo%7D-%5Cmathbf%7Bc%7D%29%20%2B%20%28%5Cmathbf%7Bo%7D-%5Cmathbf%7Bc%7D%29%5Ccdot%28%5Cmathbf%7Bo%7D-%5Cmathbf%7Bc%7D%29%20-%20r%5E2%20%3D%200">t^2(\mathbf{d}\cdot\mathbf{d}) + 2t\,\mathbf{d}\cdot(\mathbf{o}-\mathbf{c}) + (\mathbf{o}-\mathbf{c})\cdot(\mathbf{o}-\mathbf{c}) - r^2 = 0</span>
+<p>判别式小于零则脱靶；否则两个根里取较小者——那是较近的入射点，球背面的另一交点被挡住，无须关心。</p>
+<pre><code class="language-python"><span class="k">import</span> math
+
+<span class="k">def</span> <span class="nf">hit_sphere</span><span class="p">(</span>o<span class="p">,</span> d<span class="p">,</span> c<span class="p">,</span> r<span class="p">)</span><span class="o">:</span>
+    <span class="c1"># 求 o + t*d 与球 |p - c|^2 = r^2 的最近正交点</span>
+    oc <span class="o">=</span> <span class="p">(</span>o<span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">-</span>c<span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="p">,</span> o<span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">-</span>c<span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="p">,</span> o<span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="o">-</span>c<span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="p">)</span>
+    a <span class="o">=</span> d<span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">*</span>d<span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> d<span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">*</span>d<span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">+</span> d<span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="o">*</span>d<span class="p">[</span><span class="mi">2</span><span class="p">]</span>      <span class="c1"># d·d（单位向量时为 1）</span>
+    b <span class="o">=</span> <span class="mi">2</span> <span class="o">*</span> <span class="p">(</span>d<span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">*</span>oc<span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> d<span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">*</span>oc<span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">+</span> d<span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="o">*</span>oc<span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="p">)</span>
+    cc <span class="o">=</span> oc<span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">*</span>oc<span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> oc<span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">*</span>oc<span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">+</span> oc<span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="o">*</span>oc<span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="o">-</span> r<span class="o">*</span>r
+    disc <span class="o">=</span> b<span class="o">*</span>b <span class="o">-</span> <span class="mi">4</span><span class="o">*</span>a<span class="o">*</span>cc
+    <span class="k">if</span> disc <span class="o">&lt;</span> <span class="mi">0</span><span class="o">:</span>
+        <span class="k">return</span> <span class="literal">None</span>                             <span class="c1"># 判别式 &lt; 0：无交点</span>
+    t <span class="o">=</span> <span class="p">(</span><span class="o">-</span>b <span class="o">-</span> math<span class="p">.</span><span class="nf">sqrt</span><span class="p">(</span>disc<span class="p">)</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="mi">2</span><span class="o">*</span>a<span class="p">)</span>          <span class="c1"># 较小根 = 较近交点</span>
+    <span class="k">return</span> t <span class="k">if</span> t <span class="o">&gt;</span> <span class="mi">1e-6</span> <span class="k">else</span> <span class="literal">None</span>
+
+o<span class="p">,</span> d <span class="o">=</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">,</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)</span>                    <span class="c1"># 沿 -z 方向发射</span>
+<span class="built_in">print</span><span class="p">(</span><span class="nf">hit_sphere</span><span class="p">(</span>o<span class="p">,</span> d<span class="p">,</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="mi">5</span><span class="p">)</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="p">)</span>          <span class="c1"># 4.0：光线在 t=4 处触球</span>
+</code></pre>
+<h2>与三角形求交：Möller–Trumbore</h2>
+<p>三角形是另一种必须掌握的图元：所有网格模型都是它。光线与三角形求交要同时回答两个问题：交点参数 <span class="math-inline" data-latex="t">t</span>，以及交点在三角形内的重心坐标 <span class="math-inline" data-latex="%28u%2C%20v%29">(u, v)</span>——后者能顺便完成属性插值。把方程写成：</p>
+<span class="math-display" data-latex="%5Cmathbf%7Bo%7D%20%2B%20t%5Cmathbf%7Bd%7D%20%3D%20%281-u-v%29%5Cmathbf%7Ba%7D%20%2B%20u%5Cmathbf%7Bb%7D%20%2B%20v%5Cmathbf%7Bc%7D">\mathbf{o} + t\mathbf{d} = (1-u-v)\mathbf{a} + u\mathbf{b} + v\mathbf{c}</span>
+<p>三个未知量、三个方程。Möller–Trumbore 算法把它整理成&quot;先算行列式、再逐步回代&quot;的紧凑形式，中途任何一个参数越界即可提前返回，快速淘汰绝大多数光线，是工业界的标准实现。</p>
+<pre><code class="language-python"><span class="k">def</span> <span class="nf">sub</span><span class="p">(</span>a<span class="p">,</span> b<span class="p">)</span><span class="o">:</span> <span class="k">return</span> <span class="p">(</span>a<span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">-</span>b<span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="p">,</span> a<span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">-</span>b<span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="p">,</span> a<span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="o">-</span>b<span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="p">)</span>
+<span class="k">def</span> <span class="nf">dot</span><span class="p">(</span>a<span class="p">,</span> b<span class="p">)</span><span class="o">:</span> <span class="k">return</span> a<span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">*</span>b<span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> a<span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">*</span>b<span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">+</span> a<span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="o">*</span>b<span class="p">[</span><span class="mi">2</span><span class="p">]</span>
+<span class="k">def</span> <span class="nf">cross</span><span class="p">(</span>a<span class="p">,</span> b<span class="p">)</span><span class="o">:</span>
+    <span class="k">return</span> <span class="p">(</span>a<span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">*</span>b<span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="o">-</span>a<span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="o">*</span>b<span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="p">,</span> a<span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="o">*</span>b<span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">-</span>a<span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">*</span>b<span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="p">,</span> a<span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">*</span>b<span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">-</span>a<span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">*</span>b<span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="p">)</span>
+
+<span class="k">def</span> <span class="nf">ray_tri</span><span class="p">(</span>o<span class="p">,</span> d<span class="p">,</span> a<span class="p">,</span> b<span class="p">,</span> c<span class="p">,</span> eps<span class="o">=</span><span class="mi">1e-6</span><span class="p">)</span><span class="o">:</span>
+    <span class="c1"># Möller–Trumbore：解 o + t*d = (1-u-v)a + u*b + v*c</span>
+    e1<span class="p">,</span> e2 <span class="o">=</span> <span class="nf">sub</span><span class="p">(</span>b<span class="p">,</span> a<span class="p">)</span><span class="p">,</span> <span class="nf">sub</span><span class="p">(</span>c<span class="p">,</span> a<span class="p">)</span>
+    p <span class="o">=</span> <span class="nf">cross</span><span class="p">(</span>d<span class="p">,</span> e2<span class="p">)</span>
+    det <span class="o">=</span> <span class="nf">dot</span><span class="p">(</span>e1<span class="p">,</span> p<span class="p">)</span>
+    <span class="k">if</span> <span class="built_in">abs</span><span class="p">(</span>det<span class="p">)</span> <span class="o">&lt;</span> eps<span class="o">:</span>            <span class="c1"># 光线与三角形所在平面平行</span>
+        <span class="k">return</span> <span class="literal">None</span>
+    inv <span class="o">=</span> <span class="mi">1.0</span> <span class="o">/</span> det
+    s <span class="o">=</span> <span class="nf">sub</span><span class="p">(</span>o<span class="p">,</span> a<span class="p">)</span>
+    u <span class="o">=</span> <span class="nf">dot</span><span class="p">(</span>s<span class="p">,</span> p<span class="p">)</span> <span class="o">*</span> inv
+    <span class="k">if</span> u <span class="o">&lt;</span> <span class="mi">0</span> <span class="k">or</span> u <span class="o">&gt;</span> <span class="mi">1</span><span class="o">:</span>
+        <span class="k">return</span> <span class="literal">None</span>
+    q <span class="o">=</span> <span class="nf">cross</span><span class="p">(</span>s<span class="p">,</span> e1<span class="p">)</span>
+    v <span class="o">=</span> <span class="nf">dot</span><span class="p">(</span>d<span class="p">,</span> q<span class="p">)</span> <span class="o">*</span> inv
+    <span class="k">if</span> v <span class="o">&lt;</span> <span class="mi">0</span> <span class="k">or</span> u <span class="o">+</span> v <span class="o">&gt;</span> <span class="mi">1</span><span class="o">:</span>
+        <span class="k">return</span> <span class="literal">None</span>
+    t <span class="o">=</span> <span class="nf">dot</span><span class="p">(</span>e2<span class="p">,</span> q<span class="p">)</span> <span class="o">*</span> inv
+    <span class="k">return</span> t <span class="k">if</span> t <span class="o">&gt;</span> eps <span class="k">else</span> <span class="literal">None</span> <span class="c1"># t 太小视为未命中，避免自相交</span>
+
+tri <span class="o">=</span> <span class="p">(</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)</span><span class="p">,</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)</span><span class="p">,</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)</span><span class="p">)</span>
+<span class="built_in">print</span><span class="p">(</span><span class="nf">ray_tri</span><span class="p">(</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">,</span> <span class="p">(</span><span class="mi">0.1</span><span class="p">,</span> <span class="mi">0.1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)</span><span class="p">,</span> <span class="o">*</span>tri<span class="p">)</span><span class="p">)</span>   <span class="c1"># 1.0：在 z=-1 平面上命中</span>
+</code></pre>
+<h2>Whitted 递归光线追踪</h2>
+<p>Whitted 提出的框架（Whitted-style Ray Tracing）指出：交点处的光不只来自光源直射——镜面方向、透明体的折射方向也在&quot;输送&quot;光过来。于是每条主光线（Primary Ray）命中后，按材质需要分裂出次级光线：</p>
+<ul><li>阴影光线（Shadow Ray）：从交点射向每个光源，中途被任何物体挡住则该光源贡献为零——硬阴影由此&quot;免费&quot;获得；</li><li>反射光线：命中镜面或光滑表面时，沿反射方向 <span class="math-inline" data-latex="%5Cmathbf%7Bd%7D%27%20%3D%20%5Cmathbf%7Bd%7D%20-%202%28%5Cmathbf%7Bd%7D%5Ccdot%5Cmathbf%7Bn%7D%29%5Cmathbf%7Bn%7D">\mathbf{d}' = \mathbf{d} - 2(\mathbf{d}\cdot\mathbf{n})\mathbf{n}</span> 递归追踪；</li><li>折射光线：命中透明表面时按斯涅尔定律（Snell's Law）改变方向递归追踪，入射角超过临界角时还要处理全反射。</li></ul>
+<p>递归必须有刹车：深度计数到达上限就返回环境色，否则两面镜子相对会无限弹射。</p>
+<pre><code class="language-python"><span class="k">def</span> <span class="nf">trace</span><span class="p">(</span>scene<span class="p">,</span> o<span class="p">,</span> d<span class="p">,</span> depth<span class="p">)</span><span class="o">:</span>
+    <span class="s2">&quot;&quot;&quot;Whitted 追踪骨架：省略数据结构与着色细节&quot;&quot;&quot;</span>
+    hit <span class="o">=</span> scene<span class="p">.</span><span class="nf">closest_hit</span><span class="p">(</span>o<span class="p">,</span> d<span class="p">)</span>          <span class="c1"># 找最近交点</span>
+    <span class="k">if</span> hit <span class="k">is</span> <span class="literal">None</span><span class="o">:</span>
+        <span class="k">return</span> scene<span class="p">.</span>background            <span class="c1"># 逃逸出场景：环境色</span>
+    p <span class="o">=</span> <span class="p">(</span>o<span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">+</span>hit<span class="p">.</span>t<span class="o">*</span>d<span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="p">,</span> o<span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">+</span>hit<span class="p">.</span>t<span class="o">*</span>d<span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="p">,</span> o<span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="o">+</span>hit<span class="p">.</span>t<span class="o">*</span>d<span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="p">)</span>
+    n <span class="o">=</span> hit<span class="p">.</span>obj<span class="p">.</span><span class="nf">normal_at</span><span class="p">(</span>p<span class="p">)</span>               <span class="c1"># 交点与法线</span>
+    color <span class="o">=</span> hit<span class="p">.</span>obj<span class="p">.</span>ambient
+    <span class="k">for</span> light <span class="k">in</span> scene<span class="p">.</span>lights<span class="o">:</span>             <span class="c1"># 阴影光线：逐光源测遮挡</span>
+        <span class="k">if</span> <span class="k">not</span> scene<span class="p">.</span><span class="nf">blocked</span><span class="p">(</span>p<span class="p">,</span> light<span class="p">.</span>pos<span class="p">)</span><span class="o">:</span>
+            color <span class="o">+</span><span class="o">=</span> <span class="nf">direct_light</span><span class="p">(</span>hit<span class="p">.</span>obj<span class="p">,</span> p<span class="p">,</span> n<span class="p">,</span> d<span class="p">,</span> light<span class="p">)</span>
+    <span class="k">if</span> depth <span class="o">&gt;</span> <span class="mi">0</span><span class="o">:</span>
+        <span class="k">if</span> hit<span class="p">.</span>obj<span class="p">.</span>kr <span class="o">&gt;</span> <span class="mi">0</span><span class="o">:</span>                 <span class="c1"># 镜面：沿反射方向递归</span>
+            rd <span class="o">=</span> <span class="nf">reflect</span><span class="p">(</span>d<span class="p">,</span> n<span class="p">)</span>
+            color <span class="o">+</span><span class="o">=</span> hit<span class="p">.</span>obj<span class="p">.</span>kr <span class="o">*</span> <span class="nf">trace</span><span class="p">(</span>scene<span class="p">,</span> p<span class="p">,</span> rd<span class="p">,</span> depth <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
+        <span class="k">if</span> hit<span class="p">.</span>obj<span class="p">.</span>kt <span class="o">&gt;</span> <span class="mi">0</span><span class="o">:</span>                 <span class="c1"># 透明体：沿折射方向递归</span>
+            rr <span class="o">=</span> <span class="nf">refract</span><span class="p">(</span>d<span class="p">,</span> n<span class="p">,</span> hit<span class="p">.</span>obj<span class="p">.</span>ior<span class="p">)</span>
+            <span class="k">if</span> rr <span class="k">is</span> <span class="k">not</span> <span class="literal">None</span><span class="o">:</span>             <span class="c1"># None 表示发生全反射</span>
+                color <span class="o">+</span><span class="o">=</span> hit<span class="p">.</span>obj<span class="p">.</span>kt <span class="o">*</span> <span class="nf">trace</span><span class="p">(</span>scene<span class="p">,</span> p<span class="p">,</span> rr<span class="p">,</span> depth <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="k">return</span> color
+</code></pre>
+<h2>从硬阴影到全局光照</h2>
+<p>Whitted 的阴影光线把光源当作一个点，遮挡非黑即白——阴影边缘生硬。真实光源有面积：物体投影边缘存在半影（Penumbra），越靠边缘能&quot;看见&quot;的光源比例越小，阴影由深到浅渐变。软阴影（Soft Shadow）的朴素做法是对光源区域撒多条阴影光线取平均；更高效的做法是面光源重要性采样。</p>
+<p>再往前一步：漫反射表面之间也在互相弹光——红墙边的地面会泛红（颜色渗透，Color Bleeding）。这类多次弹射的间接光统称全局光照（Global Illumination, GI）。Whitted 只追踪镜面路径，漫反射之间的间接光完全抓不住。</p>
+<h3>路径追踪与降噪</h3>
+<p>路径追踪（Path Tracing）源自 Kajiya 的经典工作，把渲染方程直接交给蒙特卡洛方法：每条光路每次弹射按材质概率随机选方向，估计值无偏但方差大——单样本路径噪声严重，需要每像素成百上千条路径平均，离线渲染动辄数小时。</p>
+<p>近年的趋势是降噪器（Denoiser）：利用图像的空间与时域结构，把几百样本的噪声图&quot;洗&quot;成接近数千样本的干净画面，让路径追踪快速逼近实时。Blender 的 Cycles、各游戏引擎的 GI 方案都依赖&quot;少量样本 + 降噪&quot;的组合。</p>
+<h3>实时光线追踪一瞥</h3>
+<p>NVIDIA 把光线求交加速单元（RT Core）带进消费级 GPU，微软的 DXR 与 Vulkan 的光线追踪扩展提供了统一编程接口，实时光线追踪从技术演示走进了游戏。实际产品几乎都是混合管线：光栅化渲染主画面，光追只负责阴影、反射、GI 等局部任务，再配降噪与时间累积维持帧率。&quot;如何少发光线、发得聪明&quot;仍是当前的研究热点。</p>
+<h2>常见的坑</h2>
+<ul><li>自阴影痤疮（Shadow Acne）。症状：阴影区布满噪点条纹。原因：阴影光线起点恰在表面上，浮点误差让它在极小 <span class="math-inline" data-latex="t">t</span> 处撞回自身；起点应沿法线偏移，并要求 <span class="math-inline" data-latex="t%20%3E%20%5Cvarepsilon">t &gt; \varepsilon</span>。</li><li>光线方向忘记归一化。症状：交点位置全部按错误比例缩放。原因：<span class="math-inline" data-latex="t">t</span> 的量纲依赖 <span class="math-inline" data-latex="%5Cmathbf%7Bd%7D">\mathbf{d}</span> 的长度，非单位方向需要先换算。</li><li>递归没有深度上限。症状：特定视角死循环、栈溢出。原因：镜面相对时光线永远来回，深度上限与能量衰减缺一不可。</li><li>折射忽略全反射。症状：玻璃边缘出现异常透明或黑洞。原因：入射角超过临界角时斯涅尔定律无实数解，必须分支处理。</li><li>用一条阴影光线判软阴影。症状：阴影边缘生硬如刀切。原因：点光源只有硬阴影，软阴影需要对面光源多点采样。</li></ul>
+<h2>小结</h2>
+<ul><li>光路可逆让&quot;从眼睛倒追&quot;合法，只算有用的光线。</li><li>求交即解方程：球是一元二次，三角形用 Möller–Trumbore；永远取最小正 <span class="math-inline" data-latex="t">t</span>。</li><li>Whitted = 直接光 + 阴影光线 + 按需递归的反射与折射，深度上限保平安。</li><li>软阴影源于面光源，全局光照源于漫反射间的多次弹射；路径追踪用蒙特卡洛解渲染方程，降噪负责收敛。</li><li>实时光追以混合管线落地，智能采样是最值钱的方向。</li></ul>
+<p>Whitted 与路径追踪画出了&quot;正确&quot;，但离实时还很远。下一章回到实时渲染的世界，看现代管线如何用物理与工程技巧逼近同样的目标。</p>
+<h2>动手练习</h2>
+<ul><li>实现一个每像素发射一条主光线的最小追迹器：命中球则按法线着色，未命中则输出背景色，写成 PPM。（提示：复用第 3 章的 PPM 写法。）</li><li>给骨架补上阴影光线，验证遮挡处局部变暗。（提示：命中任何物体则该光源直接光为零。）</li><li>把球设为镜面材质并递归调用自身，观察&quot;球中倒影&quot;。（提示：reflect 公式里 <span class="math-inline" data-latex="%5Cmathbf%7Bd%7D">\mathbf{d}</span>、<span class="math-inline" data-latex="%5Cmathbf%7Bn%7D">\mathbf{n}</span> 都是单位向量。）</li></ul>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

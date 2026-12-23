@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="计算机图形学 04 · 着色与纹理 — gyhh1024.github.io">
+<title>计算机图形学 04 · 着色与纹理 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">计算机图形学 04 · 着色与纹理</h1>
+  <div class="post-meta">
+    <time datetime="2026-10-09">2026-10-09</time>
+    <span>&middot;</span>
+    <span>7 min read</span>
+    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+    <a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E5%9B%BE%E5%BD%A2%E5%AD%A6/" class="tag">计算机图形学</a>
+    <a href="/tags/%E6%B8%B2%E6%9F%93/" class="tag">渲染</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>用环境光、漫反射、高光三要素组装 Blinn-Phong 模型，逐项理解公式</li><li>分清 Flat、Gouraud、Phong 三种着色频率的差异与适用场景</li><li>掌握 UV、纹理过滤与 Mipmap 的原理，理解法线贴图如何&quot;伪造&quot;细节</li></ul>
+<h2>着色：决定像素的颜色</h2>
+<p>上一章的光栅器已经能把三角形填上插值色，但现实中的颜色来自光与材质的互动。着色（Shading）就是依据材质属性、光源位置与观察方向，计算表面每一点颜色的过程。它本质是&quot;局部&quot;的：只关心该点与光源、相机的几何关系，不追踪光在场景里的多次弹射——那是第 5 章的话题。这个激进的简化，正是实时渲染跑得动的原因。</p>
+<h2>光照三要素与 Blinn-Phong</h2>
+<h3>环境光</h3>
+<p>阴影区域并不是全黑的：光经墙壁、地面多次反弹，总会渗进去一点。完整的间接光太贵，Blinn-Phong 模型用一项常数近似这种&quot;到处乱弹的底光&quot;：</p>
+<span class="math-display" data-latex="L_a%20%3D%20k_a%20I_a">L_a = k_a I_a</span>
+<p><span class="math-inline" data-latex="k_a">k_a</span> 是环境反射率，<span class="math-inline" data-latex="I_a">I_a</span> 是环境光强度。它让暗部不至于死黑，也为整个画面兜底。</p>
+<h3>漫反射</h3>
+<p>粗糙表面把入射光向四面八方均匀散射，看上去的亮度与观察角度无关，只取决于表面&quot;迎光&quot;的程度——朗伯余弦定律（Lambert's Cosine Law）：法线 <span class="math-inline" data-latex="n">n</span> 与指向光源的向量 <span class="math-inline" data-latex="l">l</span> 夹角越小，单位面积接收的能量越多。再叠加能量守恒的平方衰减（距离 <span class="math-inline" data-latex="r">r</span> 越远越暗）：</p>
+<span class="math-display" data-latex="L_d%20%3D%20k_d%20%5Ccdot%20%5Cfrac%7BI%7D%7Br%5E2%7D%20%5Ccdot%20%5Cmax%280%2C%5C%20n%20%5Ccdot%20l%29">L_d = k_d \cdot \frac{I}{r^2} \cdot \max(0,\ n \cdot l)</span>
+<p><span class="math-inline" data-latex="%5Cmax%280%2C%20%5Ccdot%29">\max(0, \cdot)</span> 保证背光面不被&quot;负光照&quot;点亮；<span class="math-inline" data-latex="k_d">k_d</span> 是漫反射率，实践中直接取物体基色。</p>
+<h3>高光</h3>
+<p>光滑表面在特定角度出现镜面高光（Specular Highlight）：观察方向越接近光的镜面反射方向，看到的亮斑越强。原始 Phong 模型比较反射向量与视线的夹角；Blinn 的改进引入半程向量（Half-Vector）<span class="math-inline" data-latex="h%20%3D%20%5Cmathrm%7Bnormalize%7D%28l%20%2B%20v%29">h = \mathrm{normalize}(l + v)</span>，直接比较 <span class="math-inline" data-latex="n%20%5Ccdot%20h">n \cdot h</span>：</p>
+<span class="math-display" data-latex="L_s%20%3D%20k_s%20%5Ccdot%20%5Cfrac%7BI%7D%7Br%5E2%7D%20%5Ccdot%20%5Cmax%280%2C%5C%20n%20%5Ccdot%20h%29%5E%7B%5Calpha%7D">L_s = k_s \cdot \frac{I}{r^2} \cdot \max(0,\ n \cdot h)^{\alpha}</span>
+<p>半程向量省去反射向量的计算，数值上也更稳定。注意相同指数下 Blinn-Phong 的高光比 Phong 更宽，想得到同等锐度通常要把指数放大约 4 倍。指数 <span class="math-inline" data-latex="%5Calpha">\alpha</span> 即光泽度（Shininess）：越大高光越小越锐，从哑光塑料到抛光金属各有取值。</p>
+<p>合起来，Blinn-Phong 完整公式：</p>
+<span class="math-display" data-latex="L%20%3D%20k_a%20I_a%20%2B%20k_d%20%5Cfrac%7BI%7D%7Br%5E2%7D%20%5Cmax%280%2C%5C%20n%20%5Ccdot%20l%29%20%2B%20k_s%20%5Cfrac%7BI%7D%7Br%5E2%7D%20%5Cmax%280%2C%5C%20n%20%5Ccdot%20h%29%5E%7B%5Calpha%7D">L = k_a I_a + k_d \frac{I}{r^2} \max(0,\ n \cdot l) + k_s \frac{I}{r^2} \max(0,\ n \cdot h)^{\alpha}</span>
+<pre><code class="language-glsl"><span class="k">#version 330 core</span>
+<span class="k">in</span> <span class="kt">vec3</span> fragNormal<span class="p">;</span>      <span class="c1">// 插值得到的世界空间法线</span>
+<span class="k">in</span> <span class="kt">vec3</span> fragPos<span class="p">;</span>         <span class="c1">// 世界空间中的片元位置</span>
+<span class="k">uniform</span> <span class="kt">vec3</span> lightPos<span class="p">;</span>   <span class="c1">// 点光源位置</span>
+<span class="k">uniform</span> <span class="kt">vec3</span> viewPos<span class="p">;</span>    <span class="c1">// 相机位置</span>
+<span class="k">out</span> <span class="kt">vec4</span> fragColor<span class="p">;</span>
+
+<span class="kt">void</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span>
+    <span class="kt">vec3</span> n <span class="o">=</span> <span class="built_in">normalize</span><span class="p">(</span>fragNormal<span class="p">)</span><span class="p">;</span>            <span class="c1">// 插值后必须重新归一化</span>
+    <span class="kt">vec3</span> l <span class="o">=</span> <span class="built_in">normalize</span><span class="p">(</span>lightPos <span class="o">-</span> fragPos<span class="p">)</span><span class="p">;</span>     <span class="c1">// 指向光源</span>
+    <span class="kt">vec3</span> v <span class="o">=</span> <span class="built_in">normalize</span><span class="p">(</span>viewPos <span class="o">-</span> fragPos<span class="p">)</span><span class="p">;</span>      <span class="c1">// 指向观察者</span>
+    <span class="kt">vec3</span> h <span class="o">=</span> <span class="built_in">normalize</span><span class="p">(</span>l <span class="o">+</span> v<span class="p">)</span><span class="p">;</span>                  <span class="c1">// 半程向量</span>
+
+    <span class="kt">vec3</span> base <span class="o">=</span> <span class="kt">vec3</span><span class="p">(</span><span class="mi">0</span><span class="p">.</span><span class="mi">55</span><span class="p">,</span> <span class="mi">0</span><span class="p">.</span><span class="mi">35</span><span class="p">,</span> <span class="mi">0</span><span class="p">.</span><span class="mi">25</span><span class="p">)</span><span class="p">;</span>         <span class="c1">// 基色，即漫反射率</span>
+    <span class="kt">float</span> dist <span class="o">=</span> <span class="built_in">length</span><span class="p">(</span>lightPos <span class="o">-</span> fragPos<span class="p">)</span><span class="p">;</span>
+    <span class="kt">float</span> atten <span class="o">=</span> <span class="mi">1</span><span class="p">.</span><span class="mi">0</span> <span class="o">/</span> <span class="p">(</span>dist <span class="o">*</span> dist<span class="p">)</span><span class="p">;</span>          <span class="c1">// 平方衰减</span>
+    <span class="kt">vec3</span> lightColor <span class="o">=</span> <span class="kt">vec3</span><span class="p">(</span><span class="mi">1</span><span class="p">.</span><span class="mi">0</span><span class="p">)</span> <span class="o">*</span> <span class="mi">8</span><span class="p">.</span><span class="mi">0</span><span class="p">;</span>
+
+    <span class="kt">vec3</span> ambient  <span class="o">=</span> base <span class="o">*</span> <span class="mi">0</span><span class="p">.</span><span class="mi">15</span><span class="p">;</span>
+    <span class="kt">vec3</span> diffuse  <span class="o">=</span> base <span class="o">*</span> <span class="built_in">max</span><span class="p">(</span><span class="built_in">dot</span><span class="p">(</span>n<span class="p">,</span> l<span class="p">)</span><span class="p">,</span> <span class="mi">0</span><span class="p">.</span><span class="mi">0</span><span class="p">)</span><span class="p">;</span>
+    <span class="kt">vec3</span> specular <span class="o">=</span> <span class="kt">vec3</span><span class="p">(</span><span class="mi">1</span><span class="p">.</span><span class="mi">0</span><span class="p">)</span> <span class="o">*</span> <span class="built_in">pow</span><span class="p">(</span><span class="built_in">max</span><span class="p">(</span><span class="built_in">dot</span><span class="p">(</span>n<span class="p">,</span> h<span class="p">)</span><span class="p">,</span> <span class="mi">0</span><span class="p">.</span><span class="mi">0</span><span class="p">)</span><span class="p">,</span> <span class="mi">64</span><span class="p">.</span><span class="mi">0</span><span class="p">)</span> <span class="o">*</span> <span class="mi">0</span><span class="p">.</span><span class="mi">5</span><span class="p">;</span>
+
+    <span class="kt">vec3</span> color <span class="o">=</span> ambient <span class="o">+</span> <span class="p">(</span>diffuse <span class="o">+</span> specular<span class="p">)</span> <span class="o">*</span> lightColor <span class="o">*</span> atten<span class="p">;</span>
+    fragColor <span class="o">=</span> <span class="kt">vec4</span><span class="p">(</span>color<span class="p">,</span> <span class="mi">1</span><span class="p">.</span><span class="mi">0</span><span class="p">)</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre>
+<h2>着色频率：在哪个粒度上算</h2>
+<p>公式定了，在什么粒度上执行？三种频率，三种观感：</p>
+<table><thead><tr><th>着色频率</th><th>计算单位</th><th>开销</th><th>典型问题</th></tr></thead><tbody>
+<tr><td>Flat</td><td>每个三角形</td><td>最低</td><td>棱角分明、块状</td></tr>
+<tr><td>Gouraud</td><td>每个顶点</td><td>低</td><td>高光落在顶点之间时丢失</td></tr>
+<tr><td>Phong</td><td>每个片元</td><td>高</td><td>无明显缺陷</td></tr>
+</tbody></table>
+<p>Flat 用整张面的面法线算一次，硬边分明，正是低多边形（Low-poly）风格；Gouraud 在顶点上算颜色、三角形内插值颜色，顶点便宜但高光可能整段消失，还容易在明暗过渡处出现马赫带（Mach Bands）；Phong 着色插值的是法线，每个片元（Fragment）独立计算光照，高光圆润、过渡平滑。现代 GPU 的片元着色器天然按 Phong 频率执行，Gouraud 只在极端省算力的场合才会考虑。</p>
+<pre><code class="language-text">Flat:    color = shade(face_normal)                      每三角形 1 次
+Gouraud: color = interp(shade(v0), shade(v1), shade(v2)) 每顶点 1 次
+Phong:   color = shade(interp(n0, n1, n2))                每片元 1 次
+</code></pre>
+<h2>纹理映射：给表面贴图</h2>
+<h3>UV 坐标</h3>
+<p>光靠顶点色画不出丰富表面。纹理映射（Texture Mapping）让表面每个点从一张图片上取色：每个顶点额外携带二维属性 <span class="math-inline" data-latex="%28u%2C%20v%29%20%5Cin%20%5B0%2C%201%5D%5E2">(u, v) \in [0, 1]^2</span>——纹理坐标（UV Coordinates），光栅化阶段像颜色一样用重心坐标插值，再据它到纹理（Texture）图上采样（Sampling）。建模软件里&quot;展开 UV&quot;的过程，就像把地球仪表面剪开摊平成世界地图。</p>
+<h3>过滤：放大与缩小</h3>
+<p>屏幕像素与纹素（Texel，纹理的像素）并非一一对应。放大时，最近邻（Nearest Neighbor）取整取样便宜但颗粒感重；双线性过滤（Bilinear Filtering）对相邻 4 个纹素加权混合，明显平滑。缩小时问题更隐蔽：一个像素覆盖成百上千纹素，只采样其中一点就会闪烁——高频信号被欠采样的老问题。解药是 Mipmap。</p>
+<h3>Mipmap：金字塔式的预滤波</h3>
+<p>Mipmap 在加载纹理时预先把图片逐级减半：<span class="math-inline" data-latex="512%20%5Ctimes%20512">512 \times 512</span> 一路生成 <span class="math-inline" data-latex="256%20%5Ctimes%20256">256 \times 256</span>、<span class="math-inline" data-latex="128%20%5Ctimes%20128">128 \times 128</span>，直到 <span class="math-inline" data-latex="1%20%5Ctimes%201">1 \times 1</span>，每一级都是上一级的低通滤波结果。渲染时按&quot;像素在纹理空间覆盖多大区域&quot;选层级：覆盖 4 个纹素采样第 1 层，覆盖 8 个采样第 2 层——相当于按需取&quot;预先模糊好&quot;的版本。总存储只多出约三分之一，却换回远处纹理的稳定。层与层之间再线性混合，就是三线性过滤（Trilinear Filtering）。</p>
+<pre><code class="language-c"><span class="c1">// 绑定纹理后：生成完整 Mipmap 链并启用三线性过滤（OpenGL）</span>
+<span class="nf">glGenerateMipmap</span><span class="p">(</span>GL_TEXTURE_2D<span class="p">)</span><span class="p">;</span>
+<span class="nf">glTexParameteri</span><span class="p">(</span>GL_TEXTURE_2D<span class="p">,</span> GL_TEXTURE_MIN_FILTER<span class="p">,</span>
+                GL_LINEAR_MIPMAP_LINEAR<span class="p">)</span><span class="p">;</span>   <span class="c1">// 缩小时：层间、层内都线性</span>
+<span class="nf">glTexParameteri</span><span class="p">(</span>GL_TEXTURE_2D<span class="p">,</span> GL_TEXTURE_MAG_FILTER<span class="p">,</span>
+                GL_LINEAR<span class="p">)</span><span class="p">;</span>                 <span class="c1">// 放大时不使用 Mipmap</span>
+</code></pre>
+<h3>法线贴图：伪造的细节</h3>
+<p>颜色之外，法线也能存成纹理。法线贴图（Normal Mapping）把&quot;逐像素扰动的法线&quot;编码进 RGB，用一张图就给低面数模型渲染出凹凸、划痕、鳞片：每个片元读取贴图法线替代插值法线参与光照，明暗立刻丰富起来——几何并没有变，&quot;细节感&quot;完全由光照计算制造。法线贴图通常定义在切线空间（Tangent Space），采样后需经 TBN 矩阵变换到世界空间再用。</p>
+<pre><code class="language-glsl"><span class="k">#version 330 core</span>
+<span class="k">in</span> <span class="kt">vec2</span> uv<span class="p">;</span>
+<span class="k">in</span> <span class="kt">mat3</span> TBN<span class="p">;</span>                  <span class="c1">// 切线空间 -&gt; 世界空间的基变换</span>
+<span class="k">uniform</span> <span class="kt">sampler2D</span> albedoMap<span class="p">;</span>   <span class="c1">// 基色贴图</span>
+<span class="k">uniform</span> <span class="kt">sampler2D</span> normalMap<span class="p">;</span>   <span class="c1">// 法线贴图</span>
+<span class="k">out</span> <span class="kt">vec4</span> fragColor<span class="p">;</span>
+
+<span class="kt">void</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span>
+    <span class="kt">vec3</span> base <span class="o">=</span> <span class="built_in">texture</span><span class="p">(</span>albedoMap<span class="p">,</span> uv<span class="p">)</span><span class="p">.</span>rgb<span class="p">;</span>
+    <span class="kt">vec3</span> nTex <span class="o">=</span> <span class="built_in">texture</span><span class="p">(</span>normalMap<span class="p">,</span> uv<span class="p">)</span><span class="p">.</span>rgb <span class="o">*</span> <span class="mi">2</span><span class="p">.</span><span class="mi">0</span> <span class="o">-</span> <span class="mi">1</span><span class="p">.</span><span class="mi">0</span><span class="p">;</span>  <span class="c1">// [0,1] -&gt; [-1,1]</span>
+    <span class="kt">vec3</span> n <span class="o">=</span> <span class="built_in">normalize</span><span class="p">(</span>TBN <span class="o">*</span> nTex<span class="p">)</span><span class="p">;</span>                     <span class="c1">// 换回世界空间</span>
+    <span class="kt">vec3</span> lightDir <span class="o">=</span> <span class="built_in">normalize</span><span class="p">(</span><span class="kt">vec3</span><span class="p">(</span><span class="mi">0</span><span class="p">.</span><span class="mi">3</span><span class="p">,</span> <span class="mi">1</span><span class="p">.</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">.</span><span class="mi">2</span><span class="p">)</span><span class="p">)</span><span class="p">;</span>
+    fragColor <span class="o">=</span> <span class="kt">vec4</span><span class="p">(</span>base <span class="o">*</span> <span class="built_in">max</span><span class="p">(</span><span class="built_in">dot</span><span class="p">(</span>n<span class="p">,</span> lightDir<span class="p">)</span><span class="p">,</span> <span class="mi">0</span><span class="p">.</span><span class="mi">0</span><span class="p">)</span><span class="p">,</span> <span class="mi">1</span><span class="p">.</span><span class="mi">0</span><span class="p">)</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre>
+<h2>常见的坑</h2>
+<ul><li>插值后的法线忘记归一化。症状：边缘偏暗、高光形状怪异。原因：重心坐标插值不保持向量长度，片元里必须 normalize。</li><li>在不同空间里混着算光照。症状：移动相机时高光乱跳。原因：法线在世界空间、光源位置在观察空间，点积失去物理意义，先统一空间。</li><li>跳过 Gamma 校正（Gamma Correction）。症状：光照生硬、中间调偏暗。原因：显示器按约 2.2 的幂曲线显示，线性光照结果直接上屏相当于被压暗。</li><li>纹理长宽不是 2 的幂。症状：老版本 OpenGL 上 Mipmap 生成失败或边缘异常。原因：传统硬件按逐级减半设计 Mipmap 链（现代实现已放开限制，保守仍取 2 的幂）。</li><li>高光指数设得离谱。症状：表面像灯泡或完全无高光。原因：<span class="math-inline" data-latex="%5Calpha">\alpha</span> 的合理范围通常在 2 到 1024 之间，超出后需要配合强度系数调整。</li></ul>
+<h2>小结</h2>
+<ul><li>Blinn-Phong = 环境光兜底 + 漫反射看朝向 + 半程向量算高光，平方衰减模拟能量守恒。</li><li>着色频率从 Flat、Gouraud 到 Phong 逐级细腻；高光对频率最敏感。</li><li>UV 是随顶点插值的二维属性；双线性管放大，Mipmap 管缩小，三线性两者兼备。</li><li>法线贴图以&quot;扰动法线&quot;制造细节，是性价比最高的表面细节技术。</li></ul>
+<p>局部着色画不出反射与阴影的真相。下一章换一条思路：从眼睛出发反向追踪光线。</p>
+<h2>动手练习</h2>
+<ul><li>把示例着色器的光泽度从 8 调到 128，观察高光从塑料感变成金属感。（提示：只动一个参数。）</li><li>把 Mipmap 过滤改为 GL_NEAREST，把细条纹纹理放到远处，对比闪烁差异。（提示：对照 GL_LINEAR_MIPMAP_LINEAR 的效果。）</li><li>为示例补上 TBN 的构造。（提示：用 UV 差分方向与几何法线做正交化。）</li></ul>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

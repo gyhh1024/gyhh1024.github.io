@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="FFmpeg 03 · 封装与编解码原理 — gyhh1024.github.io">
+<title>FFmpeg 03 · 封装与编解码原理 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">FFmpeg 03 · 封装与编解码原理</h1>
+  <div class="post-meta">
+    <time datetime="2026-10-29">2026-10-29</time>
+    <span>&middot;</span>
+    <span>6 min read</span>
+    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
+    <a href="/tags/FFmpeg/" class="tag">FFmpeg</a>
+    <a href="/tags/%E9%9F%B3%E8%A7%86%E9%A2%91/" class="tag">音视频</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>理解视频压缩的两大支柱：帧内压缩与帧间预测，说清 I、P、B 三种帧的分工。</li><li>用 GOP 解释两个日常现象：为什么视频可以随机 seek、为什么网络丢帧会花屏。</li><li>建立 MP4（moov/mdat）与 TS/FLV 两类容器的结构直觉，分清软解与硬解。</li><li>认识 H.264 的 NALU 与 AAC 帧的样子，串起完整的转码流水线。</li></ul>
+<h2>压缩的两大支柱</h2>
+<p>命令行里写下的 <code>-c:v libx264</code>，背后是一整套压缩哲学。先算一笔账：1080p30 的 yuv420p 原始码率约 90 MB/s，而在线视频往往只有 2 到 8 Mbps，差了三个数量级。这靠两招补齐：</p>
+<ul><li>空间冗余：同一帧内相邻像素高度相似，用帧内预测（Intra Prediction）加变换量化压掉，思路与 JPEG 同源。</li><li>时间冗余：相邻两帧画面变化很小，帧间预测（Inter Prediction）只需记录&quot;参考之前的画面、整体向某方向偏移了多少&quot;，也就是运动矢量（Motion Vector）加残差（Residual）。</li></ul>
+<h3>I、P、B 帧</h3>
+<ul><li>I 帧（Intra-coded Frame）：完全自包含，不参考任何别的帧，是码流里的锚点，体积最大。</li><li>P 帧（Predicted Frame）：参考它前面已解码的帧，只存差异。</li><li>B 帧（Bi-directional Predicted Frame）：同时参考前面与后面的帧，压缩率最高，代价是解码顺序与显示顺序不再一致。</li></ul>
+<pre><code class="language-text">显示顺序:  I0  B1  B2  P3  B4  B5  P6 ...
+解码顺序:  I0  P3  B1  B2  P6  B4  B5 ...
+           └ B 帧必须等它两边的参考帧都解出来才能轮到自己 ┘┘
+GOP:       [I0 ··············· P6)  由一个 I 帧领头的完整图像组
+</code></pre>
+<h3>GOP：随机 seek 与花屏</h3>
+<p>GOP（Group of Pictures，图像组）指从一个 I 帧开始、到下一个 I 帧之前的一段。两个日常现象都由它解释：</p>
+<ul><li>随机 seek：拖动进度条时，播放器必须从最近的一个 I 帧开始解码——P、B 帧全是差分，没有锚点就是天书。I 帧越密，起播越快。</li><li>花屏：网络丢掉一个 P 帧后，后续所有依赖它的帧都拿错误的参考画面做减法，错误一路传播，直到下一个 I 帧才被&quot;止血&quot;。直播里偶发的马赛克、绿屏，多半是丢包破坏了参考链。</li></ul>
+<p>I 帧体积大，GOP 越长整体压缩率越高、seek 越迟钝。直播常取 1 到 2 秒，点播可以放宽到几秒甚至更长，这是延迟与压缩率的经典权衡。</p>
+<pre><code class="language-bash"><span class="c1"># 亲手数出一个 GOP：强制每 25 帧一个 I 帧、两个连续 B 帧</span>
+<span class="built_in">ffmpeg</span> <span class="p">-</span>f lavfi <span class="p">-</span>i testsrc2<span class="p">=</span>duration<span class="p">=</span><span class="mi">3</span><span class="p">:</span>size<span class="p">=</span><span class="p">3</span><span class="p">2</span><span class="p">0</span>x180<span class="p">:</span>rate<span class="p">=</span><span class="mi">25</span> <span class="p">\</span>
+  <span class="p">-</span>c<span class="p">:</span>v libx264 <span class="p">-</span>g <span class="mi">25</span> <span class="p">-</span>bf <span class="mi">2</span> <span class="p">-</span>pix_fmt yuv420p gop<span class="p">.</span>mp4
+<span class="built_in">ffprobe</span> <span class="p">-</span>select_streams v<span class="p">:</span><span class="mi">0</span> <span class="p">-</span>show_entries frame<span class="p">=</span>pict_type <span class="p">\</span>
+  <span class="p">-</span>read_intervals <span class="s2">&quot;%+#30&quot;</span> <span class="p">-</span>of csv gop<span class="p">.</span>mp4
+</code></pre>
+<p>输出的一串 I、P、B 就是上图的现实版：开头必然是 I，之后每隔 25 帧再出现一个。</p>
+<h2>容器内部：两种性格</h2>
+<h3>MP4：一本带目录的书</h3>
+<p>MP4 由一个个&quot;盒子&quot;（Box）组成：<code>ftyp</code> 是签名，<code>moov</code> 是索引，<code>mdat</code> 装真正的编码数据。<code>moov</code> 记录每帧的位置与时间戳，相当于书的目录；<code>mdat</code> 是正文。</p>
+<p>麻烦在默认顺序：ffmpeg 写完 <code>mdat</code> 才知道完整索引，<code>moov</code> 因此落在文件尾部。本地文件无所谓，网页边下边播就要等下载完才能定位。解法是把目录挪到开头：</p>
+<pre><code class="language-bash"><span class="built_in">ffmpeg</span> <span class="p">-</span>i <span class="k">in</span><span class="p">.</span>mp4 <span class="p">-</span>c copy <span class="p">-</span>movflags <span class="p">+</span>faststart web-ready<span class="p">.</span>mp4
+</code></pre>
+<h3>TS/FLV：为流而生的卷轴</h3>
+<p>MPEG-TS 与 FLV 没有全局索引，每个包自带时间戳，中途掐断、中途加入都能继续，天然适合直播，代价是逐包头的重复开销让体积略大。选择口诀：存档与点播用 MP4/MKV，直播与不可靠传输用 TS/FLV。录像监控偏爱 TS 还有第二个原因：进程被强杀时，MP4 因 moov 缺失整文件报废，TS 已写的部分仍可播放。</p>
+<h3>软解与硬解</h3>
+<ul><li>软解（Software Decoding）：CPU 跑通用代码。兼容性最好、行为可控，新编码器特性全靠它；缺点是高分辨率下 CPU 与功耗吃紧。</li><li>硬解（Hardware Decoding）：GPU 或专用解码电路干活，功耗低、并发高，是手机长续航播放的基础。命令行入口是 <code>-hwaccel cuda</code>、<code>-hwaccel d3d11va</code>、<code>-hwaccel qsv</code>、<code>-hwaccel videotoolbox</code> 等，具体可用项取决于构建与平台。</li></ul>
+<p>硬解的坑：输出帧常躺在显存里、格式多为 nv12，与渲染管线对接需要额外搬运；某些老硬件不支持的编码特性（如特定 10 bit 档次）会触发静默回退或失败。</p>
+<h2>走近码流：NALU 与 AAC 帧</h2>
+<h3>H.264 的 NALU</h3>
+<p>编码器吐出的 H.264 码流由一个个 NALU（Network Abstraction Layer Unit，网络抽象层单元）串成：1 字节头标明类型与重要性，后面跟有效载荷。最常见的类型：SPS/PPS 携带分辨率、档次等全局参数，IDR 帧是真正开启新 GOP 的那个 I 帧。裸流解析还有一个现实分歧：Annex-B 格式用 0x000001 起始码分界，MP4 里却用 4 字节长度前缀。从 MP4 抽裸流给某些设备时，要过一遍 h264_mp4toannexb 比特流滤镜做转换。</p>
+<h3>AAC 帧</h3>
+<p>音频侧简单得多：AAC 每次固定压缩 1024 个样本，称为一帧。裸 AAC 流没有边界信息，靠 ADTS 头（7 字节，记录采样率与帧长）切分；放进 MP4 时边界交给容器索引，不需要 ADTS。</p>
+<pre><code class="language-bash"><span class="c1"># 从 MP4 抽出带 ADTS 头的 AAC 裸流</span>
+<span class="built_in">ffmpeg</span> <span class="p">-</span>i <span class="k">in</span><span class="p">.</span>mp4 <span class="p">-</span>vn <span class="p">-</span>c<span class="p">:</span>a copy <span class="p">-</span>f adts out<span class="p">.</span>aac
+</code></pre>
+<p>用十六进制查看器打开 out.aac，能看到每个帧以 0xFF 0xF1 开头——那就是 ADTS 同步头。</p>
+<h2>转码流水线全景图</h2>
+<p>把前面的概念串成一条线，这正是 ffmpeg 命令行与后面两章 API 代码共用的骨架：</p>
+<pre><code class="language-text">in.mp4
+  │ demux 解封装：按时间轴交错读出各流的 AVPacket
+  ▼
+AVPacket ─► decode 解码 ─► AVFrame（YUV 像素）
+                              │ filter 滤镜：缩放 / 裁剪 / 水印 / 变速
+                              ▼
+                            AVFrame
+                              │ encode 编码 ─► AVPacket
+                              ▼
+  mux 封装：按 DTS 把多路包交错写回容器 ─► out.flv
+</code></pre>
+<p>解码、滤镜、编码可以软硬混搭：解码用硬解、滤镜用 CPU、编码用 NVENC，每一环都是可插拔的。下一章开始，我们逐段把这条流水线写成代码。</p>
+<h2>常见的坑</h2>
+<ul><li>症状：自己解码 B 帧视频，输出顺序错乱或播放变速。原因：解码顺序按 DTS 走，显示要按 PTS 排，两套顺序不能混用。</li><li>症状：网页播放 MP4 必须等下载完才能起播。原因：moov 在文件尾，压片时忘了加 faststart。</li><li>症状：硬解程序黑屏或花屏。原因：硬解帧还在显存、格式是 nv12，被当成普通系统内存里的 yuv420p 读。</li><li>症状：直播偶发马赛克，数秒后自愈。原因：丢包打断参考链，直到下一个 IDR 帧才恢复。</li><li>症状：从 MP4 抽的 H.264 裸流设备端解不了。原因：长度前缀与起始码两种格式没做转换。</li></ul>
+<h2>小结</h2>
+<ul><li>I 帧是锚点、P 帧向前差分、B 帧双向差分：三种帧换来数量级的压缩率，代价是解码依赖与顺序问题。</li><li>GOP 长短决定 seek 快慢与延迟大小，花屏的边界永远停在下一个 I 帧。</li><li>MP4 靠 moov 索引适合点播，TS/FLV 靠逐包时间戳适合直播；软解通用、硬解省电。</li><li>NALU 与 ADTS 帧是码流世界的基本颗粒，容器负责把它们按时间轴排列。</li></ul>
+<h2>动手练习</h2>
+<ul><li>数出 gop.mp4 前 100 帧里 I 帧的间距，验证 <code>-g</code> 的效果。提示：把 pict_type 输出接 <code>uniq -c</code> 统计。</li><li>把同一素材分别压成 gop 25 与 gop 250 两版，对比文件大小与拖动进度条时的起播速度。提示：两版使用相同 CRF 才公平。</li><li>给一个 MP4 加 faststart，用 ffprobe 观察两文件头部结构的差异。提示：重点看 moov 相对 mdat 的位置。</li></ul>
+<p>流水线每一环都拆过了，下一章开始写代码：用 C 调用 FFmpeg API，亲手跑通&quot;打开、解码、显示&quot;。</p>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

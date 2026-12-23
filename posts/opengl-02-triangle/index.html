@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="OpenGL 02 · 管线与第一个三角形 — gyhh1024.github.io">
+<title>OpenGL 02 · 管线与第一个三角形 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">OpenGL 02 · 管线与第一个三角形</h1>
+  <div class="post-meta">
+    <time datetime="2026-10-21">2026-10-21</time>
+    <span>&middot;</span>
+    <span>8 min read</span>
+    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
+    <a href="/tags/OpenGL/" class="tag">OpenGL</a>
+    <a href="/tags/%E5%9B%BE%E5%BD%A2API/" class="tag">图形API</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>建立渲染管线（Graphics Pipeline）的整体地图，知道一组顶点如何一步步变成屏幕上的像素</li><li>理解 VBO、VAO、EBO 三个缓冲对象各自存什么、为什么需要绑定流程</li><li>逐行读懂并写出绘制三角形的完整代码</li><li>用元素缓冲对象（Element Buffer Object）复用顶点画出矩形</li><li>分清 glDrawArrays 与 glDrawElements 各适合什么场景</li></ul>
+<p>上一章我们拿到了一个能清屏、能响应输入的空窗口，但里面什么都没有。这一章把第一个三角形画出来——这是图形编程界的 Hello World。</p>
+<h2>渲染管线六阶段导览</h2>
+<p>OpenGL 把&quot;一组顶点&quot;变成&quot;屏幕上的像素&quot;的过程拆成一条流水线，称为渲染管线（Graphics Pipeline）。先用一张示意图建立全局感（方括号内为可选阶段）：</p>
+<pre><code class="language-text">顶点数据（显存中的 VBO）
+   |
+   v
+(1) 顶点着色器 Vertex Shader      必写：把每个顶点变换到裁剪空间
+   |
+   v
+(2) 图元装配 Primitive Assembly   把顶点组装成点、线、三角形
+   |
+   v
+[3] 几何着色器 Geometry Shader    可选：增删顶点、生成新图元
+   |
+   v
+(4) 光栅化 Rasterization          把图元离散成片元，插值顶点属性
+   |
+   v
+(5) 片元着色器 Fragment Shader    必写：决定每个片元的颜色
+   |
+   v
+(6) 测试与混合 Tests &amp; Blending   深度测试、模板测试、透明混合
+   |
+   v
+  屏幕
+</code></pre>
+<p>先解释三个术语。着色器（Shader）是运行在 GPU 上的小程序，用 GLSL 编写；片元（Fragment）是&quot;候选像素&quot;——光栅化把三角形切成了多少个片元，它就可能变成多少个像素；裁剪空间（Clip Space）是顶点着色器输出的坐标系，坐标除以 w 后得到 NDC（标准化设备坐标），x、y、z 的有效范围是 <span class="math-inline" data-latex="%5B-1%2C%201%5D">[-1, 1]</span>，超出范围的部分会被裁掉。</p>
+<p>六个阶段里，只有顶点着色器和片元着色器必须自己写，其余阶段驱动已经实现好。直观感受一下流程：CPU 把顶点数组上传到显存；顶点着色器给每个顶点算位置；装配阶段把三个一组的顶点连成三角形；光栅化数出三角形盖住了哪些像素；片元着色器给每个像素算颜色；最后做深度过滤和透明混合写入屏幕。</p>
+<h2>VBO、VAO 与 EBO</h2>
+<p>核心模式下，顶点数据必须放进 GPU 显存，这由三个对象协作完成：</p>
+<ul><li>顶点缓冲对象（Vertex Buffer Object，VBO）：一块显存，存原始顶点数据（位置、颜色、纹理坐标等可交错存放）。</li><li>顶点数组对象（Vertex Array Object，VAO）：一份&quot;读取说明书&quot;，记录从 VBO 里怎么解析每个顶点属性——0 号属性是 3 个 float 的位置、步长多大、偏移多少。</li><li>元素缓冲对象（Element Buffer Object，EBO，也叫索引缓冲）：存顶点的下标，让多个图元复用同一批顶点。</li></ul>
+<p>打个比方：VBO 是一车砖，VAO 是说明书（这堆砖按什么格式读），EBO 是图纸（取哪几块砖拼成墙）。之所以需要说明书式的 VAO，是因为一个顶点可能带七八种属性，GPU 必须被告知精确的解析格式，而 OpenGL 把这个&quot;告知&quot;设计成状态机：先把某个 VBO 绑定到 <code>GL_ARRAY_BUFFER</code>，再用 <code>glVertexAttribPointer</code> 把解析方式写进&quot;当前绑定的 VAO&quot;。</p>
+<p>标准绑定流程：生成并绑定 VAO，生成并绑定 VBO，上传数据，描述属性并启用，最后（可选）绑定 EBO 并上传索引。顺序很重要：属性描述必须写在 VAO 的绑定期间，EBO 的绑定同样会被记录进当前 VAO。</p>
+<h2>画出第一个三角形：完整代码逐行讲解</h2>
+<p>先看两份最简单的着色器（GLSL 语法下一章细讲，这里先照抄，两段源码各自存成一个字符串变量）：</p>
+<pre><code class="language-glsl"><span class="c1">// ---------- 顶点着色器 vertex.glsl ----------</span>
+<span class="k">#version 330 core</span>
+<span class="k">layout</span> <span class="p">(</span>location <span class="o">=</span> <span class="mi">0</span><span class="p">)</span> <span class="k">in</span> <span class="kt">vec3</span> aPos<span class="p">;</span>   <span class="c1">// 0 号属性：顶点位置</span>
+<span class="kt">void</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span>
+    <span class="built_in">gl_Position</span> <span class="o">=</span> <span class="kt">vec4</span><span class="p">(</span>aPos<span class="p">,</span> <span class="mi">1</span><span class="p">.</span><span class="mi">0</span><span class="p">)</span><span class="p">;</span>    <span class="c1">// 输出裁剪空间坐标</span>
+<span class="p">}</span>
+
+<span class="c1">// ---------- 片元着色器 fragment.glsl ----------</span>
+<span class="k">#version 330 core</span>
+<span class="k">out</span> <span class="kt">vec4</span> FragColor<span class="p">;</span>                   <span class="c1">// 片元着色器的输出就是颜色</span>
+<span class="kt">void</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span>
+    FragColor <span class="o">=</span> <span class="kt">vec4</span><span class="p">(</span><span class="mi">1</span><span class="p">.</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">.</span><span class="mi">5</span><span class="p">,</span> <span class="mi">0</span><span class="p">.</span><span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">.</span><span class="mi">0</span><span class="p">)</span><span class="p">;</span> <span class="c1">// 橙色</span>
+<span class="p">}</span>
+</code></pre>
+<p>下面是主程序的完整骨架，渲染循环沿用上一章的窗口代码：</p>
+<pre><code class="language-cpp"><span class="c1">// ---- 初始化：编译并链接着色器（错误检查下一章补全）----</span>
+GLuint vertexShader <span class="o">=</span> <span class="nf">glCreateShader</span><span class="p">(</span>GL_VERTEX_SHADER<span class="p">)</span><span class="p">;</span>
+<span class="nf">glShaderSource</span><span class="p">(</span>vertexShader<span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="o">&amp;</span>vertexShaderSource<span class="p">,</span> <span class="literal">NULL</span><span class="p">)</span><span class="p">;</span>
+<span class="nf">glCompileShader</span><span class="p">(</span>vertexShader<span class="p">)</span><span class="p">;</span>
+GLuint fragmentShader <span class="o">=</span> <span class="nf">glCreateShader</span><span class="p">(</span>GL_FRAGMENT_SHADER<span class="p">)</span><span class="p">;</span>
+<span class="nf">glShaderSource</span><span class="p">(</span>fragmentShader<span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="o">&amp;</span>fragmentShaderSource<span class="p">,</span> <span class="literal">NULL</span><span class="p">)</span><span class="p">;</span>
+<span class="nf">glCompileShader</span><span class="p">(</span>fragmentShader<span class="p">)</span><span class="p">;</span>
+GLuint shaderProgram <span class="o">=</span> <span class="nf">glCreateProgram</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+<span class="nf">glAttachShader</span><span class="p">(</span>shaderProgram<span class="p">,</span> vertexShader<span class="p">)</span><span class="p">;</span>
+<span class="nf">glAttachShader</span><span class="p">(</span>shaderProgram<span class="p">,</span> fragmentShader<span class="p">)</span><span class="p">;</span>
+<span class="nf">glLinkProgram</span><span class="p">(</span>shaderProgram<span class="p">)</span><span class="p">;</span>
+<span class="nf">glDeleteShader</span><span class="p">(</span>vertexShader<span class="p">)</span><span class="p">;</span>   <span class="c1">// 链接进程序后即可删除</span>
+<span class="nf">glDeleteShader</span><span class="p">(</span>fragmentShader<span class="p">)</span><span class="p">;</span>
+
+<span class="c1">// ---- 顶点数据与缓冲设置 ----</span>
+<span class="kt">float</span> vertices<span class="p">[</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="o">-</span><span class="mi">0</span><span class="p">.</span><span class="mi">5f</span><span class="p">,</span> <span class="o">-</span><span class="mi">0</span><span class="p">.</span><span class="mi">5f</span><span class="p">,</span> <span class="mi">0</span><span class="p">.</span><span class="mi">0f</span><span class="p">,</span>   <span class="c1">// 左下</span>
+     <span class="mi">0</span><span class="p">.</span><span class="mi">5f</span><span class="p">,</span> <span class="o">-</span><span class="mi">0</span><span class="p">.</span><span class="mi">5f</span><span class="p">,</span> <span class="mi">0</span><span class="p">.</span><span class="mi">0f</span><span class="p">,</span>   <span class="c1">// 右下</span>
+     <span class="mi">0</span><span class="p">.</span><span class="mi">0f</span><span class="p">,</span>  <span class="mi">0</span><span class="p">.</span><span class="mi">5f</span><span class="p">,</span> <span class="mi">0</span><span class="p">.</span><span class="mi">0f</span>    <span class="c1">// 顶上</span>
+<span class="p">}</span><span class="p">;</span>
+GLuint vao<span class="p">,</span> vbo<span class="p">;</span>
+<span class="nf">glGenVertexArrays</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="o">&amp;</span>vao<span class="p">)</span><span class="p">;</span>
+<span class="nf">glGenBuffers</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="o">&amp;</span>vbo<span class="p">)</span><span class="p">;</span>
+<span class="nf">glBindVertexArray</span><span class="p">(</span>vao<span class="p">)</span><span class="p">;</span>                 <span class="c1">// 先绑 VAO，之后的配置都会记录进它</span>
+<span class="nf">glBindBuffer</span><span class="p">(</span>GL_ARRAY_BUFFER<span class="p">,</span> vbo<span class="p">)</span><span class="p">;</span>     <span class="c1">// 再绑 VBO</span>
+<span class="nf">glBufferData</span><span class="p">(</span>GL_ARRAY_BUFFER<span class="p">,</span> <span class="k">sizeof</span><span class="p">(</span>vertices<span class="p">)</span><span class="p">,</span> vertices<span class="p">,</span> GL_STATIC_DRAW<span class="p">)</span><span class="p">;</span>
+<span class="c1">// 描述 0 号属性：3 个 float、不归一化、步长 12 字节、偏移 0 字节</span>
+<span class="nf">glVertexAttribPointer</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> GL_FLOAT<span class="p">,</span> GL_FALSE<span class="p">,</span> <span class="mi">3</span> <span class="o">*</span> <span class="k">sizeof</span><span class="p">(</span><span class="kt">float</span><span class="p">)</span><span class="p">,</span> <span class="p">(</span><span class="kt">void</span><span class="o">*</span><span class="p">)</span><span class="mi">0</span><span class="p">)</span><span class="p">;</span>
+<span class="nf">glEnableVertexAttribArray</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span><span class="p">;</span>
+<span class="nf">glBindVertexArray</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span><span class="p">;</span>                   <span class="c1">// 配置完毕，解绑</span>
+
+<span class="c1">// ---- 渲染循环里 ----</span>
+<span class="k">while</span> <span class="p">(</span><span class="o">!</span><span class="nf">glfwWindowShouldClose</span><span class="p">(</span>window<span class="p">)</span><span class="p">)</span> <span class="p">{</span>
+    <span class="nf">processInput</span><span class="p">(</span>window<span class="p">)</span><span class="p">;</span>
+    <span class="nf">glClearColor</span><span class="p">(</span><span class="mi">0</span><span class="p">.</span><span class="mi">2f</span><span class="p">,</span> <span class="mi">0</span><span class="p">.</span><span class="mi">3f</span><span class="p">,</span> <span class="mi">0</span><span class="p">.</span><span class="mi">3f</span><span class="p">,</span> <span class="mi">1</span><span class="p">.</span><span class="mi">0f</span><span class="p">)</span><span class="p">;</span>
+    <span class="nf">glClear</span><span class="p">(</span>GL_COLOR_BUFFER_BIT<span class="p">)</span><span class="p">;</span>
+
+    <span class="nf">glUseProgram</span><span class="p">(</span>shaderProgram<span class="p">)</span><span class="p">;</span>
+    <span class="nf">glBindVertexArray</span><span class="p">(</span>vao<span class="p">)</span><span class="p">;</span>
+    <span class="nf">glDrawArrays</span><span class="p">(</span>GL_TRIANGLES<span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span><span class="p">;</span>   <span class="c1">// 从 0 号顶点开始画 3 个</span>
+
+    <span class="nf">glfwSwapBuffers</span><span class="p">(</span>window<span class="p">)</span><span class="p">;</span>
+    <span class="nf">glfwPollEvents</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre>
+<p>逐行拆解几个关键调用：</p>
+<ul><li><code>glBufferData(目标, 字节数, 数据指针, 用法)</code>：第三个参数是字节数而不是顶点个数，忘乘 <code>sizeof(float)</code> 是高频错误。<code>GL_STATIC_DRAW</code> 提示驱动&quot;这份数据几乎不变、常被读取&quot;，驱动会据此决定放在哪块显存。</li><li><code>glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, offset)</code>：依次是属性位置、分量个数、数据类型、是否归一化、步长（相邻两个顶点的字节距离）、属性在顶点内的字节偏移。本例只有位置一种属性，步长正好等于 <code>3 * sizeof(float)</code>。</li><li><code>glDrawArrays(GL_TRIANGLES, 0, 3)</code>：从缓冲区第 0 个顶点起，按顺序取 3 个顶点组成一个三角形。<code>GL_TRIANGLES</code> 表示每 3 个顶点独立成一个三角形。</li></ul>
+<h2>用索引缓冲画矩形</h2>
+<p>矩形由两个三角形拼成，四个角其实只有 4 个不同的顶点。用 EBO 可以只存 4 个顶点、再用 6 个下标描述两个三角形：</p>
+<pre><code class="language-cpp"><span class="kt">float</span> vertices<span class="p">[</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+     <span class="mi">0</span><span class="p">.</span><span class="mi">5f</span><span class="p">,</span>  <span class="mi">0</span><span class="p">.</span><span class="mi">5f</span><span class="p">,</span> <span class="mi">0</span><span class="p">.</span><span class="mi">0f</span><span class="p">,</span>   <span class="c1">// 右上</span>
+     <span class="mi">0</span><span class="p">.</span><span class="mi">5f</span><span class="p">,</span> <span class="o">-</span><span class="mi">0</span><span class="p">.</span><span class="mi">5f</span><span class="p">,</span> <span class="mi">0</span><span class="p">.</span><span class="mi">0f</span><span class="p">,</span>   <span class="c1">// 右下</span>
+    <span class="o">-</span><span class="mi">0</span><span class="p">.</span><span class="mi">5f</span><span class="p">,</span> <span class="o">-</span><span class="mi">0</span><span class="p">.</span><span class="mi">5f</span><span class="p">,</span> <span class="mi">0</span><span class="p">.</span><span class="mi">0f</span><span class="p">,</span>   <span class="c1">// 左下</span>
+    <span class="o">-</span><span class="mi">0</span><span class="p">.</span><span class="mi">5f</span><span class="p">,</span>  <span class="mi">0</span><span class="p">.</span><span class="mi">5f</span><span class="p">,</span> <span class="mi">0</span><span class="p">.</span><span class="mi">0f</span>    <span class="c1">// 左上</span>
+<span class="p">}</span><span class="p">;</span>
+GLuint indices<span class="p">[</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>          <span class="c1">// 下标从 0 开始</span>
+    <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span>                  <span class="c1">// 第一个三角形：右上、右下、左上</span>
+    <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span>                   <span class="c1">// 第二个三角形：右下、左下、左上</span>
+<span class="p">}</span><span class="p">;</span>
+GLuint ebo<span class="p">;</span>
+<span class="nf">glGenBuffers</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="o">&amp;</span>ebo<span class="p">)</span><span class="p">;</span>
+<span class="nf">glBindVertexArray</span><span class="p">(</span>vao<span class="p">)</span><span class="p">;</span>       <span class="c1">// EBO 必须在 VAO 绑定期间关联进来</span>
+<span class="nf">glBindBuffer</span><span class="p">(</span>GL_ELEMENT_ARRAY_BUFFER<span class="p">,</span> ebo<span class="p">)</span><span class="p">;</span>
+<span class="nf">glBufferData</span><span class="p">(</span>GL_ELEMENT_ARRAY_BUFFER<span class="p">,</span> <span class="k">sizeof</span><span class="p">(</span>indices<span class="p">)</span><span class="p">,</span> indices<span class="p">,</span> GL_STATIC_DRAW<span class="p">)</span><span class="p">;</span>
+<span class="nf">glBindVertexArray</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span><span class="p">;</span>
+
+<span class="c1">// 渲染循环里把绘制语句换成：</span>
+<span class="nf">glDrawElements</span><span class="p">(</span>GL_TRIANGLES<span class="p">,</span> <span class="mi">6</span><span class="p">,</span> GL_UNSIGNED_INT<span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">;</span>
+</code></pre>
+<p>模型越复杂，索引的节省越可观：一个立方体只需 8 个顶点配 36 个下标；精细模型动辄几十万顶点，复用率极高。</p>
+<h3>glDrawArrays vs glDrawElements</h3>
+<table><thead><tr><th>对比项</th><th>glDrawArrays</th><th>glDrawElements</th></tr></thead><tbody>
+<tr><td>取顶点方式</td><td>按顺序取连续 N 个</td><td>按 EBO 里的下标取</td></tr>
+<tr><td>是否需要 EBO</td><td>不需要</td><td>需要</td></tr>
+<tr><td>适合场景</td><td>顶点无重复的简单数据</td><td>顶点被多个三角形共享</td></tr>
+<tr><td>下标含义</td><td>起始顶点下标与顶点个数</td><td>下标个数与下标类型</td></tr>
+</tbody></table>
+<p>经验法则：自己手写的小几何体（三角形、矩形、立方体）用 EBO 更省心；从模型文件加载的网格两种都常见，取决于导出工具生成的是展开数据还是索引数据。</p>
+<h2>常见的坑</h2>
+<ul><li>画面全黑：渲染循环里忘了 <code>glBindVertexArray(vao)</code>，或属性配置写在了 VAO 解绑之后（配置没被记录进任何 VAO）。另外确认着色器编译成功——编译失败时 OpenGL 不会报错中断，只会静默输出黑色。</li><li>画出破碎扭曲的图形：步长或偏移算错，比如顶点实际是 6 个 float（位置加颜色）交错，步长却写成 <code>3 * sizeof(float)</code>。</li><li>只有部分顶点生效：<code>glBufferData</code> 的 size 参数忘乘 <code>sizeof(float)</code>，显存里只存下了前几个字节。</li><li>调用 <code>glVertexAttribPointer</code> 后绘制无效：没有先绑定 VBO，解析描述指向了空缓冲。</li><li>窗口拉伸后三角形比例变形：结合上一章的视口回调解决，更彻底的方案是第四章的投影矩阵。</li></ul>
+<h2>小结</h2>
+<ul><li>管线六阶段：顶点着色器、图元装配、（几何着色器）、光栅化、片元着色器、测试与混合；头尾两个着色器必须手写</li><li>VBO 存数据、VAO 存解析方式、EBO 存下标；配置属性前先绑 VAO，配置时 VBO 必须在绑</li><li><code>glBufferData</code> 传字节数；<code>glDrawArrays</code> 顺序取顶点，<code>glDrawElements</code> 按索引取顶点</li><li>NDC 的有效范围是 <span class="math-inline" data-latex="%5B-1%2C%201%5D">[-1, 1]</span>，屏幕中心是原点，左下角对应 <span class="math-inline" data-latex="%28-1%2C%20-1%29">(-1, -1)</span></li><li>下一章我们把这对接线员一样的着色器换成真正的主角——可编程的 GLSL，并补上一直欠着的错误检查</li></ul>
+<h2>动手练习</h2>
+<ol><li>把矩形改成两个独立三角形（6 个顶点）用 <code>glDrawArrays</code> 画出来，再对比 EBO 版本的数据量。提示：顶点数组扩到 18 个 float，注意有两对顶点是重复的。</li><li>用 <code>GL_TRIANGLE_STRIP</code> 模式配合 4 个顶点画出同一个矩形。提示：只改绘制函数第一个参数和下标数组，体会条带模式如何复用公共边。</li><li>给每个顶点额外加一个颜色属性，让三角形呈现三色渐变。提示：位置与颜色交错存放，用 0 号和 1 号两个属性分别解析；片元着色器怎么接住它，正是下一章开篇的内容。</li></ol>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

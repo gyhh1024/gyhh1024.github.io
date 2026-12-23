@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="操作系统 01 · 概览与启动过程 — gyhh1024.github.io">
+<title>操作系统 01 · 概览与启动过程 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">操作系统 01 · 概览与启动过程</h1>
+  <div class="post-meta">
+    <time datetime="2026-09-22">2026-09-22</time>
+    <span>&middot;</span>
+    <span>7 min read</span>
+    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+    <a href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" class="tag">操作系统</a>
+    <a href="/tags/%E5%86%85%E6%A0%B8/" class="tag">内核</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>说清操作系统的三大职责，以及内核态与用户态之间那道墙的意义。</li><li>完整走一遍系统调用从用户程序进入内核再返回的全过程，并用 strace 亲眼观察它。</li><li>讲出从按下电源到出现 shell 提示符之间发生的每一件大事。</li><li>分清 shell、终端、控制台这三个最容易混淆的概念。</li><li>会用 ps 和 top 观察系统里正在运行的进程。</li></ul>
+<h2>操作系统到底在管什么</h2>
+<p>一台裸机对程序员几乎不可用：CPU 一次只能跑一个指令流，内存只有一份，磁盘要按扇区读写。操作系统（Operating System, OS）夹在硬件和应用程序之间，核心职责有三条：</p>
+<ol><li><strong>管理资源</strong>：决定 CPU 给谁用、内存怎么分配、磁盘和网卡何时收发数据。</li><li><strong>提供服务</strong>：把&quot;读写磁盘第 N 个扇区&quot;包装成&quot;打开文件、读文件&quot;，应用程序通过系统调用请求服务。</li><li><strong>抽象硬件</strong>：把 CPU 抽象成进程，把内存抽象成地址空间，把磁盘抽象成文件——这三组概念正是整个系列的主线。</li></ol>
+<p>做这些事需要特权：修改页表、直接操作磁盘这类指令一旦让普通程序执行，一个 bug 就能拖垮整台机器。于是 CPU 把自己分成两种工作模式：内核态（Kernel Mode）与用户态（User Mode）。x86 架构提供 ring 0 到 ring 3 四个特权级，现代操作系统只用其中两个：内核运行在 ring 0，普通程序运行在 ring 3。用户态代码碰到特权指令会直接触发异常，被内核接管，而不是胡作非为。</p>
+<h2>系统调用：穿过这堵墙的正门</h2>
+<h3>全过程六步</h3>
+<p>系统调用（System Call）是用户程序主动请求内核服务的唯一正规通道。以 Linux x86-64 为例，一次系统调用完整走六步：</p>
+<ol><li>用户程序把系统调用号放进 rax 寄存器，参数依次放进 rdi、rsi、rdx 等寄存器。</li><li>执行 syscall 指令，CPU 切换到内核态，跳到内核预先登记的入口地址。</li><li>内核保存用户态寄存器现场，检查参数合法性。</li><li>按系统调用号查系统调用表，执行对应的服务函数。</li><li>把返回值放进 rax，恢复现场。</li><li>执行 sysret 指令回到用户态，从下一条指令继续。</li></ol>
+<p>平时调用的 open、read、write 是 C 库函数，它们只是把这六步封装成了普通函数。眼见为实，写个最小程序，再用 strace（跟踪系统调用的工具）观察：</p>
+<pre><code class="language-c"><span class="c1">// hello.c</span>
+<span class="k">#include &lt;stdio.h&gt;</span>
+<span class="kt">int</span> <span class="nf">main</span><span class="p">(</span><span class="kt">void</span><span class="p">)</span> <span class="p">{</span>
+    <span class="built_in">printf</span><span class="p">(</span><span class="s2">&quot;hello, os\n&quot;</span><span class="p">)</span><span class="p">;</span>
+    <span class="k">return</span> <span class="mi">0</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre>
+<pre><code class="language-bash"><span class="built_in">gcc</span> hello<span class="p">.</span>c <span class="p">-</span>o hello
+<span class="built_in">strace</span> <span class="p">.</span><span class="p">/</span>hello        <span class="c1"># 打印 hello 运行期间的全部系统调用</span>
+<span class="built_in">strace</span> <span class="p">-</span>c <span class="p">.</span><span class="p">/</span>hello     <span class="c1"># 只输出统计：每个系统调用的次数与总耗时</span>
+</code></pre>
+<p>输出里能看到 execve（加载并运行这个程序本身）、mmap（装载动态库）、write（把字符串写到标准输出）等一长串。一行 hello world 背后是几十次内核往返，这就是&quot;程序表面很安静，内核一直在干活&quot;的直观证据：</p>
+<pre><code class="language-text">execve(&quot;./hello&quot;, [&quot;./hello&quot;], 0x7ffd8...) = 0
+mmap(NULL, 8192, PROT_READ|PROT_WRITE, ...) = 0x7f5a1c022000
+write(1, &quot;hello, os\n&quot;, 10)              = 10
+exit_group(0)                           = ?
+</code></pre>
+<p>每行最后一列是返回值：write 返回 10 表示写出的字节数，出错时是 -1 加一个错误码。</p>
+<h2>从按下电源到出现 shell</h2>
+<h3>四段旅程</h3>
+<p>启动流程分四段：固件 → 引导加载程序 → 内核初始化 → init。</p>
+<ol><li><strong>固件自检</strong>：上电瞬间 CPU 从固定地址开始执行固件代码。老机器是 BIOS（Basic Input/Output System），完成加电自检（POST）后读取启动盘第一个扇区——512 字节的 MBR（Master Boot Record）——并跳过去执行。新机器用 UEFI（Unified Extensible Firmware Interface），直接读取 ESP 分区里的 .efi 程序，能力更强、阶段更少。</li><li><strong>引导加载程序</strong>：GRUB 这类 bootloader（引导加载程序）认识文件系统，把内核镜像 vmlinuz 和 initramfs（一个微型内存文件系统，装着启动早期必需的驱动）加载进内存，把控制权交给内核。</li><li><strong>内核初始化</strong>：内核自解压，初始化内存管理、中断、调度器，挂载 initramfs 并执行其中的 init，借它加载磁盘驱动后切换到真正的根文件系统（switch_root）。</li><li><strong>init 进程</strong>：内核启动第一个用户态进程 init，PID 恒为 1。现代发行版基本是 systemd，由它拉起全部系统服务，再启动 getty（文字登录）或显示管理器（图形登录）。你输入密码后，登录程序 fork 出一个子进程并 exec 成 shell，提示符就出现了。</li></ol>
+<pre><code class="language-text">按下电源
+   │
+   ▼
+固件自检与初始化（BIOS 走 MBR / UEFI 走 ESP 分区）
+   │  按启动顺序找到启动盘
+   ▼
+引导加载程序（GRUB：加载 vmlinuz 与 initramfs）
+   │
+   ▼
+内核初始化（内存、中断、调度器、驱动，switch_root）
+   │  创建第一个用户态进程
+   ▼
+init / systemd（PID = 1）
+   │  拉起系统服务，启动 getty 或显示管理器
+   ▼
+输入密码登录 → fork + exec 出 shell → 出现提示符
+</code></pre>
+<p>流程图最后一步出现的 fork 和 exec 是下一章的主角。另外记住两条：PID 1 是所有进程的祖先，孤儿进程将来都由它收养；它死了系统就没了，所以永远不要对 1 号进程下手。</p>
+<h2>Shell、终端与控制台：到底谁是谁</h2>
+<p>三者的关系经常被搞混，一句话版：终端是窗口，shell 是窗口里跑的程序。</p>
+<ul><li><strong>终端（Terminal）</strong>：历史上是一台物理设备——电传打字机（teletype），tty 这个词就是它的缩写。今天说的终端是模拟它的软件，比如 GNOME Terminal、Windows Terminal，负责收发字符和渲染画面。</li><li><strong>Shell</strong>：运行在终端里的命令解释程序，比如 bash、zsh、PowerShell。它读入你敲的命令，解释执行，再把结果交给终端显示。</li><li><strong>控制台（Console）</strong>：本机直连的那块&quot;原生屏幕和键盘&quot;，对应 /dev/tty1 这类设备；远程 SSH 连上来用的则是另一回事——伪终端（pty）。</li></ul>
+<p>换一个终端软件只是换了渲染器，命令语义完全不变；脚本第一行 #!/bin/bash 指定的是用哪个 shell 解释，与终端无关。</p>
+<h2>用 ps 和 top 观察进程</h2>
+<p>下一章会正式讲进程，这里先给两件趁手的观察工具：</p>
+<pre><code class="language-bash"><span class="built_in">ps</span> aux <span class="p">|</span> <span class="built_in">head</span> <span class="p">-</span><span class="mi">5</span>          <span class="c1"># 一次性快照：所有进程的概要</span>
+<span class="built_in">ps</span> <span class="p">-</span>ef <span class="p">-</span><span class="p">-</span>forest <span class="p">|</span> <span class="built_in">head</span>    <span class="c1"># 树状显示进程父子关系</span>
+<span class="built_in">top</span>                       <span class="c1"># 动态刷新视图，按 q 退出</span>
+</code></pre>
+<p>ps 输出重点看四列：PID（进程号）、%CPU、%MEM、STAT（状态）。STAT 里 R 是正在运行，S 是可中断睡眠，D 是不可中断睡眠（通常在等磁盘），Z 是僵尸——先记住这个词，下一章揭晓。top 里按大写 P 按 CPU 排序、M 按内存排序、数字 1 展开每个核心、r 可以现场修改进程的 nice 值（第 3 章细讲）。</p>
+<h2>常见的坑</h2>
+<ul><li>strace 一跑输出几百行看不懂：先用 strace -c 看统计，找出次数最多的调用，再用 -e trace=openat,read 这类过滤器缩小范围；要跟踪子进程记得加 -f。</li><li>把&quot;终端卡了&quot;当成&quot;shell 死了&quot;：终端只负责显示，程序真正卡住是 shell 在等某条命令返回，按 Ctrl+C 中断的是命令，不是终端。</li><li>在虚拟机里找 MBR 找不到：虚拟机用的是 UEFI 启动，根本没有 MBR，引导文件在 ESP 分区；装系统时选的模式决定了后面所有排查思路。</li><li>以为 1 号进程也能随便重启：init 不可替换也不可安全终止，强行 kill 轻则被内核拒绝，重则内核崩溃，整台机器当场下班。</li><li>看到 ps 里一堆 Z 状态就慌：僵尸进程只占一个 PID 和一小块元数据，不占内存不占 CPU，问题出在父进程忘了收尸，下一章给出解法。</li><li>把桌面卡顿归罪于 shell：图形界面是另一组进程，shell 只在你打开的终端里跑，先搞清楚观察对象再下结论。</li></ul>
+<h2>小结</h2>
+<ul><li>操作系统的三大职责：管理资源、提供服务、抽象硬件；进程、地址空间、文件三组抽象贯穿全系列。</li><li>内核态与用户态用特权级隔离，系统调用是穿过隔离墙的唯一正门，strace 能让它现形。</li><li>启动四段旅程：固件（BIOS/UEFI）→ bootloader → 内核初始化 → init（PID 1）拉起一切。</li><li>终端是窗口，shell 是程序，控制台是本机原生 I/O，三者别再混为一谈。</li><li>ps 看快照、top 看动态，STAT 列的 R/S/D/Z 是读懂系统的第一把钥匙。</li></ul>
+<h2>动手练习</h2>
+<ol><li>用 strace -c 跑一遍 ls /，找出调用次数最多的三个系统调用，解释 ls 为什么需要它们。提示：重点看与读目录相关的 openat、getdents64。</li><li>查明你本机用的是 BIOS 还是 UEFI 启动、1 号进程是谁，画出自己的启动流程图。提示：Linux 上看 /sys/firmware/efi 目录是否存在，用 ps -p 1 看 init。</li><li>打开 top，按 1 展开各核心，找出 CPU 占用最高的进程，再按 M 换成按内存排序。提示：试着按 r 修改某个进程的 nice 值，留意它提示的取值范围，第 3 章会解释含义。</li></ol>
+<p>下一章把 ps 里那一列进程打开看个仔细：进程由什么构成、怎么创建与回收，线程又是怎么回事。</p>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

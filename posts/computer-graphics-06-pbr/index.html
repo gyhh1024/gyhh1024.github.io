@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="计算机图形学 06 · PBR 与现代渲染管线 — gyhh1024.github.io">
+<title>计算机图形学 06 · PBR 与现代渲染管线 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">计算机图形学 06 · PBR 与现代渲染管线</h1>
+  <div class="post-meta">
+    <time datetime="2026-10-11">2026-10-11</time>
+    <span>&middot;</span>
+    <span>7 min read</span>
+    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+    <a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E5%9B%BE%E5%BD%A2%E5%AD%A6/" class="tag">计算机图形学</a>
+    <a href="/tags/%E6%B8%B2%E6%9F%93/" class="tag">渲染</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>把渲染方程逐项拆成人话，知道每一项在回答什么问题</li><li>上手金属度-粗糙度 PBR 工作流，理解能量守恒与菲涅尔</li><li>建立实时渲染技术地图：前向与延迟着色、阴影、TAA 与 DLSS</li><li>得到一条可以照着走的后续学习路线</li></ul>
+<h2>从经验模型到物理</h2>
+<p>上一章的光线追踪能算出&quot;正确的光&quot;，但离线渲染动辄数小时；实时渲染只有几毫秒，必须用预算内最物理的近似。Blinn-Phong 用一个高光指数&quot;蒙&quot;过一切表面，同一组参数换个光照环境就露馅。基于物理的渲染（PBR, Physically Based Rendering）从物理定律出发推导材质模型，换来两个回报：参数有明确物理含义，美术好调；任意光照环境下表现可信，室内户外通吃。</p>
+<h2>渲染方程：一行看懂</h2>
+<p>现代渲染的理论核心是渲染方程（Rendering Equation），由 Kajiya 提出：</p>
+<span class="math-display" data-latex="L_o%28p%2C%20%5Comega_o%29%20%3D%20L_e%28p%2C%20%5Comega_o%29%20%2B%20%5Cint_%7B%5COmega%5E%2B%7D%20f_r%28p%2C%20%5Comega_i%2C%20%5Comega_o%29%5C%2C%20L_i%28p%2C%20%5Comega_i%29%5C%2C%20%28n%20%5Ccdot%20%5Comega_i%29%5C%2C%20d%5Comega_i">L_o(p, \omega_o) = L_e(p, \omega_o) + \int_{\Omega^+} f_r(p, \omega_i, \omega_o)\, L_i(p, \omega_i)\, (n \cdot \omega_i)\, d\omega_i</span>
+<p>不堆数学，逐项念一遍：</p>
+<ul><li><span class="math-inline" data-latex="L_o%28p%2C%20%5Comega_o%29">L_o(p, \omega_o)</span>：要回答的问题——站在表面一点 <span class="math-inline" data-latex="p">p</span>，朝 <span class="math-inline" data-latex="%5Comega_o">\omega_o</span> 方向（通常是相机方向）看出去，亮度（Radiance，辐射率）是多少；</li><li><span class="math-inline" data-latex="L_e">L_e</span>：物体自身发的光（自发光），灯泡表面、屏幕像素都属于此类；</li><li><span class="math-inline" data-latex="%5Cint_%7B%5COmega%5E%2B%7D">\int_{\Omega^+}</span>：把上半球所有入射方向 <span class="math-inline" data-latex="%5Comega_i">\omega_i</span> 的贡献累加——&quot;环顾上半球，每个方向都记一笔&quot;；</li><li><span class="math-inline" data-latex="L_i%28p%2C%20%5Comega_i%29">L_i(p, \omega_i)</span>：从方向 <span class="math-inline" data-latex="%5Comega_i">\omega_i</span> 进来的光有多强。上一章光线追踪追踪的正是它；</li><li><span class="math-inline" data-latex="f_r">f_r</span>：双向反射分布函数（BRDF, Bidirectional Reflectance Distribution Function），表面的&quot;性格&quot;：射进来的光有多少比例、被甩向哪个方向。粗糙表面把光摊开（漫反射），光滑表面把光聚拢（镜面）；</li><li><span class="math-inline" data-latex="n%20%5Ccdot%20%5Comega_i">n \cdot \omega_i</span>：余弦项——斜射时单位面积接到的能量更少，第 4 章朗伯定律的同一件事。</li></ul>
+<p>整句话连起来：出射光 = 自发光 + 对半球求和（进来的光 × 材质怎么反应 × 表面朝向的折扣）。第 5 章的路径追踪就是用蒙特卡洛方法暴力近似这个积分；实时渲染的一切技巧，本质都是&quot;更便宜地近似它&quot;。</p>
+<h2>PBR 工作流</h2>
+<h3>微表面直觉</h3>
+<p>微表面理论（Microfacet Theory）假设粗糙表面由无数看不见的小镜面构成：粗糙度（Roughness）越高，小镜面朝向越发散，反射光斑越模糊；越光滑，小镜面方向越一致，反射越接近镜子。金属度-粗糙度工作流（Metallic-Roughness Workflow）只需要三张关键贴图：</p>
+<ul><li>反照率（Albedo）：物体的固有色，材质的&quot;底色&quot;；</li><li>金属度（Metallic）：0 或 1 为主。绝缘体（塑料、木头、皮肤）有漫反射、高光很弱；金属（金、铁、铝）几乎无漫反射，高光直接染上 Albedo 的颜色；</li><li>粗糙度：0 近似镜面，1 完全哑光。</li></ul>
+<h3>能量守恒与菲涅尔</h3>
+<p>PBR 有两条铁律。第一是能量守恒（Energy Conservation）：反射出去的光不能多于进来的，高光拿走的份额要从漫反射里扣掉，代码里常见 <span class="math-inline" data-latex="k_d%20%3D%20%281%20-%20k_s%29%281%20-%20m%29">k_d = (1 - k_s)(1 - m)</span> 的写法，<span class="math-inline" data-latex="m">m</span> 即金属度。</p>
+<p>第二是菲涅尔（Fresnel）：反射比例随视角变化。垂直俯视水面只反射约 4%，几乎全透过；贴着水面掠射看过去，几乎全反射——&quot;低头见水底，平视见倒影&quot;。Schlick 近似把它写成一条便宜曲线：</p>
+<span class="math-display" data-latex="F%28%5Ccos%5Ctheta%29%20%3D%20F_0%20%2B%20%281%20-%20F_0%29%281%20-%20%5Ccos%5Ctheta%29%5E5">F(\cos\theta) = F_0 + (1 - F_0)(1 - \cos\theta)^5</span>
+<p><span class="math-inline" data-latex="F_0">F_0</span> 是正对表面时的反射率：绝缘体约 0.04，金属直接取 Albedo。菲涅尔让物体边缘更亮，是 PBR&quot;真实感&quot;的重要来源之一。</p>
+<pre><code class="language-glsl"><span class="c1">// GGX 法线分布：D 项描述“微镜面朝向恰好一致的比例”</span>
+<span class="kt">float</span> <span class="nf">D_GGX</span><span class="p">(</span><span class="kt">float</span> NdotH<span class="p">,</span> <span class="kt">float</span> roughness<span class="p">)</span> <span class="p">{</span>
+    <span class="kt">float</span> a  <span class="o">=</span> roughness <span class="o">*</span> roughness<span class="p">;</span>    <span class="c1">// 常用约定：alpha = roughness^2</span>
+    <span class="kt">float</span> a2 <span class="o">=</span> a <span class="o">*</span> a<span class="p">;</span>
+    <span class="kt">float</span> d  <span class="o">=</span> NdotH <span class="o">*</span> NdotH <span class="o">*</span> <span class="p">(</span>a2 <span class="o">-</span> <span class="mi">1</span><span class="p">.</span><span class="mi">0</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">.</span><span class="mi">0</span><span class="p">;</span>
+    <span class="k">return</span> a2 <span class="o">/</span> <span class="p">(</span><span class="mi">3</span><span class="p">.</span><span class="mi">14159265</span> <span class="o">*</span> d <span class="o">*</span> d<span class="p">)</span><span class="p">;</span>
+<span class="p">}</span>
+
+<span class="c1">// Schlick 菲涅尔：F0 是正对表面时的反射率</span>
+<span class="kt">vec3</span> <span class="nf">F_Schlick</span><span class="p">(</span><span class="kt">float</span> cosTheta<span class="p">,</span> <span class="kt">vec3</span> F0<span class="p">)</span> <span class="p">{</span>
+    <span class="k">return</span> F0 <span class="o">+</span> <span class="p">(</span><span class="mi">1</span><span class="p">.</span><span class="mi">0</span> <span class="o">-</span> F0<span class="p">)</span> <span class="o">*</span> <span class="built_in">pow</span><span class="p">(</span><span class="mi">1</span><span class="p">.</span><span class="mi">0</span> <span class="o">-</span> cosTheta<span class="p">,</span> <span class="mi">5</span><span class="p">.</span><span class="mi">0</span><span class="p">)</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre>
+<p>把两条铁律串起来，就是能量守恒的着色骨架：</p>
+<pre><code class="language-glsl"><span class="c1">// 能量守恒：高光拿走的比例要从漫反射里扣除</span>
+<span class="kt">vec3</span> F0 <span class="o">=</span> <span class="built_in">mix</span><span class="p">(</span><span class="kt">vec3</span><span class="p">(</span><span class="mi">0</span><span class="p">.</span><span class="mi">04</span><span class="p">)</span><span class="p">,</span> albedo<span class="p">,</span> metallic<span class="p">)</span><span class="p">;</span>   <span class="c1">// 金属 F0 取基色，绝缘体 0.04</span>
+<span class="kt">vec3</span> kS <span class="o">=</span> <span class="nf">F_Schlick</span><span class="p">(</span>NdotV<span class="p">,</span> F0<span class="p">)</span><span class="p">;</span>                <span class="c1">// 被镜面反射的比例</span>
+<span class="kt">vec3</span> kD <span class="o">=</span> <span class="p">(</span><span class="kt">vec3</span><span class="p">(</span><span class="mi">1</span><span class="p">.</span><span class="mi">0</span><span class="p">)</span> <span class="o">-</span> kS<span class="p">)</span> <span class="o">*</span> <span class="p">(</span><span class="mi">1</span><span class="p">.</span><span class="mi">0</span> <span class="o">-</span> metallic<span class="p">)</span><span class="p">;</span> <span class="c1">// 金属没有漫反射</span>
+<span class="kt">vec3</span> color <span class="o">=</span> kD <span class="o">*</span> albedo <span class="o">+</span> specular<span class="p">;</span>           <span class="c1">// 漫反射 + 微表面高光</span>
+</code></pre>
+<h2>实时渲染技术地图</h2>
+<h3>前向与延迟</h3>
+<p>前向着色（Forward Shading）逐物体逐光源计算，简单直接，对透明物体与多重采样友好；但同一像素可能被所有光源反复计算，灯一多开销爆炸。延迟着色（Deferred Shading）分两步：先把每个像素的几何与材质信息（法线、反照率、深度、粗糙度金属度）写入几何缓冲（G-Buffer），再用一个全屏光照通道逐像素算光——每像素只算一次光照，与场景物体数解耦，上千盏灯同屏可行。代价是 G-Buffer 的高带宽，透明物体也需要额外的通道兜底。前向聚类（Clustered Forward）把视锥空间切成小块、按块分配光源，是两者折中的现代方案。</p>
+<table><thead><tr><th>维度</th><th>前向着色</th><th>延迟着色</th></tr></thead><tbody>
+<tr><td>光照计算</td><td>逐物体逐片元</td><td>逐像素一次</td></tr>
+<tr><td>多光源</td><td>成本随灯数暴涨</td><td>基本恒定</td></tr>
+<tr><td>透明物体</td><td>天然支持</td><td>需额外通道</td></tr>
+<tr><td>显存带宽</td><td>低</td><td>高</td></tr>
+</tbody></table>
+<pre><code class="language-text">G-Buffer 通道：逐像素写出 normal / albedo / roughness+metallic / depth
+光照通道：  全屏三角形逐像素读 G-Buffer，累加所有光源贡献
+透明通道：  前向渲染透明物体，叠加在结果之上
+</code></pre>
+<h3>阴影技术</h3>
+<p>实时阴影的主力仍是阴影贴图（Shadow Mapping）：先从光源视角渲染一张深度图，主渲染时把像素变换到光源空间比较深度，比记录值更远即在阴影中。通用且便宜，但深度精度有限：偏置太小出现条纹状自阴影（阴影痤疮），太大则阴影与物体&quot;脱锚&quot;（Peter-panning）。大场景一张贴图分辨率不够，级联阴影贴图（Cascaded Shadow Maps, CSM）把视锥切成近中远几段各配一张贴图，近处吃精度、远处吃覆盖；PCF（Percentage Closer Filtering）对多次采样取平均，把硬边缘柔化。</p>
+<h3>TAA 与 DLSS</h3>
+<p>时间抗锯齿（TAA, Temporal Anti-Aliasing）解决 MSAA 管不了的着色走样与带宽开销：每帧把采样点在像素内做微小的抖动（Jitter），再把当前帧与历史帧累积平均——相当于用时间换采样率。风险是拖影（Ghosting）：物体移动后历史不再可信，需要运动矢量（Motion Vector）与历史剔除策略救场。</p>
+<p>深度学习超采样（DLSS, Deep Learning Super Sampling）是 NVIDIA 的方案（需要 RTX 显卡；版本与能力随驱动和 SDK 迭代较快，以官方文档为准）：以较低分辨率渲染，再由神经网络超分输出高分辨率画面，等效换回大块性能，后续版本还引入了 AI 生成帧等技术。AMD 的 FidelityFX Super Resolution（FSR）是跨硬件的开放替代。把这些和 PBR、阴影、TAA 放进同一张图，就看懂了游戏画质设置面板的每个选项。</p>
+<h3>学习路线建议</h3>
+<ol><li>补基础：把第 1、2 章的数学与第 3、4 章的光栅化亲手实现一遍，写一个几百行的软件渲染器；</li><li>接硬件：用 OpenGL 或 WebGPU 复刻第 4 章着色器，再实现一个带 G-Buffer 的延迟着色小演示；</li><li>进理论：看 GAMES101 与 GAMES202 公开课搭建体系，离线渲染深入可读 PBRT（Physically Based Rendering: From Theory to Implementation）；</li><li>摸引擎：在 Unreal 或 Unity 里调金属度、粗糙度参数，对照本篇直觉验证；</li><li>盯前沿：SIGGRAPH 与 GDC 的公开讲座，实时光追与神经渲染是当前热点。</li></ol>
+<h2>常见的坑</h2>
+<ul><li>金属度取中间值当&quot;半金属&quot;。症状：材质浑浊、光照发灰。原因：现实材质的金属度基本非 0 即 1，中间值只用于过渡带或氧化层等特殊情况。</li><li>粗糙度贴图按 sRGB 处理。症状：粗糙感整体偏移，与参考图对不上。原因：粗糙度是线性数值不是颜色，不应做 sRGB 解码（Albedo 才需要）。</li><li>混用&quot;感知粗糙度&quot;与&quot;平方&quot;两种约定。症状：同一贴图在不同引擎里光泽不一致。原因：BRDF 常把感知粗糙度平方后使用，导入管线的差异会悄悄放大。</li><li>上千盏灯塞进朴素前向管线。症状：帧率雪崩。原因：每个片元被所有光源反复计算，应改延迟或前向聚类。</li><li>透明物体在延迟管线里发黑。症状：玻璃与半透明特效异常。原因：G-Buffer 每像素只存最表面，透明需要单独的前向通道兜底。</li></ul>
+<h2>小结</h2>
+<ul><li>渲染方程 = 自发光 + 半球积分（入射光 × BRDF × 余弦），一切渲染算法都是对它的不同近似策略。</li><li>金属度-粗糙度工作流用三张贴图定材质：金属无漫反射，绝缘体 <span class="math-inline" data-latex="F_0">F_0</span> 约 0.04，金属 <span class="math-inline" data-latex="F_0">F_0</span> 取基色。</li><li>能量守恒让漫反射与高光此消彼长；菲涅尔让掠射角反射增强，Schlick 一行搞定。</li><li>前向简单、延迟耐灯多、聚类取折中；阴影贴图配 CSM 与 PCF 是实时标配；TAA 用时间换采样率，DLSS 用 AI 超分换性能。</li><li>路线：动手写渲染器 → 硬件管线 → 公开课补体系 → 引擎实践 → 前沿讲座。</li></ul>
+<p>至此从数学到 PBR 的入门主线走完。下一步不再有章节，只有你自己的渲染器。</p>
+<h2>动手练习</h2>
+<ul><li>在着色器里实现 <span class="math-inline" data-latex="k_d%20%3D%20%281%20-%20k_s%29%281%20-%20m%29">k_d = (1 - k_s)(1 - m)</span>，观察&quot;高光变强时漫反射变暗&quot;。（提示：先算菲涅尔得到 <span class="math-inline" data-latex="k_s">k_s</span>。）</li><li>用延迟思路把法线与反照率各写进一张浮点纹理，再用第二个通道读它们算光照。（提示：G-Buffer 的每个附件对应一个渲染目标。）</li><li>对比开启与关闭 TAA 的同一场景，找高对比度栅栏观察边缘与拖影。（提示：让角色从栅栏前经过。）</li></ul>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

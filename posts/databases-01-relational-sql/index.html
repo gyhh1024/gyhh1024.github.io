@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="数据库 01 · 关系模型与 SQL 入门 — gyhh1024.github.io">
+<title>数据库 01 · 关系模型与 SQL 入门 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">数据库 01 · 关系模型与 SQL 入门</h1>
+  <div class="post-meta">
+    <time datetime="2026-09-15">2026-09-15</time>
+    <span>&middot;</span>
+    <span>7 min read</span>
+    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+    <a href="/tags/%E6%95%B0%E6%8D%AE%E5%BA%93/" class="tag">数据库</a>
+    <a href="/tags/SQL/" class="tag">SQL</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>用关系模型（Relational Model）的四个基本词——关系、元组、属性、域——准确描述一张二维表</li><li>说清主键（Primary Key）与外键（Foreign Key）的作用，以及三大完整性约束分别拦截哪种坏数据</li><li>逐句理解 SELECT、FROM、WHERE、ORDER BY、LIMIT，在一个学生选课库上完成日常查询</li><li>用 CREATE TABLE 建表，并为字段挑对类型：INT、VARCHAR、TEXT、DATETIME、DECIMAL</li><li>用 INSERT、UPDATE、DELETE 完成增删改，并养成&quot;先 SELECT 再改&quot;的安全习惯</li></ul>
+<h2>先把&quot;数据库&quot;这个词说清楚</h2>
+<p>数据库（Database）是&quot;以某种方式组织起来、可长期共享使用的数据集合&quot;，而真正替你存取它的是数据库管理系统（DBMS, Database Management System），比如 MySQL、PostgreSQL、SQLite。日常口语说的&quot;数据库&quot;多半指后者。这套教程以 MySQL 8.0 的 InnoDB 引擎为例（不同数据库、不同版本的行为差异，遇到时会注明）。</p>
+<p>1970 年 E. F. Codd 提出关系模型，把数据统一组织成二维表，一用就是五十多年。它的四个核心词值得背下来：</p>
+<ul><li>关系（Relation）：就是一张表，例如 student 表；</li><li>元组（Tuple）：表中一行，代表一条记录；</li><li>属性（Attribute）：表中一列，例如姓名、年龄；</li><li>域（Domain）：属性的合法取值范围，例如&quot;性别&quot;的域是 M 和 F 两个值。</li></ul>
+<p>直观理解：表结构是&quot;型&quot;，行数据是&quot;值&quot;。关系模型还有两个与 Excel 的本质区别：行与行没有顺序；理论上不允许出现完全相同的两行——这条由主键来强制。</p>
+<h2>主键（Primary Key）、外键（Foreign Key）与三大完整性约束</h2>
+<p>主键是从候选键（Candidate Key）里挑出的&quot;身份证号&quot;：整行数据靠它唯一定位。外键则是表与表之间的&quot;引用箭头&quot;，比如选课表的 sno 指向 student 表的 sno，把两套数据连成一个整体。</p>
+<p>三大完整性约束回答的问题是&quot;什么样的数据是坏的&quot;：</p>
+<ol><li>实体完整性（Entity Integrity）：主键必须唯一且非空——没有身份证号的学生不允许存在；</li><li>参照完整性（Referential Integrity）：外键的值要么为 NULL，要么必须能在被引用表中找到——不允许出现&quot;选了一门不存在的课&quot;的记录；</li><li>用户定义完整性（User-defined Integrity）：业务自定义的规则，例如成绩必须在 0 到 100 之间。</li></ol>
+<h2>建一个贯穿系列的学生选课库</h2>
+<p>后面三章我们都会用这个库练手，先把它建出来。看不懂的语法不用慌，下文会逐个拆解：</p>
+<pre><code class="language-sql"><span class="k">CREATE</span> DATABASE <span class="k">IF</span> <span class="k">NOT</span> <span class="k">EXISTS</span> school <span class="k">DEFAULT</span> CHARSET utf8mb4<span class="p">;</span>
+<span class="k">USE</span> school<span class="p">;</span>
+
+<span class="k">CREATE</span> <span class="k">TABLE</span> student <span class="p">(</span>
+  sno        <span class="kt">INT</span> <span class="k">PRIMARY</span> <span class="k">KEY</span> AUTO_INCREMENT<span class="p">,</span>   <span class="c1">-- 学号，主键，自增</span>
+  name       <span class="kt">VARCHAR</span><span class="p">(</span><span class="mi">20</span><span class="p">)</span> <span class="k">NOT</span> <span class="k">NULL</span><span class="p">,</span>             <span class="c1">-- 姓名</span>
+  gender     <span class="kt">CHAR</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>     <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">DEFAULT</span> <span class="s2">'M'</span><span class="p">,</span> <span class="c1">-- 性别：M / F</span>
+  birthday   <span class="kt">DATE</span>        <span class="k">NULL</span><span class="p">,</span>
+  created_at <span class="kt">DATETIME</span>    <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">DEFAULT</span> CURRENT_TIMESTAMP
+<span class="p">)</span><span class="p">;</span>
+
+<span class="k">CREATE</span> <span class="k">TABLE</span> course <span class="p">(</span>
+  cno    <span class="kt">INT</span> <span class="k">PRIMARY</span> <span class="k">KEY</span> AUTO_INCREMENT<span class="p">,</span>       <span class="c1">-- 课程号</span>
+  cname  <span class="kt">VARCHAR</span><span class="p">(</span><span class="mi">50</span><span class="p">)</span> <span class="k">NOT</span> <span class="k">NULL</span><span class="p">,</span>
+  credit <span class="kt">DECIMAL</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span><span class="mi">1</span><span class="p">)</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">DEFAULT</span> <span class="mi">0</span>       <span class="c1">-- 学分，1 位小数</span>
+<span class="p">)</span><span class="p">;</span>
+
+<span class="k">CREATE</span> <span class="k">TABLE</span> sc <span class="p">(</span>                              <span class="c1">-- 学生选课表</span>
+  sno   <span class="kt">INT</span> <span class="k">NOT</span> <span class="k">NULL</span><span class="p">,</span>
+  cno   <span class="kt">INT</span> <span class="k">NOT</span> <span class="k">NULL</span><span class="p">,</span>
+  score <span class="kt">DECIMAL</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span><span class="mi">1</span><span class="p">)</span> <span class="k">NULL</span><span class="p">,</span>                    <span class="c1">-- 未出分时为 NULL</span>
+  <span class="k">PRIMARY</span> <span class="k">KEY</span> <span class="p">(</span>sno<span class="p">,</span> cno<span class="p">)</span><span class="p">,</span>                     <span class="c1">-- 联合主键：一人一课只有一条</span>
+  <span class="k">FOREIGN</span> <span class="k">KEY</span> <span class="p">(</span>sno<span class="p">)</span> <span class="k">REFERENCES</span> student<span class="p">(</span>sno<span class="p">)</span><span class="p">,</span>
+  <span class="k">FOREIGN</span> <span class="k">KEY</span> <span class="p">(</span>cno<span class="p">)</span> <span class="k">REFERENCES</span> course<span class="p">(</span>cno<span class="p">)</span><span class="p">,</span>
+  <span class="k">CHECK</span> <span class="p">(</span>score <span class="k">IS</span> <span class="k">NULL</span> <span class="k">OR</span> score <span class="k">BETWEEN</span> <span class="mi">0</span> <span class="k">AND</span> <span class="mi">100</span><span class="p">)</span>
+<span class="p">)</span><span class="p">;</span>
+
+<span class="k">INSERT</span> <span class="k">INTO</span> student <span class="p">(</span>name<span class="p">,</span> gender<span class="p">,</span> birthday<span class="p">)</span> <span class="k">VALUES</span>
+  <span class="p">(</span><span class="s2">'张三'</span><span class="p">,</span> <span class="s2">'M'</span><span class="p">,</span> <span class="s2">'2003-05-01'</span><span class="p">)</span><span class="p">,</span>
+  <span class="p">(</span><span class="s2">'李四'</span><span class="p">,</span> <span class="s2">'F'</span><span class="p">,</span> <span class="s2">'2002-11-23'</span><span class="p">)</span><span class="p">;</span>
+<span class="k">INSERT</span> <span class="k">INTO</span> course <span class="p">(</span>cname<span class="p">,</span> credit<span class="p">)</span> <span class="k">VALUES</span> <span class="p">(</span><span class="s2">'数据库'</span><span class="p">,</span> <span class="mi">3.0</span><span class="p">)</span><span class="p">,</span> <span class="p">(</span><span class="s2">'操作系统'</span><span class="p">,</span> <span class="mi">4.0</span><span class="p">)</span><span class="p">;</span>
+<span class="k">INSERT</span> <span class="k">INTO</span> sc <span class="p">(</span>sno<span class="p">,</span> cno<span class="p">,</span> score<span class="p">)</span> <span class="k">VALUES</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">92.5</span><span class="p">)</span><span class="p">,</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="k">NULL</span><span class="p">)</span><span class="p">,</span> <span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">76.0</span><span class="p">)</span><span class="p">;</span>
+</code></pre>
+<h3>类型怎么选</h3>
+<ul><li>INT：整数。学号、人数、外键引用列都用它；金额不要用它。</li><li>VARCHAR(n)：变长字符串。注意 n 是&quot;字符数&quot;而不是字节数，utf8mb4 下一个汉字也算 1 个字符。姓名、标题用它，长度够用就好。</li><li>TEXT：大段文本，如文章正文。不能设默认值、不适合整列建索引（需要前缀索引），能用 VARCHAR 就别用 TEXT。</li><li>DATETIME：日期时间，与时区无关，范围大；需要跨时区自动换算时才考虑 TIMESTAMP。</li><li>DECIMAL(p, s)：精确小数，DECIMAL(5,1) 表示总长 5 位、其中 1 位小数。金额、成绩用它；FLOAT 和 DOUBLE 是二进制近似值，算钱会出误差。</li></ul>
+<p>补一句工程现实：生产系统里很多团队不建物理外键，改用&quot;逻辑外键&quot;——引用关系由应用层保证，换来更高的写入性能和更灵活的表结构变更。但初学阶段请把外键的语义学扎实，它就是参照完整性的落地。</p>
+<h2>SELECT：从一句最简单的查询开始</h2>
+<p>一条完整的查询长这样，五个子句各司其职：</p>
+<pre><code class="language-sql"><span class="k">SELECT</span> name<span class="p">,</span> gender          <span class="c1">-- 3. 挑出要看的列</span>
+<span class="k">FROM</span> student                 <span class="c1">-- 1. 从哪张表拿数据</span>
+<span class="k">WHERE</span> gender <span class="p">=</span> <span class="s2">'F'</span>           <span class="c1">-- 2. 哪些行留下</span>
+<span class="k">ORDER</span> <span class="k">BY</span> birthday <span class="k">DESC</span>       <span class="c1">-- 4. 按什么排序</span>
+<span class="k">LIMIT</span> <span class="mi">10</span><span class="p">;</span>                    <span class="c1">-- 5. 最多返回几行</span>
+</code></pre>
+<p>书写顺序固定，但数据库的执行顺序并不一样：先定位数据（FROM、WHERE），再投影加工（SELECT，以及下一章的 GROUP BY），最后排序截断（ORDER BY、LIMIT）。记住这个顺序，很多&quot;为什么这里不能用那个列&quot;的问题会迎刃而解。</p>
+<h3>WHERE：逐行过滤</h3>
+<p>WHERE 对每一行求值，结果为真才保留。常用写法集中列一遍：</p>
+<pre><code class="language-sql"><span class="k">SELECT</span> <span class="p">*</span> <span class="k">FROM</span> sc <span class="k">WHERE</span> score <span class="p">&gt;</span><span class="p">=</span> <span class="mi">60</span><span class="p">;</span>                <span class="c1">-- 比较</span>
+<span class="k">SELECT</span> <span class="p">*</span> <span class="k">FROM</span> sc <span class="k">WHERE</span> score <span class="k">BETWEEN</span> <span class="mi">60</span> <span class="k">AND</span> <span class="mi">90</span><span class="p">;</span>    <span class="c1">-- 闭区间</span>
+<span class="k">SELECT</span> <span class="p">*</span> <span class="k">FROM</span> student <span class="k">WHERE</span> gender <span class="k">IN</span> <span class="p">(</span><span class="s2">'F'</span><span class="p">,</span> <span class="s2">'M'</span><span class="p">)</span><span class="p">;</span>  <span class="c1">-- 枚举</span>
+<span class="k">SELECT</span> <span class="p">*</span> <span class="k">FROM</span> student <span class="k">WHERE</span> name <span class="k">LIKE</span> <span class="s2">'张%'</span><span class="p">;</span>        <span class="c1">-- 模糊：以&quot;张&quot;开头</span>
+<span class="k">SELECT</span> <span class="p">*</span> <span class="k">FROM</span> sc <span class="k">WHERE</span> score <span class="k">IS</span> <span class="k">NULL</span><span class="p">;</span>              <span class="c1">-- 判空必须用 IS NULL</span>
+<span class="k">SELECT</span> <span class="p">*</span> <span class="k">FROM</span> sc <span class="k">WHERE</span> score <span class="p">&gt;</span><span class="p">=</span> <span class="mi">60</span> <span class="k">AND</span> cno <span class="p">=</span> <span class="mi">1</span><span class="p">;</span>    <span class="c1">-- AND / OR 组合</span>
+</code></pre>
+<h3>SELECT：投影与表达式</h3>
+<p>SELECT 决定输出哪些列，也可以做运算、起别名：</p>
+<pre><code class="language-sql"><span class="k">SELECT</span> name<span class="p">,</span> TIMESTAMPDIFF<span class="p">(</span><span class="kt">YEAR</span><span class="p">,</span> birthday<span class="p">,</span> <span class="nf">CURDATE</span><span class="p">(</span><span class="p">)</span><span class="p">)</span> <span class="k">AS</span> age <span class="k">FROM</span> student<span class="p">;</span>
+</code></pre>
+<p><code>*</code> 表示所有列，学习时方便，工程上请写明列名——表结构一变，<code>*</code> 的调用方最容易炸。</p>
+<h3>ORDER BY：排序</h3>
+<pre><code class="language-sql"><span class="k">SELECT</span> sno<span class="p">,</span> score <span class="k">FROM</span> sc <span class="k">WHERE</span> score <span class="k">IS</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">ORDER</span> <span class="k">BY</span> score <span class="k">DESC</span><span class="p">,</span> sno <span class="k">ASC</span><span class="p">;</span>
+</code></pre>
+<p>逗号隔开的多个排序键依次生效：先按分数从高到低，分数相同再按学号升序。MySQL 中 NULL 参与排序时被视为最小值。</p>
+<h3>LIMIT：截断与分页</h3>
+<pre><code class="language-sql"><span class="k">SELECT</span> <span class="p">*</span> <span class="k">FROM</span> student <span class="k">ORDER</span> <span class="k">BY</span> sno <span class="k">LIMIT</span> <span class="mi">10</span><span class="p">;</span>      <span class="c1">-- 前 10 条</span>
+<span class="k">SELECT</span> <span class="p">*</span> <span class="k">FROM</span> student <span class="k">ORDER</span> <span class="k">BY</span> sno <span class="k">LIMIT</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">10</span><span class="p">;</span>  <span class="c1">-- 跳过 10 条再取 10 条，即第 2 页</span>
+</code></pre>
+<p>分页就是 ORDER BY 加 LIMIT/OFFSET 的组合。注意：如果排序键不唯一，同一&quot;页&quot;在不同时刻可能重复或漏行，工程上会追加唯一键（如 ORDER BY score DESC, sno）让排序稳定。</p>
+<h2>INSERT / UPDATE / DELETE</h2>
+<pre><code class="language-sql"><span class="k">INSERT</span> <span class="k">INTO</span> student <span class="p">(</span>name<span class="p">,</span> gender<span class="p">)</span> <span class="k">VALUES</span> <span class="p">(</span><span class="s2">'王五'</span><span class="p">,</span> <span class="s2">'M'</span><span class="p">)</span><span class="p">,</span> <span class="p">(</span><span class="s2">'赵六'</span><span class="p">,</span> <span class="s2">'F'</span><span class="p">)</span><span class="p">;</span>
+
+<span class="k">UPDATE</span> sc <span class="k">SET</span> score <span class="p">=</span> score <span class="p">+</span> <span class="mi">5</span> <span class="k">WHERE</span> sno <span class="p">=</span> <span class="mi">1</span> <span class="k">AND</span> cno <span class="p">=</span> <span class="mi">1</span><span class="p">;</span>
+
+<span class="k">DELETE</span> <span class="k">FROM</span> sc <span class="k">WHERE</span> sno <span class="p">=</span> <span class="mi">2</span> <span class="k">AND</span> cno <span class="p">=</span> <span class="mi">1</span><span class="p">;</span>
+</code></pre>
+<p>三条语句都可以一次影响多行，影响范围由 WHERE 圈定。UPDATE 的 SET 里可以引用旧值（score + 5）；DELETE 删的是整行，不是某几列。想清空一张表且不需要逐行删除时，TRUNCATE TABLE sc 比 DELETE 快得多，但它不可回滚，还会把自增计数器归零。</p>
+<p>改数据之前，先用完全相同的条件跑一遍 SELECT，确认影响的确实是你心里想的那几行，再把 SELECT 换成 UPDATE/DELETE——这是最便宜的事故保险。</p>
+<h2>常见的坑</h2>
+<ol><li>UPDATE / DELETE 忘写 WHERE。症状：一执行，全表数据一起被改或被删。原因：SQL 语法允许没有 WHERE 的更新，含义就是&quot;对所有行生效&quot;。预防：先 SELECT 核对，再原样替换成写操作。</li><li>用 score = NULL 判断空值。症状：永远查不出结果。原因：NULL 与任何值（包括它自己）做等值比较的结果都是 UNKNOWN，WHERE 只保留 TRUE。正确写法是 IS NULL / IS NOT NULL。</li><li>金额用 FLOAT 或 DOUBLE。症状：0.1 加 0.2 不等于 0.3，对账永远差一点。原因：浮点数是二进制近似存储。金额一律 DECIMAL。</li><li>以为 VARCHAR(20) 存不下 20 个汉字。原因：MySQL 的 VARCHAR(n) 中 n 是字符数，utf8mb4 下汉字也算 1 个字符，20 个汉字完全合法。</li><li>分页翻到后面出现重复或丢失。症状：第 3 页和第 4 页出现同一行。原因：排序键不唯一导致顺序不稳定。修法：ORDER BY 里追加唯一列。</li><li>CHECK 约束&quot;形同虚设&quot;。症状：score = 150 也插进去了。原因：MySQL 8.0.16 之前的版本只解析 CHECK 子句但不执行；本系列示例假设 8.0.16 及以上。</li></ol>
+<h2>小结</h2>
+<ul><li>关系模型用&quot;表&quot;组织数据：关系是表、元组是行、属性是列、域是取值范围。</li><li>主键唯一标识一行，外键建立表间引用；三大完整性约束分别保证行可识别、引用有效、业务规则成立。</li><li>查询的书写顺序是 SELECT-FROM-WHERE-ORDER BY-LIMIT，执行顺序却是先过滤、再投影、最后排序截断。</li><li>类型选择口诀：整数用 INT，短文本用 VARCHAR，金额小数用 DECIMAL，时间用 DATETIME，大文本才用 TEXT。</li><li>任何 UPDATE / DELETE 之前，先用同条件 SELECT 确认影响范围。</li></ul>
+<h2>动手练习</h2>
+<ol><li>完整建好 school 库并插入示例数据，然后查询&quot;李四的所有成绩，按分数从高到低&quot;。提示：成绩在 sc 表里，先用子查询或手动查出李四的 sno（下一章学了 JOIN 会更顺）。</li><li>查询 2003 年出生的学生，列出姓名与生日。提示：写成 birthday &gt;= '2003-01-01' AND birthday &lt; '2004-01-01'，不要对列套函数。</li><li>给 sc 表中 1 号课程所有不及格（低于 60）的成绩统一加 5 分，但不能超过 100。提示：UPDATE sc SET score = LEAST(score + 5, 100) WHERE ...。</li></ol>
+<p>下一章我们把多张表连起来：JOIN 全家族、GROUP BY 聚合，以及让排名类问题一步到位的窗口函数。</p>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

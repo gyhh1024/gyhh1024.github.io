@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="FFmpeg 06 · 音频处理与音画同步 — gyhh1024.github.io">
+<title>FFmpeg 06 · 音频处理与音画同步 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">FFmpeg 06 · 音频处理与音画同步</h1>
+  <div class="post-meta">
+    <time datetime="2026-11-01">2026-11-01</time>
+    <span>&middot;</span>
+    <span>6 min read</span>
+    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
+    <a href="/tags/FFmpeg/" class="tag">FFmpeg</a>
+    <a href="/tags/%E9%9F%B3%E8%A7%86%E9%A2%91/" class="tag">音视频</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>用 libswresample 把解码出的音频重采样成目标格式，打通 PCM 到 AAC 的编码链路。</li><li>算清 PTS、DTS 与 time_base，能自己完成两种刻度之间的换算。</li><li>说出音画为什么必然漂移，比较三种同步策略并落地&quot;视频贴主时钟&quot;的实现要点。</li><li>画出 mini 播放器架构，为继续深入画好路线图。</li></ul>
+<h2>音频重采样：swr_convert</h2>
+<p>上一章编码的是视频，音频一侧流程几乎相同，但多了一个必经环节：解码器吐出的 PCM，其采样率、声道布局、采样格式未必是编码器或声想要的。重采样（Resample）由 libswresample 完成，一次调用同时做三件事：采样率转换、声道布局转换、采样格式转换。</p>
+<pre><code class="language-c"><span class="c1">// 目标：fltp / 44100 Hz / 立体声（AAC 编码器的常见口味）</span>
+SwrContext <span class="o">*</span>swr <span class="o">=</span> <span class="literal">NULL</span><span class="p">;</span>
+AVChannelLayout out_layout <span class="o">=</span> AV_CHANNEL_LAYOUT_STEREO<span class="p">;</span>
+<span class="nf">swr_alloc_set_opts2</span><span class="p">(</span><span class="o">&amp;</span>swr<span class="p">,</span>
+    <span class="o">&amp;</span>out_layout<span class="p">,</span> AV_SAMPLE_FMT_FLTP<span class="p">,</span> <span class="mi">44100</span><span class="p">,</span>             <span class="c1">// 输出参数</span>
+    <span class="o">&amp;</span>dec<span class="o">-</span><span class="o">&gt;</span>ch_layout<span class="p">,</span> dec<span class="o">-</span><span class="o">&gt;</span>sample_fmt<span class="p">,</span> dec<span class="o">-</span><span class="o">&gt;</span>sample_rate<span class="p">,</span> <span class="c1">// 输入 = 解码器实际格式</span>
+    <span class="mi">0</span><span class="p">,</span> <span class="literal">NULL</span><span class="p">)</span><span class="p">;</span>
+<span class="nf">swr_init</span><span class="p">(</span>swr<span class="p">)</span><span class="p">;</span>
+
+<span class="c1">// 准备输出缓冲：planar 格式每个声道一块独立内存</span>
+<span class="kt">uint8_t</span> <span class="o">*</span><span class="o">*</span>dst <span class="o">=</span> <span class="literal">NULL</span><span class="p">;</span>
+<span class="kt">int</span> cap <span class="o">=</span> <span class="mi">4096</span><span class="p">;</span>                       <span class="c1">// 单次最多容纳的样本数（每声道）</span>
+<span class="nf">av_samples_alloc_array_and_samples</span><span class="p">(</span><span class="o">&amp;</span>dst<span class="p">,</span> <span class="literal">NULL</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> cap<span class="p">,</span> AV_SAMPLE_FMT_FLTP<span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">;</span>
+
+<span class="c1">// 转换一帧：输入直接用解码帧的 data 与 nb_samples</span>
+<span class="kt">int</span> got <span class="o">=</span> <span class="nf">swr_convert</span><span class="p">(</span>swr<span class="p">,</span> dst<span class="p">,</span> cap<span class="p">,</span>
+                      <span class="p">(</span><span class="k">const</span> <span class="kt">uint8_t</span> <span class="o">*</span><span class="o">*</span><span class="p">)</span>frm<span class="o">-</span><span class="o">&gt;</span>data<span class="p">,</span> frm<span class="o">-</span><span class="o">&gt;</span>nb_samples<span class="p">)</span><span class="p">;</span>
+<span class="c1">// got 为每声道实际输出的样本数；把 dst 各声道前 got 个样本装入新帧送编码器</span>
+<span class="c1">// 收尾时用 swr_convert(swr, dst, cap, NULL, 0) 冲出内部残留缓冲</span>
+</code></pre>
+<p>注意版本：<code>swr_alloc_set_opts2</code> 与 <code>AVChannelLayout</code>、<code>ch_layout</code> 字段自 FFmpeg 5.1 引入；更老的版本对应 <code>swr_alloc_set_opts</code> 与 <code>channel_layout</code> 字段，思路完全一致。</p>
+<h3>输出 AAC</h3>
+<p>AAC 每次固定压缩 1024 个样本，这个值就是编码器的 <code>frame_size</code>。链路要点有三：</p>
+<ul><li>编码器参数：<code>sample_fmt</code> 用 fltp、<code>sample_rate</code> 设 44100、<code>bit_rate</code> 给 128000、声道布局与目标一致；</li><li>每次要凑满 1024 个样本才送一帧，重采样的输出按样本数累积切割；</li><li>编码器 <code>time_base</code> 设为 1/44100，此时 <code>pts</code> 直接用&quot;已编码的累计样本数&quot;，最不易错。</li></ul>
+<p>送帧收包的循环与上一章的视频编码逐字相同，不再重复。用命令行一行可以验证等价操作：</p>
+<pre><code class="language-bash"><span class="built_in">ffmpeg</span> <span class="p">-</span>i <span class="k">in</span><span class="p">.</span>wav <span class="p">-</span>ar <span class="mi">44100</span> <span class="p">-</span>ac <span class="mi">2</span> <span class="p">-</span>c<span class="p">:</span>a aac <span class="p">-</span>b<span class="p">:</span>a <span class="p">1</span><span class="p">2</span><span class="p">8</span>k out<span class="p">.</span>m4a
+</code></pre>
+<h2>时间戳：PTS、DTS 与 time_base</h2>
+<ul><li>time_base 是时间戳的计量单位，一个有理数 <span class="math-inline" data-latex="%5Cfrac%7Bnum%7D%7Bden%7D">\frac{num}{den}</span>，读作&quot;一格等于 num/den 秒&quot;。</li><li>PTS（Presentation Time Stamp）指定一帧&quot;应当&quot;在何时显示或发声。</li><li>DTS（Decode Time Stamp）指定一帧在何时被解码。没有 B 帧时两者相同；有 B 帧时解码顺序先于显示顺序，DTS 整体不大于 PTS。</li></ul>
+<p>换算成秒的公式：</p>
+<span class="math-display" data-latex="t%20%3D%20%5Cmathrm%7Bpts%7D%20%5Ctimes%20%5Cfrac%7Bnum%7D%7Bden%7D">t = \mathrm{pts} \times \frac{num}{den}</span>
+<p>例如 time_base 为 1/90000、pts 为 90000，即第 1 秒。不同容器与流惯用不同刻度：视频常见 1/25 或 1/90000，音频往往是 1/44100。两路流比较时间时，唯一正确做法是各自乘上自己的 time_base 折算成秒——所有同步代码的第一行都是这个换算。AVPacket 携带 pts、dts、duration，AVFrame 侧常用 <code>best_effort_timestamp</code>，它是解码器尽力推算出的显示时间。</p>
+<h3>为什么必须做音画同步</h3>
+<p>音频播放由声卡硬件按采样率匀速&quot;拉走&quot;，它的时钟极稳；视频什么时候显示却由你的渲染循环说了算。两个时钟物理上毫不相干，即使开局对齐，一小时后漂移千分之几也是好几秒，解码耗时的抖动还会放大偏差。所以同步不是修一次就完的 bug，而是持续把视频往主时钟上&quot;贴&quot;的循环。</p>
+<h3>三种策略选一个主时钟</h3>
+<table><thead><tr><th>主时钟</th><th>视频侧怎么跟</th><th>音频侧怎么跟</th><th>特点</th></tr></thead><tbody>
+<tr><td>音频时钟</td><td>丢帧或重复帧、调节播放间隔</td><td>原样匀速播</td><td>最常用，画面小动作无人在意</td></tr>
+<tr><td>视频时钟</td><td>原样播</td><td>微调重采样率、略做变速</td><td>有变调风险，实现更绕</td></tr>
+<tr><td>外部时钟</td><td>双向贴</td><td>双向贴</td><td>直播与多流场景的兜底</td></tr>
+</tbody></table>
+<p>以视频时钟为主时，音频侧要么按微量变速重采样（相当于把 44100 Hz 当 44100 上下偏一点用），要么跳过或重复少量样本，幅度稍大就能听出变调与咔哒声。多数播放器反而选音频为主：画面快慢几十毫秒无人在意，声音的破绽人人听得出来。无论选谁，实现要点都是同一套：先折算成秒、再求差、再限制每帧的最大修正幅度。</p>
+<h3>视频贴时钟的实现要点</h3>
+<p>下面是 ffplay 同步逻辑的教学简化版，<code>master_clock</code> 取自被选定的主时钟：</p>
+<pre><code class="language-c"><span class="kt">double</span> vtb  <span class="o">=</span> <span class="nf">av_q2d</span><span class="p">(</span>vstream<span class="o">-</span><span class="o">&gt;</span>time_base<span class="p">)</span><span class="p">;</span>            <span class="c1">// 视频刻度（秒）</span>
+<span class="kt">double</span> cur  <span class="o">=</span> frm<span class="o">-</span><span class="o">&gt;</span>best_effort_timestamp <span class="o">*</span> vtb<span class="p">;</span>      <span class="c1">// 本帧应显示的时刻</span>
+<span class="kt">double</span> diff <span class="o">=</span> cur <span class="o">-</span> master_clock<span class="p">;</span>                    <span class="c1">// 正 = 视频超前</span>
+<span class="kt">double</span> delay <span class="o">=</span> cur <span class="o">-</span> last_pts<span class="p">;</span>                       <span class="c1">// 距上一帧的间隔</span>
+<span class="k">if</span> <span class="p">(</span>delay <span class="o">&lt;</span><span class="o">=</span> <span class="mi">0</span> <span class="o">|</span><span class="o">|</span> delay <span class="o">&gt;</span> <span class="mi">1</span><span class="p">.</span><span class="mi">0</span><span class="p">)</span> delay <span class="o">=</span> last_delay<span class="p">;</span>   <span class="c1">// 异常值兜底</span>
+
+<span class="k">if</span> <span class="p">(</span>diff <span class="o">&gt;</span> <span class="mi">0</span><span class="p">.</span><span class="mi">01</span><span class="p">)</span>       delay <span class="o">+</span><span class="o">=</span> <span class="nf">FFMIN</span><span class="p">(</span>diff<span class="p">,</span> <span class="mi">0</span><span class="p">.</span><span class="mi">3</span><span class="p">)</span><span class="p">;</span>    <span class="c1">// 超前：多等一会儿</span>
+<span class="k">else</span> <span class="k">if</span> <span class="p">(</span>diff <span class="o">&lt;</span> <span class="o">-</span><span class="mi">0</span><span class="p">.</span><span class="mi">01</span><span class="p">)</span> delay <span class="o">=</span> <span class="nf">FFMAX</span><span class="p">(</span>diff<span class="p">,</span> <span class="o">-</span><span class="mi">0</span><span class="p">.</span><span class="mi">1</span><span class="p">)</span><span class="p">;</span>    <span class="c1">// 落后：尽快追</span>
+<span class="k">if</span> <span class="p">(</span>delay <span class="o">&lt;</span> <span class="mi">0</span><span class="p">.</span><span class="mi">01</span><span class="p">)</span> delay <span class="o">=</span> <span class="mi">0</span><span class="p">.</span><span class="mi">01</span><span class="p">;</span>                      <span class="c1">// 下限保护</span>
+last_pts <span class="o">=</span> cur<span class="p">;</span> last_delay <span class="o">=</span> delay<span class="p">;</span>
+<span class="nf">av_usleep</span><span class="p">(</span><span class="p">(</span><span class="kt">int</span><span class="p">)</span><span class="p">(</span>delay <span class="o">*</span> <span class="mi">1000000</span><span class="p">)</span><span class="p">)</span><span class="p">;</span>                   <span class="c1">// 睡到该显示为止</span>
+</code></pre>
+<p>三条铁律：修正永远小步渐进（每帧最多动几十毫秒），绝不对齐跳变；误差一旦超过秒级就放弃渐进、跳帧重对齐；把 usleep 换成渲染节拍加丢帧逻辑，播放器就立起来了。</p>
+<h2>综合：mini 播放器架构</h2>
+<p>把六章内容拼成一台最小可用的播放器：</p>
+<pre><code class="language-text">          ┌────── demux 线程：av_read_frame 按包读出 ──────┐
+ input ─► │  video packet 队列 ─┐       audio packet 队列 │
+          └─────────────────────┼────────────────────────┘
+                                ▼                        ▼
+                        视频解码线程              音频解码线程
+                                ▼                        ▼
+                     sws → RGB 帧队列         swr → PCM 帧队列
+                                │                        │
+                        视频渲染循环               SDL 音频回调
+                  （按主时钟贴、丢帧/重复）   （声卡匀速消费 = 主时钟）
+                                └────── 同步控制器 ──────┘
+</code></pre>
+<p>各章的贡献一目了然：第 4 章的解码与显示、第 5 章的编码与刻度观、本章的重采样与同步策略。继续深入的建议路线：先通读 ffplay.c（约四千行），把这套架构逐一对号；再学滤镜图（filtergraph）与 lavfi；然后攻硬件解码零拷贝（nv12 直通渲染）；协议层看 HLS 与 SRT；最后挑个项目收口——录屏工具、批量压制脚本或直播小客户端都很合适。</p>
+<h2>常见的坑</h2>
+<ul><li>症状：转换后的音频爆音或截断。原因：<code>swr_convert</code> 返回的是每声道样本数，被当成字节数用了；planar 格式每个声道是独立内存块。</li><li>症状：音频结尾丢一小截。原因：swr 内部有残留缓冲，结束时没做最后一次空输入转换。</li><li>症状：同步代码里 diff 值大得离谱。原因：两路流的 pts 直接相减，没有各自折算成秒。</li><li>症状：读 <code>best_effort_timestamp</code> 得到无效值。原因：个别流没有可靠时间戳，需要用帧序号乘帧间隔兜底。</li><li>症状：音频回调设小了 CPU 占用飙升，设大了延迟明显。原因：回调一次搬运的样本数就是延迟粒度，1024 是常见折中。</li><li>症状：同步后画面偶尔抽搐。原因：单帧修正幅度没设上限，渐进修正被跳变取代。</li></ul>
+<h2>小结</h2>
+<ul><li>重采样三合一：采样率、声道、格式一次转换；<code>swr_convert</code> 管好输出容量，收尾要冲缓冲。</li><li>time_base 是刻度，PTS/DTS 是格子数；跨流比较先折算成秒，这是同步的地基。</li><li>音画漂移是必然：主时钟选音频最实用，视频贴时钟靠&quot;小步修正、上限保护&quot;。</li><li>mini 播放器 = demux 队列 + 双解码线程 + 双时钟 + 同步控制器，ffplay.c 是它的完全体。</li></ul>
+<h2>动手练习</h2>
+<ul><li>用命令行把 48 kHz 音频压成 44.1 kHz AAC，再用 ffprobe 对比前后的采样率与码率。提示：<code>-ar</code> 触发的正是 swr 的活。</li><li>给第 4 章的解码程序加上音频流解码，把两路帧的时间戳都折算成秒打印。提示：<code>av_find_best_stream</code> 换成找音频流。</li><li>把同步示例里的 usleep 换成&quot;落后超过半帧就丢帧&quot;，观察画面追赶时的观感。提示：丢帧判定放在 diff 落后侧。</li></ul>
+<p>到这里入门六讲全部收束：概念、命令行、原理、解码、编码推流、同步播放已连成一条完整的学习线。接下来最重要的不是读更多教程，而是挑一个自己的项目，把这条线焊死。</p>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

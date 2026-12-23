@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="计算机图形学 01 · 概述与数学基础 — gyhh1024.github.io">
+<title>计算机图形学 01 · 概述与数学基础 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">计算机图形学 01 · 概述与数学基础</h1>
+  <div class="post-meta">
+    <time datetime="2026-10-06">2026-10-06</time>
+    <span>&middot;</span>
+    <span>7 min read</span>
+    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+    <a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E5%9B%BE%E5%BD%A2%E5%AD%A6/" class="tag">计算机图形学</a>
+    <a href="/tags/%E6%B8%B2%E6%9F%93/" class="tag">渲染</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>分清计算机图形学、计算机视觉、图像处理三个领域的边界与典型应用</li><li>掌握点积与叉积的几何意义，会计算投影、夹角与法向量</li><li>理解矩阵如何表达变换，齐次坐标为什么能把平移也纳入矩阵乘法</li><li>用代码验证每个数学结论，为后面的变换、光栅化与着色打底</li></ul>
+<h2>三个容易混淆的领域</h2>
+<p>计算机图形学（Computer Graphics）回答的核心问题是：给定场景描述——物体形状、材质、光源、相机——如何生成一张看起来正确的图像。方向是&quot;从模型到图像&quot;。</p>
+<p>计算机视觉（Computer Vision）恰好相反：输入一张或一组图像，输出对内容的理解——里面有什么、在哪里、是什么。人脸识别、目标检测、三维重建都属于这一侧，可以概括为&quot;从图像到语义&quot;。</p>
+<p>图像处理（Image Processing）则是&quot;图像进、图像出&quot;：对像素做滤波、增强与修复，例如去噪、锐化、美颜、风格化。它既不构建场景，也不理解内容，本质是对二维信号的加工。</p>
+<p>三者共享大量工具（采样、滤波、几何），边界也常有重叠：视觉重建出的三维模型靠图形学显示，图形学渲染的图像又拿去给视觉研究当素材。应用全景非常广阔：游戏与实时渲染、影视特效、计算机辅助设计（CAD, Computer-Aided Design）、数据可视化、医学成像、虚拟现实（Virtual Reality, VR）与增强现实（Augmented Reality, AR）……本系列只聚焦最主干的问题：如何把三维场景变成二维像素。这件事的第一站是数学工具。</p>
+<h3>为什么从数学开始</h3>
+<p>图形学里的每一次移动、旋转、受光、投影，最终都归结为两件事：向量运算与矩阵乘法。渲染 API 能帮你隐藏细节，但当画面出现&quot;模型乱转&quot;&quot;光照偏暗&quot;这类问题时，只有底层语言能帮你诊断。先把向量与矩阵写清楚，后面每一章都在反复使用它们。</p>
+<h2>向量：图形学的原子</h2>
+<p>向量（Vector）同时携带大小与方向。图形学里，位置、速度、法线、光线方向全都用向量表示。两个高频操作值得先立好规矩：</p>
+<ul><li>归一化（Normalization）：把向量缩放成模长为 1 的单位向量（Unit Vector），只保留方向信息。光照计算几乎只在单位向量之间进行。</li><li>减法 <span class="math-inline" data-latex="b%20-%20a">b - a</span>：得到从 <span class="math-inline" data-latex="a">a</span> 指向 <span class="math-inline" data-latex="b">b</span> 的向量。&quot;从 A 看向 B&quot;这类说法的代码化，就是一次向量减法。</li></ul>
+<h3>点积：投影与夹角</h3>
+<p>点积（Dot Product）把两个向量映成一个数：</p>
+<span class="math-display" data-latex="a%20%5Ccdot%20b%20%3D%20%7Ca%7C%5C%2C%7Cb%7C%5Ccos%5Ctheta">a \cdot b = |a|\,|b|\cos\theta</span>
+<p>几何上有两层含义。其一是投影：若 <span class="math-inline" data-latex="b">b</span> 是单位向量，<span class="math-inline" data-latex="a%20%5Ccdot%20b">a \cdot b</span> 就是 <span class="math-inline" data-latex="a">a</span> 在 <span class="math-inline" data-latex="b">b</span> 方向上的有符号投影长度。其二是夹角：两边都归一化后，点积即 <span class="math-inline" data-latex="%5Ccos%5Ctheta">\cos\theta</span>——大于 0 大致同向，等于 0 垂直，小于 0 大致反向。&quot;表面朝向光源多少&quot;就是法线与光线方向的点积，这是漫反射的全部秘密，第 4 章会展开。</p>
+<pre><code class="language-python"><span class="k">import</span> math
+
+<span class="k">def</span> <span class="nf">dot</span><span class="p">(</span>a<span class="p">,</span> b<span class="p">)</span><span class="o">:</span>
+    <span class="k">return</span> <span class="built_in">sum</span><span class="p">(</span>x <span class="o">*</span> y <span class="k">for</span> x<span class="p">,</span> y <span class="k">in</span> <span class="built_in">zip</span><span class="p">(</span>a<span class="p">,</span> b<span class="p">)</span><span class="p">)</span>
+
+<span class="k">def</span> <span class="nf">normalize</span><span class="p">(</span>a<span class="p">)</span><span class="o">:</span>
+    length <span class="o">=</span> math<span class="p">.</span><span class="nf">sqrt</span><span class="p">(</span><span class="nf">dot</span><span class="p">(</span>a<span class="p">,</span> a<span class="p">)</span><span class="p">)</span>
+    <span class="k">return</span> <span class="built_in">tuple</span><span class="p">(</span>x <span class="o">/</span> length <span class="k">for</span> x <span class="k">in</span> a<span class="p">)</span>
+
+<span class="k">def</span> <span class="nf">project_length</span><span class="p">(</span>a<span class="p">,</span> direction<span class="p">)</span><span class="o">:</span>
+    <span class="c1"># a 在 direction 方向上的投影长度</span>
+    <span class="k">return</span> <span class="nf">dot</span><span class="p">(</span>a<span class="p">,</span> <span class="nf">normalize</span><span class="p">(</span>direction<span class="p">)</span><span class="p">)</span>
+
+<span class="built_in">print</span><span class="p">(</span><span class="nf">dot</span><span class="p">(</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">,</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">)</span><span class="p">)</span>           <span class="c1"># 0：两个向量垂直</span>
+<span class="built_in">print</span><span class="p">(</span><span class="nf">project_length</span><span class="p">(</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">,</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">)</span><span class="p">)</span>  <span class="c1"># 3：落在 x 轴上的分量</span>
+u<span class="p">,</span> v <span class="o">=</span> <span class="nf">normalize</span><span class="p">(</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">)</span><span class="p">,</span> <span class="nf">normalize</span><span class="p">(</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">)</span>
+<span class="built_in">print</span><span class="p">(</span>math<span class="p">.</span><span class="nf">degrees</span><span class="p">(</span>math<span class="p">.</span><span class="nf">acos</span><span class="p">(</span><span class="nf">dot</span><span class="p">(</span>u<span class="p">,</span> v<span class="p">)</span><span class="p">)</span><span class="p">)</span><span class="p">)</span> <span class="c1"># 45.0：两向量的夹角</span>
+</code></pre>
+<h3>叉积：法向与定向</h3>
+<p>叉积（Cross Product）把两个三维向量映成第三个向量，结果垂直于两者张成的平面，方向由右手定则（Right-hand Rule）确定：右手四指从 <span class="math-inline" data-latex="a">a</span> 弯向 <span class="math-inline" data-latex="b">b</span>，拇指所指即 <span class="math-inline" data-latex="a%20%5Ctimes%20b">a \times b</span> 的方向。模长为：</p>
+<span class="math-display" data-latex="%7Ca%20%5Ctimes%20b%7C%20%3D%20%7Ca%7C%5C%2C%7Cb%7C%5Csin%5Ctheta">|a \times b| = |a|\,|b|\sin\theta</span>
+<p>它回答两类问题。一是求法向：平面上两个不平行向量的叉积就是该平面的法向量，着色时要用它。二是判定向向：二维情形下叉积退化为一个标量（相当于只取 z 分量），其符号说明从 <span class="math-inline" data-latex="a">a</span> 转到 <span class="math-inline" data-latex="b">b</span> 是逆时针还是顺时针；第 3 章判断点是否落在三角形内，靠的就是这个符号。注意叉积不满足交换律：<span class="math-inline" data-latex="a%20%5Ctimes%20b%20%3D%20-%28b%20%5Ctimes%20a%29">a \times b = -(b \times a)</span>。</p>
+<pre><code class="language-python"><span class="k">def</span> <span class="nf">cross</span><span class="p">(</span>a<span class="p">,</span> b<span class="p">)</span><span class="o">:</span>
+    <span class="k">return</span> <span class="p">(</span>
+        a<span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">*</span> b<span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="o">-</span> a<span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="o">*</span> b<span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="p">,</span>
+        a<span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="o">*</span> b<span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">-</span> a<span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> b<span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="p">,</span>
+        a<span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> b<span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">-</span> a<span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">*</span> b<span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="p">,</span>
+    <span class="p">)</span>
+
+<span class="k">def</span> <span class="nf">cross2d</span><span class="p">(</span>a<span class="p">,</span> b<span class="p">)</span><span class="o">:</span>
+    <span class="c1"># 二维“叉积”：只保留 z 分量，正负说明 b 在 a 的哪一侧</span>
+    <span class="k">return</span> a<span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> b<span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">-</span> a<span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">*</span> b<span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+
+<span class="built_in">print</span><span class="p">(</span><span class="nf">cross</span><span class="p">(</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">,</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">)</span><span class="p">)</span>  <span class="c1"># (0, 0, 1)：xy 平面的法向</span>
+<span class="built_in">print</span><span class="p">(</span><span class="nf">cross2d</span><span class="p">(</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">,</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="p">)</span><span class="p">)</span>       <span class="c1"># 1 &gt; 0：从 x 轴逆时针转向 y 轴</span>
+</code></pre>
+<h2>矩阵与齐次坐标</h2>
+<p>矩阵（Matrix）是变换的紧凑记法：矩阵乘向量，向量就变到新位置。缩放、旋转、剪切都是线性变换（Linear Transform）——原点不动，直线变换后仍是直线。</p>
+<h3>平移的困境与 w 分量</h3>
+<p>平移（Translation）偏偏不是线性变换：它把原点也搬走了，因此无法写成 <span class="math-inline" data-latex="3%20%5Ctimes%203">3 \times 3</span> 矩阵乘向量的形式。图形学的解法漂亮得出人意料：给向量增加一个分量 <span class="math-inline" data-latex="w">w</span>，整体升一维——这就是齐次坐标（Homogeneous Coordinates）。</p>
+<p>约定：点的 <span class="math-inline" data-latex="w%20%3D%201">w = 1</span>，方向的 <span class="math-inline" data-latex="w%20%3D%200">w = 0</span>。于是二维平移终于能写成矩阵乘法：</p>
+<span class="math-display" data-latex="%5Cbegin%7Bbmatrix%7D1%20%26%200%20%26%20t_x%5C%5C%200%20%26%201%20%26%20t_y%5C%5C%200%20%26%200%20%26%201%5Cend%7Bbmatrix%7D%5Cbegin%7Bbmatrix%7Dx%5C%5C%20y%5C%5C%201%5Cend%7Bbmatrix%7D%3D%5Cbegin%7Bbmatrix%7Dx%20%2B%20t_x%5C%5C%20y%20%2B%20t_y%5C%5C%201%5Cend%7Bbmatrix%7D">\begin{bmatrix}1 &amp; 0 &amp; t_x\\ 0 &amp; 1 &amp; t_y\\ 0 &amp; 0 &amp; 1\end{bmatrix}\begin{bmatrix}x\\ y\\ 1\end{bmatrix}=\begin{bmatrix}x + t_x\\ y + t_y\\ 1\end{bmatrix}</span>
+<p>推导很直白：结果第 <span class="math-inline" data-latex="i">i</span> 行是矩阵第 <span class="math-inline" data-latex="i">i</span> 行与向量的点积。第一行 <span class="math-inline" data-latex="%5B1%2C%200%2C%20t_x%5D">[1, 0, t_x]</span> 与 <span class="math-inline" data-latex="%5Bx%2C%20y%2C%201%5D">[x, y, 1]</span> 点积得 <span class="math-inline" data-latex="x%20%2B%20t_x">x + t_x</span>——<span class="math-inline" data-latex="w%20%3D%201">w = 1</span> 恰好让平移量&quot;搭上&quot;了乘法。而 <span class="math-inline" data-latex="w%20%3D%200">w = 0</span> 时平移项被乘没，方向向量在平移下保持原样，这正是想要的语义：平移一个&quot;方向&quot;本来就没有意义。</p>
+<p><span class="math-inline" data-latex="w">w</span> 还埋着一个伏笔：透视除法（Perspective Divide）要靠它把&quot;远处的东西变小&quot;，第 2 章的投影矩阵是它的主场。</p>
+<h3>顺序即效果</h3>
+<p>矩阵乘法不满足交换律，<span class="math-inline" data-latex="TR">TR</span> 与 <span class="math-inline" data-latex="RT">RT</span> 一般不同。对列向量约定，写在乘法链最右侧的矩阵最先作用。这个细节是&quot;模型乱飞&quot;类问题的第一大来源，第 2 章会反复用到它。</p>
+<pre><code class="language-python"><span class="k">def</span> <span class="nf">mat_vec</span><span class="p">(</span>M<span class="p">,</span> v<span class="p">)</span><span class="o">:</span>
+    <span class="c1"># M 为 3x3 齐次矩阵，v 为 (x, y, w)</span>
+    <span class="k">return</span> <span class="built_in">tuple</span><span class="p">(</span><span class="built_in">sum</span><span class="p">(</span>M<span class="p">[</span>i<span class="p">]</span><span class="p">[</span>k<span class="p">]</span> <span class="o">*</span> v<span class="p">[</span>k<span class="p">]</span> <span class="k">for</span> k <span class="k">in</span> <span class="built_in">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="p">)</span> <span class="k">for</span> i <span class="k">in</span> <span class="built_in">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="p">)</span>
+
+<span class="k">def</span> <span class="nf">mat_mul</span><span class="p">(</span>A<span class="p">,</span> B<span class="p">)</span><span class="o">:</span>
+    <span class="k">return</span> <span class="built_in">tuple</span><span class="p">(</span>
+        <span class="built_in">tuple</span><span class="p">(</span><span class="built_in">sum</span><span class="p">(</span>A<span class="p">[</span>i<span class="p">]</span><span class="p">[</span>k<span class="p">]</span> <span class="o">*</span> B<span class="p">[</span>k<span class="p">]</span><span class="p">[</span>j<span class="p">]</span> <span class="k">for</span> k <span class="k">in</span> <span class="built_in">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="p">)</span> <span class="k">for</span> j <span class="k">in</span> <span class="built_in">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="p">)</span>
+        <span class="k">for</span> i <span class="k">in</span> <span class="built_in">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span>
+    <span class="p">)</span>
+
+rotate90 <span class="o">=</span> <span class="p">(</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">,</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">,</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="p">)</span>  <span class="c1"># 绕原点旋转 90 度</span>
+translate <span class="o">=</span> <span class="p">(</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span><span class="p">,</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">,</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="p">)</span>   <span class="c1"># 平移 (2, 0)</span>
+
+p <span class="o">=</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="built_in">print</span><span class="p">(</span><span class="nf">mat_vec</span><span class="p">(</span><span class="nf">mat_mul</span><span class="p">(</span>translate<span class="p">,</span> rotate90<span class="p">)</span><span class="p">,</span> p<span class="p">)</span><span class="p">)</span>  <span class="c1"># 先转后移：约 (2, 1, 1)</span>
+<span class="built_in">print</span><span class="p">(</span><span class="nf">mat_vec</span><span class="p">(</span><span class="nf">mat_mul</span><span class="p">(</span>rotate90<span class="p">,</span> translate<span class="p">)</span><span class="p">,</span> p<span class="p">)</span><span class="p">)</span>  <span class="c1"># 先移后转：约 (0, 3, 1)</span>
+</code></pre>
+<h2>常见的坑</h2>
+<ul><li>忘记归一化就点积。症状：光照忽明忽暗、衰减怪异。原因：<span class="math-inline" data-latex="a%20%5Ccdot%20b">a \cdot b</span> 里藏着两边的模长，只有单位向量的点积才等于夹角余弦。</li><li>叉积参数顺序写反。症状：法线朝内、背面剔除翻转。原因：<span class="math-inline" data-latex="a%20%5Ctimes%20b%20%3D%20-%28b%20%5Ctimes%20a%29">a \times b = -(b \times a)</span>，顺序不可交换。</li><li>方向也照抄 <span class="math-inline" data-latex="w%20%3D%201">w = 1</span>。症状：法线之类的方向量被意外平移，光照随位置漂移。原因：<span class="math-inline" data-latex="w%20%3D%201">w = 1</span> 会让平移生效。</li><li>行向量与列向量约定混用。症状：变换像被&quot;倒序执行&quot;。原因：两种约定下矩阵连乘顺序正好相反，读代码先确认约定。</li><li>浮点数直接判等。症状：点落在三角形边上时判断时对时错。原因：浮点误差使等号不可靠，应改用 <span class="math-inline" data-latex="10%5E%7B-6%7D">10^{-6}</span> 量级的容差。</li></ul>
+<h2>小结</h2>
+<ul><li>图形学&quot;从模型到图像&quot;，视觉&quot;从图像到理解&quot;，图像处理&quot;图像进图像出&quot;，三者互补又共用工具。</li><li>点积管投影与夹角，光照强弱全靠它；叉积管法向与转向，三角形测试全靠它。</li><li>平移不是线性变换；齐次坐标引入 <span class="math-inline" data-latex="w">w</span> 统一一切变换，点取 1、方向取 0。</li><li>矩阵乘法有顺序：列向量约定下&quot;最右侧的最先作用&quot;，组合次序就是最终效果。</li></ul>
+<p>下一章就用这些工具把三维场景真正动起来：变换、相机与投影。</p>
+<h2>动手练习</h2>
+<ul><li>写函数判断空间三点是否共线。（提示：看三点构成的两个向量的叉积模长是否接近 0。）</li><li>手工推导点 <span class="math-inline" data-latex="%281%2C%200%29">(1, 0)</span> 在&quot;先平移 <span class="math-inline" data-latex="%282%2C%200%29">(2, 0)</span>、再旋转 90°&quot;下的落点，并与示例代码互相验证。（提示：列向量约定下该复合矩阵写作 <span class="math-inline" data-latex="RT">RT</span>。）</li><li>把示例扩展为显式存储 <span class="math-inline" data-latex="w">w</span> 的四分量向量库，提供 point 与 direction 两个构造函数。（提示：构造时固定 <span class="math-inline" data-latex="w">w</span> 的取值。）</li></ul>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="OpenGL 01 · 窗口与渲染上下文 — gyhh1024.github.io">
+<title>OpenGL 01 · 窗口与渲染上下文 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">OpenGL 01 · 窗口与渲染上下文</h1>
+  <div class="post-meta">
+    <time datetime="2026-10-20">2026-10-20</time>
+    <span>&middot;</span>
+    <span>7 min read</span>
+    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
+    <a href="/tags/OpenGL/" class="tag">OpenGL</a>
+    <a href="/tags/%E5%9B%BE%E5%BD%A2API/" class="tag">图形API</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>理解 OpenGL 的真实身份：它是一份规范（Specification），而不是一个可以直接下载的库</li><li>分清核心模式（Core Profile）与立即模式（Immediate Mode），明白现代教程为什么都从核心模式起步</li><li>完成 GLFW 与 GLAD 的环境搭建，跑通第一个窗口程序</li><li>掌握渲染循环（Render Loop）的结构：处理输入、清屏、交换缓冲区（Swap Buffers）</li><li>拿到一份黑屏与链接错误的排查清单，遇到启动问题不再抓瞎</li></ul>
+<h2>OpenGL 是一份规范，不是一个库</h2>
+<p>第一次接触 OpenGL 的人几乎都会问同一个问题：&quot;去哪里下载 OpenGL 这个库？&quot;答案是：不去哪里，也下载不到。OpenGL（Open Graphics Library）是 Khronos Group 制定的一套跨平台图形 API 规范，它只规定了&quot;有哪些函数、参数是什么、效果应该是什么&quot;，完全不规定这些函数如何实现。真正干活的是显卡驱动：NVIDIA、AMD、Intel 各自在自己的驱动里实现了这套规范，而且实现细节互不相同。</p>
+<p>这带来一个关键后果：<code>glClear</code>、<code>glClearColor</code> 这类函数并不存在于任何你能直接链接的静态库中。它们的函数指针（Function Pointer）地址在编译时未知，只有程序运行起来、向驱动查询之后才知道。于是就需要两个辅助工具：</p>
+<ul><li>GLFW：轻量级窗口库，负责创建窗口、创建 OpenGL 上下文（Context）、读取键盘鼠标事件。它不负责绘制任何东西。</li><li>GLAD：函数加载器（Loader）。它在运行时向驱动查询当前支持的 OpenGL 版本，把所有 <code>glXxx</code> 函数指针一个个填上。没有这一步，调用任何 <code>glXxx</code> 都是未定义行为，通常直接崩溃。</li></ul>
+<p>分工可以这样记：GLFW 给你一个&quot;能画画的桌面窗口&quot;，GLAD 把&quot;画画的笔&quot;一根根递到你手上，真正画画的是驱动背后的 GPU。</p>
+<h3>核心模式与立即模式</h3>
+<p>十几年前的 OpenGL 提供过一套开箱即画的接口：在 <code>glBegin</code> 与 <code>glEnd</code> 之间直接塞顶点坐标就能出图。这套接口叫立即模式（Immediate Mode），背后的实现叫固定管线（Fixed Pipeline）。它简单，但渲染细节被写死在驱动里，GPU 的可编程能力完全用不上。从 OpenGL 3.3 起，规范转向核心模式（Core Profile）：强制使用着色器（Shader）编程，所有顶点数据必须放进显存缓冲，废弃了全部固定管线函数。</p>
+<p>现代教程（包括 learnopengl.com）一律从核心模式讲起，本系列也是如此。版本选择上，OpenGL 3.3 是学习资料最丰富、兼容性最好的起点：macOS 最高支持到 4.1，主流核显也能完整支持 3.3。本系列所有版本敏感的内容均以 OpenGL 3.3 核心模式为准。</p>
+<h2>环境搭建：GLFW + GLAD</h2>
+<p>以 Windows + Visual Studio 2022 为例，推荐用 vcpkg 管理 GLFW；GLAD 则从在线生成服务（gen.glad.sh）生成：语言选 C/C++，版本选 3.3，Profile 选 Core，下载后把 <code>glad.c</code> 与 <code>glad.h</code> 直接拷进工程目录。Linux 用户用包管理器安装 <code>libglfw3-dev</code> 即可。</p>
+<pre><code class="language-bash"><span class="c1"># Windows 下用 vcpkg 安装 GLFW，并集成到 CMake 工具链</span>
+vcpkg install glfw3<span class="p">:</span>x64-windows
+vcpkg integrate install
+</code></pre>
+<p>工程里再配一份最小 CMake 文件（假设 glad.c 已放入源码目录）：</p>
+<pre><code class="language-text">cmake_minimum_required(VERSION 3.16)
+project(hello_gl)
+
+find_package(glfw3 CONFIG REQUIRED)   # vcpkg 工具链下可直接找到
+
+add_executable(hello_gl main.cpp glad.c)
+target_link_libraries(hello_gl PRIVATE glfw)
+</code></pre>
+<p>不用 CMake、直接配 Visual Studio 工程的同学注意三件事：头文件目录要包含 <code>glad.h</code> 所在文件夹；链接器要加上 <code>glfw3.lib</code>；GLFW 库的位数（x64/x86）必须与工程平台一致。</p>
+<h2>第一个窗口：完整代码</h2>
+<p>下面是一份可以直接编译运行的完整程序：创建一个 800×600 的窗口，背景为深青绿色，按 ESC 退出，拖动窗口大小时画面自动适配。</p>
+<pre><code class="language-cpp"><span class="k">#include &lt;glad/glad.h&gt;   // 注意：glad.h 必须在 glfw3.h 之前包含</span>
+<span class="k">#include &lt;GLFW/glfw3.h&gt;</span>
+<span class="k">#include &lt;iostream&gt;</span>
+
+<span class="c1">// 窗口大小变化时，同步更新视口（Viewport）</span>
+<span class="kt">void</span> <span class="nf">framebuffer_size_callback</span><span class="p">(</span>GLFWwindow<span class="o">*</span> window<span class="p">,</span> <span class="kt">int</span> width<span class="p">,</span> <span class="kt">int</span> height<span class="p">)</span> <span class="p">{</span>
+    <span class="nf">glViewport</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> width<span class="p">,</span> height<span class="p">)</span><span class="p">;</span>
+<span class="p">}</span>
+
+<span class="kt">void</span> <span class="nf">processInput</span><span class="p">(</span>GLFWwindow<span class="o">*</span> window<span class="p">)</span> <span class="p">{</span>
+    <span class="k">if</span> <span class="p">(</span><span class="nf">glfwGetKey</span><span class="p">(</span>window<span class="p">,</span> GLFW_KEY_ESCAPE<span class="p">)</span> <span class="o">=</span><span class="o">=</span> GLFW_PRESS<span class="p">)</span>
+        <span class="nf">glfwSetWindowShouldClose</span><span class="p">(</span>window<span class="p">,</span> <span class="literal">true</span><span class="p">)</span><span class="p">;</span>
+<span class="p">}</span>
+
+<span class="kt">int</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span>
+    <span class="nf">glfwInit</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+    <span class="c1">// 明确告诉 GLFW 我们要 OpenGL 3.3 核心模式</span>
+    <span class="nf">glfwWindowHint</span><span class="p">(</span>GLFW_CONTEXT_VERSION_MAJOR<span class="p">,</span> <span class="mi">3</span><span class="p">)</span><span class="p">;</span>
+    <span class="nf">glfwWindowHint</span><span class="p">(</span>GLFW_CONTEXT_VERSION_MINOR<span class="p">,</span> <span class="mi">3</span><span class="p">)</span><span class="p">;</span>
+    <span class="nf">glfwWindowHint</span><span class="p">(</span>GLFW_OPENGL_PROFILE<span class="p">,</span> GLFW_OPENGL_CORE_PROFILE<span class="p">)</span><span class="p">;</span>
+<span class="k">#ifdef __APPLE__</span>
+    <span class="nf">glfwWindowHint</span><span class="p">(</span>GLFW_OPENGL_FORWARD_COMPAT<span class="p">,</span> GL_TRUE<span class="p">)</span><span class="p">;</span> <span class="c1">// macOS 必需</span>
+<span class="k">#endif</span>
+
+    GLFWwindow<span class="o">*</span> window <span class="o">=</span> <span class="nf">glfwCreateWindow</span><span class="p">(</span><span class="mi">800</span><span class="p">,</span> <span class="mi">600</span><span class="p">,</span> <span class="s2">&quot;Hello OpenGL&quot;</span><span class="p">,</span> <span class="literal">NULL</span><span class="p">,</span> <span class="literal">NULL</span><span class="p">)</span><span class="p">;</span>
+    <span class="k">if</span> <span class="p">(</span>window <span class="o">=</span><span class="o">=</span> <span class="literal">NULL</span><span class="p">)</span> <span class="p">{</span>
+        <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;创建窗口失败\n&quot;</span><span class="p">;</span>
+        <span class="nf">glfwTerminate</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+        <span class="k">return</span> <span class="o">-</span><span class="mi">1</span><span class="p">;</span>
+    <span class="p">}</span>
+    <span class="nf">glfwMakeContextCurrent</span><span class="p">(</span>window<span class="p">)</span><span class="p">;</span>
+    <span class="nf">glfwSetFramebufferSizeCallback</span><span class="p">(</span>window<span class="p">,</span> framebuffer_size_callback<span class="p">)</span><span class="p">;</span>
+
+    <span class="k">if</span> <span class="p">(</span><span class="o">!</span><span class="nf">gladLoadGLLoader</span><span class="p">(</span><span class="p">(</span>GLADloadproc<span class="p">)</span>glfwGetProcAddress<span class="p">)</span><span class="p">)</span> <span class="p">{</span>
+        <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;初始化 GLAD 失败\n&quot;</span><span class="p">;</span>
+        <span class="k">return</span> <span class="o">-</span><span class="mi">1</span><span class="p">;</span>
+    <span class="p">}</span>
+
+    <span class="c1">// 渲染循环（Render Loop）</span>
+    <span class="k">while</span> <span class="p">(</span><span class="o">!</span><span class="nf">glfwWindowShouldClose</span><span class="p">(</span>window<span class="p">)</span><span class="p">)</span> <span class="p">{</span>
+        <span class="nf">processInput</span><span class="p">(</span>window<span class="p">)</span><span class="p">;</span>
+
+        <span class="nf">glClearColor</span><span class="p">(</span><span class="mi">0</span><span class="p">.</span><span class="mi">2f</span><span class="p">,</span> <span class="mi">0</span><span class="p">.</span><span class="mi">3f</span><span class="p">,</span> <span class="mi">0</span><span class="p">.</span><span class="mi">3f</span><span class="p">,</span> <span class="mi">1</span><span class="p">.</span><span class="mi">0f</span><span class="p">)</span><span class="p">;</span> <span class="c1">// 设置清屏颜色</span>
+        <span class="nf">glClear</span><span class="p">(</span>GL_COLOR_BUFFER_BIT<span class="p">)</span><span class="p">;</span>         <span class="c1">// 执行清屏</span>
+
+        <span class="nf">glfwSwapBuffers</span><span class="p">(</span>window<span class="p">)</span><span class="p">;</span>  <span class="c1">// 交换前后缓冲区</span>
+        <span class="nf">glfwPollEvents</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>         <span class="c1">// 处理键盘鼠标等事件</span>
+    <span class="p">}</span>
+
+    <span class="nf">glfwTerminate</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+    <span class="k">return</span> <span class="mi">0</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre>
+<p>几个关键点值得停留一下：</p>
+<ul><li>include 顺序不能反。<code>glad.h</code> 必须出现在 <code>glfw3.h</code> 之前，否则后者会包含系统自带的旧版 OpenGL 头，直接编译报错。</li><li><code>glfwWindowHint</code> 必须在 <code>glfwCreateWindow</code> 之前调用，它只影响之后创建的窗口。</li><li><code>gladLoadGLLoader</code> 借用 GLFW 的 <code>glfwGetProcAddress</code> 填装函数指针，这一行是&quot;所有 gl 函数可以安全调用&quot;的分界线，必须放在任何 <code>glXxx</code> 调用之前。</li></ul>
+<h2>渲染循环与缓冲区交换</h2>
+<p>渲染循环的四步——输入、清屏、绘制（本篇还没画东西）、交换缓冲——会贯穿整个系列。最值得理解的是双缓冲（Double Buffering）：如果程序直接往屏幕正在显示的那块内存上画，用户会看到画了一半的画面，表现为撕裂（Tearing）。GLFW 为每个窗口准备了两块缓冲：程序不停地往后缓冲（Back Buffer）上画，画完一帧再调用 <code>glfwSwapBuffers</code> 交换前后缓冲，屏幕永远只显示完整的一帧。</p>
+<p><code>glfwPollEvents</code> 负责把操作系统的消息（按键、鼠标移动、窗口拖动）分发出去。没有它，窗口会立刻被系统判定为&quot;无响应&quot;。输入的处理方式有两种：轮询式（如示例里的 <code>processInput</code>，每帧主动查询按键状态）和回调式（如 <code>framebuffer_size_callback</code>，事件发生时被调用）。连续移动类输入（走跑、飞行）适合轮询，一次性事件（按下、释放、窗口改变）适合回调，两者在后面的相机章节都会用到。</p>
+<h2>常见的坑</h2>
+<ul><li>黑屏一闪而过或窗口创建失败：<code>glfwWindowHint</code> 要求 3.3，但驱动最高只支持更低版本，<code>glfwCreateWindow</code> 返回 NULL。先去掉版本 hint 试一次，或到显卡官网更新驱动。</li><li>链接错误 <code>undefined reference to glClearColor</code> 或&quot;无法解析的外部符号&quot;：多半是忘了把 <code>glad.c</code> 加入编译，或 GLFW 库位数与工程平台不一致（64 位库配了 32 位工程）。</li><li>一调用任何 <code>glXxx</code> 就崩溃：<code>gladLoadGLLoader</code> 没有成功执行，或者在它之前就调用了 gl 函数。检查初始化顺序。</li><li>编译报错找不到类型或宏：<code>glad.h</code> 没有放在 <code>glfw3.h</code> 之前。</li><li>窗口能显示但拖动后画面被拉伸或残缺：忘了注册 <code>framebuffer_size_callback</code>，视口尺寸没有跟随窗口更新。</li><li>macOS 上提示不支持请求的版本：macOS 必须额外设置 <code>GLFW_OPENGL_FORWARD_COMPAT</code>，且核心模式最高 4.1。</li></ul>
+<h2>小结</h2>
+<ul><li>OpenGL 是规范，实现在显卡驱动里；GLFW 负责窗口与上下文，GLAD 负责运行时加载函数指针</li><li>现代开发一律使用核心模式，本系列以 OpenGL 3.3 Core 为基准</li><li>渲染循环固定为：处理输入、清屏、绘制、交换缓冲、轮询事件</li><li>include 顺序、初始化顺序、库位数是新手三大翻车点</li><li>下一章我们正式进入渲染管线，画出屏幕上的第一个三角形</li></ul>
+<h2>动手练习</h2>
+<ol><li>把窗口改成 1280×720，标题换成自己的 ID。提示：改 <code>glfwCreateWindow</code> 的前三个参数即可。</li><li>让按空格键时背景色在深青绿与暗紫红之间切换。提示：在 <code>processInput</code> 里检测 <code>GLFW_KEY_SPACE</code>，用一个 bool 记录当前是哪种颜色。</li><li>注册 <code>glfwSetKeyCallback</code>，把每次按键的键码和动作打印到控制台。提示：回调签名的最后两个参数分别是 <code>int key</code> 与 <code>int action</code>。</li></ol>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

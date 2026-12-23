@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="计算机系统原理 05 · 虚拟内存与动态分配 — gyhh1024.github.io">
+<title>计算机系统原理 05 · 虚拟内存与动态分配 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">计算机系统原理 05 · 虚拟内存与动态分配</h1>
+  <div class="post-meta">
+    <time datetime="2026-10-03">2026-10-03</time>
+    <span>&middot;</span>
+    <span>8 min read</span>
+    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+    <a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%B3%BB%E7%BB%9F/" class="tag">计算机系统</a>
+    <a href="/tags/CSAPP/" class="tag">CSAPP</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>说出虚拟内存（Virtual Memory）的三大作用：作为磁盘的缓存、简化内存管理、提供进程间保护。</li><li>描述一次地址翻译的完整流程：页表、TLB、多级页表与缺页处理。</li><li>理解 malloc 的经典实现思路：空闲链表、首次/最佳适配、分裂与合并。</li><li>使用 valgrind 与 AddressSanitizer 定位越界、泄漏与悬垂指针（Dangling Pointer）三类内存错误。</li></ul>
+<h2>为什么需要虚拟内存</h2>
+<p>上一章的结尾说，地址空间是攻防的舞台；本章就来拆这个舞台。如果程序直接使用物理内存地址，三个灾难随之而来：每个程序都要与其他程序协商内存布局；任何进程都能读写别家数据；物理内存一满，程序束手无策。虚拟内存一次性解决全部三个问题：CPU 发出的都是虚拟地址，由硬件 MMU（Memory Management Unit，内存管理单元）借助操作系统维护的页表（Page Table）翻译成物理地址。由此派生三大作用。其一，作为缓存：虚拟内存把磁盘当作主存的后备，内存里只保留活跃的页（Page，通常 4KB），冷页可换出到磁盘，程序可用的&quot;内存&quot;因此远超物理容量。其二，简化管理：每个进程独占一套从零开始的连续地址空间，链接器可以按第 2 章那张固定布局图工作，物理内存放在哪里程序完全不用操心；同一份共享库还能映射进多个进程共享。其三，提供保护：页表项带权限位，读、写、执行分开授权，越权访问触发异常，内核转手给进程发一个段错误（Segmentation Fault）——正是上一章表格里的&quot;故障&quot;类异常。</p>
+<h3>一次地址翻译的全过程</h3>
+<p>虚拟地址被拆成两段：高位是虚拟页号（VPN, Virtual Page Number），低位是页内偏移，偏移在翻译中原样照搬：</p>
+<pre><code class="language-text">虚拟地址：+----------------+--------------------+
+          |  虚拟页号 VPN   |    页内偏移         |
+          +----------------+--------------------+
+                 |
+                 v
+   1. 查 TLB（翻译缓存）：命中 → 直接得到物理页号
+   2. 未命中 → 查页表（x86-64 常用 4 级，每级用 9 位做索引）
+   3. 页表项无效或权限不符 → 缺页异常，内核介入换页
+                 |
+                 v
+物理地址：+----------------+--------------------+
+          |  物理页号 PPN   |    页内偏移（原样）  |
+          +----------------+--------------------+
+</code></pre>
+<p>两个数字帮你建立尺度：4KB 页意味着偏移占 12 位（<span class="math-inline" data-latex="2%5E%7B12%7D%20%3D%204096">2^{12} = 4096</span>）；48 位虚拟地址共有 <span class="math-inline" data-latex="2%5E%7B36%7D">2^{36}</span> 个页，若用单级页表，光表就要几百 GB，所以现代 CPU 用 4 级页表按需建立，稀疏的地址空间只占稀疏的表。TLB 命中时翻译几乎零开销，但 TLB 本身也是一种缓存——第 3 章的教训同样适用：访问步长太大，照样把它打穿。</p>
+<h2>malloc 的实现原理</h2>
+<p>第 2 章地址空间图里&quot;堆&quot;那一段，由动态内存分配器管理：malloc 要在任意时刻、以任意尺寸响应请求，free 归还的块还要能复用。实现的核心数据结构是空闲链表（Free List）：把堆切成一个个块（Block），每块头部记录自身大小与使用状态，空闲块串成链表。分配时的检索策略主要有两种：首次适配（First Fit）从头找到第一个够大的块，速度快，但会在链表头部积累小碎片；最佳适配（Best Fit）扫描全表取最小的够用块，浪费少但慢，而且剩下的小碎片几乎无人能用。找到的块若远大于请求，就分裂（Split）成两块：前半分配，后半留作空闲。释放时则要合并（Coalesce）：若相邻块恰好也空闲，就合并成大块，否则碎片越积越多——想知道&quot;前一个邻居&quot;是否空闲需要额外信息，经典做法是在块尾再放一个边界标记（Boundary Tag）。</p>
+<p>用一百行以内的代码把这套机制完整跑起来（隐式链表 + 首次适配 + 分裂与合并）：</p>
+<pre><code class="language-c"><span class="cm">/* mini_malloc.c：教学版分配器，演示空闲链表/分裂/合并（需 C11） */</span>
+<span class="k">#include &lt;stdio.h&gt;</span>
+<span class="k">#include &lt;stdint.h&gt;</span>
+
+<span class="k">#define HEAP_CAP 4096</span>
+<span class="k">#define ALIGN8(n) (((n) + 7) &amp; ~(size_t)7)</span>
+
+<span class="k">typedef</span> <span class="k">struct</span> Block <span class="p">{</span>
+    <span class="kt">size_t</span> size<span class="p">;</span>                 <span class="cm">/* 载荷字节数（不含头部） */</span>
+    <span class="kt">int</span> used<span class="p">;</span>
+    <span class="k">struct</span> Block <span class="o">*</span>next<span class="p">,</span> <span class="o">*</span>prev<span class="p">;</span>   <span class="cm">/* 空闲与已用块串在同一条链表上 */</span>
+<span class="p">}</span> Block<span class="p">;</span>
+
+<span class="k">static</span> <span class="nf">_Alignas</span><span class="p">(</span><span class="mi">16</span><span class="p">)</span> <span class="kt">unsigned</span> <span class="kt">char</span> heap<span class="p">[</span>HEAP_CAP<span class="p">]</span><span class="p">;</span>
+<span class="k">static</span> Block <span class="o">*</span>head<span class="p">;</span>
+
+<span class="k">static</span> <span class="kt">void</span> <span class="nf">heap_init</span><span class="p">(</span><span class="kt">void</span><span class="p">)</span> <span class="p">{</span>
+    head <span class="o">=</span> <span class="p">(</span>Block <span class="o">*</span><span class="p">)</span>heap<span class="p">;</span>
+    head<span class="o">-</span><span class="o">&gt;</span>size <span class="o">=</span> HEAP_CAP <span class="o">-</span> <span class="k">sizeof</span><span class="p">(</span>Block<span class="p">)</span><span class="p">;</span>
+    head<span class="o">-</span><span class="o">&gt;</span>used <span class="o">=</span> <span class="mi">0</span><span class="p">;</span>
+    head<span class="o">-</span><span class="o">&gt;</span>next <span class="o">=</span> head<span class="o">-</span><span class="o">&gt;</span>prev <span class="o">=</span> <span class="literal">NULL</span><span class="p">;</span>
+<span class="p">}</span>
+
+<span class="k">static</span> <span class="kt">void</span> <span class="o">*</span><span class="nf">my_malloc</span><span class="p">(</span><span class="kt">size_t</span> n<span class="p">)</span> <span class="p">{</span>
+    n <span class="o">=</span> <span class="nf">ALIGN8</span><span class="p">(</span>n<span class="p">)</span><span class="p">;</span>
+    <span class="k">for</span> <span class="p">(</span>Block <span class="o">*</span>b <span class="o">=</span> head<span class="p">;</span> b<span class="p">;</span> b <span class="o">=</span> b<span class="o">-</span><span class="o">&gt;</span>next<span class="p">)</span>
+        <span class="k">if</span> <span class="p">(</span><span class="o">!</span>b<span class="o">-</span><span class="o">&gt;</span>used <span class="o">&amp;</span><span class="o">&amp;</span> b<span class="o">-</span><span class="o">&gt;</span>size <span class="o">&gt;</span><span class="o">=</span> n<span class="p">)</span> <span class="p">{</span>              <span class="cm">/* 首次适配 */</span>
+            <span class="k">if</span> <span class="p">(</span>b<span class="o">-</span><span class="o">&gt;</span>size <span class="o">&gt;</span><span class="o">=</span> n <span class="o">+</span> <span class="k">sizeof</span><span class="p">(</span>Block<span class="p">)</span> <span class="o">+</span> <span class="mi">8</span><span class="p">)</span> <span class="p">{</span>  <span class="cm">/* 余量足够则分裂 */</span>
+                Block <span class="o">*</span>rest <span class="o">=</span> <span class="p">(</span>Block <span class="o">*</span><span class="p">)</span><span class="p">(</span><span class="p">(</span><span class="kt">char</span> <span class="o">*</span><span class="p">)</span><span class="p">(</span>b <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">+</span> n<span class="p">)</span><span class="p">;</span>
+                rest<span class="o">-</span><span class="o">&gt;</span>size <span class="o">=</span> b<span class="o">-</span><span class="o">&gt;</span>size <span class="o">-</span> n <span class="o">-</span> <span class="k">sizeof</span><span class="p">(</span>Block<span class="p">)</span><span class="p">;</span>
+                rest<span class="o">-</span><span class="o">&gt;</span>used <span class="o">=</span> <span class="mi">0</span><span class="p">;</span>
+                rest<span class="o">-</span><span class="o">&gt;</span>prev <span class="o">=</span> b<span class="p">;</span>  rest<span class="o">-</span><span class="o">&gt;</span>next <span class="o">=</span> b<span class="o">-</span><span class="o">&gt;</span>next<span class="p">;</span>
+                <span class="k">if</span> <span class="p">(</span>b<span class="o">-</span><span class="o">&gt;</span>next<span class="p">)</span> b<span class="o">-</span><span class="o">&gt;</span>next<span class="o">-</span><span class="o">&gt;</span>prev <span class="o">=</span> rest<span class="p">;</span>
+                b<span class="o">-</span><span class="o">&gt;</span>next <span class="o">=</span> rest<span class="p">;</span>  b<span class="o">-</span><span class="o">&gt;</span>size <span class="o">=</span> n<span class="p">;</span>
+            <span class="p">}</span>
+            b<span class="o">-</span><span class="o">&gt;</span>used <span class="o">=</span> <span class="mi">1</span><span class="p">;</span>
+            <span class="k">return</span> b <span class="o">+</span> <span class="mi">1</span><span class="p">;</span>                            <span class="cm">/* 跳过头部即载荷 */</span>
+        <span class="p">}</span>
+    <span class="k">return</span> <span class="literal">NULL</span><span class="p">;</span>                                     <span class="cm">/* 真实分配器此处会扩展堆 */</span>
+<span class="p">}</span>
+
+<span class="k">static</span> <span class="kt">void</span> <span class="nf">my_free</span><span class="p">(</span><span class="kt">void</span> <span class="o">*</span>p<span class="p">)</span> <span class="p">{</span>
+    <span class="k">if</span> <span class="p">(</span><span class="o">!</span>p<span class="p">)</span> <span class="k">return</span><span class="p">;</span>
+    Block <span class="o">*</span>b <span class="o">=</span> <span class="p">(</span>Block <span class="o">*</span><span class="p">)</span>p <span class="o">-</span> <span class="mi">1</span><span class="p">;</span>
+    b<span class="o">-</span><span class="o">&gt;</span>used <span class="o">=</span> <span class="mi">0</span><span class="p">;</span>
+    <span class="k">if</span> <span class="p">(</span>b<span class="o">-</span><span class="o">&gt;</span>next <span class="o">&amp;</span><span class="o">&amp;</span> <span class="o">!</span>b<span class="o">-</span><span class="o">&gt;</span>next<span class="o">-</span><span class="o">&gt;</span>used<span class="p">)</span> <span class="p">{</span>                 <span class="cm">/* 与后继合并 */</span>
+        b<span class="o">-</span><span class="o">&gt;</span>size <span class="o">+</span><span class="o">=</span> <span class="k">sizeof</span><span class="p">(</span>Block<span class="p">)</span> <span class="o">+</span> b<span class="o">-</span><span class="o">&gt;</span>next<span class="o">-</span><span class="o">&gt;</span>size<span class="p">;</span>
+        b<span class="o">-</span><span class="o">&gt;</span>next <span class="o">=</span> b<span class="o">-</span><span class="o">&gt;</span>next<span class="o">-</span><span class="o">&gt;</span>next<span class="p">;</span>
+        <span class="k">if</span> <span class="p">(</span>b<span class="o">-</span><span class="o">&gt;</span>next<span class="p">)</span> b<span class="o">-</span><span class="o">&gt;</span>next<span class="o">-</span><span class="o">&gt;</span>prev <span class="o">=</span> b<span class="p">;</span>
+    <span class="p">}</span>
+    <span class="k">if</span> <span class="p">(</span>b<span class="o">-</span><span class="o">&gt;</span>prev <span class="o">&amp;</span><span class="o">&amp;</span> <span class="o">!</span>b<span class="o">-</span><span class="o">&gt;</span>prev<span class="o">-</span><span class="o">&gt;</span>used<span class="p">)</span> <span class="p">{</span>                 <span class="cm">/* 与前驱合并 */</span>
+        b<span class="o">-</span><span class="o">&gt;</span>prev<span class="o">-</span><span class="o">&gt;</span>size <span class="o">+</span><span class="o">=</span> <span class="k">sizeof</span><span class="p">(</span>Block<span class="p">)</span> <span class="o">+</span> b<span class="o">-</span><span class="o">&gt;</span>size<span class="p">;</span>
+        b<span class="o">-</span><span class="o">&gt;</span>prev<span class="o">-</span><span class="o">&gt;</span>next <span class="o">=</span> b<span class="o">-</span><span class="o">&gt;</span>next<span class="p">;</span>
+        <span class="k">if</span> <span class="p">(</span>b<span class="o">-</span><span class="o">&gt;</span>next<span class="p">)</span> b<span class="o">-</span><span class="o">&gt;</span>next<span class="o">-</span><span class="o">&gt;</span>prev <span class="o">=</span> b<span class="o">-</span><span class="o">&gt;</span>prev<span class="p">;</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+
+<span class="kt">int</span> <span class="nf">main</span><span class="p">(</span><span class="kt">void</span><span class="p">)</span> <span class="p">{</span>
+    <span class="nf">heap_init</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+    <span class="kt">void</span> <span class="o">*</span>a <span class="o">=</span> <span class="nf">my_malloc</span><span class="p">(</span><span class="mi">100</span><span class="p">)</span><span class="p">,</span> <span class="o">*</span>b <span class="o">=</span> <span class="nf">my_malloc</span><span class="p">(</span><span class="mi">200</span><span class="p">)</span><span class="p">,</span> <span class="o">*</span>c <span class="o">=</span> <span class="nf">my_malloc</span><span class="p">(</span><span class="mi">100</span><span class="p">)</span><span class="p">;</span>
+    <span class="nf">my_free</span><span class="p">(</span>b<span class="p">)</span><span class="p">;</span>                                  <span class="cm">/* 制造中间空洞 */</span>
+    <span class="kt">void</span> <span class="o">*</span>d <span class="o">=</span> <span class="nf">my_malloc</span><span class="p">(</span><span class="mi">150</span><span class="p">)</span><span class="p">;</span>
+    <span class="built_in">printf</span><span class="p">(</span><span class="s2">&quot;d 复用了 b 的空洞吗？ %s\n&quot;</span><span class="p">,</span> d <span class="o">=</span><span class="o">=</span> b <span class="o">?</span> <span class="s2">&quot;是&quot;</span> <span class="o">:</span> <span class="s2">&quot;否&quot;</span><span class="p">)</span><span class="p">;</span>
+    <span class="nf">my_free</span><span class="p">(</span>a<span class="p">)</span><span class="p">;</span> <span class="nf">my_free</span><span class="p">(</span>c<span class="p">)</span><span class="p">;</span> <span class="nf">my_free</span><span class="p">(</span>d<span class="p">)</span><span class="p">;</span>          <span class="cm">/* 依次释放，触发合并 */</span>
+    <span class="k">return</span> <span class="mi">0</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre>
+<p>运行可见 d 精确落在 b 原来的位置——这就是空闲块复用。真实的 glibc 分配器（ptmalloc）还加了按尺寸分类的分离空闲链表、小对象缓存以及大块直走 mmap 等策略，但骨架仍是上面这一套。</p>
+<h2>内存错误排查</h2>
+<p>三类最常见错误浓缩在一个程序里：</p>
+<pre><code class="language-c"><span class="cm">/* bugs.c：越界写、悬垂指针、内存泄漏（Memory Leak）三连 */</span>
+<span class="k">#include &lt;stdlib.h&gt;</span>
+<span class="k">#include &lt;stdio.h&gt;</span>
+
+<span class="kt">int</span> <span class="nf">main</span><span class="p">(</span><span class="kt">void</span><span class="p">)</span> <span class="p">{</span>
+    <span class="kt">int</span> <span class="o">*</span>a <span class="o">=</span> <span class="built_in">malloc</span><span class="p">(</span><span class="mi">4</span> <span class="o">*</span> <span class="k">sizeof</span><span class="p">(</span><span class="kt">int</span><span class="p">)</span><span class="p">)</span><span class="p">;</span>
+    <span class="kt">int</span> <span class="o">*</span>b <span class="o">=</span> <span class="built_in">malloc</span><span class="p">(</span><span class="mi">100</span><span class="p">)</span><span class="p">;</span>
+    a<span class="p">[</span><span class="mi">4</span><span class="p">]</span> <span class="o">=</span> <span class="mi">1</span><span class="p">;</span>                    <span class="cm">/* 错误 1：越界写，合法下标是 0..3 */</span>
+    <span class="built_in">printf</span><span class="p">(</span><span class="s2">&quot;%d\n&quot;</span><span class="p">,</span> a<span class="p">[</span><span class="mi">4</span><span class="p">]</span><span class="p">)</span><span class="p">;</span>
+    <span class="built_in">free</span><span class="p">(</span>a<span class="p">)</span><span class="p">;</span>
+    <span class="built_in">printf</span><span class="p">(</span><span class="s2">&quot;%d\n&quot;</span><span class="p">,</span> a<span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="p">)</span><span class="p">;</span>        <span class="cm">/* 错误 2：释放后继续使用 */</span>
+    <span class="k">return</span> <span class="mi">0</span><span class="p">;</span>                    <span class="cm">/* 错误 3：b 忘了 free，泄漏 */</span>
+<span class="p">}</span>
+</code></pre>
+<p>两大检测器各有所长：</p>
+<pre><code class="language-bash"><span class="built_in">gcc</span> <span class="p">-</span>g bugs<span class="p">.</span>c <span class="p">-</span>o bugs
+valgrind <span class="p">-</span><span class="p">-</span>leak-check<span class="p">=</span>full <span class="p">.</span><span class="p">/</span>bugs
+<span class="c1"># 逐条列出 Invalid write / Invalid read，末尾汇总 definitely lost 字节数</span>
+
+<span class="built_in">gcc</span> <span class="p">-</span>g <span class="p">-</span>fsanitize<span class="p">=</span>address bugs<span class="p">.</span>c <span class="p">-</span>o bugs_asan
+<span class="p">.</span><span class="p">/</span>bugs_asan
+<span class="c1"># 第一次出错立即终止，打印出错语句与分配点的完整调用栈</span>
+</code></pre>
+<p>valgrind 用虚拟机方式运行现成的二进制，不需要重新编译，能查泄漏，代价是慢 10 到 50 倍；AddressSanitizer（ASan）是编译期插桩，在每个对象周围布置&quot;红区&quot;（Redzone），越界一碰就报警，开销约两倍，还能查栈与全局变量的越界，但要求重新编译且与 valgrind 互斥。推荐的组合是：日常开发开着 ASan 跑测试，发布前用 valgrind 复核泄漏。到这里，内存的来龙去脉都清楚了；最后一章让数据流动起来——系统级 I/O 与网络编程。</p>
+<h2>常见的坑</h2>
+<ul><li><strong><code>p = realloc(p, n)</code></strong>。失败时返回 NULL，原内存没释放，指针还被覆盖成 NULL，两头全丢；正确写法用临时变量接住再赋值。</li><li><strong>free 后不置 NULL 就继续用</strong>。悬垂指针往往&quot;看起来正常&quot;，因为那块内存还没被复用；free 之后立刻 <code>p = NULL</code>，能让后续误用立即崩出来。</li><li><strong>越界写堆内存当时不崩</strong>。破坏的是分配器的块头部，症状可能推迟到很久以后的某次 free，报出诡异的 corrupted size；别信&quot;没崩就是没错&quot;。</li><li><strong>认为 malloc(0) 一定返回 NULL</strong>。标准允许返回 NULL 或一个可安全 free 的唯一指针，但两者都不该解引用。</li><li><strong>混淆&quot;没崩&quot;与&quot;没换页&quot;</strong>。申请 8GB 大数组不报错，可能只是虚拟内存允许、物理页按需分配；真跑起来频繁换页，性能骤降——这正是第 3 章层次结构的另一面。</li><li><strong>同一个进程里同时用 ASan 与 valgrind</strong>。两者都要接管内存行为，会直接冲突，一次选一个。</li></ul>
+<h2>小结</h2>
+<ul><li>虚拟内存一箭三雕：以磁盘为后备的缓存、统一而相互隔离的地址空间、按页粒度的保护。</li><li>地址翻译 = VPN 查 TLB/多级页表得到物理页号，再拼上原样的页内偏移；缺页异常让内核按需调页。</li><li>分配器 = 空闲链表 + 适配策略（首次/最佳）+ 分裂与合并；理解它才能预判碎片与性能。</li><li>valgrind 免编译但慢，ASan 快而需重编译；两者都是系统程序员的常规体检工具。</li></ul>
+<h2>动手练习</h2>
+<ul><li>给 my_malloc 加统计：用全局变量记录当前已分配字节数与空闲块个数，每次分配释放后打印，观察分裂与合并的效果（提示：在两个函数里各加几行 printf 即可）。</li><li>删掉 my_free 里与后继合并的代码，反复 malloc/free 一千次，统计最大连续空闲块如何缩水（提示：这是外部碎片的直观演示）。</li><li>分别用 valgrind 与 ASan 检查 bugs.c，对比两份报告的详细程度与定位方式，然后修复全部三处错误，直到双工具零告警（提示：按越界、悬垂、泄漏的顺序逐个修）。</li></ul>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

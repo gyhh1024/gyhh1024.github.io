@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="计算机网络 03 · IP 协议与路由 — gyhh1024.github.io">
+<title>计算机网络 03 · IP 协议与路由 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">计算机网络 03 · IP 协议与路由</h1>
+  <div class="post-meta">
+    <time datetime="2026-09-10">2026-09-10</time>
+    <span>&middot;</span>
+    <span>8 min read</span>
+    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+    <a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BD%91%E7%BB%9C/" class="tag">计算机网络</a>
+    <a href="/tags/%E7%BD%91%E7%BB%9C%E5%8D%8F%E8%AE%AE/" class="tag">网络协议</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>熟悉 IPv4 首部关键字段：生存时间（TTL）、分片三件套、协议号各管什么。</li><li>掌握子网划分与无类别域间路由（Classless Inter-Domain Routing, CIDR），独立完成三道递进计算题。</li><li>理解 ARP、ICMP 的原理，说清 traceroute 为什么能画出完整路径。</li><li>掌握路由表的最长前缀匹配（Longest Prefix Match）、NAT 工作过程，并对 IPv6 有整体印象。</li></ul>
+<p>上一章的以太网帧只能在局域网里直来直去，要跨网段走向互联网，就得靠网络层（Network Layer）的网际协议（Internet Protocol, IP）：负责全局寻址与路由。本章是系列里计算最密集、也最接近面试题的一章。</p>
+<h2>IPv4 首部：每个字段在忙什么</h2>
+<p>IPv4 首部固定部分 20 字节（另有最长 40 字节的可选字段），核心字段如下：</p>
+<pre><code class="language-text">IPv4 首部（每行 4 字节）
+偏移 0:  版本(4b) | 首部长度(4b) | 区分服务(8b) | 总长度(16b)
+偏移 4:  标识(16b) | 标志(3b) | 片偏移(13b)           &lt;- 分片三件套
+偏移 8:  TTL(8b) | 协议(8b) | 首部校验和(16b)
+偏移12:  源 IP 地址(32b)
+偏移16:  目的 IP 地址(32b)
+</code></pre>
+<p>挑出最值得精讲的三组字段：</p>
+<ul><li><strong>TTL（Time To Live，生存时间）</strong>：报文每经过一台路由器就减 1，减到 0 就丢弃，并回送一条 ICMP 差错报文。它防止路由环路让包永久打转，也是 traceroute 的探路机关。不同系统的出发值不同，Windows 常为 128，Linux 常为 64。</li><li><strong>分片三件套</strong>：每种链路都有 MTU 上限（以太网 1500 字节），超长的 IP 数据报要在发送端或路由器分片（Fragmentation）。标识（Identification）标记&quot;这些片来自同一个数据报&quot;，标志（Flags）里的 DF 位表示&quot;不许分片&quot;，片偏移（Fragment Offset）以 8 字节为单位标出本片在原报文中的位置。重组只发生在目的主机——中间路由器绝不拼包。</li><li><strong>协议号（Protocol Number）</strong>：告诉 IP 层把载荷交给谁，1 是 ICMP、6 是 TCP、17 是 UDP。它相当于&quot;传输层的端口&quot;，端口再往下分给进程。</li></ul>
+<p>另外注意：首部校验和只校验首部，且每跳都要重算（TTL 变了）。</p>
+<h2>子网划分与 CIDR</h2>
+<p>IPv4 地址 32 位 = 网络前缀 + 主机号。早期的 A/B/C 分类已被 CIDR 取代：写成 <code>a.b.c.d/n</code>，<code>/n</code> 表示前缀长度，掩码（Mask）就是前 n 位全 1 的 32 位数，如 <code>/26</code> 对应 255.255.255.192。同一子网的主机可以像上一章那样直接用以太网帧互通；跨子网必须走路由。</p>
+<p>计算套路三步：定主机位数、算块大小、列边界。<strong>例题 1（热身）</strong>：<code>192.168.1.77/26</code> 属于哪个子网？主机位 6 位，块大小 <span class="math-inline" data-latex="2%5E6%20%3D%2064">2^6 = 64</span>，子网边界为 0、64、128、192；77 落在 64～127，故网络地址 192.168.1.64，广播地址（Broadcast Address）192.168.1.127，可用范围 .65～.126。</p>
+<p><strong>例题 2（进阶）</strong>：把 <code>192.168.1.0/24</code> 划成每个子网至少容纳 50 台主机的等长子网，能划几个？需要 <span class="math-inline" data-latex="2%5Eh%20-%202%20%5Cge%2050">2^h - 2 \ge 50</span>，取 <span class="math-inline" data-latex="h%20%3D%206">h = 6</span>（可用 62 台），前缀为 26，共 4 个 /26 子网：.0/26、.64/26、.128/26、.192/26。</p>
+<p><strong>例题 3（实战 VLSM）</strong>：某公司拿到 <code>192.168.10.0/24</code>，四个部门分别需要约 100、50、20、2 台主机，请给出互不重叠的分配。按需从大到小切，即可变长子网掩码（Variable Length Subnet Mask, VLSM）：100 台用 <code>/25</code>（126 台）取 192.168.10.0/25；50 台用 <code>/26</code>（62 台）取 192.168.10.128/26；20 台用 <code>/27</code>（30 台）取 192.168.10.192/27；2 台用 <code>/30</code>（恰好点对点链路）取 192.168.10.224/30；228 起留作备用。</p>
+<p>用 Python 的标准库 <code>ipaddress</code> 验算，别靠手算蒙答案：</p>
+<pre><code class="language-python"><span class="k">import</span> ipaddress
+
+net <span class="o">=</span> ipaddress<span class="p">.</span><span class="nf">ip_network</span><span class="p">(</span><span class="s2">&quot;192.168.1.64/26&quot;</span><span class="p">)</span>
+<span class="built_in">print</span><span class="p">(</span><span class="s2">&quot;网络地址:&quot;</span><span class="p">,</span> net<span class="p">.</span>network_address<span class="p">)</span>      <span class="c1"># 192.168.1.64</span>
+<span class="built_in">print</span><span class="p">(</span><span class="s2">&quot;广播地址:&quot;</span><span class="p">,</span> net<span class="p">.</span>broadcast_address<span class="p">)</span>    <span class="c1"># 192.168.1.127</span>
+<span class="built_in">print</span><span class="p">(</span><span class="s2">&quot;可用主机数:&quot;</span><span class="p">,</span> net<span class="p">.</span>num_addresses <span class="o">-</span> <span class="mi">2</span><span class="p">)</span>  <span class="c1"># 62</span>
+
+<span class="c1"># 把 192.168.1.0/24 均分成四个 /26，验证例题 2</span>
+<span class="k">for</span> sub <span class="k">in</span> ipaddress<span class="p">.</span><span class="nf">ip_network</span><span class="p">(</span><span class="s2">&quot;192.168.1.0/24&quot;</span><span class="p">)</span><span class="p">.</span><span class="nf">subnets</span><span class="p">(</span>new_prefix<span class="o">=</span><span class="mi">26</span><span class="p">)</span><span class="o">:</span>
+    <span class="built_in">print</span><span class="p">(</span>sub<span class="p">)</span>
+</code></pre>
+<h2>ARP、ICMP 与 traceroute</h2>
+<h3>ARP：IP 到 MAC 的翻译官</h3>
+<p>上一章遗留的问题——主机怎么知道网关或邻居的 MAC——由地址解析协议（Address Resolution Protocol, ARP）回答。同一子网内，主机 A 发包给 B 前先查本机 ARP 缓存；没有就广播 ARP 请求：&quot;谁是 192.168.1.2？&quot;子网内所有主机都收到，只有 B 单播应答：&quot;我是，MAC 是 xx。&quot;双方把映射写入缓存，几分钟后过期。跨网段时 A 解析的是默认网关的 MAC——这正是&quot;MAC 管一段、IP 管全程&quot;的体现。查看缓存用 <code>arp -a</code>。</p>
+<h3>ICMP：网络层的诊断频道</h3>
+<p>网际控制报文协议（Internet Control Message Protocol, ICMP）专职报告差错与查询，协议号 1。最常用的是回送请求/应答（Echo Request/Reply，类型 8/0），也就是 ping；报错类的典型是类型 3（目的不可达）与类型 11（超时）。ICMP 封装在 IP 数据报里，属于网络层协议，没有端口号。</p>
+<h3>traceroute：用 TTL 画地图</h3>
+<p>traceroute 是对 TTL 的巧妙利用：先发 TTL=1 的探测包，第一跳路由器减到 0 后丢弃并回 ICMP 类型 11，源主机由此得知第一跳地址；再发 TTL=2 探测第二跳……逐跳把沿途路由器问出来。细节差异：Linux 的 traceroute 默认用 UDP 高端口探测（到达目标时因端口不可达而收尾），Windows 的 tracert 全程用 ICMP。每跳默认发 3 个探测包。</p>
+<h2>路由表与最长前缀匹配</h2>
+<p>每台路由器和你的电脑都维护一张路由表，决定&quot;目的地是 X 的包交给下一跳谁&quot;。Linux 用 <code>ip route</code>，Windows 用 <code>route print</code> 查看。查找规则只有一条：最长前缀匹配——目的地址命中多条路由时，选前缀最长、最具体的那条：</p>
+<pre><code class="language-text">目的网段         下一跳          出接口
+0.0.0.0/0       192.168.1.1     eth0     &lt;- 默认路由, 兜底
+10.0.0.0/8      10.0.0.1        eth1
+10.1.0.0/16     10.1.0.1        eth2
+10.1.3.0/24     10.1.3.254      eth3     &lt;- 最具体
+
+目的地址 10.1.3.7 四条全命中，选 /24 走 eth3；
+目的地址 172.16.5.9 只命中 /0，走默认路由。
+</code></pre>
+<p>路由从哪来：直连路由自动生成；静态路由手工配置；大规模网络用 RIP、OSPF 等内部协议与 BGP 等外部协议动态学习，互联网骨干由 BGP 撑起。</p>
+<h2>NAT 与 IPv6 概览</h2>
+<p>IPv4 只有约 43 亿个地址，早已不够用。RFC 1918 划出三段私有地址（Private Address）：10.0.0.0/8、172.16.0.0/12、192.168.0.0/16，可在任意内网重复使用，但不能直接上公网。让千家万户共享公网出口的技术就是网络地址转换（Network Address Translation, NAT）。</p>
+<p>NAT 设备（通常是家用路由器）维护一张映射表：内网 <code>192.168.1.5:33445</code> 访问某服务器 80 端口时，路由器把源地址改写为 <code>公网IP:40001</code> 并记录；回包到达后按端口 40001 反查，改写目的地址送回内网。之所以必须连端口一起转换，是因为一台公网 IP 背后往往挂着几十台设备，只有&quot;协议 + 源 IP + 源端口 + 目的 IP + 目的端口&quot;这个五元组才能区分每条连接。代价是外网无法主动连入，P2P 与自建服务要靠端口映射或打洞。</p>
+<p>IPv6（Internet Protocol version 6）用 128 位地址从根上解决容量问题，写法如 <code>2001:db8::8a2e:370:7334</code>，缩写规则是&quot;每组前导零可省、全零组只能用一次 <code>::</code>&quot;。<code>fe80::/10</code> 开头的是链路本地地址（Link-Local Address），只在本链路有效；邻居发现协议（Neighbor Discovery, NDP）承担类似 ARP 的职责。过渡技术以双栈（Dual Stack，同时跑 v4 与 v6）和隧道（Tunnel）为主。</p>
+<h2>常见的坑</h2>
+<ul><li><strong>以为前缀不同也能直连</strong>：<code>192.168.1.1/24</code> 与 <code>192.168.1.1/25</code> 属于不同子网，主机按自己的掩码判断对方是否同网，掩码配错会导致&quot;该走路由却直连&quot;的怪象。</li><li><strong>忽视分片的连锁代价</strong>：IPv4 任一分片丢失，整个数据报作废且中间路由器不重组；TCP 会按 MSS（Maximum Segment Size，最大报文段长度，以太网下常为 1460 字节）自己切好，避免依赖 IP 分片。</li><li><strong>把 traceroute 的星号当断线</strong>：不少路由器对探测包限速或不回 ICMP，某跳显示 <code>* * *</code> 但后续跳正常，说明链路是通的。</li><li><strong>以为 NAT 等于防火墙</strong>：NAT 只是没给内网映射公网入口，它不检查报文内容；真正的访问控制要靠防火墙规则，第 6 章再谈。</li><li><strong>把 ping 不通等同于路由不通</strong>：中间路由器可以禁 ICMP 却照常转发业务流量；判定连通性应该用业务对应的端口去测。</li></ul>
+<h2>小结</h2>
+<ul><li>IPv4 首部 20 字节起：TTL 防环并支撑 traceroute，分片三件套应对 MTU，协议号把载荷分发给 TCP/UDP/ICMP。</li><li>CIDR 把地址写成&quot;前缀 + 主机位&quot;，子网计算三步走：定主机位、算块大小、列边界。</li><li>ARP 解决同网段的 IP 到 MAC 翻译，ICMP 是网络层的诊断频道，traceroute 用逐跳 TTL 画路径。</li><li>路由查找只认最长前缀匹配，0.0.0.0/0 是兜底的默认路由。</li><li>NAT 用&quot;公网 IP + 端口&quot;让内网共享出口；IPv6 用 128 位地址与 NDP 根本性地扩容换代。</li></ul>
+<h2>动手练习</h2>
+<ol><li>用 <code>ipaddress</code> 模块重算例题 3 的四个子网，打印每个子网的网络地址与可用主机数。提示：<code>ip_network(&quot;192.168.10.0/25&quot;).num_addresses - 2</code> 得到 126。</li><li>执行 <code>tracert baidu.com</code>（Windows）或 <code>traceroute baidu.com</code>（Linux），找出第几跳跳出了你的家庭网络。提示：第一次出现公网地址且 RTT 明显抬升的那一跳就是出口网关之后。</li><li>查看本机路由表（<code>route print</code> 或 <code>ip route</code>），找出默认路由，并解释你访问一个陌生公网 IP 时第一个包发给了谁。提示：没有更具体的匹配时就走 0.0.0.0/0。</li></ol>
+<hr>
+<p>下一章进入传输层：IP 把包送到了主机，但主机上几十个进程谁该接包？TCP 与 UDP、三次握手、滑动窗口与拥塞控制——整个网络课程的重头戏来了。</p>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

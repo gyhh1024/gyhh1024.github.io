@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="微积分 04 · 级数与泰勒展开 — gyhh1024.github.io">
+<title>微积分 04 · 级数与泰勒展开 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">微积分 04 · 级数与泰勒展开</h1>
+  <div class="post-meta">
+    <time datetime="2026-11-20">2026-11-20</time>
+    <span>&middot;</span>
+    <span>8 min read</span>
+    <a href="/categories/math/" class="cat">数学基础</a>
+    <a href="/tags/%E5%BE%AE%E7%A7%AF%E5%88%86/" class="tag">微积分</a>
+    <a href="/tags/%E6%95%B0%E5%AD%A6%E5%9F%BA%E7%A1%80/" class="tag">数学基础</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>判断数项级数（Series）是否收敛，会用比较、比值、根值三种判别法</li><li>求幂级数（Power Series）的收敛半径与收敛区间</li><li>对幂级数逐项求导、逐项积分，并知道收敛半径保持不变</li><li>写出 <span class="math-inline" data-latex="e%5Ex">e^x</span>、<span class="math-inline" data-latex="%5Csin%20x">\sin x</span>、<span class="math-inline" data-latex="%5Ccos%20x">\cos x</span>、<span class="math-inline" data-latex="%5Cfrac%7B1%7D%7B1-x%7D">\frac{1}{1-x}</span> 的泰勒（Taylor）展开式</li><li>用泰勒多项式做近似计算，并用余项估计误差</li></ul>
+<h3>从无限相加说起</h3>
+<p>上一章的定积分是“无穷多个小量相加”，这一章换成“无穷多个数相加”，称为级数（Series）。给定数列 <span class="math-inline" data-latex="a_1%2Ca_2%2C%5Cdots">a_1,a_2,\dots</span>，把前 <span class="math-inline" data-latex="n">n</span> 项的和记作部分和（Partial Sum）<span class="math-inline" data-latex="S_n%3D%5Csum_%7Bk%3D1%7D%5En%20a_k">S_n=\sum_{k=1}^n a_k</span>。如果 <span class="math-inline" data-latex="n%5Cto%5Cinfty">n\to\infty</span> 时 <span class="math-inline" data-latex="S_n">S_n</span> 有极限 <span class="math-inline" data-latex="S">S</span>，就说级数 <span class="math-inline" data-latex="%5Csum_%7Bn%3D1%7D%5E%7B%5Cinfty%7Da_n">\sum_{n=1}^{\infty}a_n</span> 收敛（Converge），并把这个极限称为级数的和；否则称它发散（Diverge）。</p>
+<p>最经典的两个例子是几何级数（Geometric Series）与调和级数（Harmonic Series）：</p>
+<span class="math-display" data-latex="%5Csum_%7Bn%3D0%7D%5E%7B%5Cinfty%7Dr%5En%3D%5Cfrac%7B1%7D%7B1-r%7D%5Cquad%28%7Cr%7C%3C1%29">\sum_{n=0}^{\infty}r^n=\frac{1}{1-r}\quad(|r|&lt;1)</span>
+<span class="math-display" data-latex="%5Csum_%7Bn%3D1%7D%5E%7B%5Cinfty%7D%5Cfrac%7B1%7D%7Bn%7D">\sum_{n=1}^{\infty}\frac{1}{n}</span>
+<p>前者的部分和是 <span class="math-inline" data-latex="S_n%3D%5Cfrac%7B1-r%5E%7Bn%2B1%7D%7D%7B1-r%7D">S_n=\frac{1-r^{n+1}}{1-r}</span>，当 <span class="math-inline" data-latex="%7Cr%7C%3C1">|r|&lt;1</span> 时 <span class="math-inline" data-latex="r%5E%7Bn%2B1%7D%5Cto%200">r^{n+1}\to 0</span>，和就是 <span class="math-inline" data-latex="%5Cfrac%7B1%7D%7B1-r%7D">\frac{1}{1-r}</span>；当 <span class="math-inline" data-latex="%7Cr%7C%5Cge%201">|r|\ge 1</span> 时通项不趋于零，级数发散。后者则不同：它的通项趋于零，和却涨到无穷。一个经典估计是，把前 <span class="math-inline" data-latex="2%5Ek">2^k</span> 项分组，每组的和都不小于 <span class="math-inline" data-latex="%5Cfrac%7B1%7D%7B2%7D">\frac{1}{2}</span>，于是 <span class="math-inline" data-latex="S_%7B2%5Ek%7D%5Cge%201%2B%5Cfrac%7Bk%7D%7B2%7D">S_{2^k}\ge 1+\frac{k}{2}</span>，<span class="math-inline" data-latex="k">k</span> 越大下界越大。下面的代码把两种行为放在一起观察：</p>
+<pre><code class="language-python"><span class="c1"># 几何级数 1 + 1/2 + 1/4 + ... 应当趋于 2</span>
+<span class="c1"># 调和级数 1 + 1/2 + 1/3 + ... 增长缓慢但不会收敛</span>
+geom <span class="o">=</span> <span class="mi">0.0</span>
+harm <span class="o">=</span> <span class="mi">0.0</span>
+<span class="k">for</span> n <span class="k">in</span> <span class="built_in">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">10001</span><span class="p">)</span><span class="o">:</span>
+    geom <span class="o">+</span><span class="o">=</span> <span class="mi">0.5</span> <span class="o">*</span><span class="o">*</span> <span class="p">(</span>n <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
+    harm <span class="o">+</span><span class="o">=</span> <span class="mi">1.0</span> <span class="o">/</span> n
+    <span class="k">if</span> n <span class="k">in</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">100</span><span class="p">,</span> <span class="mi">1000</span><span class="p">,</span> <span class="mi">10000</span><span class="p">)</span><span class="o">:</span>
+        <span class="built_in">print</span><span class="p">(</span><span class="s2">f&quot;n={n:&gt;5}  几何={geom:.10f}  调和={harm:.6f}&quot;</span><span class="p">)</span>
+</code></pre>
+<h3>正项级数的三种判别法</h3>
+<p>先记住一个必要条件：若 <span class="math-inline" data-latex="%5Csum%20a_n">\sum a_n</span> 收敛，则 <span class="math-inline" data-latex="a_n%5Cto%200">a_n\to 0</span>。因为 <span class="math-inline" data-latex="a_n%3DS_n-S_%7Bn-1%7D">a_n=S_n-S_{n-1}</span>，两个部分和趋于同一个极限，差自然趋于零。它的逆命题不成立，调和级数就是反例。所以“通项趋于零”只能用来排除发散，不能用来断定收敛。</p>
+<p>对正项级数（各项非负），部分和单调递增，因此收敛等价于部分和有上界。下面三种判别法都建立在这个观察上。</p>
+<h4>比较判别法</h4>
+<p>若从某一项起有 <span class="math-inline" data-latex="0%5Cle%20a_n%5Cle%20b_n">0\le a_n\le b_n</span>，则 <span class="math-inline" data-latex="%5Csum%20b_n">\sum b_n</span> 收敛可推出 <span class="math-inline" data-latex="%5Csum%20a_n">\sum a_n</span> 收敛，<span class="math-inline" data-latex="%5Csum%20a_n">\sum a_n</span> 发散可推出 <span class="math-inline" data-latex="%5Csum%20b_n">\sum b_n</span> 发散。比较的标尺是 <span class="math-inline" data-latex="p">p</span>-级数：</p>
+<span class="math-display" data-latex="%5Csum_%7Bn%3D1%7D%5E%7B%5Cinfty%7D%5Cfrac%7B1%7D%7Bn%5Ep%7D">\sum_{n=1}^{\infty}\frac{1}{n^p}</span>
+<p>它在 <span class="math-inline" data-latex="p%3E1">p&gt;1</span> 时收敛，在 <span class="math-inline" data-latex="p%5Cle%201">p\le 1</span> 时发散。</p>
+<p><strong>例</strong>：判断 <span class="math-inline" data-latex="%5Csum_%7Bn%3D1%7D%5E%7B%5Cinfty%7D%5Cfrac%7B1%7D%7Bn%5E2%2B1%7D">\sum_{n=1}^{\infty}\frac{1}{n^2+1}</span>。因为</p>
+<span class="math-display" data-latex="%5Cfrac%7B1%7D%7Bn%5E2%2B1%7D%3C%5Cfrac%7B1%7D%7Bn%5E2%7D">\frac{1}{n^2+1}&lt;\frac{1}{n^2}</span>
+<p>而 <span class="math-inline" data-latex="%5Csum%5Cfrac%7B1%7D%7Bn%5E2%7D">\sum\frac{1}{n^2}</span> 是 <span class="math-inline" data-latex="p%3D2">p=2</span> 的 <span class="math-inline" data-latex="p">p</span>-级数，收敛，所以原级数收敛。</p>
+<h4>比值判别法</h4>
+<p>对正项级数，若</p>
+<span class="math-display" data-latex="%5Clim_%7Bn%5Cto%5Cinfty%7D%5Cfrac%7Ba_%7Bn%2B1%7D%7D%7Ba_n%7D%3D%5Crho">\lim_{n\to\infty}\frac{a_{n+1}}{a_n}=\rho</span>
+<p>则 <span class="math-inline" data-latex="%5Crho%3C1">\rho&lt;1</span> 时收敛，<span class="math-inline" data-latex="%5Crho%3E1">\rho&gt;1</span> 时发散，<span class="math-inline" data-latex="%5Crho%3D1">\rho=1</span> 时无法判断。比值判别法特别适合含阶乘、指数或连乘的级数。</p>
+<p><strong>例</strong>：判断 <span class="math-inline" data-latex="%5Csum_%7Bn%3D1%7D%5E%7B%5Cinfty%7D%5Cfrac%7Bn%7D%7B2%5En%7D">\sum_{n=1}^{\infty}\frac{n}{2^n}</span>。计算比值：</p>
+<span class="math-display" data-latex="%5Cfrac%7Ba_%7Bn%2B1%7D%7D%7Ba_n%7D%3D%5Cfrac%7Bn%2B1%7D%7B2%5E%7Bn%2B1%7D%7D%5Ccdot%5Cfrac%7B2%5En%7D%7Bn%7D%3D%5Cfrac%7Bn%2B1%7D%7B2n%7D%5Cto%5Cfrac%7B1%7D%7B2%7D">\frac{a_{n+1}}{a_n}=\frac{n+1}{2^{n+1}}\cdot\frac{2^n}{n}=\frac{n+1}{2n}\to\frac{1}{2}</span>
+<p><span class="math-inline" data-latex="%5Crho%3D%5Cfrac%7B1%7D%7B2%7D%3C1">\rho=\frac{1}{2}&lt;1</span>，级数收敛。</p>
+<h4>根值判别法</h4>
+<p>对正项级数，若</p>
+<span class="math-display" data-latex="%5Clim_%7Bn%5Cto%5Cinfty%7D%5Csqrt%5Bn%5D%7Ba_n%7D%3D%5Crho">\lim_{n\to\infty}\sqrt[n]{a_n}=\rho</span>
+<p>结论与比值判别法相同：<span class="math-inline" data-latex="%5Crho%3C1">\rho&lt;1</span> 收敛，<span class="math-inline" data-latex="%5Crho%3E1">\rho&gt;1</span> 发散，<span class="math-inline" data-latex="%5Crho%3D1">\rho=1</span> 失效。遇到整体带 <span class="math-inline" data-latex="n">n</span> 次方的通项时，根值法通常更快。</p>
+<p><strong>例</strong>：判断 <span class="math-inline" data-latex="%5Csum_%7Bn%3D1%7D%5E%7B%5Cinfty%7D%5Cleft%28%5Cfrac%7Bn%7D%7B2n%2B1%7D%5Cright%29%5En">\sum_{n=1}^{\infty}\left(\frac{n}{2n+1}\right)^n</span>。开 <span class="math-inline" data-latex="n">n</span> 次方后</p>
+<span class="math-display" data-latex="%5Csqrt%5Bn%5D%7Ba_n%7D%3D%5Cfrac%7Bn%7D%7B2n%2B1%7D%5Cto%5Cfrac%7B1%7D%7B2%7D">\sqrt[n]{a_n}=\frac{n}{2n+1}\to\frac{1}{2}</span>
+<p><span class="math-inline" data-latex="%5Crho%3D%5Cfrac%7B1%7D%7B2%7D%3C1">\rho=\frac{1}{2}&lt;1</span>，级数收敛。</p>
+<h3>幂级数</h3>
+<p>把级数的通项换成含变量的形式，就得到幂级数：</p>
+<span class="math-display" data-latex="%5Csum_%7Bn%3D0%7D%5E%7B%5Cinfty%7Da_n%28x-x_0%29%5En">\sum_{n=0}^{\infty}a_n(x-x_0)^n</span>
+<p>其中 <span class="math-inline" data-latex="x_0">x_0</span> 是中心，<span class="math-inline" data-latex="a_n">a_n</span> 是系数。它的关键性质是：收敛的 <span class="math-inline" data-latex="x">x</span> 总是集中在一个区间里。存在 <span class="math-inline" data-latex="R%5Cin%5B0%2C%2B%5Cinfty%5D">R\in[0,+\infty]</span>，称为收敛半径（Radius of Convergence），使得 <span class="math-inline" data-latex="%7Cx-x_0%7C%3CR">|x-x_0|&lt;R</span> 时级数绝对收敛，<span class="math-inline" data-latex="%7Cx-x_0%7C%3ER">|x-x_0|&gt;R</span> 时发散；两个端点 <span class="math-inline" data-latex="x%3Dx_0%5Cpm%20R">x=x_0\pm R</span> 要分别代入检验。<span class="math-inline" data-latex="R">R</span> 可以由系数求出：当极限存在时</p>
+<span class="math-display" data-latex="R%3D%5Clim_%7Bn%5Cto%5Cinfty%7D%5Cleft%7C%5Cfrac%7Ba_n%7D%7Ba_%7Bn%2B1%7D%7D%5Cright%7C">R=\lim_{n\to\infty}\left|\frac{a_n}{a_{n+1}}\right|</span>
+<p><strong>例 1</strong>：<span class="math-inline" data-latex="%5Csum_%7Bn%3D1%7D%5E%7B%5Cinfty%7D%5Cfrac%7Bx%5En%7D%7Bn%7D">\sum_{n=1}^{\infty}\frac{x^n}{n}</span>。系数 <span class="math-inline" data-latex="a_n%3D%5Cfrac%7B1%7D%7Bn%7D">a_n=\frac{1}{n}</span>，故 <span class="math-inline" data-latex="R%3D%5Clim%5Cfrac%7Bn%2B1%7D%7Bn%7D%3D1">R=\lim\frac{n+1}{n}=1</span>。端点上：<span class="math-inline" data-latex="x%3D1">x=1</span> 时是调和级数，发散；<span class="math-inline" data-latex="x%3D-1">x=-1</span> 时是 <span class="math-inline" data-latex="%5Csum%5Cfrac%7B%28-1%29%5En%7D%7Bn%7D">\sum\frac{(-1)^n}{n}</span>，属于交错级数，通项绝对值递减趋于零，由莱布尼茨判别法（Leibniz Test）知它收敛。所以收敛区间是 <span class="math-inline" data-latex="%5B-1%2C1%29">[-1,1)</span>。</p>
+<p><strong>例 2</strong>：<span class="math-inline" data-latex="e%5Ex">e^x</span> 的展开式 <span class="math-inline" data-latex="%5Csum_%7Bn%3D0%7D%5E%7B%5Cinfty%7D%5Cfrac%7Bx%5En%7D%7Bn%21%7D">\sum_{n=0}^{\infty}\frac{x^n}{n!}</span>。系数比值给出 <span class="math-inline" data-latex="R%3D%5Clim%28n%2B1%29%3D%2B%5Cinfty">R=\lim(n+1)=+\infty</span>，对一切实数 <span class="math-inline" data-latex="x">x</span> 都收敛。</p>
+<p>还要认识交错级数：若 <span class="math-inline" data-latex="b_n">b_n</span> 单调递减且趋于零，则 <span class="math-inline" data-latex="%5Csum%28-1%29%5E%7Bn-1%7Db_n">\sum(-1)^{n-1}b_n</span> 收敛。若 <span class="math-inline" data-latex="%5Csum%7Ca_n%7C">\sum|a_n|</span> 收敛，称 <span class="math-inline" data-latex="%5Csum%20a_n">\sum a_n</span> 绝对收敛，绝对收敛必收敛；但反过来不成立，<span class="math-inline" data-latex="%5Csum%5Cfrac%7B%28-1%29%5En%7D%7Bn%7D">\sum\frac{(-1)^n}{n}</span> 收敛却不绝对收敛，这种情形叫条件收敛（Conditional Convergence）。</p>
+<h3>逐项求导与逐项积分</h3>
+<p>在收敛区间 <span class="math-inline" data-latex="%28-R%2CR%29">(-R,R)</span> 内，幂级数可以像多项式一样逐项求导和逐项积分：</p>
+<span class="math-display" data-latex="S%27%28x%29%3D%5Csum_%7Bn%3D1%7D%5E%7B%5Cinfty%7Dn%20a_n%28x-x_0%29%5E%7Bn-1%7D%2C%5Cqquad%20%5Cint%20S%28x%29%5C%2Cdx%3D%5Csum_%7Bn%3D0%7D%5E%7B%5Cinfty%7Da_n%5Cfrac%7B%28x-x_0%29%5E%7Bn%2B1%7D%7D%7Bn%2B1%7D%2BC">S'(x)=\sum_{n=1}^{\infty}n a_n(x-x_0)^{n-1},\qquad \int S(x)\,dx=\sum_{n=0}^{\infty}a_n\frac{(x-x_0)^{n+1}}{n+1}+C</span>
+<p>两个操作都不会改变收敛半径，但端点处的收敛性可能改变。这条性质非常有用，因为从几何级数出发，可以“免费”得到很多新展开。</p>
+<p>由 <span class="math-inline" data-latex="%5Cfrac%7B1%7D%7B1-x%7D%3D%5Csum_%7Bn%3D0%7D%5E%7B%5Cinfty%7Dx%5En">\frac{1}{1-x}=\sum_{n=0}^{\infty}x^n</span>（<span class="math-inline" data-latex="%7Cx%7C%3C1">|x|&lt;1</span>）出发，逐项求导：</p>
+<span class="math-display" data-latex="%5Cfrac%7B1%7D%7B%281-x%29%5E2%7D%3D%5Csum_%7Bn%3D1%7D%5E%7B%5Cinfty%7Dn%20x%5E%7Bn-1%7D">\frac{1}{(1-x)^2}=\sum_{n=1}^{\infty}n x^{n-1}</span>
+<p>逐项积分（从 <span class="math-inline" data-latex="0">0</span> 积到 <span class="math-inline" data-latex="x">x</span>）：</p>
+<span class="math-display" data-latex="-%5Cln%281-x%29%3D%5Csum_%7Bn%3D1%7D%5E%7B%5Cinfty%7D%5Cfrac%7Bx%5En%7D%7Bn%7D%5Cquad%28%7Cx%7C%3C1%29">-\ln(1-x)=\sum_{n=1}^{\infty}\frac{x^n}{n}\quad(|x|&lt;1)</span>
+<p>端点处的结果正好对应上一节例 1：<span class="math-inline" data-latex="x%3D-1">x=-1</span> 时左边是 <span class="math-inline" data-latex="-%5Cln%202">-\ln 2</span>，右边收敛；<span class="math-inline" data-latex="x%3D1">x=1</span> 时右边发散。下面的代码验证这个逐项积分的结果：</p>
+<pre><code class="language-python"><span class="k">import</span> math
+
+<span class="c1"># 逐项积分：-ln(1-x) = x + x^2/2 + x^3/3 + ...</span>
+x <span class="o">=</span> <span class="mi">0.5</span>
+s <span class="o">=</span> <span class="mi">0.0</span>
+<span class="k">for</span> n <span class="k">in</span> <span class="built_in">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2000</span><span class="p">)</span><span class="o">:</span>
+    s <span class="o">+</span><span class="o">=</span> x <span class="o">*</span><span class="o">*</span> n <span class="o">/</span> n
+<span class="built_in">print</span><span class="p">(</span><span class="s2">f&quot;级数和={s:.10f}  -ln(1-x)={-math.log(1 - x):.10f}&quot;</span><span class="p">)</span>
+</code></pre>
+<h3>泰勒展开</h3>
+<p>泰勒展开的想法是：用多项式模仿一个函数在某点附近的所有阶导数。设 <span class="math-inline" data-latex="f">f</span> 在 <span class="math-inline" data-latex="x_0">x_0</span> 处足够多次可导，它的 <span class="math-inline" data-latex="n">n</span> 次泰勒多项式（Taylor Polynomial）是</p>
+<span class="math-display" data-latex="P_n%28x%29%3D%5Csum_%7Bk%3D0%7D%5E%7Bn%7D%5Cfrac%7Bf%5E%7B%28k%29%7D%28x_0%29%7D%7Bk%21%7D%28x-x_0%29%5Ek">P_n(x)=\sum_{k=0}^{n}\frac{f^{(k)}(x_0)}{k!}(x-x_0)^k</span>
+<p>当 <span class="math-inline" data-latex="x_0%3D0">x_0=0</span> 时也叫麦克劳林多项式。为什么系数是 <span class="math-inline" data-latex="%5Cfrac%7Bf%5E%7B%28k%29%7D%28x_0%29%7D%7Bk%21%7D">\frac{f^{(k)}(x_0)}{k!}</span>？因为我们要求多项式与原函数在 <span class="math-inline" data-latex="x_0">x_0</span> 处不仅函数值相同，各阶导数也相同。逐次求导并代入 <span class="math-inline" data-latex="x%3Dx_0">x=x_0</span>，就能一层层解出系数：常数项等于 <span class="math-inline" data-latex="f%28x_0%29">f(x_0)</span>，一次项系数等于 <span class="math-inline" data-latex="f%27%28x_0%29">f'(x_0)</span>，<span class="math-inline" data-latex="x%5E2">x^2</span> 的系数等于 <span class="math-inline" data-latex="%5Cfrac%7Bf%27%27%28x_0%29%7D%7B2%21%7D">\frac{f''(x_0)}{2!}</span>，依此类推。匹配的阶数越高，多项式在 <span class="math-inline" data-latex="x_0">x_0</span> 附近贴合得越好。</p>
+<p>余项 <span class="math-inline" data-latex="R_n%28x%29%3Df%28x%29-P_n%28x%29">R_n(x)=f(x)-P_n(x)</span> 在满足条件时可用拉格朗日形式估计：</p>
+<span class="math-display" data-latex="R_n%28x%29%3D%5Cfrac%7Bf%5E%7B%28n%2B1%29%7D%28%5Cxi%29%7D%7B%28n%2B1%29%21%7D%28x-x_0%29%5E%7Bn%2B1%7D">R_n(x)=\frac{f^{(n+1)}(\xi)}{(n+1)!}(x-x_0)^{n+1}</span>
+<p>其中 <span class="math-inline" data-latex="%5Cxi">\xi</span> 介于 <span class="math-inline" data-latex="x_0">x_0</span> 与 <span class="math-inline" data-latex="x">x</span> 之间。<span class="math-inline" data-latex="n%5Cto%5Cinfty">n\to\infty</span> 时若余项趋于零，就得到泰勒级数。常用的四个展开式要能默写：</p>
+<span class="math-display" data-latex="e%5Ex%3D%5Csum_%7Bn%3D0%7D%5E%7B%5Cinfty%7D%5Cfrac%7Bx%5En%7D%7Bn%21%7D%3D1%2Bx%2B%5Cfrac%7Bx%5E2%7D%7B2%21%7D%2B%5Cfrac%7Bx%5E3%7D%7B3%21%7D%2B%5Ccdots">e^x=\sum_{n=0}^{\infty}\frac{x^n}{n!}=1+x+\frac{x^2}{2!}+\frac{x^3}{3!}+\cdots</span>
+<span class="math-display" data-latex="%5Csin%20x%3D%5Csum_%7Bn%3D0%7D%5E%7B%5Cinfty%7D%5Cfrac%7B%28-1%29%5En%20x%5E%7B2n%2B1%7D%7D%7B%282n%2B1%29%21%7D%3Dx-%5Cfrac%7Bx%5E3%7D%7B3%21%7D%2B%5Cfrac%7Bx%5E5%7D%7B5%21%7D-%5Ccdots">\sin x=\sum_{n=0}^{\infty}\frac{(-1)^n x^{2n+1}}{(2n+1)!}=x-\frac{x^3}{3!}+\frac{x^5}{5!}-\cdots</span>
+<span class="math-display" data-latex="%5Ccos%20x%3D%5Csum_%7Bn%3D0%7D%5E%7B%5Cinfty%7D%5Cfrac%7B%28-1%29%5En%20x%5E%7B2n%7D%7D%7B%282n%29%21%7D%3D1-%5Cfrac%7Bx%5E2%7D%7B2%21%7D%2B%5Cfrac%7Bx%5E4%7D%7B4%21%7D-%5Ccdots">\cos x=\sum_{n=0}^{\infty}\frac{(-1)^n x^{2n}}{(2n)!}=1-\frac{x^2}{2!}+\frac{x^4}{4!}-\cdots</span>
+<span class="math-display" data-latex="%5Cfrac%7B1%7D%7B1-x%7D%3D%5Csum_%7Bn%3D0%7D%5E%7B%5Cinfty%7Dx%5En%3D1%2Bx%2Bx%5E2%2B%5Ccdots%5Cquad%28%7Cx%7C%3C1%29">\frac{1}{1-x}=\sum_{n=0}^{\infty}x^n=1+x+x^2+\cdots\quad(|x|&lt;1)</span>
+<p>前三个对一切实数收敛，最后一个只在 <span class="math-inline" data-latex="%7Cx%7C%3C1">|x|&lt;1</span> 内成立。它们分别来自 <span class="math-inline" data-latex="e%5Ex">e^x</span> 的各阶导数都为 <span class="math-inline" data-latex="e%5Ex">e^x</span>、<span class="math-inline" data-latex="%5Csin">\sin</span> 与 <span class="math-inline" data-latex="%5Ccos">\cos</span> 的导数循环出现、以及几何级数。</p>
+<p>泰勒展开还提供了求极限的新视角。比如 <span class="math-inline" data-latex="%5Clim_%7Bx%5Cto%200%7D%5Cfrac%7Bx-%5Csin%20x%7D%7Bx%5E3%7D">\lim_{x\to 0}\frac{x-\sin x}{x^3}</span>，把 <span class="math-inline" data-latex="%5Csin%20x">\sin x</span> 展开到 <span class="math-inline" data-latex="x%5E3">x^3</span> 项，有 <span class="math-inline" data-latex="x-%5Csin%20x%3D%5Cfrac%7Bx%5E3%7D%7B6%7D%2Bo%28x%5E3%29">x-\sin x=\frac{x^3}{6}+o(x^3)</span>，极限立刻是 <span class="math-inline" data-latex="%5Cfrac%7B1%7D%7B6%7D">\frac{1}{6}</span>。上一章用洛必达法则求过同一个极限，两条路殊途同归；遇到需要展开多项的情形，泰勒通常比反复求导更省事。</p>
+<p><strong>近似计算与误差</strong>：用泰勒多项式算 <span class="math-inline" data-latex="e%5E%7B0.1%7D">e^{0.1}</span>，取前三项</p>
+<span class="math-display" data-latex="e%5E%7B0.1%7D%5Capprox%201%2B0.1%2B%5Cfrac%7B0.1%5E2%7D%7B2%7D%3D1.105">e^{0.1}\approx 1+0.1+\frac{0.1^2}{2}=1.105</span>
+<p>余项满足</p>
+<span class="math-display" data-latex="%7CR_2%280.1%29%7C%3D%5Cfrac%7Be%5E%7B%5Cxi%7D%7D%7B3%21%7D%280.1%29%5E3%5Cle%5Cfrac%7Be%5E%7B0.1%7D%7D%7B6%7D%5Ccdot%200.001%5Capprox%201.84%5Ctimes%2010%5E%7B-4%7D">|R_2(0.1)|=\frac{e^{\xi}}{3!}(0.1)^3\le\frac{e^{0.1}}{6}\cdot 0.001\approx 1.84\times 10^{-4}</span>
+<p>真实值约为 <span class="math-inline" data-latex="1.1051709">1.1051709</span>，误差约 <span class="math-inline" data-latex="1.71%5Ctimes%2010%5E%7B-4%7D">1.71\times 10^{-4}</span>，确实在界内。算 <span class="math-inline" data-latex="%5Csin%200.1">\sin 0.1</span> 只需两项：<span class="math-inline" data-latex="0.1-%5Cfrac%7B0.1%5E3%7D%7B6%7D%5Capprox%200.0998333">0.1-\frac{0.1^3}{6}\approx 0.0998333</span>，余项不超过 <span class="math-inline" data-latex="%5Cfrac%7B0.1%5E5%7D%7B5%21%7D%5Capprox%208.3%5Ctimes%2010%5E%7B-8%7D">\frac{0.1^5}{5!}\approx 8.3\times 10^{-8}</span>。这类“用几项换多少精度”的估算，正是泰勒展开在数值计算中的价值。下面观察误差随项数增加而下降：</p>
+<pre><code class="language-python"><span class="k">import</span> math
+
+<span class="c1"># 用泰勒多项式逼近 e^0.1</span>
+x <span class="o">=</span> <span class="mi">0.1</span>
+s<span class="p">,</span> term <span class="o">=</span> <span class="mi">0.0</span><span class="p">,</span> <span class="mi">1.0</span>
+<span class="k">for</span> n <span class="k">in</span> <span class="built_in">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">8</span><span class="p">)</span><span class="o">:</span>
+    <span class="k">if</span> n <span class="o">&gt;</span> <span class="mi">0</span><span class="o">:</span>
+        term <span class="o">*</span><span class="o">=</span> x <span class="o">/</span> n
+    s <span class="o">+</span><span class="o">=</span> term
+    <span class="built_in">print</span><span class="p">(</span><span class="s2">f&quot;e^x 取到 {n} 阶：近似={s:.12f}  误差={abs(s - math.exp(x)):.2e}&quot;</span><span class="p">)</span>
+
+<span class="c1"># 用泰勒多项式逼近 sin(0.5)</span>
+x <span class="o">=</span> <span class="mi">0.5</span>
+s<span class="p">,</span> term <span class="o">=</span> <span class="mi">0.0</span><span class="p">,</span> x
+<span class="k">for</span> n <span class="k">in</span> <span class="built_in">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">6</span><span class="p">)</span><span class="o">:</span>
+    s <span class="o">+</span><span class="o">=</span> term
+    term <span class="o">*</span><span class="o">=</span> <span class="o">-</span>x <span class="o">*</span> x <span class="o">/</span> <span class="p">(</span><span class="p">(</span><span class="mi">2</span> <span class="o">*</span> n <span class="o">+</span> <span class="mi">3</span><span class="p">)</span> <span class="o">*</span> <span class="p">(</span><span class="mi">2</span> <span class="o">*</span> n <span class="o">+</span> <span class="mi">2</span><span class="p">)</span><span class="p">)</span>
+    <span class="built_in">print</span><span class="p">(</span><span class="s2">f&quot;sin x 取到 {2 * n + 1} 阶：近似={s:.12f}  误差={abs(s - math.sin(x)):.2e}&quot;</span><span class="p">)</span>
+</code></pre>
+<h3>常见的坑</h3>
+<ol><li><strong>只看通项趋于零就断言收敛。</strong> 调和级数的通项趋于零却发散；“通项不趋于零”只能用来判定发散，不能反过来用。</li><li><strong>比值或根值判别法得到 <span class="math-inline" data-latex="%5Crho%3D1">\rho=1</span> 仍下结论。</strong> 此时判别法失效，必须换比较判别法或其他办法，例如 <span class="math-inline" data-latex="%5Csum%5Cfrac%7B1%7D%7Bn%7D">\sum\frac{1}{n}</span> 与 <span class="math-inline" data-latex="%5Csum%5Cfrac%7B1%7D%7Bn%5E2%7D">\sum\frac{1}{n^2}</span> 的 <span class="math-inline" data-latex="%5Crho">\rho</span> 都是 <span class="math-inline" data-latex="1">1</span>，一个发散一个收敛。</li><li><strong>忽略收敛区间的端点。</strong> <span class="math-inline" data-latex="%5Csum%5Cfrac%7Bx%5En%7D%7Bn%7D">\sum\frac{x^n}{n}</span> 的收敛区间是 <span class="math-inline" data-latex="%5B-1%2C1%29">[-1,1)</span>，不是 <span class="math-inline" data-latex="%28-1%2C1%29">(-1,1)</span>；端点必须单独代入判断，不能想当然。</li><li><strong>在收敛半径外做逐项求导或积分。</strong> 逐项运算只在 <span class="math-inline" data-latex="%28-R%2CR%29">(-R,R)</span> 内成立；端点处即使原级数收敛，求导后的级数也可能发散。</li><li><strong>用泰勒展开时不看适用区间。</strong> <span class="math-inline" data-latex="%5Cfrac%7B1%7D%7B1-x%7D">\frac{1}{1-x}</span> 的展开式只在 <span class="math-inline" data-latex="%7Cx%7C%3C1">|x|&lt;1</span> 内代表原函数，把 <span class="math-inline" data-latex="x%3D2">x=2</span> 代进去得到的是发散的数值级数，不是 <span class="math-inline" data-latex="1%2F%281-2%29%3D-1">1/(1-2)=-1</span>。</li></ol>
+<h3>小结</h3>
+<ul><li>数项级数的收敛由部分和序列的极限定义；通项趋于零是必要条件，不是充分条件。</li><li>正项级数用比较、比值、根值三法判别，比较的基准是 <span class="math-inline" data-latex="p">p</span>-级数。</li><li>幂级数的收敛范围是一个以 <span class="math-inline" data-latex="x_0">x_0</span> 为中心的区间，半径 <span class="math-inline" data-latex="R">R</span> 由系数比求出，端点需单独检验。</li><li>在收敛区间内可以逐项求导与积分；这是从几何级数推出其他展开式的桥梁。</li><li>泰勒展开把函数变成多项式，余项给出误差上界，是近似计算的理论依据。</li></ul>
+<h3>动手练习</h3>
+<ol><li>判断 <span class="math-inline" data-latex="%5Csum_%7Bn%3D1%7D%5E%7B%5Cinfty%7D%5Cfrac%7Bn%21%7D%7B3%5En%7D">\sum_{n=1}^{\infty}\frac{n!}{3^n}</span> 的敛散性，并说明用了哪种判别法。提示：相邻两项的比值是 <span class="math-inline" data-latex="%5Cfrac%7Bn%2B1%7D%7B3%7D">\frac{n+1}{3}</span>，它趋于无穷。</li><li>求 <span class="math-inline" data-latex="%5Csum_%7Bn%3D1%7D%5E%7B%5Cinfty%7D%5Cfrac%7B%28x-1%29%5En%7D%7Bn%7D">\sum_{n=1}^{\infty}\frac{(x-1)^n}{n}</span> 的收敛区间。提示：先令 <span class="math-inline" data-latex="t%3Dx-1">t=x-1</span> 求出 <span class="math-inline" data-latex="t">t</span> 的范围，再看 <span class="math-inline" data-latex="t%3D%5Cpm%201">t=\pm 1</span> 两端，最后换回 <span class="math-inline" data-latex="x">x</span>。</li><li>用 <span class="math-inline" data-latex="e%5Ex">e^x</span> 的展开式取前三项估计 <span class="math-inline" data-latex="e%5E%7B0.2%7D">e^{0.2}</span>，并用拉格朗日余项说明误差小于多少。提示：<span class="math-inline" data-latex="%7CR_2%280.2%29%7C%3D%5Cfrac%7Be%5E%7B%5Cxi%7D%7D%7B6%7D%280.2%29%5E3">|R_2(0.2)|=\frac{e^{\xi}}{6}(0.2)^3</span>，可用 <span class="math-inline" data-latex="e%5E%7B0.2%7D%3C1.3">e^{0.2}&lt;1.3</span> 粗略放大。</li></ol>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

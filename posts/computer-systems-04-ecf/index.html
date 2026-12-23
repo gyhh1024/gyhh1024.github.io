@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="计算机系统原理 04 · 异常控制流与信号 — gyhh1024.github.io">
+<title>计算机系统原理 04 · 异常控制流与信号 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">计算机系统原理 04 · 异常控制流与信号</h1>
+  <div class="post-meta">
+    <time datetime="2026-10-02">2026-10-02</time>
+    <span>&middot;</span>
+    <span>7 min read</span>
+    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+    <a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%B3%BB%E7%BB%9F/" class="tag">计算机系统</a>
+    <a href="/tags/CSAPP/" class="tag">CSAPP</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>区分四类异常：中断、陷阱、故障、终止，说清一次系统调用从用户态进入内核态的完整路径。</li><li>理解进程与上下文切换，正确编写信号处理函数，避开可重入性（Reentrancy）陷阱。</li><li>画出函数调用的栈帧布局，理解缓冲区溢出攻击的原理，以及栈保护、ASLR、DEP 三道防线如何协作。</li></ul>
+<h2>控制流的&quot;意外转弯&quot;</h2>
+<p>上一章我们看的是数据在缓存金字塔里的流动；这一章看程序的控制流。程序正常的走向由 call、ret、jmp 这些指令决定，但真实系统中，控制流经常被&quot;外界&quot;强行改写：网卡来包了、时钟 tick 到了、程序除零了、你按下了 Ctrl+C。这类不受程序内部指令支配的控制流转移，叫异常控制流（Exceptional Control Flow, ECF），它是操作系统接管硬件的根基。硬件层面的对应机制是异常（Exception）：CPU 检测到事件后查一张异常表，跳进内核的对应处理程序。按触发方式与返回行为分四类：</p>
+<table><thead><tr><th>类别</th><th>触发方式</th><th>处理后的行为</th><th>例子</th></tr></thead><tbody>
+<tr><td>中断（Interrupt）</td><td>异步，来自外设</td><td>返回下一条指令</td><td>时钟 tick、网卡收包</td></tr>
+<tr><td>陷阱（Trap）</td><td>同步，程序故意</td><td>返回下一条指令</td><td>系统调用、断点指令</td></tr>
+<tr><td>故障（Fault）</td><td>同步，可能可修复</td><td>可能重新执行该指令</td><td>缺页（Page Fault）</td></tr>
+<tr><td>终止（Abort）</td><td>同步，致命错误</td><td>不返回，进程终止</td><td>非法指令、硬件故障</td></tr>
+</tbody></table>
+<h3>一次系统调用的底层路径</h3>
+<p>以 <code>write(1, &quot;hi&quot;, 2)</code> 为例。程序平时运行在用户态（User Mode），无权直接碰硬件与内核数据。C 库的 write 包装函数把系统调用号放进 rax，参数依次放进 rdi、rsi、rdx，然后执行专门的 syscall 指令：CPU 切换到内核态（Kernel Mode），跳到内核统一的系统调用入口，按 rax 查表找到内核里真正的 write 实现，执行完毕后用 sysret 指令带着返回值回到用户态的下一条指令。这是一次&quot;有意为之的陷阱&quot;——上一章图里的内核空间正是它的归宿，而第 6 章的一切文件与网络操作都走这条路。</p>
+<h2>进程、上下文切换与信号</h2>
+<p>操作系统用进程（Process）给每个程序一个假象：独占 CPU 与内存。当内核因时钟中断或阻塞系统调用决定换程序运行时，它先保存当前进程的寄存器现场（即上下文，Context），再恢复另一个进程的现场——这就是上下文切换（Context Switch）。切换本身不便宜，但正是它让几十个程序&quot;同时&quot;运行。</p>
+<p>信号（Signal）则是内核发给进程的轻量通知：Ctrl+C 是 SIGINT，除零是 SIGFPE，子进程退出是 SIGCHLD。进程可以为每种信号注册处理函数，但这里埋着 Unix 里最容易踩的雷：处理函数会在程序执行的任意两条指令之间插入运行，它打断的那段代码可能正持有 malloc 的内部锁、正把缓冲区更新到一半。因此处理函数必须做到可异步信号安全（Async-Signal-Safe）：只调用 write 这类安全函数，或干脆只设置一个标志。标准姿势如下：</p>
+<pre><code class="language-c"><span class="k">#include &lt;signal.h&gt;</span>
+<span class="k">#include &lt;stdio.h&gt;</span>
+<span class="k">#include &lt;unistd.h&gt;</span>
+
+<span class="k">volatile</span> sig_atomic_t got_quit <span class="o">=</span> <span class="mi">0</span><span class="p">;</span>     <span class="cm">/* 只传递&quot;事件发生过&quot;这一比特 */</span>
+
+<span class="k">static</span> <span class="kt">void</span> <span class="nf">on_sigint</span><span class="p">(</span><span class="kt">int</span> sig<span class="p">)</span> <span class="p">{</span>
+    <span class="p">(</span><span class="kt">void</span><span class="p">)</span>sig<span class="p">;</span>
+    got_quit <span class="o">=</span> <span class="mi">1</span><span class="p">;</span>                        <span class="cm">/* 处理函数只做这件事 */</span>
+    <span class="nf">write</span><span class="p">(</span>STDOUT_FILENO<span class="p">,</span> <span class="s2">&quot;bye\n&quot;</span><span class="p">,</span> <span class="mi">4</span><span class="p">)</span><span class="p">;</span>    <span class="cm">/* write 是异步信号安全函数 */</span>
+<span class="p">}</span>
+
+<span class="kt">int</span> <span class="nf">main</span><span class="p">(</span><span class="kt">void</span><span class="p">)</span> <span class="p">{</span>
+    <span class="k">struct</span> sigaction sa <span class="o">=</span> <span class="p">{</span><span class="mi">0</span><span class="p">}</span><span class="p">;</span>
+    sa<span class="p">.</span>sa_handler <span class="o">=</span> on_sigint<span class="p">;</span>
+    <span class="nf">sigaction</span><span class="p">(</span>SIGINT<span class="p">,</span> <span class="o">&amp;</span>sa<span class="p">,</span> <span class="literal">NULL</span><span class="p">)</span><span class="p">;</span>        <span class="cm">/* sigaction 语义明确，优于 signal */</span>
+    <span class="k">while</span> <span class="p">(</span><span class="o">!</span>got_quit<span class="p">)</span>
+        <span class="nf">pause</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>                         <span class="cm">/* 睡眠，等信号到达 */</span>
+    <span class="nf">puts</span><span class="p">(</span><span class="s2">&quot;优雅退出&quot;</span><span class="p">)</span><span class="p">;</span>
+    <span class="k">return</span> <span class="mi">0</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre>
+<p>对照错误写法就明白风险了：在处理函数里调用 printf——printf 内部要拿 stdio 的锁，如果被打断的主代码恰好持着这把锁，处理函数就会死锁；标志变量不加 volatile——优化器把它缓存进寄存器，主循环永远看不到变化。这类问题十有八九&quot;测试时正常、上线后偶现&quot;，因为它们依赖信号恰好落在哪个指令之间。</p>
+<h2>栈帧与缓冲区溢出</h2>
+<h3>栈帧长什么样</h3>
+<p>每次函数调用，CPU 与编译器在栈上协作搭出一个栈帧：call 指令自动把返回地址压栈，进入函数后保存旧的帧指针，再为局部变量开辟空间。x86-64 下栈向低地址增长，所以&quot;越界的数组&quot;恰好朝着返回地址的方向蔓延：</p>
+<pre><code class="language-text">高地址
++------------------------+
+| 调用者的栈帧             |
++------------------------+
+| 返回地址                |  &lt;- 被覆盖后，ret 就跳向攻击者指定的地址
++------------------------+
+| 保存的帧指针等           |
++------------------------+
+| 局部变量 char buf[16]   |  &lt;- 写满 16 字节后继续写，从这里向上&quot;淹没&quot;
++------------------------+
+低地址（rsp 指向此处）
+</code></pre>
+<h3>攻击原理与三道防线</h3>
+<p>如果代码把超长输入复制进定长缓冲区，多出来的字节会依次覆盖返回地址。攻击者精心构造输入，把返回地址改成注入代码的入口，函数执行 ret 的瞬间控制权易主——这就是缓冲区溢出（Buffer Overflow）攻击。看一个教学用的脆弱函数：</p>
+<pre><code class="language-c"><span class="k">#include &lt;stdio.h&gt;</span>
+<span class="k">#include &lt;string.h&gt;</span>
+
+<span class="k">static</span> <span class="kt">void</span> <span class="nf">win</span><span class="p">(</span><span class="kt">void</span><span class="p">)</span> <span class="p">{</span> <span class="nf">puts</span><span class="p">(</span><span class="s2">&quot;控制流已被劫持！&quot;</span><span class="p">)</span><span class="p">;</span> <span class="p">}</span>
+
+<span class="k">static</span> <span class="kt">void</span> <span class="nf">risky</span><span class="p">(</span><span class="k">const</span> <span class="kt">char</span> <span class="o">*</span>s<span class="p">)</span> <span class="p">{</span>
+    <span class="kt">char</span> buf<span class="p">[</span><span class="mi">16</span><span class="p">]</span><span class="p">;</span>
+    <span class="built_in">strcpy</span><span class="p">(</span>buf<span class="p">,</span> s<span class="p">)</span><span class="p">;</span>              <span class="cm">/* 危险：不检查长度 */</span>
+    <span class="built_in">printf</span><span class="p">(</span><span class="s2">&quot;%s\n&quot;</span><span class="p">,</span> buf<span class="p">)</span><span class="p">;</span>
+<span class="p">}</span>
+
+<span class="kt">int</span> <span class="nf">main</span><span class="p">(</span><span class="kt">int</span> argc<span class="p">,</span> <span class="kt">char</span> <span class="o">*</span><span class="o">*</span>argv<span class="p">)</span> <span class="p">{</span>
+    <span class="k">if</span> <span class="p">(</span>argc <span class="o">&gt;</span> <span class="mi">1</span><span class="p">)</span> <span class="nf">risky</span><span class="p">(</span>argv<span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="p">)</span><span class="p">;</span>
+    <span class="nf">puts</span><span class="p">(</span><span class="s2">&quot;正常结束&quot;</span><span class="p">)</span><span class="p">;</span>
+    <span class="k">return</span> <span class="mi">0</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre>
+<p>现代编译器与系统为此布下三道防线。第一道栈保护（Stack Protector）：<code>-fstack-protector</code> 让编译器在返回地址与局部变量之间插入一个随机的&quot;金丝雀值&quot;，函数返回前检查它是否被改写，改写则立即终止进程。第二道 DEP/NX（Data Execution Prevention，数据执行保护）：把栈所在内存页标记为不可执行，注入的代码根本跑不起来。第三道 ASLR：上一章埋过伏笔，每次运行把栈、堆、共享库放在随机地址，攻击者猜不到该跳哪里。复现与对比：</p>
+<pre><code class="language-bash"><span class="built_in">gcc</span> <span class="p">-</span>O0 <span class="p">-</span>fno-stack-protector <span class="p">-</span>no-pie vuln<span class="p">.</span>c <span class="p">-</span>o vuln   <span class="c1"># 复古配置：关掉部分防护</span>
+<span class="built_in">gcc</span> <span class="p">-</span>O2 vuln<span class="p">.</span>c <span class="p">-</span>o safe                                <span class="c1"># 默认开启 canary、PIE、NX</span>
+</code></pre>
+<p>防线并非万能——攻击者发展出 ROP（Return-Oriented Programming），复用程序自身的代码片段拼出攻击逻辑，所以最根本的防线永远是：用 snprintf 等有界函数，别让越界写发生。而这一切攻防的舞台——地址空间——下一章将正式登场：虚拟内存与动态分配。</p>
+<h2>常见的坑</h2>
+<ul><li><strong>在信号处理函数里调用 printf、malloc、exit</strong>。它们不是异步信号安全的，可能在持锁时被打断造成死锁；处理函数里只写标志位，或用 write。</li><li><strong>标志变量忘写 volatile sig_atomic_t</strong>。普通变量的这类并发访问属于未定义行为，优化后主循环可能永远读不到更新。</li><li><strong>以为信号一定立刻送达且每次必达</strong>。信号只是&quot;尽快&quot;异步处理，同类信号不排队、可能合并；计时类需求应使用定时器接口而不是数信号。</li><li><strong>用 strcpy、strcat、gets 处理外部输入</strong>。它们无法知道目标缓冲区大小；永远优先 snprintf，并检查返回值判断是否被截断。</li><li><strong>关闭 ASLR 后忘记恢复</strong>。向 <code>/proc/sys/kernel/randomize_va_space</code> 写 0 会全系统降低安全性，实验完记得写回 2。</li><li><strong>以为开了 NX 就万事大吉</strong>。溢出还可以改写函数指针、破坏堆元数据或构造 ROP，内存安全最终要靠正确的代码。</li></ul>
+<h2>小结</h2>
+<ul><li>异常控制流是硬件与操作系统协作的接口：中断异步、陷阱主动、故障可恢复、终止致命；系统调用是最重要的陷阱。</li><li>上下文切换保存并恢复进程现场；信号处理函数运行在被打断代码的&quot;缝隙&quot;里，必须可异步信号安全。</li><li>栈帧中返回地址位于局部变量的高地址方向，越界写会向上覆盖它，这是溢出攻击的全部原理。</li><li>canary、NX、ASLR 三道防线大幅抬高攻击成本，但有界的安全函数仍是第一道也是最可靠的一道。</li></ul>
+<h2>动手练习</h2>
+<ul><li>把示例的处理函数改成调用 printf，然后写个脚本高频发送 SIGINT，观察偶发的卡死或崩溃，再换回 write 版本对比（提示：问题出在 stdio 的内部锁被重入）。</li><li>分别加与不加 <code>-fstack-protector</code> 编译 risky 程序，用超长参数（如 200 个字符）触发溢出，观察 canary 版本报出的 stack smashing detected（提示：只观察防御生效即可，不必构造真正的攻击载荷）。</li><li>用 <code>readelf -lW safe | grep GNU_STACK</code> 查看栈段权限，再连跑两次 <code>cat /proc/self/maps | grep libc</code> 对比地址（提示：前者是 NX 的证据，后者是 ASLR 的证据）。</li></ul>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

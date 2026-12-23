@@ -7,10 +7,394 @@
     <description>A blog by gyhh1024</description>
     <atom:link href="https://gyhh1024.github.io/feed.xml" rel="self" type="application/rss+xml"/>
     <item>
-      <title>测试</title>
-      <link>https://gyhh1024.github.io/posts/new-post-202661-bf958703/</link>
-      <guid>https://gyhh1024.github.io/posts/new-post-202661-bf958703/</guid>
-      <pubDate>2026-06-01T00:00:00Z</pubDate>
+      <title>微积分 05 · 多元微积分</title>
+      <link>https://gyhh1024.github.io/posts/calculus-05-multivariable/</link>
+      <guid>https://gyhh1024.github.io/posts/calculus-05-multivariable/</guid>
+      <pubDate>2026-11-21T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>微积分 04 · 级数与泰勒展开</title>
+      <link>https://gyhh1024.github.io/posts/calculus-04-series/</link>
+      <guid>https://gyhh1024.github.io/posts/calculus-04-series/</guid>
+      <pubDate>2026-11-20T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>微积分 03 · 积分</title>
+      <link>https://gyhh1024.github.io/posts/calculus-03-integral/</link>
+      <guid>https://gyhh1024.github.io/posts/calculus-03-integral/</guid>
+      <pubDate>2026-11-19T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>微积分 02 · 导数与微分</title>
+      <link>https://gyhh1024.github.io/posts/calculus-02-derivative/</link>
+      <guid>https://gyhh1024.github.io/posts/calculus-02-derivative/</guid>
+      <pubDate>2026-11-18T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>微积分 01 · 极限与连续</title>
+      <link>https://gyhh1024.github.io/posts/calculus-01-limits/</link>
+      <guid>https://gyhh1024.github.io/posts/calculus-01-limits/</guid>
+      <pubDate>2026-11-17T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>C++ 06 · 工程实践与工具链</title>
+      <link>https://gyhh1024.github.io/posts/cpp-06-tooling/</link>
+      <guid>https://gyhh1024.github.io/posts/cpp-06-tooling/</guid>
+      <pubDate>2026-11-08T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>C++ 05 · 并发编程</title>
+      <link>https://gyhh1024.github.io/posts/cpp-05-concurrency/</link>
+      <guid>https://gyhh1024.github.io/posts/cpp-05-concurrency/</guid>
+      <pubDate>2026-11-07T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>C++ 04 · 模板与 STL 泛型编程</title>
+      <link>https://gyhh1024.github.io/posts/cpp-04-stl/</link>
+      <guid>https://gyhh1024.github.io/posts/cpp-04-stl/</guid>
+      <pubDate>2026-11-06T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>C++ 03 · 类设计、移动语义与值类别</title>
+      <link>https://gyhh1024.github.io/posts/cpp-03-move/</link>
+      <guid>https://gyhh1024.github.io/posts/cpp-03-move/</guid>
+      <pubDate>2026-11-05T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>C++ 02 · RAII 与智能指针</title>
+      <link>https://gyhh1024.github.io/posts/cpp-02-raii/</link>
+      <guid>https://gyhh1024.github.io/posts/cpp-02-raii/</guid>
+      <pubDate>2026-11-04T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>C++ 01 · 现代 C++ 起步</title>
+      <link>https://gyhh1024.github.io/posts/cpp-01-basics/</link>
+      <guid>https://gyhh1024.github.io/posts/cpp-01-basics/</guid>
+      <pubDate>2026-11-03T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>FFmpeg 06 · 音频处理与音画同步</title>
+      <link>https://gyhh1024.github.io/posts/ffmpeg-06-audio-sync/</link>
+      <guid>https://gyhh1024.github.io/posts/ffmpeg-06-audio-sync/</guid>
+      <pubDate>2026-11-01T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>FFmpeg 05 · API 实战：编码与推流</title>
+      <link>https://gyhh1024.github.io/posts/ffmpeg-05-encode-stream/</link>
+      <guid>https://gyhh1024.github.io/posts/ffmpeg-05-encode-stream/</guid>
+      <pubDate>2026-10-31T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>FFmpeg 04 · API 实战：解码并播放视频</title>
+      <link>https://gyhh1024.github.io/posts/ffmpeg-04-decode-api/</link>
+      <guid>https://gyhh1024.github.io/posts/ffmpeg-04-decode-api/</guid>
+      <pubDate>2026-10-30T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>FFmpeg 03 · 封装与编解码原理</title>
+      <link>https://gyhh1024.github.io/posts/ffmpeg-03-codecs/</link>
+      <guid>https://gyhh1024.github.io/posts/ffmpeg-03-codecs/</guid>
+      <pubDate>2026-10-29T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>FFmpeg 02 · 命令行实战</title>
+      <link>https://gyhh1024.github.io/posts/ffmpeg-02-cli/</link>
+      <guid>https://gyhh1024.github.io/posts/ffmpeg-02-cli/</guid>
+      <pubDate>2026-10-28T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>FFmpeg 01 · 音视频基础概念</title>
+      <link>https://gyhh1024.github.io/posts/ffmpeg-01-basics/</link>
+      <guid>https://gyhh1024.github.io/posts/ffmpeg-01-basics/</guid>
+      <pubDate>2026-10-27T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>OpenGL 06 · 进阶：模型、帧缓冲与实例化</title>
+      <link>https://gyhh1024.github.io/posts/opengl-06-advanced/</link>
+      <guid>https://gyhh1024.github.io/posts/opengl-06-advanced/</guid>
+      <pubDate>2026-10-25T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>OpenGL 05 · 相机与光照</title>
+      <link>https://gyhh1024.github.io/posts/opengl-05-camera-light/</link>
+      <guid>https://gyhh1024.github.io/posts/opengl-05-camera-light/</guid>
+      <pubDate>2026-10-24T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>OpenGL 04 · 纹理与空间变换</title>
+      <link>https://gyhh1024.github.io/posts/opengl-04-texture/</link>
+      <guid>https://gyhh1024.github.io/posts/opengl-04-texture/</guid>
+      <pubDate>2026-10-23T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>OpenGL 03 · GLSL 着色器</title>
+      <link>https://gyhh1024.github.io/posts/opengl-03-shaders/</link>
+      <guid>https://gyhh1024.github.io/posts/opengl-03-shaders/</guid>
+      <pubDate>2026-10-22T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>OpenGL 02 · 管线与第一个三角形</title>
+      <link>https://gyhh1024.github.io/posts/opengl-02-triangle/</link>
+      <guid>https://gyhh1024.github.io/posts/opengl-02-triangle/</guid>
+      <pubDate>2026-10-21T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>OpenGL 01 · 窗口与渲染上下文</title>
+      <link>https://gyhh1024.github.io/posts/opengl-01-window/</link>
+      <guid>https://gyhh1024.github.io/posts/opengl-01-window/</guid>
+      <pubDate>2026-10-20T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>OpenCV 06 · 视频处理与 DNN 实战</title>
+      <link>https://gyhh1024.github.io/posts/opencv-06-video-dnn/</link>
+      <guid>https://gyhh1024.github.io/posts/opencv-06-video-dnn/</guid>
+      <pubDate>2026-10-18T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>OpenCV 05 · 相机标定与三维视觉入门</title>
+      <link>https://gyhh1024.github.io/posts/opencv-05-calibration/</link>
+      <guid>https://gyhh1024.github.io/posts/opencv-05-calibration/</guid>
+      <pubDate>2026-10-17T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>OpenCV 04 · 特征点与图像匹配</title>
+      <link>https://gyhh1024.github.io/posts/opencv-04-features/</link>
+      <guid>https://gyhh1024.github.io/posts/opencv-04-features/</guid>
+      <pubDate>2026-10-16T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>OpenCV 03 · 滤波、边缘与轮廓分析</title>
+      <link>https://gyhh1024.github.io/posts/opencv-03-filters-contours/</link>
+      <guid>https://gyhh1024.github.io/posts/opencv-03-filters-contours/</guid>
+      <pubDate>2026-10-15T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>OpenCV 02 · 像素操作、色彩空间与绘图</title>
+      <link>https://gyhh1024.github.io/posts/opencv-02-pixels-color/</link>
+      <guid>https://gyhh1024.github.io/posts/opencv-02-pixels-color/</guid>
+      <pubDate>2026-10-14T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>OpenCV 01 · 环境搭建与图像基础</title>
+      <link>https://gyhh1024.github.io/posts/opencv-01-setup/</link>
+      <guid>https://gyhh1024.github.io/posts/opencv-01-setup/</guid>
+      <pubDate>2026-10-13T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机图形学 06 · PBR 与现代渲染管线</title>
+      <link>https://gyhh1024.github.io/posts/computer-graphics-06-pbr/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-graphics-06-pbr/</guid>
+      <pubDate>2026-10-11T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机图形学 05 · 光线追踪入门</title>
+      <link>https://gyhh1024.github.io/posts/computer-graphics-05-raytracing/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-graphics-05-raytracing/</guid>
+      <pubDate>2026-10-10T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机图形学 04 · 着色与纹理</title>
+      <link>https://gyhh1024.github.io/posts/computer-graphics-04-shading/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-graphics-04-shading/</guid>
+      <pubDate>2026-10-09T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机图形学 03 · 光栅化</title>
+      <link>https://gyhh1024.github.io/posts/computer-graphics-03-rasterization/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-graphics-03-rasterization/</guid>
+      <pubDate>2026-10-08T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机图形学 02 · 三维变换与相机</title>
+      <link>https://gyhh1024.github.io/posts/computer-graphics-02-transform/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-graphics-02-transform/</guid>
+      <pubDate>2026-10-07T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机图形学 01 · 概述与数学基础</title>
+      <link>https://gyhh1024.github.io/posts/computer-graphics-01-math/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-graphics-01-math/</guid>
+      <pubDate>2026-10-06T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机系统原理 06 · 系统级 I/O 与网络编程</title>
+      <link>https://gyhh1024.github.io/posts/computer-systems-06-sio-sockets/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-systems-06-sio-sockets/</guid>
+      <pubDate>2026-10-04T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机系统原理 05 · 虚拟内存与动态分配</title>
+      <link>https://gyhh1024.github.io/posts/computer-systems-05-vm/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-systems-05-vm/</guid>
+      <pubDate>2026-10-03T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机系统原理 04 · 异常控制流与信号</title>
+      <link>https://gyhh1024.github.io/posts/computer-systems-04-ecf/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-systems-04-ecf/</guid>
+      <pubDate>2026-10-02T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机系统原理 03 · 编写缓存友好的代码</title>
+      <link>https://gyhh1024.github.io/posts/computer-systems-03-cache/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-systems-03-cache/</guid>
+      <pubDate>2026-10-01T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机系统原理 02 · 链接与装载</title>
+      <link>https://gyhh1024.github.io/posts/computer-systems-02-linking/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-systems-02-linking/</guid>
+      <pubDate>2026-09-30T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机系统原理 01 · 程序的一生</title>
+      <link>https://gyhh1024.github.io/posts/computer-systems-01-lifecycle/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-systems-01-lifecycle/</guid>
+      <pubDate>2026-09-29T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>操作系统 06 · 文件系统与 I/O</title>
+      <link>https://gyhh1024.github.io/posts/operating-systems-06-fs-io/</link>
+      <guid>https://gyhh1024.github.io/posts/operating-systems-06-fs-io/</guid>
+      <pubDate>2026-09-27T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>操作系统 05 · 并发与同步</title>
+      <link>https://gyhh1024.github.io/posts/operating-systems-05-concurrency/</link>
+      <guid>https://gyhh1024.github.io/posts/operating-systems-05-concurrency/</guid>
+      <pubDate>2026-09-26T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>操作系统 04 · 内存管理</title>
+      <link>https://gyhh1024.github.io/posts/operating-systems-04-memory/</link>
+      <guid>https://gyhh1024.github.io/posts/operating-systems-04-memory/</guid>
+      <pubDate>2026-09-25T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>操作系统 03 · 处理器调度</title>
+      <link>https://gyhh1024.github.io/posts/operating-systems-03-scheduling/</link>
+      <guid>https://gyhh1024.github.io/posts/operating-systems-03-scheduling/</guid>
+      <pubDate>2026-09-24T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>操作系统 02 · 进程与线程</title>
+      <link>https://gyhh1024.github.io/posts/operating-systems-02-process/</link>
+      <guid>https://gyhh1024.github.io/posts/operating-systems-02-process/</guid>
+      <pubDate>2026-09-23T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>操作系统 01 · 概览与启动过程</title>
+      <link>https://gyhh1024.github.io/posts/operating-systems-01-boot/</link>
+      <guid>https://gyhh1024.github.io/posts/operating-systems-01-boot/</guid>
+      <pubDate>2026-09-22T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>数据库 06 · 分布式数据库与 NoSQL 概览</title>
+      <link>https://gyhh1024.github.io/posts/databases-06-distributed/</link>
+      <guid>https://gyhh1024.github.io/posts/databases-06-distributed/</guid>
+      <pubDate>2026-09-20T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>数据库 05 · 锁、并发控制与恢复</title>
+      <link>https://gyhh1024.github.io/posts/databases-05-locks/</link>
+      <guid>https://gyhh1024.github.io/posts/databases-05-locks/</guid>
+      <pubDate>2026-09-19T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>数据库 04 · 事务与 MVCC</title>
+      <link>https://gyhh1024.github.io/posts/databases-04-transactions/</link>
+      <guid>https://gyhh1024.github.io/posts/databases-04-transactions/</guid>
+      <pubDate>2026-09-18T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>数据库 03 · 索引与查询优化</title>
+      <link>https://gyhh1024.github.io/posts/databases-03-index/</link>
+      <guid>https://gyhh1024.github.io/posts/databases-03-index/</guid>
+      <pubDate>2026-09-17T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>数据库 02 · SQL 进阶：JOIN、窗口函数与 CTE</title>
+      <link>https://gyhh1024.github.io/posts/databases-02-sql-advanced/</link>
+      <guid>https://gyhh1024.github.io/posts/databases-02-sql-advanced/</guid>
+      <pubDate>2026-09-16T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>数据库 01 · 关系模型与 SQL 入门</title>
+      <link>https://gyhh1024.github.io/posts/databases-01-relational-sql/</link>
+      <guid>https://gyhh1024.github.io/posts/databases-01-relational-sql/</guid>
+      <pubDate>2026-09-15T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机网络 06 · 网络安全与排障工具</title>
+      <link>https://gyhh1024.github.io/posts/computer-networks-06-security-tools/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-networks-06-security-tools/</guid>
+      <pubDate>2026-09-13T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机网络 05 · 应用层协议</title>
+      <link>https://gyhh1024.github.io/posts/computer-networks-05-application/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-networks-05-application/</guid>
+      <pubDate>2026-09-12T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机网络 04 · 传输层：TCP 与 UDP</title>
+      <link>https://gyhh1024.github.io/posts/computer-networks-04-tcp/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-networks-04-tcp/</guid>
+      <pubDate>2026-09-11T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机网络 03 · IP 协议与路由</title>
+      <link>https://gyhh1024.github.io/posts/computer-networks-03-ip-routing/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-networks-03-ip-routing/</guid>
+      <pubDate>2026-09-10T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机网络 02 · 物理层与数据链路层</title>
+      <link>https://gyhh1024.github.io/posts/computer-networks-02-physical-link/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-networks-02-physical-link/</guid>
+      <pubDate>2026-09-09T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机网络 01 · 概述与分层模型</title>
+      <link>https://gyhh1024.github.io/posts/computer-networks-01-layers/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-networks-01-layers/</guid>
+      <pubDate>2026-09-08T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机组成原理 06 · 总线、I/O 与中断</title>
+      <link>https://gyhh1024.github.io/posts/computer-organization-06-bus-io/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-organization-06-bus-io/</guid>
+      <pubDate>2026-09-06T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机组成原理 05 · 存储层次与 Cache</title>
+      <link>https://gyhh1024.github.io/posts/computer-organization-05-memory/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-organization-05-memory/</guid>
+      <pubDate>2026-09-05T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机组成原理 04 · 处理器与流水线</title>
+      <link>https://gyhh1024.github.io/posts/computer-organization-04-pipeline/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-organization-04-pipeline/</guid>
+      <pubDate>2026-09-04T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机组成原理 03 · 指令集与汇编入门</title>
+      <link>https://gyhh1024.github.io/posts/computer-organization-03-isa-assembly/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-organization-03-isa-assembly/</guid>
+      <pubDate>2026-09-03T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机组成原理 02 · 数据的表示与运算</title>
+      <link>https://gyhh1024.github.io/posts/computer-organization-02-data/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-organization-02-data/</guid>
+      <pubDate>2026-09-02T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>计算机组成原理 01 · 计算机系统概览</title>
+      <link>https://gyhh1024.github.io/posts/computer-organization-01-overview/</link>
+      <guid>https://gyhh1024.github.io/posts/computer-organization-01-overview/</guid>
+      <pubDate>2026-09-01T00:00:00Z</pubDate>
     </item>
     <item>
       <title>Hello world</title>

@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="计算机系统原理 01 · 程序的一生 — gyhh1024.github.io">
+<title>计算机系统原理 01 · 程序的一生 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">计算机系统原理 01 · 程序的一生</h1>
+  <div class="post-meta">
+    <time datetime="2026-09-29">2026-09-29</time>
+    <span>&middot;</span>
+    <span>7 min read</span>
+    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+    <a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%B3%BB%E7%BB%9F/" class="tag">计算机系统</a>
+    <a href="/tags/CSAPP/" class="tag">CSAPP</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>说清一个 C 程序从源码到进程要经历的流水线：预处理、编译、汇编、链接、加载五个阶段，以及每个阶段的产物和对应工具命令。</li><li>理解程序中的一切信息本质都是二进制位，会用十六进制（Hexadecimal）观察内存，并亲手验证字节序（Endianness）。</li><li>复习位运算的常见用法，读懂一段最简单的 C 代码对应的汇编，为整个系列建立知识地图。</li></ul>
+<h2>从一个 hello.c 说起</h2>
+<p>几乎每本系统书籍的第一个程序都是一个打印问候的 hello.c。但&quot;运行&quot;这个动词背后藏着一条完整的流水线：当你在 shell 里敲下 <code>./hello</code> 回车，编译器、链接器、操作系统与硬件完成了一次接力，把一份 ASCII 文本最终变成 CPU 里流动的电信号。本章我们把这条流水线拆开来看，后面五章会反复回到它的各个站点。示例以 Linux + GCC 为准，Windows 读者可以用 WSL 或 MinGW 获得同样的环境。</p>
+<h3>阶段一至四：从源文件到可执行文件</h3>
+<p>GCC 可以手动驱动每个阶段，看清中间产物：</p>
+<pre><code class="language-bash"><span class="built_in">gcc</span> <span class="p">-</span>E hello<span class="p">.</span>c <span class="p">-</span>o hello<span class="p">.</span>i   <span class="c1"># 1. 预处理：展开 #include 与宏，输出仍是纯 C 文本</span>
+<span class="built_in">gcc</span> <span class="p">-</span>S hello<span class="p">.</span>i <span class="p">-</span>o hello<span class="p">.</span>s   <span class="c1"># 2. 编译：翻译成汇编语言，可带优化</span>
+<span class="built_in">gcc</span> <span class="p">-</span>c hello<span class="p">.</span>s <span class="p">-</span>o hello<span class="p">.</span>o   <span class="c1"># 3. 汇编：翻译成机器码，得到可重定位目标文件</span>
+<span class="built_in">gcc</span> hello<span class="p">.</span>o <span class="p">-</span>o hello        <span class="c1"># 4. 链接：合并库代码，得到可执行文件</span>
+</code></pre>
+<p>四个阶段各有特点。hello.i 还是文本，但已经看不到任何 <code>#include</code> 和 <code>#define</code>，只剩被展开后的&quot;平铺&quot;代码；hello.s 是给人看的汇编程序；hello.o 里出现了真正的二进制指令，但代码是&quot;漂&quot;着的——它调用的 printf 地址此刻还未知，只留一个空位等待填写；最终的 hello 是 ELF（Executable and Linkable Format，可执行与可链接格式）文件，Linux 的标准可执行格式。平时一条 <code>gcc hello.c -o hello</code> 只是把这四步串起来自动跑完。</p>
+<h3>阶段五：加载</h3>
+<p>回车之后，shell 先调用 fork 创建子进程，再调用 execve 系统调用（System Call）请求内核把 hello 换进这个进程。内核读取 ELF 头，建立虚拟内存（Virtual Memory）映射：把代码段、数据段映射进新进程的地址空间，然后跳到程序入口。C 运行时库先完成初始化，接着才调用你写的 main。加载的细节（ELF 与地址空间布局）是第 2 章的主角，这里只需记住一个结论：磁盘上的文件变成了进程地址空间里的一段映射，而不是被整体拷贝进去。</p>
+<h2>信息都是位：十六进制与字节序</h2>
+<p>所有信息——指令、整数、浮点数、字符串、图片——在内存里都只是二进制位（bit）序列。位本身没法直接阅读，系统程序员的标准做法是把每 4 位合并写成一位十六进制：一个字节（Byte）恰好是两个十六进制数字，例如大写字母 A 的 ASCII 编码 01000001 记作 0x41。看内存转储、看协议报文、看反汇编，十六进制是共同语言。</p>
+<h3>亲手验证大小端</h3>
+<p>多字节数据在内存里如何排列由机器的字节序决定：小端（Little Endian）把最低有效字节放在最低地址，大端（Big Endian）相反。x86-64 个人电脑和大多数手机的 ARM 芯片都是小端。下面的程序把一个 int 的地址按字节逐个打印出来：</p>
+<pre><code class="language-c"><span class="k">#include &lt;stdio.h&gt;</span>
+
+<span class="kt">int</span> <span class="nf">main</span><span class="p">(</span><span class="kt">void</span><span class="p">)</span> <span class="p">{</span>
+    <span class="kt">unsigned</span> <span class="kt">int</span> x <span class="o">=</span> <span class="mi">0x12345678</span><span class="p">;</span>
+    <span class="kt">unsigned</span> <span class="kt">char</span> <span class="o">*</span>p <span class="o">=</span> <span class="p">(</span><span class="kt">unsigned</span> <span class="kt">char</span> <span class="o">*</span><span class="p">)</span><span class="o">&amp;</span>x<span class="p">;</span>   <span class="cm">/* 逐字节观察这块内存 */</span>
+    <span class="k">for</span> <span class="p">(</span><span class="kt">int</span> i <span class="o">=</span> <span class="mi">0</span><span class="p">;</span> i <span class="o">&lt;</span> <span class="mi">4</span><span class="p">;</span> i<span class="o">+</span><span class="o">+</span><span class="p">)</span>
+        <span class="built_in">printf</span><span class="p">(</span><span class="s2">&quot;第 %d 字节: 0x%02x\n&quot;</span><span class="p">,</span> i<span class="p">,</span> p<span class="p">[</span>i<span class="p">]</span><span class="p">)</span><span class="p">;</span>
+    <span class="k">return</span> <span class="mi">0</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre>
+<p>在小端机器上输出依次是 78、56、34、12：数值上&quot;最低位&quot;的字节 0x78 存放在最低地址，就像把数字从右往左写进内存。这个知识点在第 6 章会再次出现——网络字节序规定为大端，跨机器传输多字节数据必须用 htonl、ntohl 之类的函数转换，否则两台机器会读出完全不同的数。</p>
+<h3>位运算快速复习</h3>
+<p>C 提供六个位运算符：<code>&amp;</code> 与、<code>|</code> 或、<code>^</code> 异或、<code>~</code> 取反、<code>&lt;&lt;</code> 左移、<code>&gt;&gt;</code> 右移。系统编程里最常见的用法有三类。其一是掩码提取：<code>x &amp; 0xFF</code> 取出最低字节；其二是置位与清位：<code>x | (1 &lt;&lt; k)</code> 把第 k 位置 1，<code>x &amp; ~(1 &lt;&lt; k)</code> 把它清 0，<code>x ^ (1 &lt;&lt; k)</code> 则是翻转；其三是移位构造：<code>1 &lt;&lt; k</code> 生成第 k 位为 1 的掩码。有两个细节要当心：对有符号负数右移，结果取决于实现（多数机器做补符号位的算术右移）；移位计数不能达到或超过位宽，<code>1 &lt;&lt; 32</code> 在 32 位 int 上是未定义行为。</p>
+<h2>从 C 到机器级代码：两层对照</h2>
+<p>最后做一个最小实验，把 C 与汇编摆在一起看。源程序只有一个三参数加法：</p>
+<pre><code class="language-c"><span class="kt">int</span> <span class="nf">add3</span><span class="p">(</span><span class="kt">int</span> a<span class="p">,</span> <span class="kt">int</span> b<span class="p">,</span> <span class="kt">int</span> c<span class="p">)</span> <span class="p">{</span>
+    <span class="k">return</span> a <span class="o">+</span> b <span class="o">+</span> c<span class="p">;</span>
+<span class="p">}</span>
+</code></pre>
+<p>执行 <code>gcc -O1 -c add3.c &amp;&amp; objdump -d -M intel add3.o</code> 反汇编（Disassemble），核心输出类似：</p>
+<pre><code class="language-asm"><span class="nf">add3</span><span class="p">:</span>
+    <span class="k">lea</span>  <span class="nv">eax</span><span class="p">,</span> <span class="p">[</span>rdi<span class="p">+</span>rsi<span class="p">*</span><span class="mi">1</span><span class="p">]</span>   <span class="c1">; 先算前两个参数之和</span>
+    <span class="k">add</span>  <span class="nv">eax</span><span class="p">,</span> <span class="nv">edx</span>           <span class="c1">; 再加第三个参数</span>
+    <span class="k">ret</span>                     <span class="c1">; 返回，结果存放在 eax</span>
+</code></pre>
+<p>参数 a、b、c 分别经寄存器 rdi、rsi、rdx 传入（这是 x86-64 Linux 调用约定的前三个整型参数位置），返回值放在 eax。这短短几行里藏着两个值得咀嚼的细节。其一，编译器用 lea——一条本意是&quot;计算地址&quot;的指令——来做加法，因为它不改动条件标志位，指令调度更自由；其二，ret 的背后是&quot;从栈里取出返回地址并跳过去&quot;的隐含动作，栈帧（Stack Frame）的完整协议，以及围绕返回地址展开的缓冲区溢出攻防，会在第 4 章展开。</p>
+<h2>本系列地图</h2>
+<p>接下来的五站都挂在这条流水线上。第 2 章放大链接与装载两个阶段，拆解 ELF 文件与动态链接；第 3 章钻进硬件，讨论存储器层次结构与缓存友好代码；第 4 章研究异常控制流：系统调用、信号与栈溢出攻防；第 5 章拆解虚拟内存与动态分配器 malloc；第 6 章用系统级 I/O 与网络编程把全部知识收拢成一张完整的图。每一章都配有可以直接敲进终端的实验，建议边读边做。</p>
+<h2>常见的坑</h2>
+<ul><li><strong>以为 <code>#include</code> 会把函数实现复制进来</strong>。预处理只做文本替换，头文件里通常只有声明；实现在库文件里，链接阶段才合并。所以&quot;包含了头文件但没链接库&quot;会在链接期报 undefined reference。</li><li><strong>开 <code>-O2</code> 优化后调试，行号和变量对不上</strong>。优化会重排、合并甚至删除代码。调试时用 <code>-g</code> 配合 <code>-O0</code> 或 <code>-Og</code>，发布时再上高优化级别。</li><li><strong>把 int 直接写进文件或网络，换台机器就读不对</strong>。字节序差异只在跨机器交换多字节数据时暴露，本机自测发现不了，务必显式转换。</li><li><strong>对有符号数做移位想当然</strong>。负数的右移行为是实现定义（Implementation-defined）的，可移植代码应改用除法或无符号类型。</li><li><strong>手工写十六进制掩码算错位</strong>。<code>0x10</code> 与十进制 10 混淆是高频错误，位掩码尽量写成 <code>1 &lt;&lt; k</code> 的形式，让&quot;第几位&quot;一目了然。</li></ul>
+<h2>小结</h2>
+<ul><li>hello.c 要经过预处理、编译、汇编、链接四个构建阶段，再由加载器装入内存成为进程，五个阶段各有明确的产物与工具。</li><li>一切信息都是位，十六进制是位的人类可读表示，字节序决定多字节数据的排列方向，x86-64 与移动 ARM 均为小端。</li><li>位运算是系统编程的基本功：掩码提取、置位清位、移位构造。</li><li>C 与汇编通过调用约定一一对应，读懂简单汇编是打开后续章节的钥匙。</li></ul>
+<h2>动手练习</h2>
+<ul><li>逐条执行本章四条 gcc 命令，用 <code>head</code> 查看 hello.i 的开头，数一数 stdio.h 被展开出了多少行；再用 <code>objdump -d hello.o</code> 观察对 printf 的调用处留下的重定位信息（提示：<code>objdump -dr</code> 会同时显示重定位条目）。</li><li>把字节序实验里的 <code>unsigned int</code> 换成 <code>unsigned short</code> 与 <code>double</code>，先预测再运行验证（提示：<code>(unsigned char *)&amp;x</code> 的观察手法对任意类型通用，double 看的是 IEEE 754 编码的字节排列）。</li><li>编写宏 <code>SET_BIT(x, n)</code> 与 <code>CLEAR_BIT(x, n)</code>，用 <code>%#x</code> 打印结果验证正确性（提示：宏参数在展开式中要用括号包住，防止运算符优先级问题）。</li></ul>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

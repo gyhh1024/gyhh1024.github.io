@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="计算机组成原理 03 · 指令集与汇编入门 — gyhh1024.github.io">
+<title>计算机组成原理 03 · 指令集与汇编入门 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">计算机组成原理 03 · 指令集与汇编入门</h1>
+  <div class="post-meta">
+    <time datetime="2026-09-03">2026-09-03</time>
+    <span>&middot;</span>
+    <span>6 min read</span>
+    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+    <a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BB%84%E6%88%90%E5%8E%9F%E7%90%86/" class="tag">计算机组成原理</a>
+    <a href="/tags/%E4%BD%93%E7%B3%BB%E7%BB%93%E6%9E%84/" class="tag">体系结构</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>说清指令集架构（Instruction Set Architecture, ISA）是什么、它凭什么让软硬件各自进化。</li><li>记住 x86-64 的常用寄存器与寻址方式，看懂 mov/lea/add/cmp/jmp/call/ret。</li><li>用 Godbolt 或 objdump 读一个 C 函数的真实汇编，讲清函数调用约定与栈帧结构。</li></ul>
+<h2>指令集：硬件与软件的合同</h2>
+<p>上一章我们把一切还原成了位与字节，这一章让字节变成动作：指令是 CPU 能听懂的最小命令，而汇编（Assembly）是指令的助记符写法。</p>
+<h3>ISA 规定了什么</h3>
+<p>指令集架构是一份双方共同遵守的合同：CPU 设计方保证每条指令的语义，编译器作者只使用合同里的指令。合同内容包含寄存器清单、指令编码与语义、寻址方式、对齐要求、特权级与中断行为等。正因为有合同，酷睿 i5 与 Ryzen 能运行同一个 exe，程序不必为每颗芯片重新编译——这就是二进制兼容（Binary Compatibility）。</p>
+<h3>CISC 与 RISC</h3>
+<table><thead><tr><th>维度</th><th>CISC（复杂指令集）</th><th>RISC（精简指令集）</th></tr></thead><tbody>
+<tr><td>代表</td><td>x86-64</td><td>RISC-V、ARM（AArch64）</td></tr>
+<tr><td>指令长度</td><td>1~15 字节，变长</td><td>固定 4 字节</td></tr>
+<tr><td>指令数量</td><td>数千条</td><td>基础指令集约 40 条</td></tr>
+<tr><td>访存</td><td>大量指令可带内存操作数</td><td>只有 load/store 访存</td></tr>
+<tr><td>译码</td><td>复杂</td><td>简单，利于流水线</td></tr>
+<tr><td>出身</td><td>1978 年 8086 的家谱，一路兼容</td><td>1980 年代学术思潮；RISC-V 2010 年诞生，开放授权</td></tr>
+</tbody></table>
+<p>x86-64 靠兼容性统治桌面与服务器；RISC-V 以免费开放著称，基础整数指令集 RV64I 精简到约 40 条，乘法、原子、浮点、向量全部做成可选扩展。今天的界限已经模糊：x86 内部会把复杂指令拆成类 RISC 的微操作再执行，从流水线视角看大家殊途同归，第 4 章展开。</p>
+<h2>x86-64：寄存器与寻址</h2>
+<h3>常用寄存器</h3>
+<p>x86-64 提供 16 个通用寄存器，历史包袱让每个寄存器都有好几个名字（rax/eax/ax/al 是同一组位的宽窄视图）：</p>
+<table><thead><tr><th>64 位</th><th>32 位</th><th>常见分工（System V ABI）</th></tr></thead><tbody>
+<tr><td>rax</td><td>eax</td><td>返回值</td></tr>
+<tr><td>rdi</td><td>edi</td><td>第 1 个整型参数</td></tr>
+<tr><td>rsi</td><td>esi</td><td>第 2 个参数</td></tr>
+<tr><td>rdx</td><td>edx</td><td>第 3 个参数</td></tr>
+<tr><td>rcx</td><td>ecx</td><td>第 4 个参数</td></tr>
+<tr><td>r8</td><td>r8d</td><td>第 5 个参数</td></tr>
+<tr><td>r9</td><td>r9d</td><td>第 6 个参数</td></tr>
+<tr><td>rsp</td><td>esp</td><td>栈顶指针</td></tr>
+<tr><td>rbp</td><td>ebp</td><td>帧指针</td></tr>
+<tr><td>rbx</td><td>ebx</td><td>被调用者保存</td></tr>
+<tr><td>r12~r15</td><td>r12d~r15d</td><td>被调用者保存</td></tr>
+</tbody></table>
+<h3>寻址方式</h3>
+<p>x86-64 的内存寻址可以浓缩成一条通用式：地址 = 基址 + 变址 × 比例 + 位移。</p>
+<table><thead><tr><th>写法（Intel 语法）</th><th>名称</th><th>典型场景</th></tr></thead><tbody>
+<tr><td><code>mov eax, 5</code></td><td>立即数寻址</td><td>常数直接进寄存器</td></tr>
+<tr><td><code>mov eax, ebx</code></td><td>寄存器寻址</td><td>寄存器之间搬运</td></tr>
+<tr><td><code>mov eax, [rip+0x21a0]</code></td><td>RIP 相对寻址</td><td>访问全局变量</td></tr>
+<tr><td><code>mov eax, [rbp-8]</code></td><td>基址加位移</td><td>访问局部变量</td></tr>
+<tr><td><code>mov eax, [rdi+rsi*4]</code></td><td>比例变址</td><td>按下标遍历 int 数组</td></tr>
+<tr><td><code>lea eax, [rdi+rsi*4]</code></td><td>地址计算</td><td>只算地址，不访存</td></tr>
+</tbody></table>
+<h3>指令速查表</h3>
+<table><thead><tr><th>指令</th><th>语义</th><th>常见用途</th></tr></thead><tbody>
+<tr><td>mov dst, src</td><td>把 src 复制到 dst</td><td>搬运数据</td></tr>
+<tr><td>lea dst, mem</td><td>计算地址存入 dst</td><td>算地址、三元加法</td></tr>
+<tr><td>add/sub dst, src</td><td>加、减</td><td>算术</td></tr>
+<tr><td>cmp a, b</td><td>做 a − b，只置标志位</td><td>比较大小</td></tr>
+<tr><td>jmp label</td><td>无条件跳转</td><td>循环、跳转</td></tr>
+<tr><td>je/jne label</td><td>相等/不等时跳</td><td>分支、循环出口</td></tr>
+<tr><td>call label</td><td>返回地址入栈并跳转</td><td>函数调用</td></tr>
+<tr><td>ret</td><td>弹出返回地址并跳回</td><td>函数返回</td></tr>
+<tr><td>push/pop r</td><td>入栈/出栈</td><td>保存现场</td></tr>
+</tbody></table>
+<p>表中 dst 表示目的，src 表示源；cmp 之所以用减法，是因为标志位能顺带记录&quot;是否为零、谁大谁小&quot;。</p>
+<h2>手把手读一个函数</h2>
+<h3>准备实验品</h3>
+<pre><code class="language-c"><span class="kt">int</span> <span class="nf">add3</span><span class="p">(</span><span class="kt">int</span> a<span class="p">,</span> <span class="kt">int</span> b<span class="p">)</span> <span class="p">{</span>    <span class="cm">/* add3.c */</span>
+    <span class="kt">int</span> c <span class="o">=</span> a <span class="o">+</span> b <span class="o">+</span> <span class="mi">1</span><span class="p">;</span>
+    <span class="k">return</span> c<span class="p">;</span>
+<span class="p">}</span>
+
+<span class="kt">int</span> <span class="nf">main</span><span class="p">(</span><span class="kt">void</span><span class="p">)</span> <span class="p">{</span>
+    <span class="k">return</span> <span class="nf">add3</span><span class="p">(</span><span class="mi">20</span><span class="p">,</span> <span class="mi">22</span><span class="p">)</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre>
+<p>看汇编有两条路：一是在 godbolt.org 粘贴代码，左侧选 x86-64 gcc（如 GCC 13，选项 -O0），右侧即时出现汇编；二是用本地工具链：</p>
+<pre><code class="language-bash"><span class="built_in">gcc</span> <span class="p">-</span>c add3<span class="p">.</span>c <span class="p">-</span>o add3<span class="p">.</span>o     <span class="c1"># 只编译到目标文件</span>
+<span class="built_in">objdump</span> <span class="p">-</span>d <span class="p">-</span>M intel add3<span class="p">.</span>o  <span class="c1"># 反汇编，-M 切换为 Intel 语法</span>
+</code></pre>
+<h3>读懂 -O0 的栈帧</h3>
+<p>GCC 在 -O0 下的典型输出如下（不同版本细节略有出入）：</p>
+<pre><code class="language-asm"><span class="nf">add3</span><span class="p">:</span>
+        <span class="k">push</span>    rbp                      <span class="c1">; 保存调用者的帧指针</span>
+        <span class="k">mov</span>     rbp<span class="p">,</span> rsp                 <span class="c1">; 建立新栈帧，rbp 指向帧底</span>
+        <span class="k">mov</span>     DWORD PTR <span class="p">[</span>rbp<span class="p">-</span><span class="mi">20</span><span class="p">]</span><span class="p">,</span> <span class="nv">edi</span>  <span class="c1">; 参数 a 存入栈</span>
+        <span class="k">mov</span>     DWORD PTR <span class="p">[</span>rbp<span class="p">-</span><span class="mi">24</span><span class="p">]</span><span class="p">,</span> <span class="nv">esi</span>  <span class="c1">; 参数 b 存入栈</span>
+        <span class="k">mov</span>     <span class="nv">edx</span><span class="p">,</span> DWORD PTR <span class="p">[</span>rbp<span class="p">-</span><span class="mi">20</span><span class="p">]</span>  <span class="c1">; 取回 a</span>
+        <span class="k">mov</span>     <span class="nv">eax</span><span class="p">,</span> DWORD PTR <span class="p">[</span>rbp<span class="p">-</span><span class="mi">24</span><span class="p">]</span>  <span class="c1">; 取回 b</span>
+        <span class="k">add</span>     <span class="nv">eax</span><span class="p">,</span> <span class="nv">edx</span>                 <span class="c1">; a + b</span>
+        <span class="k">add</span>     <span class="nv">eax</span><span class="p">,</span> <span class="mi">1</span>                   <span class="c1">; + 1</span>
+        <span class="k">mov</span>     DWORD PTR <span class="p">[</span>rbp<span class="p">-</span><span class="mi">4</span><span class="p">]</span><span class="p">,</span> <span class="nv">eax</span>   <span class="c1">; 写局部变量 c</span>
+        <span class="k">mov</span>     <span class="nv">eax</span><span class="p">,</span> DWORD PTR <span class="p">[</span>rbp<span class="p">-</span><span class="mi">4</span><span class="p">]</span>   <span class="c1">; 返回值装进 eax</span>
+        <span class="k">pop</span>     rbp                      <span class="c1">; 恢复调用者的帧指针</span>
+        <span class="k">ret</span>                              <span class="c1">; 按返回地址跳回 main</span>
+</code></pre>
+<p>把这段&quot;仪式&quot;拆开看：</p>
+<ul><li><code>push rbp</code> 加 <code>mov rbp, rsp</code> 是栈帧（Stack Frame）的开场白。栈向低地址生长，rbp 固定指向本帧底部，局部变量都在 <code>[rbp-偏移]</code>；再往上是参数与返回地址。</li><li>参数先落栈再读回，是 -O0&quot;忠实翻译、绝不优化&quot;的写照，它展示的是约定而非效率。</li><li>返回值按约定放 eax。</li><li><code>pop rbp</code> 与 <code>ret</code> 收尾：ret 弹出的正是 call 当年压入的返回地址。</li></ul>
+<h3>对比 -O1</h3>
+<pre><code class="language-asm"><span class="nf">add3</span><span class="p">:</span>
+        <span class="k">lea</span>     <span class="nv">eax</span><span class="p">,</span> <span class="p">[</span>rdi<span class="p">+</span>rsi<span class="p">+</span><span class="mi">1</span><span class="p">]</span>         <span class="c1">; 一条指令干完所有事</span>
+        <span class="k">ret</span>
+</code></pre>
+<p>打开优化后，取参、求和、加一被折叠成一条 lea——&quot;手写汇编比编译器快&quot;的神话，多数时候就碎在这一行上。</p>
+<h3>调用约定（Calling Convention）</h3>
+<p>上面反复出现的&quot;参数从 edi、esi 进，返回值从 eax 出，rbx/rbp/r12~r15 由被调用者保存&quot;就是调用约定。Linux 与 macOS 的 x86-64 遵循 System V AMD64 ABI；Windows x64 则是另一套：参数依次传 rcx、rdx、r8、r9，调用前还要在栈上预留 32 字节的影子空间（Shadow Space）。手写汇编、跨语言调用（FFI）时搞错约定，程序当场崩溃。</p>
+<h2>常见的坑</h2>
+<ul><li>症状：汇编越读越反。原因：Intel 语法是 <code>mov dst, src</code>，AT&amp;T 是 <code>mov src, %dst</code>（寄存器带 % 前缀）；Godbolt 与 objdump 默认 AT&amp;T 语法，看反了毫无提示，用 <code>-M intel</code> 或界面选项切换。</li><li>症状：找不到教科书式的栈帧。原因：优化开启时帧指针常被省略，rbp 被当通用寄存器使用，局部变量改用 rsp 加偏移寻址。</li><li>症状：调用子函数后寄存器&quot;莫名&quot;变了。原因：rax/rcx/rdx/rsi/rdi/r8~r11 是调用者保存（caller-saved），子函数可随意覆盖；跨调用想用这些寄存器必须自己压栈。</li><li>症状：64 位指针放进 32 位寄存器后地址错乱。原因：写 32 位寄存器会把高 32 位清零；处理地址一律用 64 位宽度。</li><li>症状：拿 -O2 输出学指令，越看越糊涂。原因：优化会内联、重排、删除，学习期固定用 -O0，看懂后再对比优化结果。</li></ul>
+<h2>小结</h2>
+<ul><li>ISA 是软硬件的合同，二进制兼容由此而来；CISC 与 RISC 的取舍决定了译码与流水线设计，现代实现殊途同归。</li><li>x86-64 十六个通用寄存器，一条&quot;基址 + 变址 × 比例 + 位移&quot;通吃所有寻址，lea 只算地址不访存。</li><li>函数调用 = 约定 + 栈帧：参数入寄存器、返回值出 eax、call/ret 配对负责往返，rbx/rbp/r12~r15 跨调用保值。</li><li>编译器能把十几条指令折叠成一条 lea，性能优化交给它，人负责看懂。</li><li>下一章打开 CPU 外壳，看这些指令在流水线上如何被批量执行。</li></ul>
+<h2>动手练习</h2>
+<ul><li>在 Godbolt 上用 -O0 与 -O1 分别编译 add3，把两份汇编并排抄下来，给每条指令标注对应 C 的哪一步。提示：过滤掉 main，只看 add3。</li><li>给 add3 增加第 7 个 int 参数再编译，观察多出的参数走栈。提示：System V 下前 6 个整型参数才进寄存器，第 7 个从栈上取。</li><li>用 objdump -d 反汇编可执行文件本身，在 main 里找 call 附近的机器码字节 e8。提示：e8 是&quot;近调用&quot;的操作码，后面跟 4 字节相对位移。</li></ul>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

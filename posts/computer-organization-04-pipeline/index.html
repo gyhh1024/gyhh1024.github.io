@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="计算机组成原理 04 · 处理器与流水线 — gyhh1024.github.io">
+<title>计算机组成原理 04 · 处理器与流水线 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">计算机组成原理 04 · 处理器与流水线</h1>
+  <div class="post-meta">
+    <time datetime="2026-09-04">2026-09-04</time>
+    <span>&middot;</span>
+    <span>6 min read</span>
+    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+    <a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BB%84%E6%88%90%E5%8E%9F%E7%90%86/" class="tag">计算机组成原理</a>
+    <a href="/tags/%E4%BD%93%E7%B3%BB%E7%BB%93%E6%9E%84/" class="tag">体系结构</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>说出单周期、多周期、流水线三种 CPU 组织方式的演进逻辑，默写五段流水线。</li><li>分辨结构冒险、数据冒险、控制冒险，并说出转发、停顿、分支预测各治哪一种。</li><li>用超标量、乱序执行、SIMD 解释现代 CPU 靠什么提速，以及频率为什么停在 5 GHz 附近。</li></ul>
+<h2>从单周期到流水线</h2>
+<p>上一章读汇编时，每条指令都被当成&quot;一条完整命令&quot;。真实 CPU 却把每条指令拆成五道工序，像流水线一样批量生产——这一章拆开 CPU 看个究竟。</p>
+<h3>单周期：一锤子买卖</h3>
+<p>单周期（Single-Cycle）CPU 让每条指令在一个时钟周期内走完全部路径：取指、译码、读寄存器、ALU 计算、访存、写回。问题是周期必须迁就最慢的 load 指令，简单指令陪它一起罚站，频率提不上去。</p>
+<h3>多周期：拆分工序</h3>
+<p>多周期（Multi-Cycle）CPU 把长路径切成 3~5 段，每段一个周期，总时间不变但周期变短。可一条指令仍要独占整条流水线走完全程，硬件大量时间在闲着。</p>
+<h3>流水线：装配流水线</h3>
+<p>流水线（Pipeline）借用工厂流水线的思路：每道工序干完立刻把半成品传给下一站，自己马上接新活。经典五段划分：</p>
+<ul><li>IF（Instruction Fetch，取指）：按 PC 从存储器取指令。</li><li>ID（Instruction Decode，译码）：解读指令、读寄存器。</li><li>EX（Execute，执行）：ALU 完成运算或地址计算。</li><li>MEM（Memory Access，访存）：load/store 真正碰内存。</li><li>WB（Write Back，写回）：结果写回寄存器堆。</li></ul>
+<pre><code class="language-text">周期 →    1     2     3     4     5     6     7
+i1     [IF]  [ID]  [EX]  [MEM] [WB]
+i2           [IF]  [ID]  [EX]  [MEM] [WB]
+i3                 [IF]  [ID]  [EX]  [MEM] [WB]
+i4                       [IF]  [ID]  [EX]  [MEM] [WB]
+</code></pre>
+<p>填充完成后五个阶段同时开工，稳态下每个周期&quot;出厂&quot;一条指令，CPI 趋近 1。n 条指令跑 k 段流水线的理想加速比：</p>
+<span class="math-display" data-latex="%5Ctext%7BSpeedup%7D%20%3D%20%5Cfrac%7Bn%20%5Ctimes%20k%7D%7Bk%20%2B%20n%20-%201%7D">\text{Speedup} = \frac{n \times k}{k + n - 1}</span>
+<p>n 远大于 k 时趋近 k 倍。代价是段间要加缓冲寄存器，而且三个新毛病随之而来——冒险（Hazard）。</p>
+<h2>三大冒险</h2>
+<h3>结构冒险：撞车</h3>
+<p>两条指令同一周期争抢同一个硬件资源。例如取指和取数都要访问存储器，总得有人排队。解法：资源翻倍——指令与数据分设 Cache，从硬件上让两条路互不挡道（第 5 章细说）。</p>
+<h3>数据冒险：接力棒没送到</h3>
+<p>后一条指令要用前一条的结果，结果却还堵在流水线里：</p>
+<pre><code class="language-asm">        <span class="k">add</span> <span class="nv">eax</span><span class="p">,</span> <span class="nv">esi</span>       <span class="c1">; 结果在 EX 段算出，却要等到 WB 才写回</span>
+        <span class="k">add</span> <span class="nv">ecx</span><span class="p">,</span> <span class="nv">eax</span>       <span class="c1">; 紧接着就要用 eax：RAW 数据冒险，靠转发化解</span>
+        <span class="k">mov</span> <span class="nv">edx</span><span class="p">,</span> <span class="p">[</span>rsi<span class="p">]</span>     <span class="c1">; load 的数据 MEM 段才到手</span>
+        <span class="k">add</span> <span class="nv">edx</span><span class="p">,</span> <span class="mi">4</span>         <span class="c1">; 下一拍立刻要用：load-use 冒险，只能停顿</span>
+</code></pre>
+<p>RAW（Read After Write，写后读）是真依赖，硬件有两招应对：</p>
+<ul><li>转发（Forwarding，又称旁路 Bypass）：EX 段刚算出的结果不走寄存器堆，直接拉专线送到下一条需要的段，绝大多数数据冒险就地解决。</li><li>停顿（Stall）：load 的数据 MEM 段才到手，紧随其后的指令 EX 就要用，只能插入&quot;气泡&quot;（Bubble）罚一个周期；编译器也会重排指令，把无关指令填进气泡。</li></ul>
+<h3>控制冒险：路口猜方向</h3>
+<p>碰上 jmp/je，下一条指令该取顺序地址还是目标地址？分支条件要到 EX 段才揭晓，可 IF 每个周期都必须拿新指令进厂。于是赌一把——分支预测（Branch Prediction）：</p>
+<ul><li>静态预测：固定规则，比如&quot;向后跳预测为发生&quot;（循环回跳居多）。</li><li>动态预测：硬件记历史，用两位饱和计数器等模式学习，现代预测器命中率常在 95% 以上。</li></ul>
+<p>猜对什么都没发生；猜错则冲刷（Flush）掉流水线里已进入的错误指令，损失十几到二十个周期。这就是条件分支代码性能敏感的硬件根源：数据一随机，预测器失灵，程序骤然变慢。</p>
+<h2>现代处理器：频率之外的战争</h2>
+<h3>超标量：一个周期发多条</h3>
+<p>超标量（Superscalar）处理器内置多套译码与执行单元，一个周期发射（Issue）多条指令，稳态 CPI 小于 1（IPC 大于 1）。主流桌面核是四到六发射，峰值每周期完成多条指令。</p>
+<h3>乱序执行：插空干活</h3>
+<p>乱序执行（Out-of-Order Execution）在数据依赖允许的前提下打乱执行顺序，把后面临时无关的指令提前填进空转的执行单元；重排序缓冲（Reorder Buffer, ROB）再按程序顺序统一提交（Retire），保证语义不变，配合寄存器重命名消除假依赖。推论：老经验&quot;手动调换互不依赖的指令顺序&quot;在现代 CPU 上收益趋零——硬件自己就会排。</p>
+<h3>SIMD：一条指令算一排</h3>
+<p>SIMD（Single Instruction Multiple Data）让一条指令对一整块数据并行计算：SSE 用 128 位、AVX/AVX2 用 256 位寄存器，一条向量加法指令一次算 8 个 float。视频编解码、矩阵运算、AI 推理的吞吐全靠它。编译器的自动向量化就是帮你把循环翻译成 SIMD，不同版本默认力度不同：GCC 12 之前主要在 -O3 开启，之后 -O2 也会尝试。</p>
+<h3>频率为什么停在 5 GHz 附近</h3>
+<p>动态功耗近似满足：</p>
+<span class="math-display" data-latex="P%20%5Capprox%20C%20V%5E%7B2%7D%20f">P \approx C V^{2} f</span>
+<p>功耗正比于频率与电压的平方。晶体管尺寸缩小的年代，电压同步下降，功耗可控（Dennard 缩放）；2005 年前后电压卡在 1 V 上下不再降，频率再往上功耗就爆表，散热与漏电流先扛不住。业界就此掉头：堆核数、加 SIMD、做乱序，而不是继续狂拉频率。换句话说，程序想更快，得在多核并行、向量化、访存友好上下功夫——后两章正是这条主线。</p>
+<h2>常见的坑</h2>
+<ul><li>症状：同一个算法，数据排序后快好几倍。原因：分支预测器学到了规律，命中率飙升；随机数据让它反复猜错，每次罚一长串周期。</li><li>症状：以为流水线越深越好。原因：段越深，预测失败冲掉的周期越多，深流水线的高频优势会被误判惩罚吃掉，Pentium 4 因此折戟。</li><li>症状：环环相扣的加法链怎么优化都快不了。原因：RAW 依赖链是硬约束，后一条必须等前一条，乱序也救不了；把任务拆成独立链并行才是出路。</li><li>症状：SIMD 改写后没提速。原因：向量化失败——数据不连续、循环里有分支或函数调用；用编译器的向量化报告确认循环是否真的被改写。</li><li>症状：只看 GHz 挑 CPU。原因：同代频率接近，性能却差一截，差异多在核数、Cache 容量与 IPC，别只盯一个数字。</li></ul>
+<h2>小结</h2>
+<ul><li>流水线用分段并行换吞吐：五段 IF/ID/EX/MEM/WB 稳态 CPI 趋近 1，理想加速比约等于段数。</li><li>三大冒险各有解药：资源翻倍治结构冒险，转发加停顿治数据冒险，预测加冲刷治控制冒险。</li><li>超标量、乱序、SIMD 让每周期完成数条指令，性能提升从&quot;提频&quot;转向&quot;提并行&quot;。</li><li>功耗墙终结了频率竞赛；优化程序的姿势随之改变：并行、向量化、对 Cache 友好。</li><li>下一章讲流水线最怕的东西——慢速内存，以及人类为它发明的救星：Cache。</li></ul>
+<h2>动手练习</h2>
+<ul><li>在 Godbolt 对比一段含 if 的循环在 -O1 与 -O3 下的汇编，找出 cmov（条件传送）或向量指令。提示：cmov 没有分支，自然没有控制冒险。</li><li>写两个版本的带 if 的求和循环：数据有序与随机各跑一次计时对比。提示：只改数据顺序不改算法，差值全部来自分支预测。</li><li>用 lscpu 或任务管理器查你机器的频率与核数，再查上一代同频旗舰的实测跑分。提示：看第三方实测而不是宣传页，直观感受&quot;频率之外&quot;的差距。</li></ul>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

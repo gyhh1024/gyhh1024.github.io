@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="数据库 06 · 分布式数据库与 NoSQL 概览 — gyhh1024.github.io">
+<title>数据库 06 · 分布式数据库与 NoSQL 概览 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">数据库 06 · 分布式数据库与 NoSQL 概览</h1>
+  <div class="post-meta">
+    <time datetime="2026-09-20">2026-09-20</time>
+    <span>&middot;</span>
+    <span>8 min read</span>
+    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+    <a href="/tags/%E6%95%B0%E6%8D%AE%E5%BA%93/" class="tag">数据库</a>
+    <a href="/tags/SQL/" class="tag">SQL</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>说清单机数据库的瓶颈，以及&quot;读写分离 → 分库分表 → 分布式中间件&quot;的扩展路线</li><li>用通俗例子理解 CAP 定理（CAP Theorem）与 BASE 理论，知道取舍发生在什么时候</li><li>对比常见分布式 ID 方案：UUID、号段模式、雪花算法（Snowflake）</li><li>用一张选型表决定何时用 Redis、MongoDB，何时仍选关系型数据库</li><li>掌握 Redis 缓存三大问题——穿透、击穿、雪崩——的成因与对策</li></ul>
+<h2>单机撑不住之后</h2>
+<p>再快的单机也有天花板：连接数、CPU、磁盘 I/O、内存总有先到极限的那一个；单表数据到了千万级（呼应第三章：B+ 树三层约两千万行的经验值），写入与 DDL 都开始吃力。扩展路线基本固定为三步：</p>
+<ol><li>读写分离：上一章的主从复制派上用场，读请求分给从库，适合读多写少的业务；</li><li>分库分表（Sharding）：写入也扛不住时，按业务拆库（垂直拆分）、按行拆表（水平拆分）。水平拆分先选分片键（Sharding Key），最常见是按 user_id 取模或按时间范围，路由规则形如 shard = user_id % 4；</li><li>分布式中间件：表一多，&quot;这条 SQL 该发给谁、结果怎么合并&quot;必须有人管，ShardingSphere、Vitess 这类中间件（以及云厂商的分布式数据库产品）在应用与数据库之间做路由与聚合。</li></ol>
+<p>拆开容易合上难：跨库 JOIN、跨库分页排序、跨库事务都会变成难题。结论只有一句：能不拆就不拆，要拆趁早想清楚分片键。</p>
+<h2>CAP 与 BASE</h2>
+<p>CAP 定理说的是：分布式系统无法同时完全满足一致性（Consistency，所有节点读到最新写入）、可用性（Availability，每个请求都能得到非错误的响应）、分区容错（Partition Tolerance，节点之间网络中断时系统仍能继续工作）。</p>
+<p>通俗例子：两机房各有一份数据副本，网络断了（分区发生）。这时来了一个写请求：允许写吗？写了一边，另一边恢复后就&quot;不一致&quot;；为保证一致就得拒绝服务，于是&quot;不可用&quot;。很多人把 CAP 背成&quot;永远三选二&quot;，这其实是误解——网络正常时一致性与可用性可以兼得，CAP 真正说的是&quot;分区发生的那一刻，C 与 A 只能保一个&quot;。实践中系统因此被归类为 CP（分区时拒绝服务保一致，如 etcd、ZooKeeper）或 AP（分区时继续服务保可用，如多数 NoSQL 与服务注册中心）。</p>
+<p>BASE 是 AP 路线的工程哲学：基本可用（Basically Available，故障时允许降级）、软状态（Soft State，允许存在中间状态）、最终一致（Eventually Consistent，停止写入后各副本终将对齐）。购物车晚一秒同步没关系，账户余额就必须走 CP——按数据的重要程度混合选型才是常态。</p>
+<h2>分布式 ID</h2>
+<p>分库之后，各表各自的自增主键会重复，必须有全局唯一的 ID。主流方案对比如下：</p>
+<table><thead><tr><th>方案</th><th>思路</th><th>优点</th><th>缺点</th></tr></thead><tbody>
+<tr><td>UUID</td><td>本地随机生成 128 位</td><td>无需协调，零依赖</td><td>36 字符太长；无序导致 B+ 树页分裂（第三章的伏笔）</td></tr>
+<tr><td>数据库号段</td><td>一个库统一发号，应用一次取一段缓存在本地</td><td>趋势递增，性能好</td><td>依赖发号库；应用重启会浪费一段号</td></tr>
+<tr><td>雪花算法</td><td>64 位 = 时间戳 + 机器号 + 序列</td><td>本地生成，趋势递增，可反解出时间</td><td>依赖机器时钟，时钟回拨会出重复</td></tr>
+</tbody></table>
+<pre><code class="language-text">64 位雪花 ID 布局：
+| 1 bit 符号位 | 41 bit 毫秒时间戳 | 10 bit 机器号 | 12 bit 序列号 |
+  约可用 69 年        最多 1024 台机器    每毫秒每机器 4096 个
+</code></pre>
+<p>雪花算法的本质是&quot;用时间保证趋势递增，用机器号保证不冲突&quot;。它的软肋是时钟回拨：NTP 校时把机器时间往回调，就可能发出重复 ID，成熟实现会拒绝发号或等待时钟追平。号段模式的发号表则非常简单：</p>
+<pre><code class="language-sql"><span class="k">CREATE</span> <span class="k">TABLE</span> id_segment <span class="p">(</span>
+  biz_tag <span class="kt">VARCHAR</span><span class="p">(</span><span class="mi">32</span><span class="p">)</span> <span class="k">PRIMARY</span> <span class="k">KEY</span><span class="p">,</span>     <span class="c1">-- 业务标识，如 order</span>
+  max_id  <span class="kt">BIGINT</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">DEFAULT</span> <span class="mi">0</span><span class="p">,</span>   <span class="c1">-- 当前已发到的最大值</span>
+  step    <span class="kt">INT</span> <span class="k">NOT</span> <span class="k">NULL</span> <span class="k">DEFAULT</span> <span class="mi">1000</span>    <span class="c1">-- 每次领取的号段长度</span>
+<span class="p">)</span><span class="p">;</span>
+<span class="c1">-- 取号：UPDATE id_segment SET max_id = max_id + step WHERE biz_tag = 'order'; 再读回 max_id</span>
+</code></pre>
+<h2>NoSQL 选型：场景决定工具</h2>
+<p>NoSQL 泛指非关系型数据库，主流四类：键值型（Redis）、文档型（MongoDB）、列族型（HBase、Cassandra）、搜索型（Elasticsearch）。选型看两件事：数据的形状、访问的模式。</p>
+<table><thead><tr><th>需求场景</th><th>更合适的工具</th><th>理由</th></tr></thead><tbody>
+<tr><td>热点缓存、会话、计数器</td><td>Redis</td><td>内存级延迟，自带过期机制</td></tr>
+<tr><td>商品详情、用户画像等半结构化数据</td><td>MongoDB</td><td>文档模型免 JOIN，字段可灵活演进</td></tr>
+<tr><td>海量日志、时序写入</td><td>HBase、Cassandra</td><td>面向写入优化的 LSM 类存储</td></tr>
+<tr><td>全文检索、日志分析</td><td>Elasticsearch</td><td>倒排索引</td></tr>
+<tr><td>账务、库存、订单核心链路</td><td>关系型数据库</td><td>强事务与强一致不可妥协</td></tr>
+</tbody></table>
+<h3>Redis 缓存三大问题</h3>
+<p>缓存架构的经典三连，成因与对策一一对应：</p>
+<ul><li>缓存穿透（Cache Penetration）：查根本不存在的数据，缓存永远未命中，每次都打到数据库。对策：缓存空值（短过期时间），或在前面加布隆过滤器（Bloom Filter）拦截。</li><li>缓存击穿（Cache Breakdown）：某个热点 key 过期的一瞬间，海量请求同时压向数据库。对策：互斥锁只放一个请求去回源，或用逻辑过期不真删。</li><li>缓存雪崩（Cache Avalanche）：大量 key 同时过期，或 Redis 整体宕机。对策：过期时间加随机抖动、多级缓存、集群高可用。</li></ul>
+<pre><code class="language-js"><span class="c1">// 缓存空值防穿透 + 过期时间加随机（伪代码）</span>
+<span class="k">function</span> <span class="nf">getUser</span><span class="p">(</span>id<span class="p">)</span> <span class="p">{</span>
+  <span class="k">const</span> cached <span class="o">=</span> redis<span class="p">.</span><span class="nf">get</span><span class="p">(</span><span class="p">`</span>user<span class="o">:</span><span class="p">$</span><span class="p">{</span>id<span class="p">}</span><span class="p">`</span><span class="p">)</span><span class="p">;</span>
+  <span class="k">if</span> <span class="p">(</span>cached <span class="o">!</span><span class="o">=</span><span class="o">=</span> null<span class="p">)</span> <span class="k">return</span> cached <span class="o">=</span><span class="o">=</span><span class="o">=</span> <span class="s2">''</span> <span class="o">?</span> null <span class="o">:</span> <span class="built_in">JSON</span><span class="p">.</span><span class="nf">parse</span><span class="p">(</span>cached<span class="p">)</span><span class="p">;</span>
+  <span class="k">const</span> user <span class="o">=</span> db<span class="p">.</span><span class="nf">findUser</span><span class="p">(</span>id<span class="p">)</span><span class="p">;</span>
+  <span class="k">if</span> <span class="p">(</span>user <span class="o">=</span><span class="o">=</span><span class="o">=</span> null<span class="p">)</span> <span class="p">{</span>
+    redis<span class="p">.</span><span class="built_in">set</span><span class="p">(</span><span class="p">`</span>user<span class="o">:</span><span class="p">$</span><span class="p">{</span>id<span class="p">}</span><span class="p">`</span><span class="p">,</span> <span class="s2">''</span><span class="p">,</span> <span class="s2">'EX'</span><span class="p">,</span> <span class="mi">60</span><span class="p">)</span><span class="p">;</span>   <span class="c1">// 空值缓存 60 秒，挡住穿透</span>
+    <span class="k">return</span> null<span class="p">;</span>
+  <span class="p">}</span>
+  <span class="c1">// 正常缓存 5 分钟，再加 0~60 秒随机抖动，避免同时过期</span>
+  redis<span class="p">.</span><span class="built_in">set</span><span class="p">(</span><span class="p">`</span>user<span class="o">:</span><span class="p">$</span><span class="p">{</span>id<span class="p">}</span><span class="p">`</span><span class="p">,</span> <span class="built_in">JSON</span><span class="p">.</span><span class="nf">stringify</span><span class="p">(</span>user<span class="p">)</span><span class="p">,</span> <span class="s2">'EX'</span><span class="p">,</span> <span class="mi">300</span> <span class="o">+</span> <span class="built_in">Math</span><span class="p">.</span><span class="built_in">floor</span><span class="p">(</span><span class="built_in">Math</span><span class="p">.</span><span class="nf">random</span><span class="p">(</span><span class="p">)</span> <span class="o">*</span> <span class="mi">60</span><span class="p">)</span><span class="p">)</span><span class="p">;</span>
+  <span class="k">return</span> user<span class="p">;</span>
+<span class="p">}</span>
+</code></pre>
+<p>顺带一条高频面试题：缓存与数据库如何保持一致？常用 Cache-Aside 模式——更新时先改数据库、再删缓存，让下一次读自然回源填充。</p>
+<h3>MongoDB 的文档模型</h3>
+<p>MongoDB 用 BSON（二进制 JSON）存&quot;文档&quot;：一条记录就是一个文档，字段随时可增减、可嵌套数组和子对象，加字段不需要 ALTER。它把&quot;一整块数据&quot;放在一起，一次读取即得全貌，天然省掉多表 JOIN。代价是复杂的多表事务与即席关联不是强项（4.0 起支持多文档事务，但别把它当 MySQL 用）。适合内容管理、商品详情、日志聚合这类&quot;读整体、写单块&quot;的场景。</p>
+<h3>什么时候仍然选关系型数据库</h3>
+<ul><li>业务依赖多表事务与强一致：钱、库存、配额；</li><li>查询模式多变，需要灵活的 JOIN 与临时分析；</li><li>数据结构稳定、表间关系清晰；</li><li>团队熟悉、生态成熟：备份、监控、ORM 与招人成本都更低。</li></ul>
+<p>多数真实系统是混合体：核心账务在 MySQL，热点数据在 Redis，画像与日志在 MongoDB 或 Elasticsearch。选型的第一性原理是：让数据的形状决定存储的形状。</p>
+<h2>常见的坑</h2>
+<ol><li>分片键随手用自增 id。症状：新数据全落在同一个分片上（热点），按 user_id 查询却要扫全部分片。分片键应选查询最高频的维度。</li><li>把 CAP 背成&quot;永远三选二&quot;。原因：取舍只发生在分区期间；网络正常时一致性与可用性可以兼得。</li><li>先删缓存再更新数据库。症状：并发下旧值被回填进缓存并长期不失效。原因：删缓存与更新库之间，另一个读请求把旧值写了回去。用 Cache-Aside（先更库后删缓存）并设置过期时间兜底。</li><li>雪花算法多实例 workerId 撞号。症状：偶发重复 ID。原因：机器号靠配置文件或环境变量分配，重复部署时撞号。用协调服务或号段方式统一分配 workerId。</li><li>觉得&quot;慢就该分库分表&quot;。原因：绝大多数慢查询是索引与 SQL 问题（第三章）；先索引、再缓存、再读写分离，分库分表是最后的大招。</li><li>把 Redis 当持久库用。症状：重启后数据丢失或内存爆掉。原因：Redis 的定位是缓存与高速数据结构，容量与可靠性都按内存设计。</li></ol>
+<h2>小结</h2>
+<ul><li>扩展路线：读写分离 → 分库分表（选好分片键）→ 分布式中间件；能不拆就不拆。</li><li>CAP 的取舍只发生在网络分区时；BASE 是 AP 系统的工程哲学，最终一致是分布式下的常态设计。</li><li>分布式 ID 要求全局唯一且趋势递增：号段模式简单可靠，雪花算法无中心但要防时钟回拨。</li><li>缓存三问：穿透挡空值或布隆过滤器，击穿用互斥锁，雪崩靠随机过期与高可用。</li><li>强事务、灵活查询的场景，关系型数据库仍是默认答案；选型让数据形状说话。</li></ul>
+<h2>动手练习</h2>
+<ol><li>为订单表设计分片方案：列出&quot;用户查自己的订单&quot;与&quot;商家查店铺所有订单&quot;两个场景各自的路由方式，思考只按 user_id 分片的代价。提示：可以引入一张商家到订单的冗余映射表。</li><li>用你最熟悉的语言实现简化版雪花 ID：按位拼装 64 位，并检测时钟回拨（当前时间戳小于上次就报错）。提示：位运算左移拼接，注意 41、10、12 三段的边界。</li><li>按本章伪代码给一个真实缓存接口补上空值缓存与随机过期，再模拟一个不存在的 id 高频请求，对比改造前后数据库的请求量。提示：压测可用 ab 或 wrk。</li></ol>
+<p>至此系列六章完结：从关系模型一路走到分布式。往深处走，可以啃 MySQL 官方手册的 InnoDB 章节和《数据密集型应用系统设计》第三部分；往横向走，Redis 与消息队列都是顺理成章的下一站。</p>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

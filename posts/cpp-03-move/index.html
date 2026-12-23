@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="C++ 03 · 类设计、移动语义与值类别 — gyhh1024.github.io">
+<title>C++ 03 · 类设计、移动语义与值类别 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">C++ 03 · 类设计、移动语义与值类别</h1>
+  <div class="post-meta">
+    <time datetime="2026-11-05">2026-11-05</time>
+    <span>&middot;</span>
+    <span>10 min read</span>
+    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
+    <a href="/tags/C%2B%2B/" class="tag">C++</a>
+    <a href="/tags/%E7%8E%B0%E4%BB%A3C%2B%2B/" class="tag">现代C++</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>数出类的五个特殊成员函数，说出&quot;五法则&quot;与&quot;零法则&quot;分别适用什么情况</li><li>用直观语言区分左值（lvalue）与右值（rvalue）</li><li>说穿 std::move 的本质：一次类型转换，本身不搬动任何字节</li><li>通过 vector 增长与字符串传参的实测，体会拷贝与移动的数量级差距</li><li>理解完美转发与 emplace_back 的关系</li></ul>
+<p>上一章我们把资源交给了析构函数；这一章研究对象被&quot;转移&quot;时发生了什么——它决定了你的程序在拷贝上是花大钱还是花零钱。</p>
+<h2>特殊成员函数与五法则</h2>
+<h3>编译器在背后替你写了什么</h3>
+<p>C++ 的类有五个特殊成员函数（Special Member Functions）：析构函数、拷贝构造（Copy Constructor）、拷贝赋值（Copy Assignment）、移动构造（Move Constructor）、移动赋值（Move Assignment）。你没写时，编译器会生成默认版本：拷贝版本逐成员拷贝，移动版本逐成员移动，析构版本逆序析构成员。</p>
+<p>默认版本的问题在于它只懂&quot;逐成员&quot;，不懂你类里的裸资源。类直接持有裸指针时，默认拷贝会让两个对象指向同一块内存，析构时释放两次。于是有两条法则：</p>
+<ul><li>零法则（Rule of Zero）：尽量让每个成员都是 RAII 类型（string、vector、智能指针），让默认版本天然正确，五个函数一个都不写；</li><li>五法则（Rule of Five）：一旦类真的管理裸资源、需要手写其中一个（通常是析构），就把五个一起考虑到位——该手写的手写，能 = default 的 = default，不该存在的 = delete。</li></ul>
+<p>还有一条容易漏的规则：只要你手写了析构或任一拷贝操作，编译器就不再隐式生成移动构造与移动赋值（拷贝倒是照旧生成）。症状是&quot;我以为在移动，其实一直在深拷贝&quot;，性能悄悄掉一个数量级。</p>
+<h3>手写五件套：一个 Buffer 类</h3>
+<pre><code class="language-cpp"><span class="k">#include &lt;cstddef&gt;</span>
+<span class="k">#include &lt;cstring&gt;</span>
+<span class="k">#include &lt;iostream&gt;</span>
+<span class="k">#include &lt;utility&gt;</span>
+
+<span class="k">class</span> Buffer <span class="p">{</span>
+<span class="k">public</span><span class="o">:</span>
+    <span class="k">explicit</span> <span class="nf">Buffer</span><span class="p">(</span><span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">size_t</span> n<span class="p">)</span> <span class="o">:</span> <span class="nf">size_</span><span class="p">(</span>n<span class="p">)</span><span class="p">,</span> <span class="nf">data_</span><span class="p">(</span><span class="k">new</span> <span class="kt">int</span><span class="p">[</span>n<span class="p">]</span><span class="p">{</span><span class="p">}</span><span class="p">)</span> <span class="p">{</span>
+        <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;分配 &quot;</span> <span class="o">&lt;</span><span class="o">&lt;</span> n <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot; 个 int\n&quot;</span><span class="p">;</span>
+    <span class="p">}</span>
+
+    <span class="o">~</span><span class="nf">Buffer</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span> <span class="k">delete</span><span class="p">[</span><span class="p">]</span> data_<span class="p">;</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;析构释放\n&quot;</span><span class="p">;</span> <span class="p">}</span>
+
+    <span class="c1">// 拷贝构造：深拷贝</span>
+    <span class="nf">Buffer</span><span class="p">(</span><span class="k">const</span> Buffer<span class="o">&amp;</span> other<span class="p">)</span>
+        <span class="o">:</span> <span class="nf">size_</span><span class="p">(</span>other<span class="p">.</span>size_<span class="p">)</span><span class="p">,</span> <span class="nf">data_</span><span class="p">(</span><span class="k">new</span> <span class="kt">int</span><span class="p">[</span>other<span class="p">.</span>size_<span class="p">]</span><span class="p">)</span> <span class="p">{</span>
+        <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">memcpy</span><span class="p">(</span>data_<span class="p">,</span> other<span class="p">.</span>data_<span class="p">,</span> size_ <span class="o">*</span> <span class="k">sizeof</span><span class="p">(</span><span class="kt">int</span><span class="p">)</span><span class="p">)</span><span class="p">;</span>
+        <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;拷贝构造（深拷贝）\n&quot;</span><span class="p">;</span>
+    <span class="p">}</span>
+
+    <span class="c1">// 拷贝赋值：先造好副本，再释放旧的——自赋值安全、异常安全</span>
+    Buffer<span class="o">&amp;</span> <span class="k">operator</span><span class="o">=</span><span class="p">(</span><span class="k">const</span> Buffer<span class="o">&amp;</span> other<span class="p">)</span> <span class="p">{</span>
+        <span class="k">if</span> <span class="p">(</span><span class="k">this</span> <span class="o">=</span><span class="o">=</span> <span class="o">&amp;</span>other<span class="p">)</span> <span class="k">return</span> <span class="o">*</span><span class="k">this</span><span class="p">;</span>                 <span class="c1">// 同一对象直接返回</span>
+        <span class="kt">int</span><span class="o">*</span> fresh <span class="o">=</span> <span class="k">new</span> <span class="kt">int</span><span class="p">[</span>other<span class="p">.</span>size_<span class="p">]</span><span class="p">;</span>                <span class="c1">// 1. 先拷贝出副本</span>
+        <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">memcpy</span><span class="p">(</span>fresh<span class="p">,</span> other<span class="p">.</span>data_<span class="p">,</span> other<span class="p">.</span>size_ <span class="o">*</span> <span class="k">sizeof</span><span class="p">(</span><span class="kt">int</span><span class="p">)</span><span class="p">)</span><span class="p">;</span>
+        <span class="k">delete</span><span class="p">[</span><span class="p">]</span> data_<span class="p">;</span>                                   <span class="c1">// 2. 再释放旧内存</span>
+        data_ <span class="o">=</span> fresh<span class="p">;</span>
+        size_ <span class="o">=</span> other<span class="p">.</span>size_<span class="p">;</span>
+        <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;拷贝赋值\n&quot;</span><span class="p">;</span>
+        <span class="k">return</span> <span class="o">*</span><span class="k">this</span><span class="p">;</span>
+    <span class="p">}</span>
+
+    <span class="c1">// 移动构造：偷走指针，把来源置空——零拷贝</span>
+    <span class="nf">Buffer</span><span class="p">(</span>Buffer<span class="o">&amp;</span><span class="o">&amp;</span> other<span class="p">)</span> <span class="k">noexcept</span>
+        <span class="o">:</span> <span class="nf">size_</span><span class="p">(</span>other<span class="p">.</span>size_<span class="p">)</span><span class="p">,</span> <span class="nf">data_</span><span class="p">(</span>other<span class="p">.</span>data_<span class="p">)</span> <span class="p">{</span>
+        other<span class="p">.</span>data_ <span class="o">=</span> <span class="literal">nullptr</span><span class="p">;</span>
+        other<span class="p">.</span>size_ <span class="o">=</span> <span class="mi">0</span><span class="p">;</span>
+        <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;移动构造（零拷贝）\n&quot;</span><span class="p">;</span>
+    <span class="p">}</span>
+
+    <span class="c1">// 移动赋值：释放自己的资源，再偷</span>
+    Buffer<span class="o">&amp;</span> <span class="k">operator</span><span class="o">=</span><span class="p">(</span>Buffer<span class="o">&amp;</span><span class="o">&amp;</span> other<span class="p">)</span> <span class="k">noexcept</span> <span class="p">{</span>
+        <span class="k">if</span> <span class="p">(</span><span class="k">this</span> <span class="o">=</span><span class="o">=</span> <span class="o">&amp;</span>other<span class="p">)</span> <span class="k">return</span> <span class="o">*</span><span class="k">this</span><span class="p">;</span>
+        <span class="k">delete</span><span class="p">[</span><span class="p">]</span> data_<span class="p">;</span>
+        data_ <span class="o">=</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="nf">exchange</span><span class="p">(</span>other<span class="p">.</span>data_<span class="p">,</span> <span class="literal">nullptr</span><span class="p">)</span><span class="p">;</span>   <span class="c1">// 取走并顺手置空</span>
+        size_ <span class="o">=</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="nf">exchange</span><span class="p">(</span>other<span class="p">.</span>size_<span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">;</span>
+        <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;移动赋值\n&quot;</span><span class="p">;</span>
+        <span class="k">return</span> <span class="o">*</span><span class="k">this</span><span class="p">;</span>
+    <span class="p">}</span>
+
+<span class="k">private</span><span class="o">:</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">size_t</span> size_<span class="p">;</span>
+    <span class="kt">int</span><span class="o">*</span> data_<span class="p">;</span>
+<span class="p">}</span><span class="p">;</span>
+
+<span class="kt">int</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span>
+    Buffer <span class="nf">a</span><span class="p">(</span><span class="mi">4</span><span class="p">)</span><span class="p">;</span>
+    Buffer b <span class="o">=</span> a<span class="p">;</span>             <span class="c1">// 拷贝构造</span>
+    Buffer c <span class="o">=</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">move</span><span class="p">(</span>a<span class="p">)</span><span class="p">;</span>  <span class="c1">// 移动构造：a 被搬空</span>
+    b <span class="o">=</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">move</span><span class="p">(</span>c<span class="p">)</span><span class="p">;</span>         <span class="c1">// 移动赋值：c 被搬空</span>
+<span class="p">}</span>   <span class="c1">// 三个对象各析构一次；被搬空的 a、c 析构时 delete 空指针，安全</span>
+</code></pre>
+<p>逐条解读：</p>
+<ul><li>拷贝构造：分配新内存再整块复制，即深拷贝（Deep Copy）；</li><li>拷贝赋值：先造好完整副本、再释放旧内存，即使 new 抛异常对象也完好（强异常安全）；开头必须处理自赋值；</li><li>移动构造：直接偷走指针，把来源置空，成本只有几个字段的赋值；</li><li>移动赋值：先释放自己的旧内存，再偷；</li><li>移动构造与移动赋值都标了 noexcept：vector 扩容时只有 noexcept 的移动构造才敢用移动搬运元素，否则为了强异常保证退回逐个拷贝。</li></ul>
+<h2>左值、右值与 std::move 的本质</h2>
+<p>先建立直观：左值（lvalue）是&quot;有名字、能取地址、还要活一阵子&quot;的东西，比如变量；右值（rvalue）是&quot;临时的、说没就没&quot;的东西，比如 x + 1、字面量 42、按值返回的临时对象。C++11 把值类别（Value Category）分得更细（纯右值、将亡值等），入门阶段记住这组直观区别就够用。</p>
+<p>std::move 的真面目：只是把表达式转换成右值引用的一次类型转换（cast），相当于举手声明&quot;这东西我不要了，你可以搬空&quot;。它一个字节都不搬动——真正干活的是随后被重载决议选中的移动构造或移动赋值。被搬空的对象进入&quot;有效但未指定&quot;（valid but unspecified）状态：可以析构、可以重新赋值，但别假设它的内容。</p>
+<pre><code class="language-cpp"><span class="k">#include &lt;iostream&gt;</span>
+<span class="k">#include &lt;string&gt;</span>
+<span class="k">#include &lt;utility&gt;</span>
+
+<span class="kt">int</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">string</span> <span class="nf">s</span><span class="p">(</span><span class="mi">64</span><span class="p">,</span> <span class="s2">'x'</span><span class="p">)</span><span class="p">;</span>   <span class="c1">// 64 个 'x'，超出小字符串优化（SSO）容量，必在堆上</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;移动前 s: 长度=&quot;</span> <span class="o">&lt;</span><span class="o">&lt;</span> s<span class="p">.</span><span class="built_in">size</span><span class="p">(</span><span class="p">)</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">'\n'</span><span class="p">;</span>
+
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">string</span> t <span class="o">=</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">move</span><span class="p">(</span>s<span class="p">)</span><span class="p">;</span>   <span class="c1">// move 只负责转换，真正的搬运由移动构造完成</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;移动后 s: 长度=&quot;</span> <span class="o">&lt;</span><span class="o">&lt;</span> s<span class="p">.</span><span class="built_in">size</span><span class="p">(</span><span class="p">)</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">'\n'</span><span class="p">;</span>  <span class="c1">// 主流实现为 0，但标准只保证&quot;有效但未指定&quot;</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;t: 长度=&quot;</span> <span class="o">&lt;</span><span class="o">&lt;</span> t<span class="p">.</span><span class="built_in">size</span><span class="p">(</span><span class="p">)</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">'\n'</span><span class="p">;</span>
+
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">string</span> u <span class="o">=</span> s<span class="p">;</span>              <span class="c1">// 被搬空的 s 仍可正常使用，不会崩溃</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;u: 长度=&quot;</span> <span class="o">&lt;</span><span class="o">&lt;</span> u<span class="p">.</span><span class="built_in">size</span><span class="p">(</span><span class="p">)</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">'\n'</span><span class="p">;</span>
+    <span class="k">return</span> <span class="mi">0</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre>
+<h2>性能实测：拷贝与移动差多远</h2>
+<pre><code class="language-cpp"><span class="k">#include &lt;chrono&gt;</span>
+<span class="k">#include &lt;iostream&gt;</span>
+<span class="k">#include &lt;string&gt;</span>
+<span class="k">#include &lt;utility&gt;</span>
+<span class="k">#include &lt;vector&gt;</span>
+
+<span class="kt">int</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span>
+    <span class="k">auto</span> dur <span class="o">=</span> <span class="p">[</span><span class="p">]</span><span class="p">(</span><span class="k">auto</span> a<span class="p">,</span> <span class="k">auto</span> b<span class="p">)</span> <span class="p">{</span>   <span class="c1">// 两个时间点相差多少毫秒</span>
+        <span class="k">return</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span>chrono<span class="o">:</span><span class="o">:</span>duration<span class="o">&lt;</span><span class="kt">double</span><span class="p">,</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span>milli<span class="o">&gt;</span><span class="p">(</span>b <span class="o">-</span> a<span class="p">)</span><span class="p">.</span><span class="nf">count</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+    <span class="p">}</span><span class="p">;</span>
+    <span class="k">using</span> Clock <span class="o">=</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span>chrono<span class="o">:</span><span class="o">:</span>steady_clock<span class="p">;</span>
+
+    <span class="c1">// 场景一：vector 增长——同样 20 万次 push，左值逐个深拷贝，右值只搬指针</span>
+    <span class="k">const</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">string</span> <span class="nf">base</span><span class="p">(</span><span class="mi">64</span><span class="p">,</span> <span class="s2">'x'</span><span class="p">)</span><span class="p">;</span>
+    <span class="k">auto</span> t0 <span class="o">=</span> Clock<span class="o">:</span><span class="o">:</span><span class="nf">now</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">vector</span><span class="o">&lt;</span><span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">string</span><span class="o">&gt;</span> slow<span class="p">;</span>
+    <span class="k">for</span> <span class="p">(</span><span class="kt">int</span> i <span class="o">=</span> <span class="mi">0</span><span class="p">;</span> i <span class="o">&lt;</span> <span class="mi">200000</span><span class="p">;</span> <span class="o">+</span><span class="o">+</span>i<span class="p">)</span> slow<span class="p">.</span><span class="built_in">push_back</span><span class="p">(</span>base<span class="p">)</span><span class="p">;</span>                  <span class="c1">// 左值 → 拷贝</span>
+    <span class="k">auto</span> t1 <span class="o">=</span> Clock<span class="o">:</span><span class="o">:</span><span class="nf">now</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">vector</span><span class="o">&lt;</span><span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">string</span><span class="o">&gt;</span> fast<span class="p">;</span>
+    <span class="k">for</span> <span class="p">(</span><span class="kt">int</span> i <span class="o">=</span> <span class="mi">0</span><span class="p">;</span> i <span class="o">&lt;</span> <span class="mi">200000</span><span class="p">;</span> <span class="o">+</span><span class="o">+</span>i<span class="p">)</span> fast<span class="p">.</span><span class="built_in">push_back</span><span class="p">(</span><span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">string</span><span class="p">(</span><span class="mi">64</span><span class="p">,</span> <span class="s2">'x'</span><span class="p">)</span><span class="p">)</span><span class="p">;</span> <span class="c1">// 右值 → 移动</span>
+    <span class="k">auto</span> t2 <span class="o">=</span> Clock<span class="o">:</span><span class="o">:</span><span class="nf">now</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+
+    <span class="c1">// 场景二：大容器搬家——拷贝构造逐个深拷贝，移动构造只偷内部指针</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">vector</span><span class="o">&lt;</span><span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">string</span><span class="o">&gt;</span> source<span class="p">;</span>
+    <span class="k">for</span> <span class="p">(</span><span class="kt">int</span> i <span class="o">=</span> <span class="mi">0</span><span class="p">;</span> i <span class="o">&lt;</span> <span class="mi">100000</span><span class="p">;</span> <span class="o">+</span><span class="o">+</span>i<span class="p">)</span> source<span class="p">.</span><span class="built_in">push_back</span><span class="p">(</span><span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">string</span><span class="p">(</span><span class="mi">64</span><span class="p">,</span> <span class="s2">'y'</span><span class="p">)</span><span class="p">)</span><span class="p">;</span>
+    <span class="k">auto</span> t3 <span class="o">=</span> Clock<span class="o">:</span><span class="o">:</span><span class="nf">now</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">vector</span><span class="o">&lt;</span><span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">string</span><span class="o">&gt;</span> copy_of <span class="o">=</span> source<span class="p">;</span>               <span class="c1">// 拷贝构造</span>
+    <span class="k">auto</span> t4 <span class="o">=</span> Clock<span class="o">:</span><span class="o">:</span><span class="nf">now</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">vector</span><span class="o">&lt;</span><span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">string</span><span class="o">&gt;</span> moved_of <span class="o">=</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">move</span><span class="p">(</span>source<span class="p">)</span><span class="p">;</span>   <span class="c1">// 移动构造</span>
+    <span class="k">auto</span> t5 <span class="o">=</span> Clock<span class="o">:</span><span class="o">:</span><span class="nf">now</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;push 左值增长: &quot;</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="nf">dur</span><span class="p">(</span>t0<span class="p">,</span> t1<span class="p">)</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot; ms\n&quot;</span><span class="p">;</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;push 右值增长: &quot;</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="nf">dur</span><span class="p">(</span>t1<span class="p">,</span> t2<span class="p">)</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot; ms\n&quot;</span><span class="p">;</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;容器拷贝构造: &quot;</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="nf">dur</span><span class="p">(</span>t3<span class="p">,</span> t4<span class="p">)</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot; ms\n&quot;</span><span class="p">;</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;容器移动构造: &quot;</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="nf">dur</span><span class="p">(</span>t4<span class="p">,</span> t5<span class="p">)</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot; ms\n&quot;</span><span class="p">;</span>
+    <span class="k">return</span> <span class="mi">0</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre>
+<p>在我的机器上，拷贝侧通常以百毫秒计，移动侧不足一毫秒：vector 的拷贝要逐个深拷贝几十万个字符串，移动只是把每个字符串内部的指针、长度、容量&quot;三件套&quot;偷过来。同理作用于两个高频场景：</p>
+<ul><li>vector 增长：容量不足时申请新内存、把旧元素搬家。元素的移动构造若不是 noexcept，扩容就退化为逐个深拷贝，成本放大一个数量级；</li><li>字符串传参：给&quot;要存进成员&quot;的参数怎么设计接口？设函数会把参数保存进成员 name_，对比一下：</li></ul>
+<table><thead><tr><th>接口写法</th><th>传左值</th><th>传右值</th></tr></thead><tbody>
+<tr><td>void set(std::string s) 再 move 进成员</td><td>1 次拷贝 + 1 次移动</td><td>2 次移动</td></tr>
+<tr><td>void set(const std::string&amp;) 再赋值进成员</td><td>1 次拷贝</td><td>1 次拷贝</td></tr>
+</tbody></table>
+<p>结论：接收&quot;要保存的字符串&quot;，按值接收再 move 进成员，是右值场景的标准答案；const 引用在&quot;只是看看、不保存&quot;的场合最合适。</p>
+<h2>完美转发与 emplace_back</h2>
+<p>模板参数写成 T&amp;&amp; 时它未必是右值引用：对&quot;正在推导的 T&quot;，T&amp;&amp; 是转发引用（Forwarding Reference）——左值进来它就是左值引用，右值进来就是右值引用。std::forward&lt;Args&gt;(args...) 的任务是在转发时保留调用方的左/右值属性，这就是完美转发（Perfect Forwarding）。</p>
+<p>emplace_back 正是受益者：它把构造参数原封不动转发到容器内部，直接在最终位置构造对象，跳过&quot;先造临时对象、再移动进去&quot;：</p>
+<pre><code class="language-cpp"><span class="k">#include &lt;iostream&gt;</span>
+<span class="k">#include &lt;memory&gt;</span>
+<span class="k">#include &lt;string&gt;</span>
+<span class="k">#include &lt;utility&gt;</span>
+<span class="k">#include &lt;vector&gt;</span>
+
+<span class="k">struct</span> User <span class="p">{</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">string</span> name<span class="p">;</span>
+    <span class="kt">int</span> age<span class="p">;</span>
+    <span class="nf">User</span><span class="p">(</span><span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">string</span> n<span class="p">,</span> <span class="kt">int</span> a<span class="p">)</span> <span class="o">:</span> <span class="nf">name</span><span class="p">(</span><span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">move</span><span class="p">(</span>n<span class="p">)</span><span class="p">)</span><span class="p">,</span> <span class="nf">age</span><span class="p">(</span>a<span class="p">)</span> <span class="p">{</span>
+        <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;构造 User(&quot;</span> <span class="o">&lt;</span><span class="o">&lt;</span> name <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;, &quot;</span> <span class="o">&lt;</span><span class="o">&lt;</span> age <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;)\n&quot;</span><span class="p">;</span>
+    <span class="p">}</span>
+<span class="p">}</span><span class="p">;</span>
+
+<span class="c1">// 完美转发小工厂：Args&amp;&amp; 是转发引用，std::forward 把参数原样送达构造函数</span>
+<span class="k">template</span> <span class="o">&lt;</span><span class="k">typename</span> T<span class="p">,</span> <span class="k">typename</span><span class="p">.</span><span class="p">.</span><span class="p">.</span> Args<span class="o">&gt;</span>
+<span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">unique_ptr</span><span class="o">&lt;</span>T<span class="o">&gt;</span> <span class="nf">make_one</span><span class="p">(</span>Args<span class="o">&amp;</span><span class="o">&amp;</span><span class="p">.</span><span class="p">.</span><span class="p">.</span> args<span class="p">)</span> <span class="p">{</span>
+    <span class="k">return</span> <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">unique_ptr</span><span class="o">&lt;</span>T<span class="o">&gt;</span><span class="p">(</span><span class="k">new</span> <span class="nf">T</span><span class="p">(</span><span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">forward</span><span class="o">&lt;</span>Args<span class="o">&gt;</span><span class="p">(</span>args<span class="p">)</span><span class="p">.</span><span class="p">.</span><span class="p">.</span><span class="p">)</span><span class="p">)</span><span class="p">;</span>
+<span class="p">}</span>
+
+<span class="kt">int</span> <span class="nf">main</span><span class="p">(</span><span class="p">)</span> <span class="p">{</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="kt">vector</span><span class="o">&lt;</span>User<span class="o">&gt;</span> users<span class="p">;</span>
+    users<span class="p">.</span><span class="built_in">reserve</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="p">;</span>
+
+    users<span class="p">.</span><span class="built_in">push_back</span><span class="p">(</span><span class="nf">User</span><span class="p">(</span><span class="s2">&quot;小明&quot;</span><span class="p">,</span> <span class="mi">17</span><span class="p">)</span><span class="p">)</span><span class="p">;</span>   <span class="c1">// 先构造实参（临时对象），再移动进容器</span>
+    users<span class="p">.</span><span class="built_in">emplace_back</span><span class="p">(</span><span class="s2">&quot;小刚&quot;</span><span class="p">,</span> <span class="mi">18</span><span class="p">)</span><span class="p">;</span>      <span class="c1">// 参数直达容器内部，原地构造</span>
+
+    <span class="k">auto</span> u <span class="o">=</span> make_one<span class="o">&lt;</span>User<span class="o">&gt;</span><span class="p">(</span><span class="s2">&quot;小华&quot;</span><span class="p">,</span> <span class="mi">19</span><span class="p">)</span><span class="p">;</span>
+    <span class="built_in">std</span><span class="o">:</span><span class="o">:</span><span class="built_in">cout</span> <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">&quot;工厂产出: &quot;</span> <span class="o">&lt;</span><span class="o">&lt;</span> u<span class="o">-</span><span class="o">&gt;</span>name <span class="o">&lt;</span><span class="o">&lt;</span> <span class="s2">'\n'</span><span class="p">;</span>
+    <span class="k">return</span> <span class="mi">0</span><span class="p">;</span>
+<span class="p">}</span>   <span class="c1">// vector 与 unique_ptr 各自自动清理</span>
+</code></pre>
+<p>两个 push 的输出各只有一行构造日志，差别在幕后：push_back 版本要先构造实参（临时对象），再把它移动进容器；emplace_back 版本直接在容器里构造。对 User 这样的类这点开销无感，但当对象不可移动、或构造本身昂贵时，原地构造是决定性的优势。</p>
+<h2>常见的坑</h2>
+<ul><li>对 const 对象用 std::move：转换结果是 const 右值引用，匹配不到移动构造，编译器默默退回深拷贝。症状：加了 move 性能毫无起色；原因：const 承诺在先，谁也搬不动。</li><li>移动后的对象继续读取内容：状态是&quot;有效但未指定&quot;，多数实现里字符串为空，但依赖这一点就是在赌实现。move 之后只做析构或重新赋值。</li><li>手写了析构函数，却指望编译器生成移动构造：移动操作被抑制，类悄悄退回拷贝行为。要么按五法则补齐，要么用 RAII 成员彻底不写。</li><li>return std::move(local)：亲手禁用了命名返回值优化（Named Return Value Optimization，NRVO），还可能多付一次移动。直接 return local，编译器比你聪明。</li><li>移动构造忘标 noexcept：vector 扩容时不敢用移动，退化为逐元素深拷贝，扩容成本瞬间放大。</li><li>拷贝赋值不查自赋值：a = a 时先释放自己的内存再从&quot;自己&quot;拷贝，读到的已是释放后的垃圾。开头的 if (this == &amp;other) 一行保平安。</li></ul>
+<h2>小结</h2>
+<ul><li>五个特殊成员函数的默认版本只懂逐成员；类持有裸资源就必须五件套一起考虑，否则尽量零法则、一个都不写。</li><li>左值有名字、右值是临时；std::move 只是类型转换，搬动发生在移动构造与移动赋值里，完成后来源&quot;有效但未指定&quot;。</li><li>移动的成本是几个指针字段的赋值，拷贝是整块内存的复制，两者相差数量级；扩容、传参、返回值都受这条规律支配。</li><li>noexcept 是移动的&quot;入场券&quot;：vector 只信任标了 noexcept 的移动构造。</li><li>emplace_back 用完美转发把构造参数直接送进容器，省掉临时对象与搬运。</li></ul>
+<h2>动手练习</h2>
+<ol><li>给 Buffer 补上 size() 与 operator[]，写一个 main 依次触发五种操作，核对每条日志恰好出现一次。提示：留意局部对象与临时对象的析构顺序。</li><li>只用 std::vector&lt;int&gt; 当成员重写 Buffer，实现零法则：五个函数一个都不写。提示：对照行为是否与手写版完全一致。</li><li>写一个带拷贝/移动计数的 MyString 类，对&quot;按值接收 + move&quot;与&quot;const 引用&quot;两种 set 接口分别传入左值与右值，验证本篇的对比表。提示：计数器做成静态成员最省事。</li></ol>
+<p>预告：把类型本身变成参数，让容器和算法替你干活——模板与 STL 泛型编程是下一章的主题。</p>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>
