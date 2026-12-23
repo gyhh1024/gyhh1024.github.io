@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="嵌入式 03 · 中断与定时器 — gyhh1024.github.io">
+<title>嵌入式 03 · 中断与定时器 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">嵌入式 03 · 中断与定时器</h1>
+  <div class="post-meta">
+    <time datetime="2026-12-03">2026-12-03</time>
+    <span>&middot;</span>
+    <span>11 min read</span>
+    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
+    <a href="/tags/%E5%B5%8C%E5%85%A5%E5%BC%8F/" class="tag">嵌入式</a>
+    <a href="/tags/%E5%8D%95%E7%89%87%E6%9C%BA/" class="tag">单片机</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>理解 NVIC 的抢占优先级与子优先级，画出一条中断从触发到返回的完整路径。</li><li>说清中断服务函数里哪些事能做、哪些事碰不得，知道 <code>volatile</code> 在中断场景里的作用。</li><li>用预分频器和自动重装寄存器算出任意周期的定时，独立算出 1 ms 的配置参数。</li><li>用 PWM 做出呼吸灯，并理解舵机控制为什么就是&quot;固定频率、改变脉宽&quot;。</li><li>用输入捕获测量外部信号频率，并处理计数器溢出。</li></ul>
+<h2>轮询很累，中断很省</h2>
+<p>上一章的按键扫描放在主循环里，每一圈都要记得去读一次引脚。程序一忙，按键就漏了；用 <code>for</code> 循环空转来延时，换个编译优化等级延时又变了。嵌入式系统里有大量&quot;到点要做&quot;和&quot;出事先处理&quot;的任务，CPU 没义务一直盯着它们。中断（Interrupt）的思路是反过来：外设有事主动来敲门，CPU 暂停当前工作去处理，处理完再回来接着干。</p>
+<p>代价是必须把&quot;现场&quot;保存好。CPU 正在算一笔账，被叫走去处理别的，回来还得知道账算到哪儿了。Cortex-M 的硬件会自动把 R0 到 R3、R12、LR、PC 和状态寄存器压栈，返回时再弹出，这个过程需要的时间称为中断延迟（Interrupt Latency），在零等待周期下约 12 个时钟周期。也就是说，72 MHz 的 STM32F103 从外设置起标志到进入中断服务函数，最快大约 0.17 微秒，但 Flash 等待周期、更高优先级中断、当前指令都会让它变长。</p>
+<h2>NVIC：中断的调度台</h2>
+<p>Cortex-M 内核自带嵌套向量中断控制器（Nested Vectored Interrupt Controller, NVIC）。它负责三件事：接收并挂起中断请求、比较优先级、决定先执行哪个。STM32F103 的中断数量随型号而异（C8T6 有 43 个可屏蔽中断），每个中断用 4 位表示优先级，于是有 16 级，数值越小优先级越高。</p>
+<p>这 4 位还能在&quot;抢占&quot;和&quot;子优先级&quot;之间切分。抢占优先级（Preemption Priority）决定能不能打断正在执行的中断服务函数：高抢占优先级可以打断低抢占优先级，形成嵌套；子优先级（Subpriority）只在两个中断同时挂起时决定谁先执行，不能嵌套。CubeMX 生成的 HAL 工程默认用分组 4，也就是 4 位全给抢占、没有子优先级，实际操作中这样最省心。设置外部中断通常是这样两行：</p>
+<pre><code class="language-c"><span class="nf">HAL_NVIC_SetPriority</span><span class="p">(</span>TIM2_IRQn<span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span><span class="p">;</span>   <span class="cm">/* 抢占优先级 1，子优先级 0 */</span>
+<span class="nf">HAL_NVIC_EnableIRQ</span><span class="p">(</span>TIM2_IRQn<span class="p">)</span><span class="p">;</span>
+</code></pre>
+<p>抢占优先级不必设得很满，够分清紧急程度就行，通常串口收发比定时器节拍紧、故障保护又比串口紧。优先级分组的配置会作用于整个 NVIC，一个工程里只应设置一次。</p>
+<h2>中断服务函数：快进快出</h2>
+<p>启动文件里有一张向量表，每个中断入口先放一个 <code>weak</code> 同名的空函数，比如 <code>TIM2_IRQHandler</code>。你在代码里写同名函数，链接时就会覆盖弱符号，外设一触发就跳到这里。HAL 又包了一层：你在 <code>TIM2_IRQHandler</code> 里调用 <code>HAL_TIM_IRQHandler(&amp;htim2)</code>，由它判断是哪一路事件，再回调 <code>HAL_TIM_PeriodElapsedCallback</code>。因此用 HAL 时，中断函数千万不能自己只写 <code>HAL_TIM_PeriodElapsedCallback</code> 而忘了 <code>TIM2_IRQHandler</code>，否则回调根本不会被调用。</p>
+<p>中断服务函数（Interrupt Service Routine, ISR）的黄金法则是：<strong>能不做就不做，做就快点做完</strong>。可以做的有读状态寄存器、清中断标志、把数据搬进缓冲区、置一个标志、给 RTOS 的队列或信号量发消息。不要做的有：</p>
+<ul><li>调用 <code>HAL_Delay</code> 或任何阻塞等待：中断里等 100 ms，等于全系统停摆，而且同级中断永远进不来。</li><li>用 <code>printf</code> 打日志：串口发送 20 个字符在 115200 波特率下要 1.7 ms，中断预算直接爆掉。</li><li>做浮点运算和长循环：STM32F103 没有浮点单元，一次浮点乘除可能几百个周期。</li><li>访问主循环和中断共享的变量却不加 <code>volatile</code>：编译器把变量缓存在寄存器里，主循环看不到中断中的修改。</li><li>访问长于一个字的共享结构：Cortex-M3 对字节、半字、字对齐访问是原子的，但结构体不是，读写一半被中断很危险。</li></ul>
+<p>中断里必须清标志，否则一退出又立刻重入。标志位什么时候清、清哪一个，要看参考手册，清错位是最常见的&quot;中断进一次就卡死&quot;的原因。</p>
+<h2>通用定时器：一个会数数的计数器</h2>
+<p>定时器的核心就三个寄存器：计数器 CNT 每个时钟滴答加一；预分频器 PSC 把输入时钟先分频，系数为 <code>PSC + 1</code>；自动重装寄存器 ARR 决定数到多少后归零。CNT 从 0 数到 ARR 再回到 0，叫一次更新事件（Update Event），可以产生更新中断，也可以直接触发 DMA。用公式说：</p>
+<span class="math-display" data-latex="f_%7B%5Ctext%7BCNT%7D%7D%20%3D%20%5Cfrac%7Bf_%7B%5Ctext%7BTIM%7D%7D%7D%7B%5Ctext%7BPSC%7D%20%2B%201%7D%2C%20%5Cqquad%20T_%7B%5Ctext%7Bupd%7D%7D%20%3D%20%5Cfrac%7B%28%5Ctext%7BPSC%7D%20%2B%201%29%28%5Ctext%7BARR%7D%20%2B%201%29%7D%7Bf_%7B%5Ctext%7BTIM%7D%7D%7D">f_{\text{CNT}} = \frac{f_{\text{TIM}}}{\text{PSC} + 1}, \qquad T_{\text{upd}} = \frac{(\text{PSC} + 1)(\text{ARR} + 1)}{f_{\text{TIM}}}</span>
+<p>STM32F103 的 TIM2、TIM3、TIM4 都是 16 位通用定时器，挂在 APB1 上。APB1 分频系数不为 1 时，定时器时钟会翻倍，所以 36 MHz 的 PCLK1 给到 TIM2 的计时时钟是 72 MHz。<strong>例题</strong>：要每 1 ms 产生一次更新中断，如何取 PSC 和 ARR？设 PSC 等于 71，则计数频率是 72 MHz 除以 72，得 1 MHz，每个计数 1 µs；要 1 ms 就数 1000 个，ARR 取 999，因为从 0 数到 999 才是 1000 个计数。也可以取 PSC 等于 7199，把计数频率降到 10 kHz，再让 ARR 等于 9。两种方案都合法，前者分辨率高、周期短，适合做系统节拍。</p>
+<pre><code class="language-c"><span class="k">#include &quot;stm32f103xb.h&quot;</span>
+
+<span class="k">static</span> <span class="k">volatile</span> <span class="kt">uint32_t</span> g_ms <span class="o">=</span> <span class="mi">0</span><span class="p">;</span>      <span class="cm">/* 毫秒计数，主循环随时可读 */</span>
+
+<span class="kt">void</span> <span class="nf">TIM2_IRQHandler</span><span class="p">(</span><span class="kt">void</span><span class="p">)</span>
+<span class="p">{</span>
+    <span class="k">if</span> <span class="p">(</span>TIM2<span class="o">-</span><span class="o">&gt;</span>SR <span class="o">&amp;</span> TIM_SR_UIF<span class="p">)</span> <span class="p">{</span>        <span class="cm">/* 确认是更新事件 */</span>
+        TIM2<span class="o">-</span><span class="o">&gt;</span>SR <span class="o">=</span> <span class="o">~</span>TIM_SR_UIF<span class="p">;</span>         <span class="cm">/* 写 0 清除标志 */</span>
+        g_ms<span class="o">+</span><span class="o">+</span><span class="p">;</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+
+<span class="kt">int</span> <span class="nf">main</span><span class="p">(</span><span class="kt">void</span><span class="p">)</span>
+<span class="p">{</span>
+    RCC<span class="o">-</span><span class="o">&gt;</span>APB1ENR <span class="o">|</span><span class="o">=</span> RCC_APB1ENR_TIM2EN<span class="p">;</span> <span class="cm">/* TIM2 挂在 APB1 */</span>
+    TIM2<span class="o">-</span><span class="o">&gt;</span>PSC <span class="o">=</span> <span class="mi">71</span><span class="p">;</span>                     <span class="cm">/* 72 MHz / 72 = 1 MHz，计数周期 1us */</span>
+    TIM2<span class="o">-</span><span class="o">&gt;</span>ARR <span class="o">=</span> <span class="mi">999</span><span class="p">;</span>                    <span class="cm">/* 1000 个计数 = 1 ms */</span>
+    TIM2<span class="o">-</span><span class="o">&gt;</span>EGR <span class="o">=</span> TIM_EGR_UG<span class="p">;</span>             <span class="cm">/* 立即装载 PSC/ARR 并产生一次更新 */</span>
+    TIM2<span class="o">-</span><span class="o">&gt;</span>SR <span class="o">=</span> <span class="mi">0</span><span class="p">;</span>                       <span class="cm">/* 清掉 UG 顺带置起的标志 */</span>
+    TIM2<span class="o">-</span><span class="o">&gt;</span>DIER <span class="o">|</span><span class="o">=</span> TIM_DIER_UIE<span class="p">;</span>         <span class="cm">/* 允许更新中断 */</span>
+    <span class="nf">NVIC_SetPriority</span><span class="p">(</span>TIM2_IRQn<span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="p">;</span>
+    <span class="nf">NVIC_EnableIRQ</span><span class="p">(</span>TIM2_IRQn<span class="p">)</span><span class="p">;</span>
+    TIM2<span class="o">-</span><span class="o">&gt;</span>CR1 <span class="o">|</span><span class="o">=</span> TIM_CR1_CEN<span class="p">;</span>           <span class="cm">/* 启动计数 */</span>
+
+    <span class="k">for</span> <span class="p">(</span><span class="p">;</span><span class="p">;</span><span class="p">)</span> <span class="p">{</span>
+        <span class="nf">__asm__</span><span class="p">(</span><span class="s2">&quot;wfi&quot;</span><span class="p">)</span><span class="p">;</span>                 <span class="cm">/* 没事就睡，等中断把我叫醒 */</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+</code></pre>
+<p><code>g_ms</code> 从此就是一个 1 ms 精度的时基，想延时 500 ms 不必再空转，只要比较两次读数。HAL 的做法是用 <code>HAL_TIM_Base_Init</code> 填 <code>Prescaler=71</code>、<code>Period=999</code>，再调用 <code>HAL_TIM_Base_Start_IT</code>，在 <code>HAL_TIM_PeriodElapsedCallback</code> 里加一。记得 <code>TIM2_IRQHandler</code> 里调用 <code>HAL_TIM_IRQHandler</code>，并且不要在中断里打印。</p>
+<p><code>__asm__(&quot;wfi&quot;)</code> 是等待中断指令，让 CPU 在空闲时进入睡眠，这也是第 6 章低功耗的起点。它和&quot;主循环不停查按键&quot;相比，既省电又不浪费 CPU。</p>
+<h2>PWM：用占空比调光</h2>
+<p>同样的定时器，把输出比较通道打开，就能在引脚上产生脉冲宽度调制（Pulse Width Modulation, PWM）信号。CNT 每个周期和比较寄存器 CCR 比较：小于 CCR 时输出有效电平，否则输出无效电平。在递增计数、PWM 模式 1 下，占空比就是</p>
+<span class="math-display" data-latex="D%20%3D%20%5Cfrac%7B%5Ctext%7BCCR%7D%7D%7B%5Ctext%7BARR%7D%20%2B%201%7D">D = \frac{\text{CCR}}{\text{ARR} + 1}</span>
+<p>频率由 PSC 和 ARR 决定，占空比由 CCR 决定，两者互不干扰。要输出到引脚，还得把引脚配成复用推挽，例如 TIM3_CH1 对应 PA6。下面的例子把频率设成 1 kHz，占空比在 0 到 1000 之间来回走，产生呼吸效果：</p>
+<pre><code class="language-c"><span class="cm">/* 假设 htim3 已按 PSC=71、ARR=999 初始化，PA6 为 TIM3_CH1 复用推挽 */</span>
+<span class="nf">HAL_TIM_PWM_Start</span><span class="p">(</span><span class="o">&amp;</span>htim3<span class="p">,</span> TIM_CHANNEL_1<span class="p">)</span><span class="p">;</span>
+
+<span class="kt">int</span> duty <span class="o">=</span> <span class="mi">0</span><span class="p">,</span> step <span class="o">=</span> <span class="mi">1</span><span class="p">;</span>
+<span class="k">for</span> <span class="p">(</span><span class="p">;</span><span class="p">;</span><span class="p">)</span> <span class="p">{</span>
+    <span class="nf">__HAL_TIM_SET_COMPARE</span><span class="p">(</span><span class="o">&amp;</span>htim3<span class="p">,</span> TIM_CHANNEL_1<span class="p">,</span> duty<span class="p">)</span><span class="p">;</span>   <span class="cm">/* 内部写 CCR1 */</span>
+    <span class="nf">HAL_Delay</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span><span class="p">;</span>
+    duty <span class="o">+</span><span class="o">=</span> step<span class="p">;</span>
+    <span class="k">if</span> <span class="p">(</span>duty <span class="o">&gt;</span><span class="o">=</span> <span class="mi">1000</span> <span class="o">|</span><span class="o">|</span> duty <span class="o">&lt;</span><span class="o">=</span> <span class="mi">0</span><span class="p">)</span> <span class="p">{</span> step <span class="o">=</span> <span class="o">-</span>step<span class="p">;</span> <span class="p">}</span>      <span class="cm">/* 到顶或到底就折返 */</span>
+<span class="p">}</span>
+</code></pre>
+<p>为什么选 1 kHz？人眼的视觉暂留决定了高于约 100 Hz 的闪烁就看不出来，1 kHz 留足余量，同时开关损耗、电磁干扰也不夸张。要真正&quot;呼吸&quot;得柔和，占空比的变化步长和延时配合很重要：步长 1、延时 2 ms，从灭到亮约 2 秒，再 2 秒，这条三角波就够了；自己调这两个参数会有直观感受。如果接的是低电平点亮的 LED，占空比和亮度正好反相，把代码注释里的极性说明想清楚就行。</p>
+<h2>舵机：20 ms 的节奏，0.5 ms 的角度</h2>
+<p>舵机（Servo）内部有电机、减速齿轮和电位器反馈，控制信号只有一根线：固定 50 Hz 的周期，脉冲宽度落在 0.5 ms 到 2.5 ms 之间，对应 0° 到 180°。常见 SG90 就是这类，但廉价舵机对脉宽范围、供电电压都很敏感，买来先查手册。</p>
+<p>分子还是那个公式：让定时器每 1 µs 计一个数，即 PSC 等于 71，ARR 取 19999，得到 20 ms 周期。于是</p>
+<span class="math-display" data-latex="%5Ctext%7BCCR%7D%20%3D%20500%20%2B%20%5Cfrac%7B2000%7D%7B180%7D%20%5Ctimes%20%5Ctheta">\text{CCR} = 500 + \frac{2000}{180} \times \theta</span>
+<p>0° 对应 CCR 等于 500，180° 对应 2500。把角度换成比较值：</p>
+<pre><code class="language-c"><span class="cm">/* htim3: PSC=71, ARR=19999，计数单位 1us；信号线接 PA6 (TIM3_CH1) */</span>
+<span class="kt">void</span> <span class="nf">servo_set_angle</span><span class="p">(</span><span class="kt">int</span> angle<span class="p">)</span>
+<span class="p">{</span>
+    <span class="k">if</span> <span class="p">(</span>angle <span class="o">&lt;</span> <span class="mi">0</span><span class="p">)</span>   angle <span class="o">=</span> <span class="mi">0</span><span class="p">;</span>
+    <span class="k">if</span> <span class="p">(</span>angle <span class="o">&gt;</span> <span class="mi">180</span><span class="p">)</span> angle <span class="o">=</span> <span class="mi">180</span><span class="p">;</span>
+    <span class="kt">uint32_t</span> ccr <span class="o">=</span> <span class="mi">500</span> <span class="o">+</span> <span class="p">(</span><span class="mi">2000UL</span> <span class="o">*</span> <span class="p">(</span><span class="kt">uint32_t</span><span class="p">)</span>angle<span class="p">)</span> <span class="o">/</span> <span class="mi">180</span><span class="p">;</span>
+    <span class="nf">__HAL_TIM_SET_COMPARE</span><span class="p">(</span><span class="o">&amp;</span>htim3<span class="p">,</span> TIM_CHANNEL_1<span class="p">,</span> ccr<span class="p">)</span><span class="p">;</span>
+<span class="p">}</span>
+</code></pre>
+<p>舵机的电流冲击很大，堵转时瞬态电流可达数百毫安甚至 1 A 以上，<strong>不要从 STM32 的 3.3 V 引脚取电</strong>。舵机电源单独给 5 V，和单片机共地，控制信号直接接 GPIO，必要时串一个几百欧的限流电阻。供电不足时表现是舵机抖动、复位、单片机死机，先查电源再怀疑代码。</p>
+<h2>输入捕获：把 CNT 读进 CCR</h2>
+<p>输入捕获（Input Capture）是定时器的反方向使用：不用 CCR 比较输出，而是外部信号的边沿到来时，把当前的 CNT 值锁存到 CCR。捕获两次上升沿，两次的差值就是一个周期对应的计数，于是</p>
+<span class="math-display" data-latex="f_%7B%5Ctext%7Bin%7D%7D%20%3D%20%5Cfrac%7Bf_%7B%5Ctext%7BCNT%7D%7D%7D%7B%5CDelta%20N%7D">f_{\text{in}} = \frac{f_{\text{CNT}}}{\Delta N}</span>
+<p>72 MHz 下把 PSC 设成 71，计数单位 1 µs，一个 1 kHz 方波的周期是 1000 个计数，正好能测。配置时有几个关键项：输入通道的映射（TIM2_CH1 对应 PA0）、边沿极性选上升沿、输入滤波器周期（ICF，滤掉毛刺）、输入预分频（每个边沿计数）。用 HAL 时流程是 <code>HAL_TIM_IC_Start_IT</code> 启动捕获中断，在 <code>HAL_TIM_IC_CaptureCallback</code> 里读数：</p>
+<pre><code class="language-c"><span class="k">static</span> <span class="k">volatile</span> <span class="kt">uint32_t</span> g_freq <span class="o">=</span> <span class="mi">0</span><span class="p">;</span>
+<span class="k">static</span> <span class="kt">uint32_t</span> last_cap <span class="o">=</span> <span class="mi">0</span><span class="p">;</span>
+
+<span class="kt">void</span> <span class="nf">HAL_TIM_IC_CaptureCallback</span><span class="p">(</span>TIM_HandleTypeDef <span class="o">*</span>htim<span class="p">)</span>
+<span class="p">{</span>
+    <span class="k">if</span> <span class="p">(</span>htim<span class="o">-</span><span class="o">&gt;</span>Instance <span class="o">!</span><span class="o">=</span> TIM2 <span class="o">|</span><span class="o">|</span> htim<span class="o">-</span><span class="o">&gt;</span>Channel <span class="o">!</span><span class="o">=</span> HAL_TIM_ACTIVE_CHANNEL_1<span class="p">)</span>
+        <span class="k">return</span><span class="p">;</span>
+    <span class="kt">uint32_t</span> now <span class="o">=</span> <span class="nf">HAL_TIM_ReadCapturedValue</span><span class="p">(</span>htim<span class="p">,</span> TIM_CHANNEL_1<span class="p">)</span><span class="p">;</span>
+    <span class="kt">uint32_t</span> delta <span class="o">=</span> <span class="p">(</span><span class="kt">uint16_t</span><span class="p">)</span><span class="p">(</span>now <span class="o">-</span> last_cap<span class="p">)</span><span class="p">;</span>   <span class="cm">/* 16 位计数，一次回绕仍正确 */</span>
+    last_cap <span class="o">=</span> now<span class="p">;</span>
+    <span class="k">if</span> <span class="p">(</span>delta <span class="o">!</span><span class="o">=</span> <span class="mi">0</span><span class="p">)</span> <span class="p">{</span>
+        g_freq <span class="o">=</span> <span class="mi">1000000UL</span> <span class="o">/</span> delta<span class="p">;</span>                <span class="cm">/* 计数单位 1us */</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+</code></pre>
+<p>这里有两点值得留意。第一，CNT 是 16 位的，1 µs 一格最多只能数到 65.535 ms，对应最低约 15 Hz；测更慢的信号要么加大 PSC，要么额外统计溢出次数。第二，<code>(uint16_t)(now - last)</code> 利用了无符号减法，即使计数器刚刚回绕，差值仍然正确，但连续两次捕获间隔超过一个完整回绕就不行了。要测占空比，可以把通道配成 PWM 输入模式，或者同时捕获上升沿和下降沿，相减得到高电平时间。</p>
+<h2>常见的坑</h2>
+<ul><li><strong>中断函数名写错或漏写</strong>：比如写成 <code>TIM2_IRQHandler</code> 之外的名字，程序能编译能下载，但中断永远不进，现象是&quot;定时器像没启动&quot;。</li><li><strong>忘记清标志或清错位</strong>：中断进一次就再也出不来，主循环像卡死。对照参考手册确认哪个位是写 0 清除。</li><li><strong>在中断里调用 <code>HAL_Delay</code>、<code>printf</code> 或 HAL 的阻塞发送</strong>：系统变慢甚至卡死；把这些工作挪到主循环，中断里只置标志。</li><li><strong>共享变量没加 <code>volatile</code></strong>：优化开高后主循环看不到中断的更新。加了 <code>volatile</code> 不等于原子，多字节结构仍要保护。</li><li><strong>舵机抖动或单片机复位</strong>：九成是电源不够或没共地，不是 PWM 参数错。先量舵机供电电压。</li><li><strong>输入捕获测到频率跳变</strong>：输入滤波器太短、边沿选错，或信号频率低于捕获能测的下限而没处理溢出；也记得 <code>HAL_TIM_IC_Start_IT</code> 背后要有对应的中断入口。</li></ul>
+<h2>小结</h2>
+<ul><li>中断让外设主动通知 CPU，NVIC 用抢占优先级决定嵌套、用子优先级决定同时挂起时的顺序。</li><li>中断服务函数要快进快出：只清标志、搬数据、置标志，阻塞函数和长耗时操作一律外移。</li><li>定时器的周期由 PSC 和 ARR 决定，1 ms 在 72 MHz 下取 PSC=71、ARR=999，计数单位 1 µs。</li><li>PWM 用 CCR 改变占空比；舵机就是 50 Hz 固定周期加 0.5~2.5 ms 脉宽。</li><li>输入捕获用两次边沿的 CNT 差值测周期，注意 16 位回绕和溢出。</li></ul>
+<h2>动手练习</h2>
+<ol><li>用 TIM3 产生 1 kHz PWM 驱动 LED，占空比从 0 线性升到 100% 再降回 0，并估算从全灭到全亮所需时间。提示：改变调用 <code>__HAL_TIM_SET_COMPARE</code> 的间隔或步长。</li><li>按例题算出的参数把 TIM2 配成 1 ms 中断，在中断里翻转一个 GPIO，用示波器或逻辑分析仪测实际周期，再故意把 ARR 改成 998 观察偏差。提示：测量点选在 ISR 里第一次翻转的那行，频率由示波器直接读出。</li><li>用输入捕获测 1 kHz 方波，再测一个更慢的信号（例如 5 Hz），观察读数异常并说明原因。提示：注意 16 位计数器 1 µs 一格的量程。</li></ol>
+<hr>
+<p>下一章我们让单片机开口说话：先讲 UART 的帧格式和 <code>printf</code> 重定向，再拆开 I2C 与 SPI 的时序，最后把三种总线放到一张表里比较，帮你决定下一个传感器该接哪个口。</p>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="嵌入式 05 · RTOS 实时系统 — gyhh1024.github.io">
+<title>嵌入式 05 · RTOS 实时系统 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">嵌入式 05 · RTOS 实时系统</h1>
+  <div class="post-meta">
+    <time datetime="2026-12-05">2026-12-05</time>
+    <span>&middot;</span>
+    <span>11 min read</span>
+    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
+    <a href="/tags/%E5%B5%8C%E5%85%A5%E5%BC%8F/" class="tag">嵌入式</a>
+    <a href="/tags/%E5%8D%95%E7%89%87%E6%9C%BA/" class="tag">单片机</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>说清裸机大循环在什么情况下会力不从心，以及&quot;硬实时&quot;和&quot;软实时&quot;的真正含义。</li><li>用 FreeRTOS 创建任务，用队列在任务间传数据，用信号量响应中断，用互斥量保护共享外设。</li><li>复现优先级翻转，理解互斥量的优先级继承为什么能缓解它。</li><li>读懂 FreeRTOS 的内存分配方案，配置栈溢出检测并定位栈不够用的任务。</li><li>知道中断与任务之间调用 API 的边界。</li></ul>
+<h2>大循环的极限在哪里</h2>
+<p>上一章我们轮流访问了串口、I2C 传感器和 SPI 屏幕，做法通常是 <code>while (1)</code> 里依次调用。设备少、逻辑简单时这样最直接，但有两件事会迅速让代码失控。其一是<strong>阻塞</strong>：整屏刷新一次可能要二三十毫秒，这段时间里按键没人管，紧急事件也被拖后。其二是<strong>时序耦合</strong>：每个功能都要求&quot;每 10 ms 做一次&quot;，你只能把它们塞进同一个节拍，稍微加一个耗时操作，所有周期全部失准。</p>
+<p>当然可以改用状态机加时间片，但状态会越拆越多，一个业务流程被切碎在十几个 <code>if</code> 里，维护成本飞涨。实时操作系统（Real-Time Operating System, RTOS）换了个角度：把每个业务流程写成一个独立的&quot;任务&quot;，每个任务看起来都像在独占 CPU；谁该运行由调度器决定，任务卡在等数据、等延时上时会把 CPU 让给别人。裸机并没有过时，几十行就能写完的温控器用 RTOS 反而更重，判断标准是&quot;并发逻辑是否已经多到互相妨碍&quot;。</p>
+<h2>实时不是快，是准时</h2>
+<p>&quot;实时&quot;在嵌入式里的定义和日常语义不同：系统必须在规定的时间内给出正确结果，快慢本身不是目的。硬实时（Hard Real-Time）指错过截止时间就构成失败，比如安全气囊的触发、电机过流切断、飞控的姿态环；软实时（Soft Real-Time）错过只影响体验，比如屏幕刷新、温湿度上报、日志打印。介于两者之间的还有固实时（Firm Real-Time）：偶尔错过不要紧，但迟到的结果已经没价值，直接丢弃。</p>
+<p>RTOS 的卖点是<strong>确定性</strong>：调度延迟、中断响应时间、任务切换时间都有确定的上界，而不像通用操作系统那样会突然被大量后台任务或页面换入换出拖住。FreeRTOS 是 MIT 许可的开源 RTOS，内核精简、可裁剪，支持 Cortex-M 全系列。它用 SysTick 产生周期性的节拍（Tick），默认每 1 ms 一次，<code>configTICK_RATE_HZ</code> 设成 1000 就是 1 kHz；所有以毫秒为单位的延时都换算成节拍数。</p>
+<h2>任务与调度：每个函数都有自己的一辈子</h2>
+<p>任务是一个永不返回的函数，原型固定为 <code>void vTaskFunction(void *pvParameters)</code>。它创建后处于就绪或阻塞状态，调度器在就绪任务里挑优先级最高的运行；如果几个最高优先级相同，就在每个节拍轮流执行（时间片轮转，受 <code>configUSE_TIME_SLICING</code> 控制）。FreeRTOS 的优先级数值<strong>越大越高</strong>，<code>configMAX_PRIORITIES</code> 定义上限，0 留给空闲任务（Idle Task），自己的任务一般从 1 开始用。</p>
+<pre><code class="language-c"><span class="k">#include &quot;main.h&quot;</span>
+<span class="k">#include &quot;FreeRTOS.h&quot;</span>
+<span class="k">#include &quot;task.h&quot;</span>
+<span class="k">#include &quot;queue.h&quot;</span>
+<span class="k">#include &lt;stdio.h&gt;</span>
+
+<span class="k">typedef</span> <span class="k">struct</span> <span class="p">{</span>
+    <span class="kt">uint32_t</span> tick<span class="p">;</span>
+    <span class="kt">uint16_t</span> adc<span class="p">;</span>
+<span class="p">}</span> sample_t<span class="p">;</span>
+
+<span class="k">static</span> QueueHandle_t sample_q<span class="p">;</span>
+
+<span class="k">static</span> <span class="kt">void</span> <span class="nf">producer_task</span><span class="p">(</span><span class="kt">void</span> <span class="o">*</span>arg<span class="p">)</span>
+<span class="p">{</span>
+    sample_t s<span class="p">;</span>
+    TickType_t last <span class="o">=</span> <span class="nf">xTaskGetTickCount</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+    <span class="k">for</span> <span class="p">(</span><span class="p">;</span><span class="p">;</span><span class="p">)</span> <span class="p">{</span>
+        s<span class="p">.</span>tick <span class="o">=</span> <span class="nf">xTaskGetTickCount</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+        s<span class="p">.</span>adc  <span class="o">=</span> <span class="p">(</span><span class="kt">uint16_t</span><span class="p">)</span><span class="p">(</span>s<span class="p">.</span>tick <span class="o">&amp;</span> <span class="mi">0x0FFFU</span><span class="p">)</span><span class="p">;</span>   <span class="cm">/* 占位数据，实际换成 ADC 读取 */</span>
+        <span class="nf">xQueueSend</span><span class="p">(</span>sample_q<span class="p">,</span> <span class="o">&amp;</span>s<span class="p">,</span> portMAX_DELAY<span class="p">)</span><span class="p">;</span>
+        <span class="nf">xTaskDelayUntil</span><span class="p">(</span><span class="o">&amp;</span>last<span class="p">,</span> <span class="nf">pdMS_TO_TICKS</span><span class="p">(</span><span class="mi">100</span><span class="p">)</span><span class="p">)</span><span class="p">;</span>   <span class="cm">/* 严格每 100 ms 一次 */</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+
+<span class="k">static</span> <span class="kt">void</span> <span class="nf">consumer_task</span><span class="p">(</span><span class="kt">void</span> <span class="o">*</span>arg<span class="p">)</span>
+<span class="p">{</span>
+    sample_t s<span class="p">;</span>
+    <span class="k">for</span> <span class="p">(</span><span class="p">;</span><span class="p">;</span><span class="p">)</span> <span class="p">{</span>
+        <span class="k">if</span> <span class="p">(</span><span class="nf">xQueueReceive</span><span class="p">(</span>sample_q<span class="p">,</span> <span class="o">&amp;</span>s<span class="p">,</span> portMAX_DELAY<span class="p">)</span> <span class="o">=</span><span class="o">=</span> pdTRUE<span class="p">)</span> <span class="p">{</span>
+            <span class="built_in">printf</span><span class="p">(</span><span class="s2">&quot;tick=%lu adc=%u\r\n&quot;</span><span class="p">,</span> <span class="p">(</span><span class="kt">unsigned</span> <span class="kt">long</span><span class="p">)</span>s<span class="p">.</span>tick<span class="p">,</span> s<span class="p">.</span>adc<span class="p">)</span><span class="p">;</span>
+        <span class="p">}</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+
+<span class="kt">int</span> <span class="nf">main</span><span class="p">(</span><span class="kt">void</span><span class="p">)</span>
+<span class="p">{</span>
+    <span class="nf">HAL_Init</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+    <span class="nf">SystemClock_Config</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+
+    sample_q <span class="o">=</span> <span class="nf">xQueueCreate</span><span class="p">(</span><span class="mi">8</span><span class="p">,</span> <span class="k">sizeof</span><span class="p">(</span>sample_t<span class="p">)</span><span class="p">)</span><span class="p">;</span>   <span class="cm">/* 长度 8 项的队列 */</span>
+    <span class="nf">configASSERT</span><span class="p">(</span>sample_q <span class="o">!</span><span class="o">=</span> <span class="literal">NULL</span><span class="p">)</span><span class="p">;</span>
+
+    <span class="nf">xTaskCreate</span><span class="p">(</span>producer_task<span class="p">,</span> <span class="s2">&quot;adc&quot;</span><span class="p">,</span> <span class="mi">128</span><span class="p">,</span> <span class="literal">NULL</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="literal">NULL</span><span class="p">)</span><span class="p">;</span>   <span class="cm">/* 128 字 = 512 字节 */</span>
+    <span class="nf">xTaskCreate</span><span class="p">(</span>consumer_task<span class="p">,</span> <span class="s2">&quot;log&quot;</span><span class="p">,</span> <span class="mi">256</span><span class="p">,</span> <span class="literal">NULL</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="literal">NULL</span><span class="p">)</span><span class="p">;</span>
+    <span class="nf">vTaskStartScheduler</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>                          <span class="cm">/* 调度器接管，一般不再返回 */</span>
+    <span class="k">for</span> <span class="p">(</span><span class="p">;</span><span class="p">;</span><span class="p">)</span> <span class="p">{</span> <span class="p">}</span>
+<span class="p">}</span>
+</code></pre>
+<p>这里有三个容易忽略的细节。第一，<code>xTaskCreate</code> 的栈深度单位是<strong>字</strong>而不是字节，Cortex-M 上 1 字等于 4 字节，128 字只有 512 字节，写复杂函数时很容易不够。第二，周期任务用 <code>xTaskDelayUntil</code> 而不是 <code>vTaskDelay</code>：前者以固定时刻为基准，执行耗时不会累积成漂移；后者是&quot;从现在起睡多久&quot;。第三，消费者任务里的 <code>printf</code> 是阻塞的，115200 波特率下几十个字符就要几毫秒，生产频率一高就会积压，实际项目应改用 DMA 加缓冲区。</p>
+<h2>队列、信号量与互斥量</h2>
+<p>裸机里任务之间靠全局变量联络，RTOS 下全局变量会引出竞争，官方给出的正路是这几种&quot;通信对象&quot;：</p>
+<table><thead><tr><th>用途</th><th>创建</th><th>发送或释放</th><th>接收或获取</th></tr></thead><tbody>
+<tr><td>队列</td><td><code>xQueueCreate</code></td><td><code>xQueueSend</code> / <code>xQueueSendFromISR</code></td><td><code>xQueueReceive</code> / <code>xQueueReceiveFromISR</code></td></tr>
+<tr><td>二值信号量</td><td><code>xSemaphoreCreateBinary</code></td><td><code>xSemaphoreGive</code> / <code>xSemaphoreGiveFromISR</code></td><td><code>xSemaphoreTake</code></td></tr>
+<tr><td>计数信号量</td><td><code>xSemaphoreCreateCounting</code></td><td><code>xSemaphoreGive</code> / <code>xSemaphoreGiveFromISR</code></td><td><code>xSemaphoreTake</code></td></tr>
+<tr><td>互斥量</td><td><code>xSemaphoreCreateMutex</code></td><td><code>xSemaphoreGive</code></td><td><code>xSemaphoreTake</code></td></tr>
+</tbody></table>
+<p>队列把数据<strong>拷贝</strong>进队列再拷贝出来，传的是值不是指针，天然避免了生命周期问题；通信超时用 <code>portMAX_DELAY</code> 表示一直等，数字 0 表示不等立即返回。信号量不带数据，只表示&quot;资源可用&quot;或&quot;事件发生&quot;：二值信号量适合中断通知任务，计数信号量适合统计多个事件或管理多个同类资源。互斥量（Mutex）长相和信号量一样，但它有&quot;拥有者&quot;，只能由获取它的任务释放，并且带优先级继承。</p>
+<p>中断里必须用带 <code>FromISR</code> 后缀的接口，并处理&quot;是否需要切换任务&quot;的标志：</p>
+<pre><code class="language-c"><span class="k">static</span> SemaphoreHandle_t key_sem<span class="p">;</span>
+
+<span class="kt">void</span> <span class="nf">HAL_GPIO_EXTI_Callback</span><span class="p">(</span><span class="kt">uint16_t</span> GPIO_Pin<span class="p">)</span>     <span class="cm">/* 在中断上下文里执行 */</span>
+<span class="p">{</span>
+    <span class="k">if</span> <span class="p">(</span>GPIO_Pin <span class="o">=</span><span class="o">=</span> GPIO_PIN_0<span class="p">)</span> <span class="p">{</span>
+        BaseType_t woken <span class="o">=</span> pdFALSE<span class="p">;</span>
+        <span class="nf">xSemaphoreGiveFromISR</span><span class="p">(</span>key_sem<span class="p">,</span> <span class="o">&amp;</span>woken<span class="p">)</span><span class="p">;</span>    <span class="cm">/* 通知任务，而不是直接干活 */</span>
+        <span class="nf">portYIELD_FROM_ISR</span><span class="p">(</span>woken<span class="p">)</span><span class="p">;</span>                 <span class="cm">/* 若有更高优先级任务被唤醒，切换 */</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+
+<span class="k">static</span> <span class="kt">void</span> <span class="nf">key_task</span><span class="p">(</span><span class="kt">void</span> <span class="o">*</span>arg<span class="p">)</span>
+<span class="p">{</span>
+    <span class="k">for</span> <span class="p">(</span><span class="p">;</span><span class="p">;</span><span class="p">)</span> <span class="p">{</span>
+        <span class="k">if</span> <span class="p">(</span><span class="nf">xSemaphoreTake</span><span class="p">(</span>key_sem<span class="p">,</span> portMAX_DELAY<span class="p">)</span> <span class="o">=</span><span class="o">=</span> pdTRUE<span class="p">)</span> <span class="p">{</span>
+            <span class="nf">handle_key</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>                          <span class="cm">/* 耗时逻辑放在任务里 */</span>
+        <span class="p">}</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+</code></pre>
+<p>把中断处理压缩到&quot;取数据、发通知&quot;这几十个周期，剩下的按键消抖、界面切换都丢给 <code>key_task</code>，这就是嵌入式里常说的&quot;中断上半部、任务下半部&quot;。用 <code>FromISR</code> 的 ISR，其 NVIC 优先级数值不能小于 <code>configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY</code>（即抢占优先级要足够低），否则会破坏内核临界区，这是 Cortex-M 上特有的坑。</p>
+<h2>优先级翻转：低优先级挡住了高优先级</h2>
+<p>设想三个任务：低优先级 L 持有 I2C 总线互斥量，正在读写传感器；高优先级 H 突然就绪，也来要总线；中优先级 M 平时无关紧要，但这时就绪了。H 抢占了 L，随后因等总线进入阻塞；L 本该立刻继续跑完释放资源，可 M 的优先级高于 L，调度器先跑 M。于是 H 只能等 L，L 只能等 M 跑完，一个中优先级的普通任务间接拖住了最高优先级的任务，这就是优先级翻转（Priority Inversion），严重时会导致高优先级任务的截止时间完全失控。</p>
+<p>FreeRTOS 的互斥量实现了优先级继承（Priority Inheritance）：当 H 因等锁而阻塞时，持有者 L 临时继承 H 的优先级，从而能越过 M 先执行，释放锁后恢复原优先级，H 随即被唤醒。注意两点：只对互斥量生效，二值信号量没有拥有者，谈不上继承；继承只缩短阻塞时间，并不消除问题，多个互斥量之间的嵌套还可能变成死锁，所以规则是<strong>锁住的时间越短越好、尽量不嵌套、获取锁时给超时</strong>。共享的 I2C 总线是典型场景，用一个互斥量保护它：<code>xSemaphoreTake(bus_lock, pdMS_TO_TICKS(50))</code> 成功后再访问，最后一定 <code>xSemaphoreGive</code>。</p>
+<h2>内存管理与栈溢出</h2>
+<p>FreeRTOS 里的对象（任务控制块、任务栈、队列缓冲）默认都从它自己的堆里分配，总大小由 <code>configTOTAL_HEAP_SIZE</code> 决定，源码里有 <code>heap_1.c</code> 到 <code>heap_5.c</code> 五种实现：<code>heap_1</code> 只分配不释放，最简单最确定；<code>heap_4</code> 按首次适配分配并把相邻空闲块合并，是最常用的选择；<code>heap_5</code> 在它基础上支持多段不连续内存；<code>heap_3</code> 直接包装 C 库的 <code>malloc</code>/<code>free</code>。如果选用了 <code>heap_4</code> 却发现创建任务失败，先看 <code>configTOTAL_HEAP_SIZE</code> 是否太小，再看 <code>xTaskCreate</code> 的返回值——它失败时不会报错，只是任务没建起来。对内存要求特别严格的项目可以开启静态分配，用 <code>xTaskCreateStatic</code> 把栈和任务控制块放在编译期确定的位置。</p>
+<p>栈溢出是 RTOS 里最难查的一类问题：现象是别的任务突然不跑、串口输出怪字符，甚至直接进 HardFault，真正的原因却是某个任务栈写穿了，踩到了堆上的邻居。开发阶段一定要打开检测：</p>
+<pre><code class="language-c"><span class="cm">/* FreeRTOSConfig.h 片段，适用于 FreeRTOS 10.x / 11.x 内核 */</span>
+<span class="k">#define configUSE_PREEMPTION            1</span>
+<span class="k">#define configUSE_TIME_SLICING          1</span>
+<span class="k">#define configTICK_RATE_HZ              1000</span>
+<span class="k">#define configMAX_PRIORITIES            7</span>
+<span class="k">#define configMINIMAL_STACK_SIZE        128</span>
+<span class="k">#define configTOTAL_HEAP_SIZE           (12 * 1024)</span>
+<span class="k">#define configCHECK_FOR_STACK_OVERFLOW  2    /* 2：检查栈底图案是否被改写 */</span>
+<span class="k">#define configUSE_MUTEXES               1</span>
+</code></pre>
+<p>打开检测后，每个任务切换时内核会看栈指针是否越界、栈底预设的 0xA5 图案是否被破坏，发现异常就调用钩子函数。钩子要用最短的路径报告任务名并停机，别再执行普通业务：</p>
+<pre><code class="language-c"><span class="kt">void</span> <span class="nf">vApplicationStackOverflowHook</span><span class="p">(</span>TaskHandle_t xTask<span class="p">,</span> <span class="kt">char</span> <span class="o">*</span>pcTaskName<span class="p">)</span>
+<span class="p">{</span>
+    <span class="p">(</span><span class="kt">void</span><span class="p">)</span>xTask<span class="p">;</span>
+    <span class="nf">taskDISABLE_INTERRUPTS</span><span class="p">(</span><span class="p">)</span><span class="p">;</span>
+    <span class="built_in">printf</span><span class="p">(</span><span class="s2">&quot;stack overflow: %s\r\n&quot;</span><span class="p">,</span> pcTaskName<span class="p">)</span><span class="p">;</span>   <span class="cm">/* 仅作应急，别在此调用 RTOS API */</span>
+    <span class="k">for</span> <span class="p">(</span><span class="p">;</span><span class="p">;</span><span class="p">)</span> <span class="p">{</span> <span class="p">}</span>
+<span class="p">}</span>
+</code></pre>
+<p>平时也可以主动体检：<code>uxTaskGetStackHighWaterMark(任务句柄)</code> 返回任务运行以来栈剩余的最小字数，越接近 0 越危险，按峰值加 30% 的余量放大栈。注意它单位同样是字，在 Cortex-M 上乘 4 才是字节。中断使用的是主栈（MSP），任务使用各自的任务栈（PSP），所以&quot;任务栈够大但中断里还是溢栈&quot;的情况，要检查启动文件里给主栈分配了多大。</p>
+<h2>常见的坑</h2>
+<ul><li><strong>在中断里调用普通版 API</strong>：<code>xQueueSend</code>、<code>xSemaphoreGive</code> 只能从任务调用；ISR 里必须改用 <code>FromISR</code> 版本并传 <code>pxHigherPriorityTaskWoken</code>。</li><li><strong>栈按字节估算</strong>：给任务 128 个&quot;字节&quot;结果实际只够 32 字，跑几个函数就溢栈；记住栈单位是字，用高水位再核实。</li><li><strong>拿二值信号量当互斥量</strong>：任何任务都能 give，也没有优先级继承，共享外设应该用 <code>xSemaphoreCreateMutex</code>。</li><li><strong>优先级数字写反</strong>：FreeRTOS 数值越大优先级越高，给任务 0 会落到空闲任务那一级，看起来&quot;任务压根没运行&quot;。</li><li><strong>任务里没有阻塞点</strong>：死循环不让出 CPU，同优先级任务和空闲任务都跑不起来，空闲任务不运行还会影响释放已删除任务所占的资源；周期任务请用延时。</li><li><strong>FreeRTOS 接管了 SysTick，HAL 的时基失效</strong>：<code>HAL_Delay</code> 卡死或行为异常。CubeMX 里把 HAL 的 Timebase Source 从 SysTick 换成任一基本定时器（如 TIM2）。</li></ul>
+<h2>小结</h2>
+<ul><li>RTOS 把并发逻辑拆成任务，用优先级抢占和阻塞让出 CPU，换来清晰的模块划分与确定的响应时间。</li><li>硬实时看是否守住截止时间，而不是运算速度；软实时允许偶尔迟到。</li><li>队列传值、信号量传事件、互斥量保资源；中断中一律使用 <code>FromISR</code> 接口并配合 <code>portYIELD_FROM_ISR</code>。</li><li>优先级继承只作用于互斥量，能缓解优先级翻转，但避免死锁要靠短临界区、锁顺序和超时。</li><li>任务栈以字为单位，从 FreeRTOS 堆分配；打开栈溢出检测并定期看高水位，是 RTOS 调试的基本功。</li></ul>
+<h2>动手练习</h2>
+<ol><li>创建三个任务：高优先级每 200 ms 打印一次心跳，低优先级持有互斥量并&quot;忙&quot;500 ms，中优先级在低优先级持锁期间运行为空循环 1 s。先在 FreeRTOSConfig 里关闭 <code>configUSE_MUTEXES</code> 改用二值信号量复现，再用互斥量观察差异。提示：用不同优先级和日志时间戳就能看出 H 被拖了多久。</li><li>把本章的任务示例移植到自己的板子上，把生产者栈从 128 字逐步减小到 64 字，记录何时触发 <code>vApplicationStackOverflowHook</code>，再用 <code>uxTaskGetStackHighWaterMark</code> 验证。提示：打印任务本身栈消耗更大，先从消费者任务改。</li><li>删除消费者任务里的 <code>printf</code>，改成把数据写入环形缓冲区并由低优先级任务慢慢发送，比较高优先级生产者任务的抖动。提示：先确认 <code>printf</code> 的阻塞时间，再用 GPIO 翻转配合示波器测量。</li></ol>
+<hr>
+<p>下一章我们离开&quot;单个外设&quot;的视角，做一个完整的小系统：采集温湿度、气压和光照，交给 RTOS 任务调度，通过串口上报，再用 Python 在上位机实时画出曲线；同时把低功耗设计和硬件调试的方法论补上，完成从零件到作品的那一步。</p>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

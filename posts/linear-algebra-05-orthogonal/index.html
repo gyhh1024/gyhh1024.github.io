@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="线性代数 05 · 正交性与最小二乘 — gyhh1024.github.io">
+<title>线性代数 05 · 正交性与最小二乘 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">线性代数 05 · 正交性与最小二乘</h1>
+  <div class="post-meta">
+    <time datetime="2026-11-28">2026-11-28</time>
+    <span>&middot;</span>
+    <span>10 min read</span>
+    <a href="/categories/math/" class="cat">数学基础</a>
+    <a href="/tags/%E7%BA%BF%E6%80%A7%E4%BB%A3%E6%95%B0/" class="tag">线性代数</a>
+    <a href="/tags/%E6%95%B0%E5%AD%A6%E5%9F%BA%E7%A1%80/" class="tag">数学基础</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>解释正交基为何“好算”、正交矩阵为何“保长度”</li><li>会用格拉姆-施密特正交化把一组向量变成正交基</li><li>读懂 QR 分解，并知道它和最小二乘的关系</li><li>推导投影矩阵，手算一道直线拟合并用 NumPy 验证</li></ul>
+<h3>正交向量与正交基</h3>
+<p>上一章提到，实对称矩阵可以被正交矩阵对角化。这一章把“正交”本身拿出来细看。两个向量正交（Orthogonal）就是点积为零：<span class="math-inline" data-latex="%5Cvec%7Bu%7D%5Ccdot%5Cvec%7Bv%7D%3D0">\vec{u}\cdot\vec{v}=0</span>。一组两两正交且长度为 1 的向量叫标准正交组（Orthonormal Set）；若它还能张成整个空间，就是标准正交基（Orthonormal Basis）。最常见的例子是坐标轴 <span class="math-inline" data-latex="%5Chat%7Bi%7D%2C%5Chat%7Bj%7D">\hat{i},\hat{j}</span>；旋转矩阵的列也是。</p>
+<p>正交基的最大好处是<strong>坐标可以靠点积直接读出来</strong>。对标准正交基 <span class="math-inline" data-latex="%5Cvec%7Bq%7D_1%2C%5Cdots%2C%5Cvec%7Bq%7D_n">\vec{q}_1,\dots,\vec{q}_n</span>，若 <span class="math-inline" data-latex="%5Cvec%7Bx%7D%3D%5Csum_i%20c_i%5Cvec%7Bq%7D_i">\vec{x}=\sum_i c_i\vec{q}_i</span>，两边与 <span class="math-inline" data-latex="%5Cvec%7Bq%7D_j">\vec{q}_j</span> 做点积，正交性把所有 <span class="math-inline" data-latex="i%5Cne%20j">i\ne j</span> 的项都消掉，得到</p>
+<span class="math-display" data-latex="c_j%3D%5Cvec%7Bq%7D_j%5Ccdot%5Cvec%7Bx%7D">c_j=\vec{q}_j\cdot\vec{x}</span>
+<p>若正交基只是两两正交、尚未单位化，则用 <span class="math-inline" data-latex="c_j%3D%5Cfrac%7B%5Cvec%7Bq%7D_j%5Ccdot%5Cvec%7Bx%7D%7D%7B%5Cvec%7Bq%7D_j%5Ccdot%5Cvec%7Bq%7D_j%7D">c_j=\frac{\vec{q}_j\cdot\vec{x}}{\vec{q}_j\cdot\vec{q}_j}</span>。对比一般基需要解一个线性方程组才能求坐标，这个差别在数值计算和推导里被反复利用。正交基还有勾股定理的版本：<span class="math-inline" data-latex="%5C%7C%5Cvec%7Bx%7D%5C%7C%5E2%3D%5Csum_j%28%5Cvec%7Bq%7D_j%5Ccdot%5Cvec%7Bx%7D%29%5E2">\|\vec{x}\|^2=\sum_j(\vec{q}_j\cdot\vec{x})^2</span>，各分量互不干扰。</p>
+<p>由标准正交列组成的方阵叫正交矩阵（Orthogonal Matrix），满足 <span class="math-inline" data-latex="Q%5ETQ%3DI">Q^TQ=I</span>，于是 <span class="math-inline" data-latex="Q%5E%7B-1%7D%3DQ%5ET">Q^{-1}=Q^T</span>，求逆只需转置。它保持向量长度和夹角：</p>
+<span class="math-display" data-latex="%5C%7CQ%5Cvec%7Bx%7D%5C%7C%3D%5C%7C%5Cvec%7Bx%7D%5C%7C%2C%5Cqquad%20%28Q%5Cvec%7Bx%7D%29%5Ccdot%28Q%5Cvec%7By%7D%29%3D%5Cvec%7Bx%7D%5Ccdot%5Cvec%7By%7D">\|Q\vec{x}\|=\|\vec{x}\|,\qquad (Q\vec{x})\cdot(Q\vec{y})=\vec{x}\cdot\vec{y}</span>
+<p>几何上，正交矩阵就是“旋转，或者旋转后反射”。它的行列式是 <span class="math-inline" data-latex="%5Cpm1">\pm1</span>：<span class="math-inline" data-latex="%2B1">+1</span> 是纯旋转，<span class="math-inline" data-latex="-1">-1</span> 包含一次镜像；两种都保长度。数值上，正交矩阵的条件数（Condition Number）是 1，不会把误差放大，这也是 QR、SVD 这类算法都喜欢用正交矩阵的原因。</p>
+<pre><code class="language-python"><span class="k">import</span> numpy <span class="k">as</span> <span class="built_in">np</span>
+
+th <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">deg2rad</span><span class="p">(</span><span class="mi">30</span><span class="p">)</span>
+Q <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="p">[</span><span class="built_in">np</span><span class="p">.</span><span class="nf">cos</span><span class="p">(</span>th<span class="p">)</span><span class="p">,</span> <span class="o">-</span><span class="built_in">np</span><span class="p">.</span><span class="nf">sin</span><span class="p">(</span>th<span class="p">)</span><span class="p">]</span><span class="p">,</span>
+              <span class="p">[</span><span class="built_in">np</span><span class="p">.</span><span class="nf">sin</span><span class="p">(</span>th<span class="p">)</span><span class="p">,</span>  <span class="built_in">np</span><span class="p">.</span><span class="nf">cos</span><span class="p">(</span>th<span class="p">)</span><span class="p">]</span><span class="p">]</span><span class="p">)</span>
+
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span><span class="nf">allclose</span><span class="p">(</span>Q<span class="p">.</span>T <span class="p">@</span> Q<span class="p">,</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">eye</span><span class="p">(</span><span class="mi">2</span><span class="p">)</span><span class="p">)</span><span class="p">)</span>        <span class="c1"># True</span>
+v <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="mi">3.0</span><span class="p">,</span> <span class="mi">4.0</span><span class="p">]</span><span class="p">)</span>
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">norm</span><span class="p">(</span>Q <span class="p">@</span> v<span class="p">)</span><span class="p">,</span> <span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">norm</span><span class="p">(</span>v<span class="p">)</span><span class="p">)</span>   <span class="c1"># 5.0 5.0</span>
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">round</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">det</span><span class="p">(</span>Q<span class="p">)</span><span class="p">,</span> <span class="mi">6</span><span class="p">)</span><span class="p">)</span>             <span class="c1"># 1.0</span>
+</code></pre>
+<h3>格拉姆-施密特正交化</h3>
+<p>手头有一组线性无关的向量，如何把它们变成正交基？格拉姆-施密特正交化（Gram-Schmidt Orthogonalization）的思路是“一次只追加一个方向”：先取第一个向量；第二个向量减去它在第一个方向上的投影，剩下的部分自然与第一个正交；第三个向量减去它在已得两个方向上的投影，就与前两个都正交。公式是</p>
+<span class="math-display" data-latex="%5Cvec%7Bu%7D_1%3D%5Cvec%7Ba%7D_1%2C%5Cqquad%20%5Cvec%7Bu%7D_2%3D%5Cvec%7Ba%7D_2-%5Cfrac%7B%5Cvec%7Ba%7D_2%5Ccdot%5Cvec%7Bu%7D_1%7D%7B%5Cvec%7Bu%7D_1%5Ccdot%5Cvec%7Bu%7D_1%7D%5Cvec%7Bu%7D_1">\vec{u}_1=\vec{a}_1,\qquad \vec{u}_2=\vec{a}_2-\frac{\vec{a}_2\cdot\vec{u}_1}{\vec{u}_1\cdot\vec{u}_1}\vec{u}_1</span>
+<span class="math-display" data-latex="%5Cvec%7Bu%7D_3%3D%5Cvec%7Ba%7D_3-%5Cfrac%7B%5Cvec%7Ba%7D_3%5Ccdot%5Cvec%7Bu%7D_1%7D%7B%5Cvec%7Bu%7D_1%5Ccdot%5Cvec%7Bu%7D_1%7D%5Cvec%7Bu%7D_1-%5Cfrac%7B%5Cvec%7Ba%7D_3%5Ccdot%5Cvec%7Bu%7D_2%7D%7B%5Cvec%7Bu%7D_2%5Ccdot%5Cvec%7Bu%7D_2%7D%5Cvec%7Bu%7D_2">\vec{u}_3=\vec{a}_3-\frac{\vec{a}_3\cdot\vec{u}_1}{\vec{u}_1\cdot\vec{u}_1}\vec{u}_1-\frac{\vec{a}_3\cdot\vec{u}_2}{\vec{u}_2\cdot\vec{u}_2}\vec{u}_2</span>
+<p>最后每个 <span class="math-inline" data-latex="%5Cvec%7Bu%7D_i">\vec{u}_i</span> 除以自身长度便可单位化。这个过程每一步都只做“减投影”，没有解方程，所以计算上很直接。</p>
+<p>拿 <span class="math-inline" data-latex="%5Cvec%7Ba%7D_1%3D%281%2C1%2C0%29">\vec{a}_1=(1,1,0)</span>、<span class="math-inline" data-latex="%5Cvec%7Ba%7D_2%3D%281%2C0%2C1%29">\vec{a}_2=(1,0,1)</span>、<span class="math-inline" data-latex="%5Cvec%7Ba%7D_3%3D%280%2C1%2C1%29">\vec{a}_3=(0,1,1)</span> 走一遍：</p>
+<span class="math-display" data-latex="%5Cvec%7Bu%7D_1%3D%281%2C1%2C0%29%2C%5Cqquad%20%5Cvec%7Bu%7D_2%3D%281%2C0%2C1%29-%5Cfrac12%281%2C1%2C0%29%3D%5Cleft%28%5Cfrac12%2C-%5Cfrac12%2C1%5Cright%29">\vec{u}_1=(1,1,0),\qquad \vec{u}_2=(1,0,1)-\frac12(1,1,0)=\left(\frac12,-\frac12,1\right)</span>
+<span class="math-display" data-latex="%5Cvec%7Bu%7D_3%3D%280%2C1%2C1%29-%5Cfrac12%281%2C1%2C0%29-%5Cfrac13%5Cleft%28%5Cfrac12%2C-%5Cfrac12%2C1%5Cright%29%3D%5Cleft%28-%5Cfrac23%2C%5Cfrac23%2C%5Cfrac23%5Cright%29">\vec{u}_3=(0,1,1)-\frac12(1,1,0)-\frac13\left(\frac12,-\frac12,1\right)=\left(-\frac23,\frac23,\frac23\right)</span>
+<p>单位化后得到 <span class="math-inline" data-latex="%5Cvec%7Bq%7D_1%3D%5Cfrac%7B1%7D%7B%5Csqrt2%7D%281%2C1%2C0%29">\vec{q}_1=\frac{1}{\sqrt2}(1,1,0)</span>、<span class="math-inline" data-latex="%5Cvec%7Bq%7D_2%3D%5Cfrac%7B1%7D%7B%5Csqrt6%7D%281%2C-1%2C2%29">\vec{q}_2=\frac{1}{\sqrt6}(1,-1,2)</span>、<span class="math-inline" data-latex="%5Cvec%7Bq%7D_3%3D%5Cfrac%7B1%7D%7B%5Csqrt3%7D%28-1%2C1%2C1%29">\vec{q}_3=\frac{1}{\sqrt3}(-1,1,1)</span>。你可以逐个点积验证它们两两正交。</p>
+<pre><code class="language-python"><span class="k">import</span> numpy <span class="k">as</span> <span class="built_in">np</span>
+
+<span class="k">def</span> <span class="nf">gram_schmidt</span><span class="p">(</span>A<span class="p">)</span><span class="o">:</span>
+    Q <span class="o">=</span> <span class="p">[</span><span class="p">]</span>
+    <span class="k">for</span> a <span class="k">in</span> A<span class="p">.</span>T<span class="o">:</span>                       <span class="c1"># 逐列处理</span>
+        u <span class="o">=</span> a<span class="p">.</span><span class="nf">copy</span><span class="p">(</span><span class="p">)</span>
+        <span class="k">for</span> q <span class="k">in</span> Q<span class="o">:</span>
+            u <span class="o">-</span><span class="o">=</span> <span class="p">(</span>q <span class="p">@</span> a<span class="p">)</span> <span class="o">*</span> q            <span class="c1"># q 已单位化，减掉投影</span>
+        Q<span class="p">.</span><span class="nf">append</span><span class="p">(</span>u <span class="o">/</span> <span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">norm</span><span class="p">(</span>u<span class="p">)</span><span class="p">)</span>
+    <span class="k">return</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">column_stack</span><span class="p">(</span>Q<span class="p">)</span>
+
+A <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="p">[</span><span class="mi">1.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">,</span> <span class="mi">0.0</span><span class="p">]</span><span class="p">,</span> <span class="p">[</span><span class="mi">1.0</span><span class="p">,</span> <span class="mi">0.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">]</span><span class="p">,</span> <span class="p">[</span><span class="mi">0.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">]</span><span class="p">]</span><span class="p">)</span>
+Q <span class="o">=</span> <span class="nf">gram_schmidt</span><span class="p">(</span>A<span class="p">)</span>
+<span class="built_in">print</span><span class="p">(</span>Q<span class="p">)</span>
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span><span class="built_in">round</span><span class="p">(</span>Q<span class="p">.</span>T <span class="p">@</span> Q<span class="p">,</span> <span class="mi">6</span><span class="p">)</span><span class="p">)</span>             <span class="c1"># 单位矩阵</span>
+</code></pre>
+<p>这个实现有一个隐藏前提：每一步减完投影后剩下的向量不能是零向量，否则无法单位化。换句话说，输入列必须线性无关；若某一步得到零，说明该列落在前几列的张成空间里。经典格拉姆-施密特在接近线性相关时还会损失正交性，实际代码会做再正交化（Reorthogonalization，把投影再减一遍）或改用 Householder 变换，<code>np.linalg.qr</code> 用的就是后者。</p>
+<h3>QR 分解</h3>
+<p>把格拉姆-施密特的中间结果收集起来，就得到 QR 分解（QR Decomposition）：对列满秩的 <span class="math-inline" data-latex="m%5Ctimes%20n">m\times n</span> 矩阵 <span class="math-inline" data-latex="A">A</span>，存在列标准正交的 <span class="math-inline" data-latex="Q">Q</span>（<span class="math-inline" data-latex="m%5Ctimes%20n">m\times n</span>）和上三角的 <span class="math-inline" data-latex="R">R</span>（<span class="math-inline" data-latex="n%5Ctimes%20n">n\times n</span>），使</p>
+<span class="math-display" data-latex="A%3DQR">A=QR</span>
+<p>它的含义是“<span class="math-inline" data-latex="A">A</span> 的列在标准正交基 <span class="math-inline" data-latex="Q">Q</span> 下的坐标就是 <span class="math-inline" data-latex="R">R</span> 的列”。从上面的过程看，第 <span class="math-inline" data-latex="j">j</span> 列满足 <span class="math-inline" data-latex="%5Cvec%7Ba%7D_j%3D%5Csum_%7Bi%5Cle%20j%7Dr_%7Bij%7D%5Cvec%7Bq%7D_i">\vec{a}_j=\sum_{i\le j}r_{ij}\vec{q}_i</span>，其中系数 <span class="math-inline" data-latex="r_%7Bij%7D%3D%5Cvec%7Bq%7D_i%5Ccdot%5Cvec%7Ba%7D_j">r_{ij}=\vec{q}_i\cdot\vec{a}_j</span>；上三角结构来自“第 <span class="math-inline" data-latex="j">j</span> 列只由前 <span class="math-inline" data-latex="j">j</span> 个正交方向组成”。对方阵，<span class="math-inline" data-latex="Q">Q</span> 就是正交矩阵，<span class="math-inline" data-latex="R">R</span> 是上三角矩阵，对角元通常取正。</p>
+<p>QR 分解有两个常见用途。第一，解方程：<span class="math-inline" data-latex="A%5Cvec%7Bx%7D%3D%5Cvec%7Bb%7D">A\vec{x}=\vec{b}</span> 变成 <span class="math-inline" data-latex="R%5Cvec%7Bx%7D%3DQ%5ET%5Cvec%7Bb%7D">R\vec{x}=Q^T\vec{b}</span>，右边先乘好，再回代一个上三角系统。第二，最小二乘：<span class="math-inline" data-latex="A%5ETA%3DR%5ETQ%5ETQR%3DR%5ETR">A^TA=R^TQ^TQR=R^TR</span>，正规方程可以用 <span class="math-inline" data-latex="R%5ETR%5Cvec%7Bx%7D%3DR%5ETQ%5ET%5Cvec%7Bb%7D">R^TR\vec{x}=R^TQ^T\vec{b}</span>，等价于 <span class="math-inline" data-latex="R%5Cvec%7Bx%7D%3DQ%5ET%5Cvec%7Bb%7D">R\vec{x}=Q^T\vec{b}</span>，但避免直接构造 <span class="math-inline" data-latex="A%5ETA">A^TA</span>。直接构造 <span class="math-inline" data-latex="A%5ETA">A^TA</span> 会把条件数平方，遇到病态（Ill-conditioned）矩阵时精度损失很大；QR 以及更一般的 SVD 是更稳妥的选择。NumPy 的 <code>np.linalg.qr</code> 默认返回经济型结果（<span class="math-inline" data-latex="m%5Cge%20n">m\ge n</span> 时 <span class="math-inline" data-latex="Q">Q</span> 为 <span class="math-inline" data-latex="m%5Ctimes%20n">m\times n</span>、<span class="math-inline" data-latex="R">R</span> 为 <span class="math-inline" data-latex="n%5Ctimes%20n">n\times n</span>），但不同实现给 <span class="math-inline" data-latex="Q">Q</span>、<span class="math-inline" data-latex="R">R</span> 的符号可能不同，只要 <span class="math-inline" data-latex="QR%3DA">QR=A</span> 就是同一个分解。</p>
+<pre><code class="language-python"><span class="k">import</span> numpy <span class="k">as</span> <span class="built_in">np</span>
+
+A <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="p">[</span><span class="mi">1.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">,</span> <span class="mi">0.0</span><span class="p">]</span><span class="p">,</span> <span class="p">[</span><span class="mi">1.0</span><span class="p">,</span> <span class="mi">0.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">]</span><span class="p">,</span> <span class="p">[</span><span class="mi">0.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">]</span><span class="p">]</span><span class="p">)</span>
+Q<span class="p">,</span> R <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">qr</span><span class="p">(</span>A<span class="p">)</span>
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span><span class="built_in">round</span><span class="p">(</span>R<span class="p">,</span> <span class="mi">3</span><span class="p">)</span><span class="p">)</span>                 <span class="c1"># 上三角，对角符号可能为负</span>
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span><span class="nf">allclose</span><span class="p">(</span>Q <span class="p">@</span> R<span class="p">,</span> A<span class="p">)</span><span class="p">)</span>          <span class="c1"># True</span>
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span><span class="nf">allclose</span><span class="p">(</span>Q<span class="p">.</span>T <span class="p">@</span> Q<span class="p">,</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">eye</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="p">)</span><span class="p">)</span>  <span class="c1"># True</span>
+</code></pre>
+<h3>投影矩阵与最小二乘</h3>
+<p>现在来处理“一个向量离一个子空间有多远”的问题。先看投影到一条直线：设直线方向为 <span class="math-inline" data-latex="%5Cvec%7Ba%7D">\vec{a}</span>，<span class="math-inline" data-latex="%5Cvec%7Bb%7D">\vec{b}</span> 在该直线上的投影点 <span class="math-inline" data-latex="%5Chat%7B%5Cvec%7Bb%7D%7D">\hat{\vec{b}}</span> 必须满足 <span class="math-inline" data-latex="%5Chat%7B%5Cvec%7Bb%7D%7D%3D%5Clambda%5Cvec%7Ba%7D">\hat{\vec{b}}=\lambda\vec{a}</span>，且残差 <span class="math-inline" data-latex="%5Cvec%7Bb%7D-%5Chat%7B%5Cvec%7Bb%7D%7D">\vec{b}-\hat{\vec{b}}</span> 与 <span class="math-inline" data-latex="%5Cvec%7Ba%7D">\vec{a}</span> 垂直。由 <span class="math-inline" data-latex="%5Cvec%7Ba%7D%5Ccdot%28%5Cvec%7Bb%7D-%5Clambda%5Cvec%7Ba%7D%29%3D0">\vec{a}\cdot(\vec{b}-\lambda\vec{a})=0</span> 解出 <span class="math-inline" data-latex="%5Clambda%3D%5Cfrac%7B%5Cvec%7Ba%7D%5Ccdot%5Cvec%7Bb%7D%7D%7B%5Cvec%7Ba%7D%5Ccdot%5Cvec%7Ba%7D%7D">\lambda=\frac{\vec{a}\cdot\vec{b}}{\vec{a}\cdot\vec{a}}</span>，于是</p>
+<span class="math-display" data-latex="%5Chat%7B%5Cvec%7Bb%7D%7D%3D%5Cfrac%7B%5Cvec%7Ba%7D%5Cvec%7Ba%7D%5ET%7D%7B%5Cvec%7Ba%7D%5ET%5Cvec%7Ba%7D%7D%5Cvec%7Bb%7D%2C%5Cqquad%20P%3D%5Cfrac%7B%5Cvec%7Ba%7D%5Cvec%7Ba%7D%5ET%7D%7B%5Cvec%7Ba%7D%5ET%5Cvec%7Ba%7D%7D">\hat{\vec{b}}=\frac{\vec{a}\vec{a}^T}{\vec{a}^T\vec{a}}\vec{b},\qquad P=\frac{\vec{a}\vec{a}^T}{\vec{a}^T\vec{a}}</span>
+<p><span class="math-inline" data-latex="P">P</span> 就叫投影矩阵（Projection Matrix），它满足 <span class="math-inline" data-latex="P%5E2%3DP">P^2=P</span>（投影两次等于一次）和 <span class="math-inline" data-latex="P%5ET%3DP">P^T=P</span>（正交投影）。例如 <span class="math-inline" data-latex="%5Cvec%7Ba%7D%3D%281%2C2%29">\vec{a}=(1,2)</span>、<span class="math-inline" data-latex="%5Cvec%7Bb%7D%3D%283%2C1%29">\vec{b}=(3,1)</span>，<span class="math-inline" data-latex="P%5Cvec%7Bb%7D%3D%281%2C2%29">P\vec{b}=(1,2)</span>，残差 <span class="math-inline" data-latex="%282%2C-1%29">(2,-1)</span> 与 <span class="math-inline" data-latex="%5Cvec%7Ba%7D">\vec{a}</span> 点积为零——这正是第 1 章那道投影题的一般形式。</p>
+<p>再看投影到更一般的子空间——<span class="math-inline" data-latex="A">A</span> 的列空间。设 <span class="math-inline" data-latex="%5Chat%7B%5Cvec%7Bb%7D%7D%3DA%5Chat%7B%5Cvec%7Bx%7D%7D">\hat{\vec{b}}=A\hat{\vec{x}}</span> 是 <span class="math-inline" data-latex="%5Cvec%7Bb%7D">\vec{b}</span> 在列空间上的投影，条件是残差 <span class="math-inline" data-latex="%5Cvec%7Bb%7D-A%5Chat%7B%5Cvec%7Bx%7D%7D">\vec{b}-A\hat{\vec{x}}</span> 与列空间的每一列都正交，即</p>
+<span class="math-display" data-latex="A%5ET%28%5Cvec%7Bb%7D-A%5Chat%7B%5Cvec%7Bx%7D%7D%29%3D0%5Cquad%5CLongrightarrow%5Cquad%20A%5ETA%5Chat%7B%5Cvec%7Bx%7D%7D%3DA%5ET%5Cvec%7Bb%7D">A^T(\vec{b}-A\hat{\vec{x}})=0\quad\Longrightarrow\quad A^TA\hat{\vec{x}}=A^T\vec{b}</span>
+<p>这组方程叫正规方程（Normal Equations）。当 <span class="math-inline" data-latex="A">A</span> 列满秩时 <span class="math-inline" data-latex="A%5ETA">A^TA</span> 可逆，于是 <span class="math-inline" data-latex="%5Chat%7B%5Cvec%7Bx%7D%7D%3D%28A%5ETA%29%5E%7B-1%7DA%5ET%5Cvec%7Bb%7D">\hat{\vec{x}}=(A^TA)^{-1}A^T\vec{b}</span>，投影矩阵为</p>
+<span class="math-display" data-latex="P%3DA%28A%5ETA%29%5E%7B-1%7DA%5ET%2C%5Cqquad%20P%5Chat%7B%5Cvec%7Bb%7D%7D%3DA%5Chat%7B%5Cvec%7Bx%7D%7D">P=A(A^TA)^{-1}A^T,\qquad P\hat{\vec{b}}=A\hat{\vec{x}}</span>
+<p>几何图像是：<span class="math-inline" data-latex="%5Cvec%7Bb%7D">\vec{b}</span> 在 <span class="math-inline" data-latex="m">m</span> 维样本空间里，被正交投影到 <span class="math-inline" data-latex="A">A</span> 的列空间上，残差落在左零空间。注意这里的投影发生在 <span class="math-inline" data-latex="%5Cmathbb%7BR%7D%5Em">\mathbb{R}^m</span>（<span class="math-inline" data-latex="m">m</span> 是数据点个数），而不是在画图的平面上；这两件事经常被混在一起。</p>
+<p>最小二乘（Least Squares）拟合就是这套东西的直接应用。给定数据点 <span class="math-inline" data-latex="%28x_i%2Cy_i%29">(x_i,y_i)</span>，想找一条直线 <span class="math-inline" data-latex="y%3Da%2Bbx">y=a+bx</span>，让残差平方和 <span class="math-inline" data-latex="%5Csum_i%28y_i-a-bx_i%29%5E2">\sum_i(y_i-a-bx_i)^2</span> 最小。把未知数写成向量 <span class="math-inline" data-latex="%5Cvec%7B%5Cbeta%7D%3D%28a%2Cb%29%5ET">\vec{\beta}=(a,b)^T</span>，设计矩阵（Design Matrix）<span class="math-inline" data-latex="X">X</span> 的第 <span class="math-inline" data-latex="i">i</span> 行是 <span class="math-inline" data-latex="%281%2Cx_i%29">(1,x_i)</span>，观测向量 <span class="math-inline" data-latex="%5Cvec%7By%7D">\vec{y}</span>，则残差是 <span class="math-inline" data-latex="%5Cvec%7By%7D-X%5Cvec%7B%5Cbeta%7D">\vec{y}-X\vec{\beta}</span>。最小化 <span class="math-inline" data-latex="%5C%7C%5Cvec%7By%7D-X%5Cvec%7B%5Cbeta%7D%5C%7C%5E2">\|\vec{y}-X\vec{\beta}\|^2</span> 的解由正规方程给出：</p>
+<span class="math-display" data-latex="X%5ETX%5Chat%7B%5Cvec%7B%5Cbeta%7D%7D%3DX%5ET%5Cvec%7By%7D">X^TX\hat{\vec{\beta}}=X^T\vec{y}</span>
+<p>用四个点 <span class="math-inline" data-latex="%281%2C2%29%2C%282%2C3%29%2C%283%2C5%29%2C%284%2C6%29">(1,2),(2,3),(3,5),(4,6)</span> 手算一次。<span class="math-inline" data-latex="n%3D4">n=4</span>，<span class="math-inline" data-latex="%5Csum%20x%3D10">\sum x=10</span>，<span class="math-inline" data-latex="%5Csum%20y%3D16">\sum y=16</span>，<span class="math-inline" data-latex="%5Csum%20x%5E2%3D30">\sum x^2=30</span>，<span class="math-inline" data-latex="%5Csum%20xy%3D47">\sum xy=47</span>。正规方程是</p>
+<span class="math-display" data-latex="%5Cbegin%7Bpmatrix%7D4%2610%5C%5C10%2630%5Cend%7Bpmatrix%7D%5Cbegin%7Bpmatrix%7Da%5C%5Cb%5Cend%7Bpmatrix%7D%3D%5Cbegin%7Bpmatrix%7D16%5C%5C47%5Cend%7Bpmatrix%7D">\begin{pmatrix}4&amp;10\\10&amp;30\end{pmatrix}\begin{pmatrix}a\\b\end{pmatrix}=\begin{pmatrix}16\\47\end{pmatrix}</span>
+<p>解得 <span class="math-inline" data-latex="b%3D%5Cfrac%7B47-2.5%5Ccdot16%7D%7B30-2.5%5Ccdot10%7D%3D%5Cfrac75%3D1.4">b=\frac{47-2.5\cdot16}{30-2.5\cdot10}=\frac75=1.4</span>，<span class="math-inline" data-latex="a%3D%5Cfrac%7B16-10%5Ccdot1.4%7D%7B4%7D%3D0.5">a=\frac{16-10\cdot1.4}{4}=0.5</span>。所以拟合直线是 <span class="math-inline" data-latex="y%3D0.5%2B1.4x">y=0.5+1.4x</span>，残差为 <span class="math-inline" data-latex="%280.1%2C-0.3%2C0.3%2C-0.1%29">(0.1,-0.3,0.3,-0.1)</span>。注意它们之和为零、与 <span class="math-inline" data-latex="x">x</span> 的加权和也为零——这两条正是正规方程的两个方程。</p>
+<pre><code class="language-python"><span class="k">import</span> numpy <span class="k">as</span> <span class="built_in">np</span>
+
+x <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="mi">1.0</span><span class="p">,</span> <span class="mi">2.0</span><span class="p">,</span> <span class="mi">3.0</span><span class="p">,</span> <span class="mi">4.0</span><span class="p">]</span><span class="p">)</span>
+y <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="mi">2.0</span><span class="p">,</span> <span class="mi">3.0</span><span class="p">,</span> <span class="mi">5.0</span><span class="p">,</span> <span class="mi">6.0</span><span class="p">]</span><span class="p">)</span>
+X <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">column_stack</span><span class="p">(</span><span class="p">[</span><span class="built_in">np</span><span class="p">.</span><span class="nf">ones</span><span class="p">(</span><span class="mi">4</span><span class="p">)</span><span class="p">,</span> x<span class="p">]</span><span class="p">)</span>        <span class="c1"># 设计矩阵：常数列 + x</span>
+
+beta <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">solve</span><span class="p">(</span>X<span class="p">.</span>T <span class="p">@</span> X<span class="p">,</span> X<span class="p">.</span>T <span class="p">@</span> y<span class="p">)</span>    <span class="c1"># 解正规方程</span>
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span><span class="built_in">round</span><span class="p">(</span>beta<span class="p">,</span> <span class="mi">4</span><span class="p">)</span><span class="p">)</span>                    <span class="c1"># [0.5 1.4]</span>
+resid <span class="o">=</span> y <span class="o">-</span> X <span class="p">@</span> beta
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span><span class="built_in">round</span><span class="p">(</span>resid<span class="p">,</span> <span class="mi">2</span><span class="p">)</span><span class="p">)</span>                   <span class="c1"># [ 0.1 -0.3  0.3 -0.1]</span>
+<span class="built_in">print</span><span class="p">(</span>X<span class="p">.</span>T <span class="p">@</span> resid<span class="p">)</span>                          <span class="c1"># 约为 0：残差与两列都正交</span>
+
+beta2 <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">lstsq</span><span class="p">(</span>X<span class="p">,</span> y<span class="p">,</span> rcond<span class="o">=</span><span class="literal">None</span><span class="p">)</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span><span class="nf">allclose</span><span class="p">(</span>beta<span class="p">,</span> beta2<span class="p">)</span><span class="p">)</span>             <span class="c1"># True</span>
+</code></pre>
+<p><code>np.linalg.lstsq</code> 内部用的是 SVD 或 QR 一类的分解，不会显式构造 <span class="math-inline" data-latex="A%5ETA">A^TA</span>，因此在病态问题上比手写正规方程更可靠。还要强调：最小二乘最小化的是<strong>竖直方向</strong>的残差，而不是点到直线的垂直距离；想要后者，需要总体最小二乘（Total Least Squares）或下一章的主成分思想。如果拟合时不加常数列（这里的第一列全是 1），直线会被迫过原点，这是另一个常见的坑。</p>
+<h2>常见的坑</h2>
+<ol><li><strong>把最小二乘投影和“把点垂直投影到直线上”混为一谈</strong>。前者最小化竖直残差平方和，投影发生在 <span class="math-inline" data-latex="%5Cmathbb%7BR%7D%5Em">\mathbb{R}^m</span> 的列空间；后者最小化垂直距离，对应总体最小二乘。</li><li><strong>拟合时忘了常数列</strong>。设计矩阵少了全 1 列，模型就只能是 <span class="math-inline" data-latex="y%3Dbx">y=bx</span>，被迫过原点；除非你确定没有截距，否则要加上。</li><li><strong>直接算 <span class="math-inline" data-latex="%28A%5ETA%29%5E%7B-1%7D">(A^TA)^{-1}</span> 解正规方程</strong>。<span class="math-inline" data-latex="A%5ETA">A^TA</span> 的条件数是 <span class="math-inline" data-latex="A">A</span> 的平方，会放大误差；优先用 <code>lstsq</code>、QR 或 SVD。</li><li><strong>在格拉姆-施密特里忽略线性相关</strong>。减完投影得到接近零的向量时，单位化会除零或放大噪声；应检查范数，并考虑再正交化或 Householder 变换。</li><li><strong>以为正交矩阵行列式一定是 1</strong>。反射矩阵的行列式是 <span class="math-inline" data-latex="-1">-1</span>；正交矩阵保长度，但不一定保定向。</li><li><strong>以为正交化结果唯一</strong>。输入顺序、是否单位化、符号约定都会改变 <span class="math-inline" data-latex="Q">Q</span>；<code>np.linalg.qr</code> 与手算的 <span class="math-inline" data-latex="R">R</span> 对角符号可能不同，只要 <span class="math-inline" data-latex="QR%3DA">QR=A</span> 即可。</li></ol>
+<h2>小结</h2>
+<ul><li>正交基下坐标就是点积，各分量互不干扰；正交矩阵保长度、保夹角，<span class="math-inline" data-latex="Q%5E%7B-1%7D%3DQ%5ET">Q^{-1}=Q^T</span>，行列式为 <span class="math-inline" data-latex="%5Cpm1">\pm1</span>。</li><li>格拉姆-施密特把线性无关的向量变成正交基；QR 分解把这一过程整理成 <span class="math-inline" data-latex="A%3DQR">A=QR</span>，适合解方程和最小二乘。</li><li>投影矩阵 <span class="math-inline" data-latex="P%3DA%28A%5ETA%29%5E%7B-1%7DA%5ET">P=A(A^TA)^{-1}A^T</span> 把向量投影到列空间；正规方程 <span class="math-inline" data-latex="A%5ETA%5Chat%7B%5Cvec%7Bx%7D%7D%3DA%5ET%5Cvec%7Bb%7D">A^TA\hat{\vec{x}}=A^T\vec{b}</span> 等价于残差与列空间正交。</li><li>直线拟合就是最小二乘：解 <span class="math-inline" data-latex="X%5ETX%5Chat%7B%5Cvec%7B%5Cbeta%7D%7D%3DX%5ET%5Cvec%7By%7D">X^TX\hat{\vec{\beta}}=X^T\vec{y}</span>，残差与常数列、<span class="math-inline" data-latex="x">x</span> 列都正交；优先用 QR 或 SVD 求解。</li><li>下一章把“任何矩阵都能分解”这件事推到极致：奇异值分解与数据降维。</li></ul>
+<h2>动手练习</h2>
+<ol><li>对 <span class="math-inline" data-latex="%5Cvec%7Ba%7D_1%3D%281%2C1%2C1%29">\vec{a}_1=(1,1,1)</span>、<span class="math-inline" data-latex="%5Cvec%7Ba%7D_2%3D%281%2C1%2C0%29">\vec{a}_2=(1,1,0)</span> 做格拉姆-施密特正交化并单位化，再与 <code>np.linalg.qr</code> 的结果比较（注意符号可能不同）。提示：<span class="math-inline" data-latex="%5Cvec%7Ba%7D_2">\vec{a}_2</span> 在 <span class="math-inline" data-latex="%5Cvec%7Ba%7D_1">\vec{a}_1</span> 上的投影系数是 <span class="math-inline" data-latex="2%2F3">2/3</span>；比较时看 <span class="math-inline" data-latex="QR">QR</span> 是否还原出原矩阵。</li><li>用最小二乘拟合 <span class="math-inline" data-latex="y%3Da%2Bbx">y=a+bx</span> 到点 <span class="math-inline" data-latex="%280%2C1%29%2C%281%2C2%29%2C%282%2C2%29%2C%283%2C4%29">(0,1),(1,2),(2,2),(3,4)</span>，写出正规方程并求解。提示：<span class="math-inline" data-latex="n%3D4">n=4</span>、<span class="math-inline" data-latex="%5Csum%20x%3D6">\sum x=6</span>、<span class="math-inline" data-latex="%5Csum%20y%3D9">\sum y=9</span>、<span class="math-inline" data-latex="%5Csum%20x%5E2%3D14">\sum x^2=14</span>、<span class="math-inline" data-latex="%5Csum%20xy%3D18">\sum xy=18</span>；答案的 <span class="math-inline" data-latex="a">a</span> 与 <span class="math-inline" data-latex="b">b</span> 相等。</li><li>用投影矩阵 <span class="math-inline" data-latex="P%3DX%28X%5ETX%29%5E%7B-1%7DX%5ET">P=X(X^TX)^{-1}X^T</span> 验证上一题的拟合：算 <span class="math-inline" data-latex="P%5Cvec%7By%7D">P\vec{y}</span>，检查 <span class="math-inline" data-latex="P%5E2%3DP">P^2=P</span>、<span class="math-inline" data-latex="P%5ET%3DP">P^T=P</span>，并说明 <span class="math-inline" data-latex="P">P</span> 的秩为什么是 2。提示：用 <code>np.linalg.matrix_rank</code>；<span class="math-inline" data-latex="P">P</span> 的列空间就是设计矩阵的列空间。</li></ol>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

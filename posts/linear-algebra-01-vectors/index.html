@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="线性代数 01 · 向量与线性组合 — gyhh1024.github.io">
+<title>线性代数 01 · 向量与线性组合 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">线性代数 01 · 向量与线性组合</h1>
+  <div class="post-meta">
+    <time datetime="2026-11-24">2026-11-24</time>
+    <span>&middot;</span>
+    <span>9 min read</span>
+    <a href="/categories/math/" class="cat">数学基础</a>
+    <a href="/tags/%E7%BA%BF%E6%80%A7%E4%BB%A3%E6%95%B0/" class="tag">线性代数</a>
+    <a href="/tags/%E6%95%B0%E5%AD%A6%E5%9F%BA%E7%A1%80/" class="tag">数学基础</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>同时用“几何箭头”和“一列数”两种眼光看向量，知道它们为什么共用同一套代数</li><li>说清线性组合、张成空间、线性相关与线性无关，并能用秩来判断</li><li>用点积计算投影与夹角，理解它和余弦相似度的关系</li><li>写几行 NumPy，验证两个用户之间的相似度</li></ul>
+<h3>从箭头到一列数</h3>
+<p>线性代数（Linear Algebra）常被讲成矩阵运算的集合，但它真正的出发点很朴素：把一组数放进一个有序的结构里，然后允许“放缩”和“相加”。这个最小的结构就是向量（Vector）。</p>
+<p>几何视角下，<span class="math-inline" data-latex="%5Cvec%7Bv%7D%3D%283%2C2%29">\vec{v}=(3,2)</span> 是一个从原点出发、向右 3 个单位、向上 2 个单位的箭头。严格来说，向量不是“钉在原点上的线段”：只关心长度和方向，平移到哪里都是同一个向量。坐标的意义是“从原点出发，沿 <span class="math-inline" data-latex="x">x</span> 轴走 3，再沿 <span class="math-inline" data-latex="y">y</span> 轴走 2”。到了三维空间，箭头可以指向任意方向；到了更高维，我们画不出来，但这套代数照样成立。</p>
+<p>数据视角下，向量就是一张数据表的一行。比如一套房子的特征可以记成</p>
+<span class="math-display" data-latex="%5Cvec%7Bh%7D%3D%28120%2C%5C%203%2C%5C%202%29">\vec{h}=(120,\ 3,\ 2)</span>
+<p>三个位置分别表示面积、卧室数、卫生间数，向量维度（Dimension）是 3。这里顺序至关重要：交换后两个分量，得到的就是另一套房子。推荐系统里一个用户的画像、一张图片展平后的像素值、一句话的嵌入表示（Embedding），都是高维向量——几百维、几千维，画不出来，但运算规则与二维完全一样。</p>
+<p>两种视角共享同一套运算：向量相加就是逐分量相加，数乘就是每个分量乘以同一个数。几何上，<span class="math-inline" data-latex="%5Cvec%7Bu%7D%2B%5Cvec%7Bv%7D">\vec{u}+\vec{v}</span> 是首尾相接的平行四边形对角线；数据上，两个用户的偏好相加就是逐项累加评分。记住这一点，后面所有概念都只是这套运算的延伸。</p>
+<h3>线性组合与张成空间</h3>
+<p>取两个向量 <span class="math-inline" data-latex="%5Cvec%7Bu%7D">\vec{u}</span> 与 <span class="math-inline" data-latex="%5Cvec%7Bv%7D">\vec{v}</span>，再取两个数 <span class="math-inline" data-latex="a">a</span> 与 <span class="math-inline" data-latex="b">b</span>，把 <span class="math-inline" data-latex="a%5Cvec%7Bu%7D%2Bb%5Cvec%7Bv%7D">a\vec{u}+b\vec{v}</span> 叫做它们的线性组合（Linear Combination），这里的数叫系数。例如取 <span class="math-inline" data-latex="%5Cvec%7Bu%7D%3D%281%2C2%29">\vec{u}=(1,2)</span>、<span class="math-inline" data-latex="%5Cvec%7Bv%7D%3D%283%2C1%29">\vec{v}=(3,1)</span>，则</p>
+<span class="math-display" data-latex="2%5Cvec%7Bu%7D%2B3%5Cvec%7Bv%7D%3D2%281%2C2%29%2B3%283%2C1%29%3D%2811%2C7%29">2\vec{u}+3\vec{v}=2(1,2)+3(3,1)=(11,7)</span>
+<p>如果让 <span class="math-inline" data-latex="a%2Cb">a,b</span> 取遍所有实数，得到的终点集合就是 <span class="math-inline" data-latex="%5Cvec%7Bu%7D">\vec{u}</span> 与 <span class="math-inline" data-latex="%5Cvec%7Bv%7D">\vec{v}</span> 的张成空间（Span）。几何上，这个集合只有两种可能：两条向量共线时，张成是一条过原点的直线；不共线时，张成是整个平面。三维里两个不共线的向量张成一张过原点的平面，再加一个不在该平面内的向量，才能张成整个三维空间。</p>
+<p>这里有两个直觉要建立起来。第一，张成空间一定包含原点，因为取 <span class="math-inline" data-latex="a%3Db%3D0">a=b=0</span> 就得到零向量；它永远是一个线性子空间，而不是一条线段或一个锥。第二，“张成”是“你能到达的所有地方”：手里的向量就是积木方向，系数可正可负，所以允许往回走。这个图像在三维里特别清楚：三个向量若不共面，你能从原点到达空间任意一点；若三者被挤到同一张平面里，就永远跳不出那张平面。</p>
+<p>用代码验证很直接。NumPy 里把向量按行堆成矩阵，再求秩即可：</p>
+<pre><code class="language-python"><span class="k">import</span> numpy <span class="k">as</span> <span class="built_in">np</span>
+
+u <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="mi">1.0</span><span class="p">,</span> <span class="mi">2.0</span><span class="p">]</span><span class="p">)</span>
+v <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="mi">3.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">]</span><span class="p">)</span>
+
+<span class="built_in">print</span><span class="p">(</span><span class="mi">2</span> <span class="o">*</span> u <span class="o">+</span> <span class="mi">3</span> <span class="o">*</span> v<span class="p">)</span>                 <span class="c1"># [11.  7.]</span>
+<span class="built_in">print</span><span class="p">(</span>u <span class="o">+</span> v<span class="p">)</span>                          <span class="c1"># [4. 3]，也在张成空间里</span>
+
+<span class="c1"># 把向量按行堆成矩阵，秩就是张成空间的维数</span>
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">matrix_rank</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span><span class="nf">vstack</span><span class="p">(</span><span class="p">[</span>u<span class="p">,</span> v<span class="p">]</span><span class="p">)</span><span class="p">)</span><span class="p">)</span>      <span class="c1"># 2，张成整个平面</span>
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">matrix_rank</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span><span class="nf">vstack</span><span class="p">(</span><span class="p">[</span>u<span class="p">,</span> <span class="mi">2</span> <span class="o">*</span> u<span class="p">]</span><span class="p">)</span><span class="p">)</span><span class="p">)</span>  <span class="c1"># 1，只张成一条直线</span>
+</code></pre>
+<p>矩阵的秩（Rank）等于它行空间（Row Space）的维数，也就是这些行向量张成空间的维数。下一章会从变换的角度再讲秩。</p>
+<h3>线性相关与线性无关</h3>
+<p>如果存在不全为零的系数，使</p>
+<span class="math-display" data-latex="c_1%5Cvec%7Bv%7D_1%2Bc_2%5Cvec%7Bv%7D_2%2B%5Ccdots%2Bc_k%5Cvec%7Bv%7D_k%3D%5Cvec%7B0%7D">c_1\vec{v}_1+c_2\vec{v}_2+\cdots+c_k\vec{v}_k=\vec{0}</span>
+<p>就称这组向量线性相关（Linearly Dependent）；否则称为线性无关（Linearly Independent）。直观上，相关意味着“有一个是多余的”：它落在其余向量张成的空间里，去掉它不会让张成空间变小。反之，无关就是“每个向量都贡献了新的方向”。</p>
+<p>几个常用判断：两个向量相关当且仅当共线，即一个是另一个的标量倍；包含零向量的一组向量一定相关；在 <span class="math-inline" data-latex="%5Cmathbb%7BR%7D%5E2">\mathbb{R}^2</span> 中任意三个向量一定相关，在 <span class="math-inline" data-latex="%5Cmathbb%7BR%7D%5En">\mathbb{R}^n</span> 中任意 <span class="math-inline" data-latex="n%2B1">n+1</span> 个向量一定相关——因为方向再多也撑不出更高维的空间。还有一个常用等价说法：<span class="math-inline" data-latex="k">k</span> 个向量线性无关，当且仅当由它们作列构成的矩阵秩为 <span class="math-inline" data-latex="k">k</span>。</p>
+<p>例如 <span class="math-inline" data-latex="%5Cvec%7Bu%7D%3D%281%2C2%29">\vec{u}=(1,2)</span>、<span class="math-inline" data-latex="%5Cvec%7Bv%7D%3D%283%2C1%29">\vec{v}=(3,1)</span>、<span class="math-inline" data-latex="%5Cvec%7Bw%7D%3D%284%2C3%29">\vec{w}=(4,3)</span>，容易发现 <span class="math-inline" data-latex="%5Cvec%7Bw%7D%3D%5Cvec%7Bu%7D%2B%5Cvec%7Bv%7D">\vec{w}=\vec{u}+\vec{v}</span>，所以三者相关，张成空间仍是二维平面。秩会告诉你同样的事：把三者堆成矩阵，秩是 2 而不是 3。</p>
+<p>由此引出基（Basis）的概念：一组线性无关、又能张成整个空间的向量。<span class="math-inline" data-latex="%5Cmathbb%7BR%7D%5En">\mathbb{R}^n</span> 的任何一组基都恰好包含 <span class="math-inline" data-latex="n">n</span> 个向量，这是“维数”一词的严格含义。在基下，每个向量的坐标是唯一的；下一章我们会换一个角度，用矩阵来描述这些方向如何被整体搬动。</p>
+<h3>点积：投影与夹角</h3>
+<p>两个向量 <span class="math-inline" data-latex="%5Cvec%7Bu%7D%2C%5Cvec%7Bv%7D">\vec{u},\vec{v}</span> 的点积（Dot Product）定义为对应分量乘积之和：</p>
+<span class="math-display" data-latex="%5Cvec%7Bu%7D%5Ccdot%5Cvec%7Bv%7D%3D%5Csum_%7Bi%3D1%7D%5E%7Bn%7Du_iv_i">\vec{u}\cdot\vec{v}=\sum_{i=1}^{n}u_iv_i</span>
+<p>在二维里就是 <span class="math-inline" data-latex="u_1v_1%2Bu_2v_2">u_1v_1+u_2v_2</span>。点积最重要的性质是与长度、夹角连在一起：</p>
+<span class="math-display" data-latex="%5Cvec%7Bu%7D%5Ccdot%5Cvec%7Bv%7D%3D%5C%7C%5Cvec%7Bu%7D%5C%7C%5C%2C%5C%7C%5Cvec%7Bv%7D%5C%7C%5Ccos%5Ctheta">\vec{u}\cdot\vec{v}=\|\vec{u}\|\,\|\vec{v}\|\cos\theta</span>
+<p>其中 <span class="math-inline" data-latex="%5Ctheta">\theta</span> 是两个向量的夹角。由此立刻得到：点积为正表示夹角小于 90 度，为零表示垂直（正交），为负表示夹角大于 90 度。这一条在高维同样适用——高维空间的“夹角”就是通过这个式子定义的，不需要真的画出来。</p>
+<p>点积还给出了投影。<span class="math-inline" data-latex="%5Cvec%7Bv%7D">\vec{v}</span> 在 <span class="math-inline" data-latex="%5Cvec%7Bu%7D">\vec{u}</span> 方向上的标量投影（即那个“影子”的有向长度）是</p>
+<span class="math-display" data-latex="%5Cfrac%7B%5Cvec%7Bu%7D%5Ccdot%5Cvec%7Bv%7D%7D%7B%5C%7C%5Cvec%7Bu%7D%5C%7C%7D">\frac{\vec{u}\cdot\vec{v}}{\|\vec{u}\|}</span>
+<p>向量投影则是把标量投影乘上 <span class="math-inline" data-latex="%5Cvec%7Bu%7D">\vec{u}</span> 方向的单位向量，等价于 <span class="math-inline" data-latex="%5Cfrac%7B%5Cvec%7Bu%7D%5Ccdot%5Cvec%7Bv%7D%7D%7B%5Cvec%7Bu%7D%5Ccdot%5Cvec%7Bu%7D%7D%5Cvec%7Bu%7D">\frac{\vec{u}\cdot\vec{v}}{\vec{u}\cdot\vec{u}}\vec{u}</span>。直观理解：点积是“<span class="math-inline" data-latex="%5Cvec%7Bv%7D">\vec{v}</span> 在 <span class="math-inline" data-latex="%5Cvec%7Bu%7D">\vec{u}</span> 方向上有多少分量”乘以“<span class="math-inline" data-latex="%5Cvec%7Bu%7D">\vec{u}</span> 有多长”。</p>
+<pre><code class="language-python"><span class="k">import</span> numpy <span class="k">as</span> <span class="built_in">np</span>
+
+u <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="mi">1.0</span><span class="p">,</span> <span class="mi">2.0</span><span class="p">]</span><span class="p">)</span>
+v <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="mi">3.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">]</span><span class="p">)</span>
+
+cos <span class="o">=</span> u <span class="p">@</span> v <span class="o">/</span> <span class="p">(</span><span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">norm</span><span class="p">(</span>u<span class="p">)</span> <span class="o">*</span> <span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">norm</span><span class="p">(</span>v<span class="p">)</span><span class="p">)</span>
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">round</span><span class="p">(</span>cos<span class="p">,</span> <span class="mi">4</span><span class="p">)</span><span class="p">)</span>                               <span class="c1"># 0.7071</span>
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">round</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span><span class="nf">degrees</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span><span class="nf">arccos</span><span class="p">(</span>cos<span class="p">)</span><span class="p">)</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span><span class="p">)</span>        <span class="c1"># 45.0</span>
+
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">round</span><span class="p">(</span><span class="p">(</span>u <span class="p">@</span> v<span class="p">)</span> <span class="o">/</span> <span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">norm</span><span class="p">(</span>u<span class="p">)</span><span class="p">,</span> <span class="mi">4</span><span class="p">)</span><span class="p">)</span>       <span class="c1"># 2.2361，标量投影</span>
+<span class="built_in">print</span><span class="p">(</span><span class="p">(</span><span class="p">(</span>u <span class="p">@</span> v<span class="p">)</span> <span class="o">/</span> <span class="p">(</span>u <span class="p">@</span> u<span class="p">)</span><span class="p">)</span> <span class="o">*</span> u<span class="p">)</span>                     <span class="c1"># [1. 2.]，向量投影</span>
+</code></pre>
+<p>这段代码里 <code>u @ v</code> 就是点积，<code>np.linalg.norm</code> 求长度。最后一行值得多看一眼：<span class="math-inline" data-latex="%5Cvec%7Bv%7D">\vec{v}</span> 在 <span class="math-inline" data-latex="%5Cvec%7Bu%7D">\vec{u}</span> 上的投影刚好等于 <span class="math-inline" data-latex="%5Cvec%7Bu%7D">\vec{u}</span> 本身。检验投影对不对有一个便宜的办法：残差 <span class="math-inline" data-latex="%5Cvec%7Bv%7D-%5Coperatorname%7Bproj%7D">\vec{v}-\operatorname{proj}</span> 与 <span class="math-inline" data-latex="%5Cvec%7Bu%7D">\vec{u}</span> 点积必须为零。这个“残差与方向正交”的想法，会在最小二乘里反复出现。</p>
+<h3>范数与余弦相似度</h3>
+<p>范数（Norm）是“长度”的推广。最常用的是 L2 范数 <span class="math-inline" data-latex="%5C%7C%5Cvec%7Bx%7D%5C%7C_2%3D%5Csqrt%7B%5Csum%20x_i%5E2%7D">\|\vec{x}\|_2=\sqrt{\sum x_i^2}</span>，就是勾股定理；L1 范数 <span class="math-inline" data-latex="%5C%7C%5Cvec%7Bx%7D%5C%7C_1%3D%5Csum%7Cx_i%7C">\|\vec{x}\|_1=\sum|x_i|</span> 在稀疏数据场景和 L1 正则化里常见；一般地有 <span class="math-inline" data-latex="%5C%7C%5Cvec%7Bx%7D%5C%7C_p%3D%28%5Csum%7Cx_i%7C%5Ep%29%5E%7B1%2Fp%7D">\|\vec{x}\|_p=(\sum|x_i|^p)^{1/p}</span>。选哪种范数，等于选了哪种“距离”的尺子。数据科学里，把向量除以自身的 L2 范数得到单位向量，这个操作叫归一化（Normalization）。</p>
+<p>把点积公式移项，就得到余弦相似度（Cosine Similarity）：</p>
+<span class="math-display" data-latex="%5Coperatorname%7Bcos%7D%28%5Cvec%7Bu%7D%2C%5Cvec%7Bv%7D%29%3D%5Cfrac%7B%5Cvec%7Bu%7D%5Ccdot%5Cvec%7Bv%7D%7D%7B%5C%7C%5Cvec%7Bu%7D%5C%7C%5C%2C%5C%7C%5Cvec%7Bv%7D%5C%7C%7D">\operatorname{cos}(\vec{u},\vec{v})=\frac{\vec{u}\cdot\vec{v}}{\|\vec{u}\|\,\|\vec{v}\|}</span>
+<p>它的取值范围是 <span class="math-inline" data-latex="%5B-1%2C1%5D">[-1,1]</span>：1 表示同向，0 表示正交，-1 表示反向。它只关心方向，完全不看长度——把 <span class="math-inline" data-latex="%5Cvec%7Bv%7D">\vec{v}</span> 放大 100 倍，余弦不变。这一点在推荐系统里非常有用。</p>
+<p>把用户看成“对物品的评分向量”，两个用户向量夹角越小，品味越接近。下面用三个用户对三部电影的评分来算：</p>
+<pre><code class="language-python"><span class="k">import</span> numpy <span class="k">as</span> <span class="built_in">np</span>
+
+A <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="mi">5.0</span><span class="p">,</span> <span class="mi">3.0</span><span class="p">,</span> <span class="mi">0.0</span><span class="p">]</span><span class="p">)</span>
+B <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="mi">4.0</span><span class="p">,</span> <span class="mi">4.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">]</span><span class="p">)</span>
+C <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="mi">0.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">,</span> <span class="mi">5.0</span><span class="p">]</span><span class="p">)</span>
+
+<span class="k">def</span> <span class="nf">cosine</span><span class="p">(</span>a<span class="p">,</span> b<span class="p">)</span><span class="o">:</span>
+    <span class="k">return</span> <span class="built_in">float</span><span class="p">(</span>a <span class="p">@</span> b <span class="o">/</span> <span class="p">(</span><span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">norm</span><span class="p">(</span>a<span class="p">)</span> <span class="o">*</span> <span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">norm</span><span class="p">(</span>b<span class="p">)</span><span class="p">)</span><span class="p">)</span>
+
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">round</span><span class="p">(</span><span class="nf">cosine</span><span class="p">(</span>A<span class="p">,</span> B<span class="p">)</span><span class="p">,</span> <span class="mi">4</span><span class="p">)</span><span class="p">)</span>   <span class="c1"># 0.9553，A 与 B 口味接近</span>
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">round</span><span class="p">(</span><span class="nf">cosine</span><span class="p">(</span>A<span class="p">,</span> C<span class="p">)</span><span class="p">,</span> <span class="mi">4</span><span class="p">)</span><span class="p">)</span>   <span class="c1"># 0.1009</span>
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">round</span><span class="p">(</span><span class="nf">cosine</span><span class="p">(</span>B<span class="p">,</span> C<span class="p">)</span><span class="p">,</span> <span class="mi">4</span><span class="p">)</span><span class="p">)</span>   <span class="c1"># 0.3073</span>
+</code></pre>
+<p>把某个用户的评分整体乘以 2，余弦不变；一个用户看过 3 部还是 3000 部，只要方向不变，余弦也不变。这种“对整体缩放不敏感，只比较方向”的性质，使余弦适合处理高维稀疏的评分矩阵、文本的词频向量，以及神经网络的嵌入（Embedding）检索。在线服务的做法通常是用余弦在候选库里找最近的 K 个物品或用户，再根据近邻的评分做预测。</p>
+<p>但有两个现实问题要留意。其一，0 既可能是“没看过”，也可能是“打了 0 分”；在显式评分数据里，直接把缺失填 0 会让余弦偏向“共同打高分”的用户，常见修正做法是先减去用户平均分（adjusted cosine），或只在共同评分项上计算。其二，余弦只看方向，但“方向”也会受到评分尺度的影响：有人习惯全打 3 分，有人非 5 即 1，未中心化的余弦会把这种打分习惯当成品味差异。推荐系统的工程实践里，这些细节往往比公式本身更影响效果。</p>
+<h2>常见的坑</h2>
+<ol><li><strong>把张成空间当成“所有向量的集合”</strong>。张成必须经过原点，系数可正可负；两个向量张成的是整个过原点的平面，不是它们之间的那块扇形。</li><li><strong>用向量个数当维数</strong>。三个向量在平面里最多张成二维；三个向量也可能都非零但仍然相关。维数是秩，不是个数。</li><li><strong>拿点积大小直接当相似度</strong>。长向量点积天然更大；<span class="math-inline" data-latex="%5B100%2C1%5D">[100,1]</span> 与 <span class="math-inline" data-latex="%5B1%2C0%5D">[1,0]</span> 的点积是 100，但余弦只有约 0.01。比较方向要先归一化。</li><li><strong>忽略零向量</strong>。零向量与任何向量正交，但余弦公式分母为零，代码里要先排除或加保护，否则会得到 <code>nan</code>。</li><li><strong>把“共线”和“同向”混为一谈</strong>。线性相关允许负系数，<span class="math-inline" data-latex="%281%2C2%29">(1,2)</span> 与 <span class="math-inline" data-latex="%28-2%2C-4%29">(-2,-4)</span> 也相关；它们是反向共线。</li></ol>
+<h2>小结</h2>
+<ul><li>向量既是空间里的箭头，也是一列有序的数；两种视角共享同一套加法与数乘。</li><li>线性组合的所有结果构成张成空间；线性无关意味着每个向量都带来新方向；基是“独立 + 能张成”的最小集合。</li><li>点积同时编码长度、夹角与投影；残差与方向正交，是后面最小二乘的种子。</li><li>范数决定“距离”的尺子；余弦相似度只保留方向，适合高维稀疏的推荐场景。</li><li>下一章换上矩阵的视角，看线性变换如何旋转、剪切、缩放整个空间，以及秩如何决定方程组解的结构。</li></ul>
+<h2>动手练习</h2>
+<ol><li>判断 <span class="math-inline" data-latex="%281%2C2%29">(1,2)</span>、<span class="math-inline" data-latex="%282%2C4%29">(2,4)</span>、<span class="math-inline" data-latex="%283%2C6%29">(3,6)</span> 是否线性相关，张成空间是几维？用 NumPy 的 <code>matrix_rank</code> 验证。提示：三者共线；把向量按行堆叠后再看秩。</li><li>设计三个用户在四部电影上的评分，让 A 与 B 的余弦相似度超过 0.9，而 A 与 C 正交或负相关。先手算，再用上面的 <code>cosine</code> 验证。提示：让 B 与 A 的方向接近，让 C 在 A 打高分的项目上打低分。</li><li>写一个函数 <code>project(u, v)</code> 返回 <span class="math-inline" data-latex="%5Cvec%7Bv%7D">\vec{v}</span> 在 <span class="math-inline" data-latex="%5Cvec%7Bu%7D">\vec{u}</span> 上的向量投影，并验证残差与 <span class="math-inline" data-latex="%5Cvec%7Bu%7D">\vec{u}</span> 正交。提示：用 <code>v - proj</code> 与 <code>u</code> 的点积，理想结果是浮点误差量级。</li></ol>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>

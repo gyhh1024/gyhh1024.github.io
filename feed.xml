@@ -7,6 +7,84 @@
     <description>A blog by gyhh1024</description>
     <atom:link href="https://gyhh1024.github.io/feed.xml" rel="self" type="application/rss+xml"/>
     <item>
+      <title>嵌入式 06 · 传感器、低功耗与综合项目</title>
+      <link>https://gyhh1024.github.io/posts/embedded-06-project/</link>
+      <guid>https://gyhh1024.github.io/posts/embedded-06-project/</guid>
+      <pubDate>2026-12-06T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>嵌入式 05 · RTOS 实时系统</title>
+      <link>https://gyhh1024.github.io/posts/embedded-05-rtos/</link>
+      <guid>https://gyhh1024.github.io/posts/embedded-05-rtos/</guid>
+      <pubDate>2026-12-05T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>嵌入式 04 · 串行通信外设</title>
+      <link>https://gyhh1024.github.io/posts/embedded-04-uart-i2c-spi/</link>
+      <guid>https://gyhh1024.github.io/posts/embedded-04-uart-i2c-spi/</guid>
+      <pubDate>2026-12-04T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>嵌入式 03 · 中断与定时器</title>
+      <link>https://gyhh1024.github.io/posts/embedded-03-timers/</link>
+      <guid>https://gyhh1024.github.io/posts/embedded-03-timers/</guid>
+      <pubDate>2026-12-03T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>嵌入式 02 · GPIO 与时钟树</title>
+      <link>https://gyhh1024.github.io/posts/embedded-02-gpio/</link>
+      <guid>https://gyhh1024.github.io/posts/embedded-02-gpio/</guid>
+      <pubDate>2026-12-02T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>嵌入式 01 · 概览与开发环境</title>
+      <link>https://gyhh1024.github.io/posts/embedded-01-toolchain/</link>
+      <guid>https://gyhh1024.github.io/posts/embedded-01-toolchain/</guid>
+      <pubDate>2026-12-01T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>线性代数 06 · SVD 与数据降维</title>
+      <link>https://gyhh1024.github.io/posts/linear-algebra-06-svd/</link>
+      <guid>https://gyhh1024.github.io/posts/linear-algebra-06-svd/</guid>
+      <pubDate>2026-11-29T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>线性代数 05 · 正交性与最小二乘</title>
+      <link>https://gyhh1024.github.io/posts/linear-algebra-05-orthogonal/</link>
+      <guid>https://gyhh1024.github.io/posts/linear-algebra-05-orthogonal/</guid>
+      <pubDate>2026-11-28T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>线性代数 04 · 特征值与对角化</title>
+      <link>https://gyhh1024.github.io/posts/linear-algebra-04-eigen/</link>
+      <guid>https://gyhh1024.github.io/posts/linear-algebra-04-eigen/</guid>
+      <pubDate>2026-11-27T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>线性代数 03 · 行列式与逆矩阵</title>
+      <link>https://gyhh1024.github.io/posts/linear-algebra-03-determinant/</link>
+      <guid>https://gyhh1024.github.io/posts/linear-algebra-03-determinant/</guid>
+      <pubDate>2026-11-26T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>线性代数 02 · 矩阵与线性变换</title>
+      <link>https://gyhh1024.github.io/posts/linear-algebra-02-matrices/</link>
+      <guid>https://gyhh1024.github.io/posts/linear-algebra-02-matrices/</guid>
+      <pubDate>2026-11-25T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>线性代数 01 · 向量与线性组合</title>
+      <link>https://gyhh1024.github.io/posts/linear-algebra-01-vectors/</link>
+      <guid>https://gyhh1024.github.io/posts/linear-algebra-01-vectors/</guid>
+      <pubDate>2026-11-24T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>微积分 06 · 在机器学习中的应用</title>
+      <link>https://gyhh1024.github.io/posts/calculus-06-ml/</link>
+      <guid>https://gyhh1024.github.io/posts/calculus-06-ml/</guid>
+      <pubDate>2026-11-22T00:00:00Z</pubDate>
+    </item>
+    <item>
       <title>微积分 05 · 多元微积分</title>
       <link>https://gyhh1024.github.io/posts/calculus-05-multivariable/</link>
       <guid>https://gyhh1024.github.io/posts/calculus-05-multivariable/</guid>
@@ -35,6 +113,42 @@
       <link>https://gyhh1024.github.io/posts/calculus-01-limits/</link>
       <guid>https://gyhh1024.github.io/posts/calculus-01-limits/</guid>
       <pubDate>2026-11-17T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>大模型 06 · RAG 与 Agent 应用开发</title>
+      <link>https://gyhh1024.github.io/posts/llm-06-rag-agents/</link>
+      <guid>https://gyhh1024.github.io/posts/llm-06-rag-agents/</guid>
+      <pubDate>2026-11-15T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>大模型 05 · 推理优化与部署</title>
+      <link>https://gyhh1024.github.io/posts/llm-05-inference/</link>
+      <guid>https://gyhh1024.github.io/posts/llm-05-inference/</guid>
+      <pubDate>2026-11-14T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>大模型 04 · 对齐：RLHF 与 DPO</title>
+      <link>https://gyhh1024.github.io/posts/llm-04-alignment/</link>
+      <guid>https://gyhh1024.github.io/posts/llm-04-alignment/</guid>
+      <pubDate>2026-11-13T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>大模型 03 · 预训练与微调</title>
+      <link>https://gyhh1024.github.io/posts/llm-03-pretraining/</link>
+      <guid>https://gyhh1024.github.io/posts/llm-03-pretraining/</guid>
+      <pubDate>2026-11-12T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>大模型 02 · Transformer 与注意力机制</title>
+      <link>https://gyhh1024.github.io/posts/llm-02-transformer/</link>
+      <guid>https://gyhh1024.github.io/posts/llm-02-transformer/</guid>
+      <pubDate>2026-11-11T00:00:00Z</pubDate>
+    </item>
+    <item>
+      <title>大模型 01 · 大模型概述</title>
+      <link>https://gyhh1024.github.io/posts/llm-01-overview/</link>
+      <guid>https://gyhh1024.github.io/posts/llm-01-overview/</guid>
+      <pubDate>2026-11-10T00:00:00Z</pubDate>
     </item>
     <item>
       <title>C++ 06 · 工程实践与工具链</title>

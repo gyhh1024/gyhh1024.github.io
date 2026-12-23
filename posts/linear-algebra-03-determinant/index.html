@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="线性代数 03 · 行列式与逆矩阵 — gyhh1024.github.io">
+<title>线性代数 03 · 行列式与逆矩阵 — gyhh1024.github.io</title>
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="/assets/highlight.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+<style>
+/* Inline KaTeX essential styles */
+.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
+.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
+.katex .katex-html>.newline{display:block}
+.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
+.katex .strut{display:inline-block}
+.katex .mathrm{font-style:normal}
+.katex .textit{font-style:italic}
+.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
+.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
+.katex .amsrm{font-family:'KaTeX_AMS'}
+.katex .mathbb{font-family:'KaTeX_AMS'}
+.katex .mathcal{font-family:'KaTeX_Caligraphic'}
+.katex .mathfrak{font-family:'KaTeX_Fraktur'}
+.katex .mathtt{font-family:'KaTeX_Typewriter'}
+.katex .mathscr{font-family:'KaTeX_Script'}
+.katex .mathsf{font-family:'KaTeX_SansSerif'}
+.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
+.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
+.math-inline{display:inline-block;white-space:nowrap}
+</style>
+<script>
+(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
+(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
+var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
+t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
+d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
+try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
+katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
+document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
+</script>
+</head>
+<body>
+<div class="progress-bar" id="progressBar"></div>
+<div class="wrapper">
+  <header class="site-header" id="siteHeader">
+    <div class="container">
+      <a href="/" class="site-title">gyhh1024.github.io</a>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/tutorials/">教程</a>
+        <a href="/categories/">Categories</a>
+        <a href="/tags/">Tags</a>
+        <a href="/feed.xml">RSS</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+<article class="post-full">
+<header class="post-header">
+  <h1 class="post-title">线性代数 03 · 行列式与逆矩阵</h1>
+  <div class="post-meta">
+    <time datetime="2026-11-26">2026-11-26</time>
+    <span>&middot;</span>
+    <span>9 min read</span>
+    <a href="/categories/math/" class="cat">数学基础</a>
+    <a href="/tags/%E7%BA%BF%E6%80%A7%E4%BB%A3%E6%95%B0/" class="tag">线性代数</a>
+    <a href="/tags/%E6%95%B0%E5%AD%A6%E5%9F%BA%E7%A1%80/" class="tag">数学基础</a>
+  </div>
+</header>
+<div class="post-content">
+<h2>本篇你要学会</h2>
+<ul><li>用“面积/体积缩放因子”解释行列式，并说明符号代表定向翻转</li><li>熟练计算 2×2 与 3×3 行列式，掌握常用性质</li><li>用伴随矩阵法求逆，理解它的代价与局限</li><li>完整走一遍高斯消元，说清 Cramer 法则什么时候能用</li></ul>
+<h3>行列式量的是什么</h3>
+<p>上一章我们看到，有些变换会把平面压成一条线，甚至把整个空间压成一个点；而旋转、剪切虽然形状变了，却保留了面积。行列式（Determinant）就是用来量化这件事的一个数。</p>
+<p>对 <span class="math-inline" data-latex="2%5Ctimes2">2\times2</span> 矩阵 <span class="math-inline" data-latex="A%3D%5Cbegin%7Bpmatrix%7Da%26b%5C%5Cc%26d%5Cend%7Bpmatrix%7D">A=\begin{pmatrix}a&amp;b\\c&amp;d\end{pmatrix}</span>，行列式是</p>
+<span class="math-display" data-latex="%5Cdet%28A%29%3Dad-bc">\det(A)=ad-bc</span>
+<p>它的几何意义是：<strong>单位正方形经过 <span class="math-inline" data-latex="A">A</span> 变换后的有向面积。</strong> 这里“有向”很关键：<span class="math-inline" data-latex="%5Cdet%28A%29%3E0">\det(A)&gt;0</span> 表示定向保持不变，<span class="math-inline" data-latex="%5Cdet%28A%29%3C0">\det(A)&lt;0</span> 表示定向被翻转（像照镜子），<span class="math-inline" data-latex="%5Cdet%28A%29%3D0">\det(A)=0</span> 表示平面被压扁，所有面积变成 0。面积本身是 <span class="math-inline" data-latex="%7C%5Cdet%28A%29%7C">|\det(A)|</span>。</p>
+<p>更一般地，<span class="math-inline" data-latex="n%5Ctimes%20n">n\times n</span> 矩阵的行列式等于单位 <span class="math-inline" data-latex="n">n</span> 维立方体被变换后的有向体积缩放因子。三维里，它就是以三个列向量为棱的平行六面体（Parallelepiped）的有向体积。二维里，<span class="math-inline" data-latex="%5Cdet%28A%29">\det(A)</span> 正是两个列向量张成的平行四边形的有向面积——如果两列共线，平行四边形退化成线段，面积为零。这和第 2 章的“列线性相关等价于秩不足”完全对得上：<strong>方阵可逆，当且仅当行列式不为零。</strong></p>
+<p>为什么是 <span class="math-inline" data-latex="ad-bc">ad-bc</span>？可以把变换拆成“剪切 + 对角缩放”：剪切不改变面积，最后只剩两个方向上的缩放，面积就是两个缩放因子的乘积。消元的过程正是在做这种拆解；到了上三角矩阵，行列式就是对角的乘积。</p>
+<pre><code class="language-python"><span class="k">import</span> numpy <span class="k">as</span> <span class="built_in">np</span>
+
+D <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="p">[</span><span class="mi">2.0</span><span class="p">,</span> <span class="mi">0.0</span><span class="p">]</span><span class="p">,</span> <span class="p">[</span><span class="mi">0.0</span><span class="p">,</span> <span class="mi">3.0</span><span class="p">]</span><span class="p">]</span><span class="p">)</span>    <span class="c1"># 缩放：面积 ×6</span>
+S <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="p">[</span><span class="mi">1.0</span><span class="p">,</span> <span class="mi">2.0</span><span class="p">]</span><span class="p">,</span> <span class="p">[</span><span class="mi">0.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">]</span><span class="p">]</span><span class="p">)</span>    <span class="c1"># 剪切：面积不变</span>
+F <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="p">[</span><span class="mi">1.0</span><span class="p">,</span> <span class="mi">0.0</span><span class="p">]</span><span class="p">,</span> <span class="p">[</span><span class="mi">0.0</span><span class="p">,</span> <span class="o">-</span><span class="mi">1.0</span><span class="p">]</span><span class="p">]</span><span class="p">)</span>   <span class="c1"># 关于 x 轴翻转：有向面积变号</span>
+
+<span class="k">for</span> M <span class="k">in</span> <span class="p">(</span>D<span class="p">,</span> S<span class="p">,</span> F<span class="p">)</span><span class="o">:</span>
+    <span class="built_in">print</span><span class="p">(</span><span class="built_in">round</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">det</span><span class="p">(</span>M<span class="p">)</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="p">)</span>     <span class="c1"># 6.0 / 1.0 / -1.0</span>
+</code></pre>
+<h3>行列式的性质与 3×3 计算</h3>
+<p>下面这些性质对任何大小的方阵都成立，它们既是计算工具，也是几何直觉的代数版本：</p>
+<ul><li>单位矩阵的行列式是 1；转置不改变行列式，<span class="math-inline" data-latex="%5Cdet%28A%5ET%29%3D%5Cdet%28A%29">\det(A^T)=\det(A)</span>。</li><li>交换两行（或两列），行列式变号，对应“翻转定向”。</li><li>某一行乘以 <span class="math-inline" data-latex="k">k</span>，行列式乘以 <span class="math-inline" data-latex="k">k</span>；把一行的 <span class="math-inline" data-latex="k">k</span> 倍加到另一行，行列式不变，这是“剪切不变”的代数版。</li><li>两行相同或成比例，行列式为零；列也一样。</li><li><span class="math-inline" data-latex="%5Cdet%28AB%29%3D%5Cdet%28A%29%5Cdet%28B%29">\det(AB)=\det(A)\det(B)</span>：先做 <span class="math-inline" data-latex="B">B</span> 再做 <span class="math-inline" data-latex="A">A</span>，体积缩放的倍数相乘。</li><li>若 <span class="math-inline" data-latex="A">A</span> 可逆，<span class="math-inline" data-latex="%5Cdet%28A%5E%7B-1%7D%29%3D1%2F%5Cdet%28A%29">\det(A^{-1})=1/\det(A)</span>；三角矩阵的行列式等于对角元之积。</li><li><span class="math-inline" data-latex="%5Cdet%28kA%29%3Dk%5En%5Cdet%28A%29">\det(kA)=k^n\det(A)</span>，注意这里是 <span class="math-inline" data-latex="n">n</span> 次方，不是 <span class="math-inline" data-latex="k">k</span> 次。</li></ul>
+<p>对 <span class="math-inline" data-latex="3%5Ctimes3">3\times3</span> 矩阵，最稳妥的算法是按行或列展开：选零最多的一行或一列，把行列式拆成三个 <span class="math-inline" data-latex="2%5Ctimes2">2\times2</span> 行列式的加权和；每个元素带符号 <span class="math-inline" data-latex="%28-1%29%5E%7Bi%2Bj%7D">(-1)^{i+j}</span>，这个带符号的 <span class="math-inline" data-latex="2%5Ctimes2">2\times2</span> 行列式叫代数余子式（Cofactor）。例如</p>
+<span class="math-display" data-latex="%5Cdet%5Cbegin%7Bpmatrix%7D2%261%260%5C%5C1%263%261%5C%5C0%261%262%5Cend%7Bpmatrix%7D%3D2%5Cdet%5Cbegin%7Bpmatrix%7D3%261%5C%5C1%262%5Cend%7Bpmatrix%7D-1%5Cdet%5Cbegin%7Bpmatrix%7D1%261%5C%5C0%262%5Cend%7Bpmatrix%7D%2B0%3D2%5Ccdot5-2%3D8">\det\begin{pmatrix}2&amp;1&amp;0\\1&amp;3&amp;1\\0&amp;1&amp;2\end{pmatrix}=2\det\begin{pmatrix}3&amp;1\\1&amp;2\end{pmatrix}-1\det\begin{pmatrix}1&amp;1\\0&amp;2\end{pmatrix}+0=2\cdot5-2=8</span>
+<p>沿第一行展开时，第二个元素位于 <span class="math-inline" data-latex="%281%2C2%29">(1,2)</span>，符号为 <span class="math-inline" data-latex="%28-1%29%5E3%3D-1">(-1)^3=-1</span>，所以是减去。很多人会在这里把展开式直接背错；与其死记，不如每次写下 <span class="math-inline" data-latex="%28-1%29%5E%7Bi%2Bj%7D">(-1)^{i+j}</span> 的表。所谓 Sarrus 法则的“六条对角线”技巧只对 <span class="math-inline" data-latex="3%5Ctimes3">3\times3</span> 有效，不要把它推广到四阶：四阶用展开或消元。</p>
+<h3>伴随矩阵法与求逆</h3>
+<p>既然行列式衡量“有没有被压扁”，那么 <span class="math-inline" data-latex="%5Cdet%28A%29%5Cne0">\det(A)\ne0</span> 时变换可以被“倒放”回去。对 <span class="math-inline" data-latex="n%5Ctimes%20n">n\times n</span> 方阵，下面几条互相等价：<span class="math-inline" data-latex="%5Cdet%28A%29%5Cne0">\det(A)\ne0</span>；<span class="math-inline" data-latex="%5Coperatorname%7Brank%7D%28A%29%3Dn">\operatorname{rank}(A)=n</span>；列（或行）线性无关；零空间 <span class="math-inline" data-latex="%5Cmathcal%7BN%7D%28A%29%3D%5C%7B%5Cvec%7B0%7D%5C%7D">\mathcal{N}(A)=\{\vec{0}\}</span>；对任意 <span class="math-inline" data-latex="%5Cvec%7Bb%7D">\vec{b}</span>，<span class="math-inline" data-latex="A%5Cvec%7Bx%7D%3D%5Cvec%7Bb%7D">A\vec{x}=\vec{b}</span> 有唯一解；<span class="math-inline" data-latex="A">A</span> 可逆（Invertible）。只要其中一条成立，其余全部成立。</p>
+<p>逆矩阵（Inverse Matrix）<span class="math-inline" data-latex="A%5E%7B-1%7D">A^{-1}</span> 满足 <span class="math-inline" data-latex="A%5E%7B-1%7DA%3DAA%5E%7B-1%7D%3DI">A^{-1}A=AA^{-1}=I</span>。一个理论味很浓、但小矩阵上很好用的求法，是伴随矩阵（Adjugate Matrix）法：</p>
+<span class="math-display" data-latex="A%5E%7B-1%7D%3D%5Cfrac%7B1%7D%7B%5Cdet%28A%29%7D%5Coperatorname%7Badj%7D%28A%29">A^{-1}=\frac{1}{\det(A)}\operatorname{adj}(A)</span>
+<p>步骤只有四步：先算 <span class="math-inline" data-latex="%5Cdet%28A%29">\det(A)</span>；再对每个位置算代数余子式 <span class="math-inline" data-latex="C_%7Bij%7D%3D%28-1%29%5E%7Bi%2Bj%7DM_%7Bij%7D">C_{ij}=(-1)^{i+j}M_{ij}</span>，其中 <span class="math-inline" data-latex="M_%7Bij%7D">M_{ij}</span> 是划掉第 <span class="math-inline" data-latex="i">i</span> 行、第 <span class="math-inline" data-latex="j">j</span> 列得到的子行列式；把余子式排成矩阵后转置，得到伴随矩阵；最后除以行列式。<span class="math-inline" data-latex="2%5Ctimes2">2\times2</span> 的情形可以背成一个公式：</p>
+<span class="math-display" data-latex="%5Cbegin%7Bpmatrix%7Da%26b%5C%5Cc%26d%5Cend%7Bpmatrix%7D%5E%7B-1%7D%3D%5Cfrac%7B1%7D%7Bad-bc%7D%5Cbegin%7Bpmatrix%7Dd%26-b%5C%5C-c%26a%5Cend%7Bpmatrix%7D">\begin{pmatrix}a&amp;b\\c&amp;d\end{pmatrix}^{-1}=\frac{1}{ad-bc}\begin{pmatrix}d&amp;-b\\-c&amp;a\end{pmatrix}</span>
+<p>对上一节的例子 <span class="math-inline" data-latex="A%3D%5Cbegin%7Bpmatrix%7D2%261%260%5C%5C1%263%261%5C%5C0%261%262%5Cend%7Bpmatrix%7D">A=\begin{pmatrix}2&amp;1&amp;0\\1&amp;3&amp;1\\0&amp;1&amp;2\end{pmatrix}</span>，它的行列式是 8，余子式矩阵为</p>
+<span class="math-display" data-latex="%5Cbegin%7Bpmatrix%7D5%26-2%261%5C%5C-2%264%26-2%5C%5C1%26-2%265%5Cend%7Bpmatrix%7D">\begin{pmatrix}5&amp;-2&amp;1\\-2&amp;4&amp;-2\\1&amp;-2&amp;5\end{pmatrix}</span>
+<p>它恰好是对称的，所以转置后不变，<span class="math-inline" data-latex="A%5E%7B-1%7D%3D%5Cfrac18%5Cbegin%7Bpmatrix%7D5%26-2%261%5C%5C-2%264%26-2%5C%5C1%26-2%265%5Cend%7Bpmatrix%7D">A^{-1}=\frac18\begin{pmatrix}5&amp;-2&amp;1\\-2&amp;4&amp;-2\\1&amp;-2&amp;5\end{pmatrix}</span>。这个结果看起来很漂亮，但代价并不低：对 <span class="math-inline" data-latex="n%5Ctimes%20n">n\times n</span> 矩阵，每个余子式都要算一个 <span class="math-inline" data-latex="%28n-1%29%5Ctimes%28n-1%29">(n-1)\times(n-1)</span> 行列式，直接照定义算的代价随 <span class="math-inline" data-latex="n">n</span> 急剧增长。工程上通常不会用伴随矩阵法，而是用高斯消元或 LU 分解，复杂度是 <span class="math-inline" data-latex="O%28n%5E3%29">O(n^3)</span>，数值上也稳定得多。</p>
+<pre><code class="language-python"><span class="k">import</span> numpy <span class="k">as</span> <span class="built_in">np</span>
+
+A <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="p">[</span><span class="mi">2.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">,</span> <span class="mi">0.0</span><span class="p">]</span><span class="p">,</span> <span class="p">[</span><span class="mi">1.0</span><span class="p">,</span> <span class="mi">3.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">]</span><span class="p">,</span> <span class="p">[</span><span class="mi">0.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">,</span> <span class="mi">2.0</span><span class="p">]</span><span class="p">]</span><span class="p">)</span>
+adj <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="p">[</span><span class="mi">5.0</span><span class="p">,</span> <span class="o">-</span><span class="mi">2.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">]</span><span class="p">,</span> <span class="p">[</span><span class="o">-</span><span class="mi">2.0</span><span class="p">,</span> <span class="mi">4.0</span><span class="p">,</span> <span class="o">-</span><span class="mi">2.0</span><span class="p">]</span><span class="p">,</span> <span class="p">[</span><span class="mi">1.0</span><span class="p">,</span> <span class="o">-</span><span class="mi">2.0</span><span class="p">,</span> <span class="mi">5.0</span><span class="p">]</span><span class="p">]</span><span class="p">)</span>
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">round</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">det</span><span class="p">(</span>A<span class="p">)</span><span class="p">)</span><span class="p">)</span>                       <span class="c1"># 8</span>
+<span class="built_in">print</span><span class="p">(</span>adj <span class="o">/</span> <span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">det</span><span class="p">(</span>A<span class="p">)</span><span class="p">)</span>                        <span class="c1"># 伴随矩阵法得到的逆</span>
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span><span class="nf">allclose</span><span class="p">(</span>adj <span class="o">/</span> <span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">det</span><span class="p">(</span>A<span class="p">)</span><span class="p">,</span> <span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">inv</span><span class="p">(</span>A<span class="p">)</span><span class="p">)</span><span class="p">)</span>  <span class="c1"># True</span>
+</code></pre>
+<h3>高斯消元：完整解一个方程组</h3>
+<p>高斯消元（Gaussian Elimination）有两条用途：把矩阵化成上三角，再回代求未知数；或者把 <span class="math-inline" data-latex="%5BA%5Cmid%20I%5D">[A\mid I]</span> 化成 <span class="math-inline" data-latex="%5BI%5Cmid%20A%5E%7B-1%7D%5D">[I\mid A^{-1}]</span>，一次求出逆矩阵。我们先用它解一个三元方程组：</p>
+<span class="math-display" data-latex="x%2B2y%2Bz%3D8%2C%5Cqquad%202x%2By%2B3z%3D13%2C%5Cqquad%203x-y%2Bz%3D4">x+2y+z=8,\qquad 2x+y+3z=13,\qquad 3x-y+z=4</span>
+<p>写成增广矩阵并做行变换：</p>
+<span class="math-display" data-latex="%5Cleft%5B%5Cbegin%7Barray%7D%7Bccc%7Cc%7D1%262%261%268%5C%5C2%261%263%2613%5C%5C3%26-1%261%264%5Cend%7Barray%7D%5Cright%5D%5Cto%5Cleft%5B%5Cbegin%7Barray%7D%7Bccc%7Cc%7D1%262%261%268%5C%5C0%26-3%261%26-3%5C%5C0%26-7%26-2%26-20%5Cend%7Barray%7D%5Cright%5D%5Cto%5Cleft%5B%5Cbegin%7Barray%7D%7Bccc%7Cc%7D1%262%261%268%5C%5C0%261%26-%5Cfrac13%261%5C%5C0%260%26-%5Cfrac%7B13%7D%7B3%7D%26-13%5Cend%7Barray%7D%5Cright%5D">\left[\begin{array}{ccc|c}1&amp;2&amp;1&amp;8\\2&amp;1&amp;3&amp;13\\3&amp;-1&amp;1&amp;4\end{array}\right]\to\left[\begin{array}{ccc|c}1&amp;2&amp;1&amp;8\\0&amp;-3&amp;1&amp;-3\\0&amp;-7&amp;-2&amp;-20\end{array}\right]\to\left[\begin{array}{ccc|c}1&amp;2&amp;1&amp;8\\0&amp;1&amp;-\frac13&amp;1\\0&amp;0&amp;-\frac{13}{3}&amp;-13\end{array}\right]</span>
+<p>第一步用第一行消掉下面两行的第一列：第二行减第一行的 2 倍，第三行减第一行的 3 倍。第二步把第二行除以 <span class="math-inline" data-latex="-3">-3</span>，再用它消第三行：第三行加上第二行的 7 倍。最后得到 <span class="math-inline" data-latex="-%5Cfrac%7B13%7D%7B3%7Dz%3D-13">-\frac{13}{3}z=-13</span>，所以 <span class="math-inline" data-latex="z%3D3">z=3</span>；回代 <span class="math-inline" data-latex="y-%5Cfrac13z%3D1">y-\frac13z=1</span> 得 <span class="math-inline" data-latex="y%3D2">y=2</span>；再回代 <span class="math-inline" data-latex="x%2B2y%2Bz%3D8">x+2y+z=8</span> 得 <span class="math-inline" data-latex="x%3D1">x=1</span>。</p>
+<pre><code class="language-python"><span class="k">import</span> numpy <span class="k">as</span> <span class="built_in">np</span>
+
+<span class="k">def</span> <span class="nf">gauss</span><span class="p">(</span>A<span class="p">,</span> b<span class="p">)</span><span class="o">:</span>
+    A<span class="p">,</span> b <span class="o">=</span> A<span class="p">.</span><span class="nf">astype</span><span class="p">(</span><span class="built_in">float</span><span class="p">)</span><span class="p">.</span><span class="nf">copy</span><span class="p">(</span><span class="p">)</span><span class="p">,</span> b<span class="p">.</span><span class="nf">astype</span><span class="p">(</span><span class="built_in">float</span><span class="p">)</span><span class="p">.</span><span class="nf">copy</span><span class="p">(</span><span class="p">)</span>
+    n <span class="o">=</span> <span class="built_in">len</span><span class="p">(</span>b<span class="p">)</span>
+    <span class="k">for</span> k <span class="k">in</span> <span class="built_in">range</span><span class="p">(</span>n<span class="p">)</span><span class="o">:</span>
+        p <span class="o">=</span> k <span class="o">+</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">argmax</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span><span class="built_in">abs</span><span class="p">(</span>A<span class="p">[</span>k<span class="o">:</span><span class="p">,</span> k<span class="p">]</span><span class="p">)</span><span class="p">)</span>        <span class="c1"># 选绝对值最大的主元</span>
+        A<span class="p">[</span><span class="p">[</span>k<span class="p">,</span> p<span class="p">]</span><span class="p">]</span> <span class="o">=</span> A<span class="p">[</span><span class="p">[</span>p<span class="p">,</span> k<span class="p">]</span><span class="p">]</span>
+        b<span class="p">[</span><span class="p">[</span>k<span class="p">,</span> p<span class="p">]</span><span class="p">]</span> <span class="o">=</span> b<span class="p">[</span><span class="p">[</span>p<span class="p">,</span> k<span class="p">]</span><span class="p">]</span>
+        <span class="k">for</span> i <span class="k">in</span> <span class="built_in">range</span><span class="p">(</span>k <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> n<span class="p">)</span><span class="o">:</span>
+            f <span class="o">=</span> A<span class="p">[</span>i<span class="p">,</span> k<span class="p">]</span> <span class="o">/</span> A<span class="p">[</span>k<span class="p">,</span> k<span class="p">]</span>
+            A<span class="p">[</span>i<span class="p">,</span> k<span class="o">:</span><span class="p">]</span> <span class="o">-</span><span class="o">=</span> f <span class="o">*</span> A<span class="p">[</span>k<span class="p">,</span> k<span class="o">:</span><span class="p">]</span>
+            b<span class="p">[</span>i<span class="p">]</span> <span class="o">-</span><span class="o">=</span> f <span class="o">*</span> b<span class="p">[</span>k<span class="p">]</span>
+    x <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">zeros</span><span class="p">(</span>n<span class="p">)</span>
+    <span class="k">for</span> i <span class="k">in</span> <span class="built_in">range</span><span class="p">(</span>n <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)</span><span class="o">:</span>                 <span class="c1"># 回代</span>
+        x<span class="p">[</span>i<span class="p">]</span> <span class="o">=</span> <span class="p">(</span>b<span class="p">[</span>i<span class="p">]</span> <span class="o">-</span> A<span class="p">[</span>i<span class="p">,</span> i <span class="o">+</span> <span class="mi">1</span><span class="o">:</span><span class="p">]</span> <span class="p">@</span> x<span class="p">[</span>i <span class="o">+</span> <span class="mi">1</span><span class="o">:</span><span class="p">]</span><span class="p">)</span> <span class="o">/</span> A<span class="p">[</span>i<span class="p">,</span> i<span class="p">]</span>
+    <span class="k">return</span> x
+
+A <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="p">[</span><span class="mi">1.0</span><span class="p">,</span> <span class="mi">2.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">]</span><span class="p">,</span> <span class="p">[</span><span class="mi">2.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">,</span> <span class="mi">3.0</span><span class="p">]</span><span class="p">,</span> <span class="p">[</span><span class="mi">3.0</span><span class="p">,</span> <span class="o">-</span><span class="mi">1.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">]</span><span class="p">]</span><span class="p">)</span>
+b <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="mi">8.0</span><span class="p">,</span> <span class="mi">13.0</span><span class="p">,</span> <span class="mi">4.0</span><span class="p">]</span><span class="p">)</span>
+<span class="built_in">print</span><span class="p">(</span><span class="nf">gauss</span><span class="p">(</span>A<span class="p">,</span> b<span class="p">)</span><span class="p">)</span>            <span class="c1"># [1. 2. 3.]</span>
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">solve</span><span class="p">(</span>A<span class="p">,</span> b<span class="p">)</span><span class="p">)</span>  <span class="c1"># 用库函数对照</span>
+</code></pre>
+<p>代码里多了一个手算时没做的动作：每次消元前，从当前列中挑绝对值最大的元素换到对角线位置。这叫部分主元法（Partial Pivoting），目的是避免除以一个接近零的数，把舍入误差放大。手算时我们恰好遇到的都是非零主元，所以没交换；真实程序里不要省这一步。</p>
+<h3>Cramer 法则及其适用场景</h3>
+<p>单看“解方程”，还有一个形式非常漂亮的公式。对 <span class="math-inline" data-latex="n%5Ctimes%20n">n\times n</span> 的可逆矩阵 <span class="math-inline" data-latex="A">A</span>，方程 <span class="math-inline" data-latex="A%5Cvec%7Bx%7D%3D%5Cvec%7Bb%7D">A\vec{x}=\vec{b}</span> 的解的第 <span class="math-inline" data-latex="i">i</span> 个分量为</p>
+<span class="math-display" data-latex="x_i%3D%5Cfrac%7B%5Cdet%28A_i%29%7D%7B%5Cdet%28A%29%7D">x_i=\frac{\det(A_i)}{\det(A)}</span>
+<p>其中 <span class="math-inline" data-latex="A_i">A_i</span> 是把 <span class="math-inline" data-latex="A">A</span> 的第 <span class="math-inline" data-latex="i">i</span> 列替换成 <span class="math-inline" data-latex="%5Cvec%7Bb%7D">\vec{b}</span> 所得的矩阵。这就是 Cramer 法则（Cramer's Rule）。上面那组方程的系数行列式是 13；把第一列换成 <span class="math-inline" data-latex="%288%2C13%2C4%29%5ET">(8,13,4)^T</span> 后行列式为 13，所以 <span class="math-inline" data-latex="x%3D1">x=1</span>；同理可得 <span class="math-inline" data-latex="y%3D2">y=2</span>、<span class="math-inline" data-latex="z%3D3">z=3</span>。</p>
+<p>它的适用场景要说清楚：<strong>只适用于方阵，而且必须 <span class="math-inline" data-latex="%5Cdet%28A%29%5Cne0">\det(A)\ne0</span></strong>。好处是公式直接给出每个未知数，理论推导、证明以及 <span class="math-inline" data-latex="2%5Ctimes2">2\times2</span>、<span class="math-inline" data-latex="3%5Ctimes3">3\times3</span> 的小规模手算都很方便。坏处是计算量：求 <span class="math-inline" data-latex="n">n</span> 个未知数需要算 <span class="math-inline" data-latex="n%2B1">n+1</span> 个 <span class="math-inline" data-latex="n">n</span> 阶行列式，按定义展开的代价随 <span class="math-inline" data-latex="n">n</span> 急剧增长；数值稳定性也不如消元。实际解方程组，尤其是 <span class="math-inline" data-latex="n">n</span> 稍大或病态的情况，应使用带主元的高斯消元、LU 分解或库函数。<span class="math-inline" data-latex="%5Cdet%28A%29%3D0">\det(A)=0</span> 时 Cramer 法则给不出任何信息，方程可能无解也可能有无穷多解，要回到上一章的秩与子空间去判断。</p>
+<pre><code class="language-python"><span class="k">import</span> numpy <span class="k">as</span> <span class="built_in">np</span>
+
+A <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="p">[</span><span class="mi">1.0</span><span class="p">,</span> <span class="mi">2.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">]</span><span class="p">,</span> <span class="p">[</span><span class="mi">2.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">,</span> <span class="mi">3.0</span><span class="p">]</span><span class="p">,</span> <span class="p">[</span><span class="mi">3.0</span><span class="p">,</span> <span class="o">-</span><span class="mi">1.0</span><span class="p">,</span> <span class="mi">1.0</span><span class="p">]</span><span class="p">]</span><span class="p">)</span>
+b <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span><span class="nf">array</span><span class="p">(</span><span class="p">[</span><span class="mi">8.0</span><span class="p">,</span> <span class="mi">13.0</span><span class="p">,</span> <span class="mi">4.0</span><span class="p">]</span><span class="p">)</span>
+detA <span class="o">=</span> <span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">det</span><span class="p">(</span>A<span class="p">)</span>
+x <span class="o">=</span> <span class="p">[</span><span class="p">]</span>
+<span class="k">for</span> i <span class="k">in</span> <span class="built_in">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="o">:</span>
+    Ai <span class="o">=</span> A<span class="p">.</span><span class="nf">copy</span><span class="p">(</span><span class="p">)</span>
+    Ai<span class="p">[</span><span class="o">:</span><span class="p">,</span> i<span class="p">]</span> <span class="o">=</span> b
+    x<span class="p">.</span><span class="nf">append</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span>linalg<span class="p">.</span><span class="nf">det</span><span class="p">(</span>Ai<span class="p">)</span> <span class="o">/</span> detA<span class="p">)</span>
+<span class="built_in">print</span><span class="p">(</span><span class="built_in">np</span><span class="p">.</span><span class="built_in">round</span><span class="p">(</span>x<span class="p">,</span> <span class="mi">6</span><span class="p">)</span><span class="p">)</span>          <span class="c1"># [1. 2. 3.]</span>
+</code></pre>
+<h2>常见的坑</h2>
+<ol><li><strong>把行列式用到非方阵上</strong>。行列式只对方阵有定义；长方形矩阵谈“面积缩放”没有意义，只能谈奇异值或秩。</li><li><strong>把负行列式当成“面积为负”</strong>。几何面积是非负的，负号表示定向翻转；<span class="math-inline" data-latex="%7C%5Cdet%7C">|\det|</span> 才是面积或体积倍数。</li><li><strong>误用 <span class="math-inline" data-latex="%5Cdet%28A%2BB%29%3D%5Cdet%20A%2B%5Cdet%20B">\det(A+B)=\det A+\det B</span> 或 <span class="math-inline" data-latex="%5Cdet%28kA%29%3Dk%5Cdet%20A">\det(kA)=k\det A</span></strong>。前者一般不成立；后者应为 <span class="math-inline" data-latex="k%5En%5Cdet%20A">k^n\det A</span>。<span class="math-inline" data-latex="%5Cdet%28AB%29%3D%5Cdet%20A%5Cdet%20B">\det(AB)=\det A\det B</span> 才是对的。</li><li><strong>把三阶的“对角线法则”用到四阶</strong>。Sarrus 法则只对 <span class="math-inline" data-latex="3%5Ctimes3">3\times3</span> 有效，四阶以上必须用展开、消元或其他方法。</li><li><strong>消元时不换行</strong>。主元为零或很小时直接除，会得到错误结果或爆掉精度；部分主元法几乎不增加成本，应当默认使用。</li><li><strong>在奇异矩阵上求逆或套 Cramer 法则</strong>。<span class="math-inline" data-latex="%5Cdet%3D0">\det=0</span> 时逆不存在，Cramer 的分母为零；此时要么无解，要么无穷多解，要回到秩去分类。</li></ol>
+<h2>小结</h2>
+<ul><li>行列式是有向面积或体积的缩放因子；符号表示定向翻转，零表示降维、不可逆。</li><li>行列式的性质把几何翻译成代数；行变换和三角形式是计算的主线。</li><li>伴随矩阵法 <span class="math-inline" data-latex="A%5E%7B-1%7D%3D%5Coperatorname%7Badj%7D%28A%29%2F%5Cdet%28A%29">A^{-1}=\operatorname{adj}(A)/\det(A)</span> 适合小矩阵与推导，大矩阵用消元，复杂度 <span class="math-inline" data-latex="O%28n%5E3%29">O(n^3)</span>。</li><li>高斯消元配合部分主元法是实际求解与求逆的标准做法；回代时注意方向。</li><li>Cramer 法则只对方阵且 <span class="math-inline" data-latex="%5Cdet%5Cne0">\det\ne0</span> 时可用，胜在形式，不适合大规模计算；下一章我们研究变换到底沿哪些方向拉伸。</li></ul>
+<h2>动手练习</h2>
+<ol><li>分别计算 <span class="math-inline" data-latex="%5Cdet%5Cbegin%7Bpmatrix%7D1%262%263%5C%5C0%264%265%5C%5C0%260%266%5Cend%7Bpmatrix%7D">\det\begin{pmatrix}1&amp;2&amp;3\\0&amp;4&amp;5\\0&amp;0&amp;6\end{pmatrix}</span> 与 <span class="math-inline" data-latex="%5Cdet%5Cbegin%7Bpmatrix%7D0%261%5C%5C1%260%5Cend%7Bpmatrix%7D">\det\begin{pmatrix}0&amp;1\\1&amp;0\end{pmatrix}</span>，并解释各自的几何意义。提示：三角矩阵直接取对角元之积；第二个是交换坐标轴。</li><li>用伴随矩阵法求 <span class="math-inline" data-latex="A%3D%5Cbegin%7Bpmatrix%7D1%262%5C%5C3%264%5Cend%7Bpmatrix%7D">A=\begin{pmatrix}1&amp;2\\3&amp;4\end{pmatrix}</span> 的逆，并用 <span class="math-inline" data-latex="AA%5E%7B-1%7D%3DI">AA^{-1}=I</span> 验算。提示：<span class="math-inline" data-latex="%5Cdet%3D-2">\det=-2</span>，二阶公式可直接套用。</li><li>用高斯消元解 <span class="math-inline" data-latex="y%2Bz%3D5%2C%5C%20x%2By%3D4%2C%5C%20x%2Bz%3D5">y+z=5,\ x+y=4,\ x+z=5</span>，并说明第一步为什么需要交换行。提示：第一个主元为零；交换后再消元，解应为 <span class="math-inline" data-latex="%282%2C2%2C3%29">(2,2,3)</span>。</li></ol>
+
+</div>
+<div class="author-block">
+  <div class="avatar">GY</div>
+  <div class="info">
+    <h4>gyhh1024</h4>
+    <p>Thanks for reading. Find more posts on the <a href="/">homepage</a>.</p>
+  </div>
+</div>
+</article>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-links">
+      <a href="/">Home</a>
+      <a href="/tutorials/">教程</a>
+      <a href="/categories/">Categories</a>
+      <a href="/tags/">Tags</a>
+      <a href="/feed.xml">RSS</a>
+    </div>
+    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
+  </footer>
+</div>
+<script>
+(function(){
+  // Reading progress bar
+  var bar=document.getElementById('progressBar');
+  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
+
+  // Sticky header shadow
+  var hdr=document.getElementById('siteHeader');
+  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
+
+  // Scroll reveal animation
+  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
+  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
+})();
+</script>
+</body>
+</html>
