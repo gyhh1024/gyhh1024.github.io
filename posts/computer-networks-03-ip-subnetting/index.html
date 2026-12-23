@@ -184,7 +184,7 @@
 <li><strong>Protocol 字段</strong>指明了 L3 剥皮后交给哪个上层协议：<code>1</code> 为 ICMP、<code>6</code> 为 TCP、<code>17</code> 为 UDP、<code>41</code> 为 IPv6 隧道封装、<code>89</code> 为 OSPF。</li>
 <li><strong>Header Checksum 只校验首部不校验载荷</strong>：原因在于路由器每转发一跳都要把 TTL 减 1，必须重算 IP 首部校验和；如果把上层数据也囊括进来，核心路由器每微秒就要扫描几千字节，算力根本吃不消（端到端载荷完整性交给 L2 的 FCS 和 L4 的 TCP/UDP 校验和）。</li>
 </ol>
-<h3 id="反码求和校验和one39s-complement-sum完整手算"><a class="heading-anchor" href="#反码求和校验和one39s-complement-sum完整手算" aria-hidden="true">#</a>反码求和校验和（One&#39;s Complement Sum）完整手算</h3>
+<h3 id="反码求和校验和ones-complement-sum完整手算"><a class="heading-anchor" href="#反码求和校验和ones-complement-sum完整手算" aria-hidden="true">#</a>反码求和校验和（One&#39;s Complement Sum）完整手算</h3>
 <p>计算规则：将首部校验和字段先置为 <code>0x0000</code>，把 20 字节首部拆成 <strong>10 个 16 位无符号整数</strong>逐个相加，把超出 16 位的<strong>进位回卷（End-Around Carry）</strong>加回低 16 位，最后对结果<strong>按位取反</strong>得到校验和。</p>
 <p>以一个真实抓包首部为例（十六进制）：
 <code>4500  003c  1c46  4000  4006  [0000]  ac10  0a63  ac10  0a0c</code>
@@ -632,7 +632,7 @@
   <ul class="toc-list">
     <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
     <li class="toc-h2"><a href="#ipv4-固定首部反码校验和与分片偏移">IPv4 固定首部、反码校验和与分片偏移</a></li>
-    <li class="toc-h3"><a href="#反码求和校验和one39s-complement-sum完整手算">反码求和校验和（One&amp;#39;s Complement Sum）完整手算</a></li>
+    <li class="toc-h3"><a href="#反码求和校验和ones-complement-sum完整手算">反码求和校验和（One's Complement Sum）完整手算</a></li>
     <li class="toc-h3"><a href="#mtu-与-ipv4-分片偏移手算">MTU 与 IPv4 分片偏移手算</a></li>
     <li class="toc-h2"><a href="#cidr最长前缀匹配与-vlsm-子网划分">CIDR、最长前缀匹配与 VLSM 子网划分</a></li>
     <li class="toc-h3"><a href="#最长前缀匹配longest-prefix-match-lpm">最长前缀匹配（Longest Prefix Match, LPM）</a></li>
