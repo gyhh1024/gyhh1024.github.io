@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="剖析 GLSL 编译链接与透视校正重心插值推导，图解 UBO std140 字节对齐规则与 SSBO 对比，封装支持文件变更热重载的 RAII Shader C++ 类。">
+<title>OpenGL 03 · GLSL 着色器语言、数据传递与热重载 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/opengl/">
+    <span class="course-badge" style="--course-color:#e11d48;width:28px;height:28px;font-size:0.7rem;border-radius:7px">GL</span>
+    <span>OpenGL</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/opengl-01-pipeline-window/" data-slug="opengl-01-pipeline-window">
+      <span class="s-num">01</span>
+      <span>现代图形管线、状态机与 Core Profile 环境</span>
+    </a></li>
+    <li><a href="/posts/opengl-02-vao-vbo-triangle/" data-slug="opengl-02-vao-vbo-triangle">
+      <span class="s-num">02</span>
+      <span>GPU 缓冲内存布局：VAO/VBO/EBO 与首个三角形</span>
+    </a></li>
+    <li><a href="/posts/opengl-03-glsl-shaders/" data-slug="opengl-03-glsl-shaders" class="active">
+      <span class="s-num">03</span>
+      <span>GLSL 着色器语言、数据传递与热重载</span>
+    </a></li>
+    <li><a href="/posts/opengl-04-textures-gamma/" data-slug="opengl-04-textures-gamma">
+      <span class="s-num">04</span>
+      <span>纹理系统、Mipmap 与 sRGB 线性工作流</span>
+    </a></li>
+    <li><a href="/posts/opengl-05-camera-coords/" data-slug="opengl-05-camera-coords">
+      <span class="s-num">05</span>
+      <span>3D 坐标系、MVP 变换与自由摄像机</span>
+    </a></li>
+    <li><a href="/posts/opengl-06-lighting-materials/" data-slug="opengl-06-lighting-materials">
+      <span class="s-num">06</span>
+      <span>光照模型、法线矩阵与多光源架构</span>
+    </a></li>
+    <li><a href="/posts/opengl-07-fbo-hdr-shadows/" data-slug="opengl-07-fbo-hdr-shadows">
+      <span class="s-num">07</span>
+      <span>帧缓冲 FBO、HDR Bloom 与阴影映射</span>
+    </a></li>
+    <li><a href="/posts/opengl-08-instancing-normal-pbr/" data-slug="opengl-08-instancing-normal-pbr">
+      <span class="s-num">08</span>
+      <span>实例化渲染、切线空间法线贴图与 PBR 实战</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/opengl/">OpenGL</a><span class="sep">/</span><span>第 03 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">OpenGL 03 · GLSL 着色器语言、数据传递与热重载</h1>
+        <p class="post-summary">剖析 GLSL 编译链接与透视校正重心插值推导，图解 UBO std140 字节对齐规则与 SSBO 对比，封装支持文件变更热重载的 RAII Shader C++ 类。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>3,742 字</span>
+          <span>·</span>
+          <span>约 25 min</span>
+          <a href="/categories/media-graphics/" class="cat">图形视觉与音视频</a>
+          <a href="/tags/OpenGL/" class="tag">OpenGL</a><a href="/tags/GLSL/" class="tag">GLSL</a><a href="/tags/%E7%9D%80%E8%89%B2%E5%99%A8/" class="tag">着色器</a><a href="/tags/%E9%80%8F%E8%A7%86%E6%8F%92%E5%80%BC/" class="tag">透视插值</a><a href="/tags/UBO/" class="tag">UBO</a><a href="/tags/std140/" class="tag">std140</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>前一章我们把着色器源码硬编码成 C++ 原始字符串，仅完成了一次“位置直通 + 颜色直通”。但在真实渲染工程里，着色器是与 C++ 主程序并行迭代的独立计算核心：开发者不仅要管理复杂的编译链接错误诊断、在多着色器之间高效共享摄像机矩阵与光照参数，还要理解顶点着色器输出变量究竟是怎样经过光栅化器插值送到片段着色器的。</p>
+<p>学完本章，你应当能够：</p>
+<ul>
+<li>说清 GLSL 从文本源码经前端校验、驱动中间表示（IR）到 GPU 原生机器码（ISA）的编译链接过程，以及输入输出接口匹配规则。</li>
+<li>从三维投影几何严格推导出<strong>透视校正重心插值（Perspective-Correct Interpolation）</strong>公式，代入具体深度数值对比它与屏幕线性插值的差异，并准确选用 <code>smooth</code>、<code>flat</code>、<code>noperspective</code> 限定符。</li>
+<li>掌握 <strong>Uniform、UBO（Uniform Buffer Object）与 SSBO（Shader Storage Buffer Object）</strong> 的分工边界，能够对任意 GLSL <code>std140</code> 结构体逐字节手算偏移与填充，并对比 <code>std430</code>。</li>
+<li>用现代 C++17 编写一个具备 <strong>RAII 资源释放、移动语义、Uniform 位置缓存与文件时间戳热重载</strong> 的生产级 <code>Shader</code> 类，并跑通一个实时 GLSL 渐变动画程序。</li>
+</ul>
+<p><strong>前置知识</strong>：第 1 章的调试回调、第 2 章的 VAO/VBO 数据流与 NDC/光栅化概念、基本二维线性插值与 C++17 <code>std::filesystem</code>。</p>
+<h2 id="glsl-编译链接流程与错误诊断机制"><a class="heading-anchor" href="#glsl-编译链接流程与错误诊断机制" aria-hidden="true">#</a>GLSL 编译链接流程与错误诊断机制</h2>
+<p>不同于 C++ 在你本机编译成 x86-64/ARM 二进制可执行文件，GLSL（OpenGL Shading Language）是一门<strong>运行期由显卡驱动即时编译（JIT）</strong>的类 C 语言。原因很直观：不同厂商、甚至同一厂商不同代次的 GPU 微架构指令集（GCN / RDNA / Ampere / Ada）完全不同。只有运行在用户电脑上的驱动，才知道怎样把 <code>#version 430 core</code> 源码翻译成最优的硬件 ISA。</p>
+<p>完整的编译链接生命周期分为两层：</p>
+<ol>
+<li><strong>阶段编译（Shader Compilation）</strong>：<code>glCreateShader</code> → <code>glShaderSource</code> → <code>glCompileShader</code>。驱动词法/语法分析单个阶段（如 Vertex 或 Fragment），检查类型、内置变量与语法错误；用 <code>glGetShaderiv(id, GL_COMPILE_STATUS, &amp;ok)</code> 与 <code>glGetShaderInfoLog</code> 取回诊断日志。</li>
+<li><strong>程序链接（Program Linking）</strong>：<code>glCreateProgram</code> → <code>glAttachShader</code> → <code>glLinkProgram</code>。驱动把多个阶段焊成一个可执行管线程序，并执行跨阶段契约校验：例如顶点着色器的 <code>out vec3 vColor;</code> 与片段着色器的 <code>in vec3 vColor;</code> 类型与名称是否精确匹配、是否超出硬件插值寄存器上限、分配 <code>uniform</code> 槽位。失败时用 <code>glGetProgramiv(..., GL_LINK_STATUS, ...)</code> 取回日志。</li>
+</ol>
+<aside class="callout callout-tip"><div class="callout-title">技巧</div><p>在 OpenGL 4.1+ 及现代 Vulkan 中，还支持把 GLSL 预先离线编译为二进制中间字节码 <strong>SPIR-V</strong>（OpenGL 4.6 的 <code>glSpecializeShader</code> 可直接加载 SPIR-V），从而大幅降低游戏启动时的驱动编译卡顿并隐藏原始着色器文本。</p>
+</aside>
+<p>此外，GLSL 的向量与矩阵运算为图形硬件原生定制：支持<strong>分量重排（Swizzling）</strong>如 <code>color.bgr</code> 或 <code>pos.xyxy</code>，所有 <code>vec</code>/<code>mat</code> 默认遵循<strong>列主序（Column-Major）</strong>存储（<code>mat[col][row]</code> 表示第 <code>col</code> 列第 <code>row</code> 行），这一点与 OpenGL 和 GLM 数学库完全一致，在向驱动上传矩阵或对齐 UBO 时至关重要。</p>
+<h2 id="顶点到片段的数据桥梁透视校正重心插值"><a class="heading-anchor" href="#顶点到片段的数据桥梁透视校正重心插值" aria-hidden="true">#</a>顶点到片段的数据桥梁：透视校正重心插值</h2>
+<p>当顶点着色器输出三个顶点属性（如颜色、UV 坐标或法线）后，光栅化器需要为三角形内部成千上万个像素中心各生成一份插值后的属性。先看二维屏幕上的<strong>重心坐标（Barycentric Coordinates）</strong>：</p>
+<p>对屏幕三角形 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">△</mi><mi>A</mi><mi>B</mi><mi>C</mi></mrow><annotation encoding="application/x-tex">\triangle ABC</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord">△</span><span class="mord mathnormal">A</span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span></span></span></span></span> 内部任意点 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi></mrow><annotation encoding="application/x-tex">P</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span></span></span></span></span>，存在唯一一组非负权重 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>α</mi><mo separator="true">,</mo><mi>β</mi><mo separator="true">,</mo><mi>γ</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(\alpha, \beta, \gamma)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0528em;">β</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0556em;">γ</span><span class="mclose">)</span></span></span></span></span> 满足 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>α</mi><mo>+</mo><mi>β</mi><mo>+</mo><mi>γ</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\alpha + \beta + \gamma = 1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0528em;">β</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0556em;">γ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span> 且：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>P</mi><mo>=</mo><mi>α</mi><mi>A</mi><mo>+</mo><mi>β</mi><mi>B</mi><mo>+</mo><mi>γ</mi><mi>C</mi></mrow><annotation encoding="application/x-tex">P = \alpha A + \beta B + \gamma C</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="mord mathnormal">A</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0528em;">β</span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0556em;">γ</span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span></span></span></span></span></div>
+<p>其几何含义恰好是三个子三角形面积（或上一章的有向边函数值）占总面积之比：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>α</mi><mo>=</mo><mfrac><mrow><mi>E</mi><mo stretchy="false">(</mo><mi>B</mi><mo separator="true">,</mo><mi>C</mi><mo separator="true">,</mo><mi>P</mi><mo stretchy="false">)</mo></mrow><mrow><mi>E</mi><mo stretchy="false">(</mo><mi>A</mi><mo separator="true">,</mo><mi>B</mi><mo separator="true">,</mo><mi>C</mi><mo stretchy="false">)</mo></mrow></mfrac><mo separator="true">,</mo><mspace width="1em"/><mi>β</mi><mo>=</mo><mfrac><mrow><mi>E</mi><mo stretchy="false">(</mo><mi>C</mi><mo separator="true">,</mo><mi>A</mi><mo separator="true">,</mo><mi>P</mi><mo stretchy="false">)</mo></mrow><mrow><mi>E</mi><mo stretchy="false">(</mo><mi>A</mi><mo separator="true">,</mo><mi>B</mi><mo separator="true">,</mo><mi>C</mi><mo stretchy="false">)</mo></mrow></mfrac><mo separator="true">,</mo><mspace width="1em"/><mi>γ</mi><mo>=</mo><mfrac><mrow><mi>E</mi><mo stretchy="false">(</mo><mi>A</mi><mo separator="true">,</mo><mi>B</mi><mo separator="true">,</mo><mi>P</mi><mo stretchy="false">)</mo></mrow><mrow><mi>E</mi><mo stretchy="false">(</mo><mi>A</mi><mo separator="true">,</mo><mi>B</mi><mo separator="true">,</mo><mi>C</mi><mo stretchy="false">)</mo></mrow></mfrac></mrow><annotation encoding="application/x-tex">\alpha = \frac{E(B, C, P)}{E(A, B, C)}, \quad \beta = \frac{E(C, A, P)}{E(A, B, C)}, \quad \gamma = \frac{E(A, B, P)}{E(A, B, C)}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.363em;vertical-align:-0.936em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.427em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="mopen">(</span><span class="mord mathnormal">A</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mclose">)</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="mclose">)</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.936em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:1em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0528em;">β</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.363em;vertical-align:-0.936em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.427em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="mopen">(</span><span class="mord mathnormal">A</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mclose">)</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">A</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="mclose">)</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.936em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:1em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0556em;">γ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.363em;vertical-align:-0.936em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.427em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="mopen">(</span><span class="mord mathnormal">A</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mclose">)</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="mopen">(</span><span class="mord mathnormal">A</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="mclose">)</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.936em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+<h3 id="为什么屏幕空间直接线性插值是错的"><a class="heading-anchor" href="#为什么屏幕空间直接线性插值是错的" aria-hidden="true">#</a>为什么屏幕空间直接线性插值是错的？</h3>
+<p>对于纯 2D 图形（所有顶点深度 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>z</mi></mrow><annotation encoding="application/x-tex">z</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.044em;">z</span></span></span></span></span> 相等、裁剪坐标 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>w</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">w = 1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span>），直接用 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ϕ</mi><mo stretchy="false">(</mo><mi>P</mi><mo stretchy="false">)</mo><mo>=</mo><mi>α</mi><msub><mi>ϕ</mi><mi>A</mi></msub><mo>+</mo><mi>β</mi><msub><mi>ϕ</mi><mi>B</mi></msub><mo>+</mo><mi>γ</mi><msub><mi>ϕ</mi><mi>C</mi></msub></mrow><annotation encoding="application/x-tex">\phi(P) = \alpha \phi_A + \beta \phi_B + \gamma \phi_C</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">ϕ</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="mord"><span class="mord mathnormal">ϕ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">A</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0528em;">β</span><span class="mord"><span class="mord mathnormal">ϕ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0502em;">B</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0556em;">γ</span><span class="mord"><span class="mord mathnormal">ϕ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0715em;">C</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span> 插值完全正确。但一旦进入 <strong>3D 透视投影</strong>，近大远小的透视除法（除以裁剪空间 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>w</mi><mo>=</mo><mo>−</mo><msub><mi>z</mi><mtext>view</mtext></msub></mrow><annotation encoding="application/x-tex">w = -z_{\text{view}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7333em;vertical-align:-0.15em;"></span><span class="mord">−</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.044em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3175em;"><span style="top:-2.55em;margin-left:-0.044em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">view</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>）破坏了仿射线性关系！</p>
+<p>如果直接在屏幕空间等距插值纹理坐标 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi></mrow><annotation encoding="application/x-tex">u</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">u</span></span></span></span></span>，贴在一面斜向远处延伸的地板上的棋盘格纹理，会在三角形对角线处出现明显的<strong>扭曲折痕（Affine Texture Mapping 伪影）</strong>。要证明正确的插值公式，必须回到投影前的观察空间：只有 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ϕ</mi><mi mathvariant="normal">/</mi><mi>w</mi></mrow><annotation encoding="application/x-tex">\phi / w</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">ϕ</span><span class="mord">/</span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span></span></span></span></span> 与 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mi>w</mi></mrow><annotation encoding="application/x-tex">1/w</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span></span></span></span></span> 在屏幕空间才是严格仿射线性的（可由透视投影双曲线方程严格导出）。因此 GPU 硬件自动对 <code>smooth</code> 属性执行<strong>透视校正插值（Perspective-Correct Interpolation）</strong>：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>ϕ</mi><mo stretchy="false">(</mo><mi>P</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><mrow><mi>α</mi><mstyle scriptlevel="0" displaystyle="true"><mfrac><msub><mi>ϕ</mi><mi>A</mi></msub><msub><mi>w</mi><mi>A</mi></msub></mfrac></mstyle><mo>+</mo><mi>β</mi><mstyle scriptlevel="0" displaystyle="true"><mfrac><msub><mi>ϕ</mi><mi>B</mi></msub><msub><mi>w</mi><mi>B</mi></msub></mfrac></mstyle><mo>+</mo><mi>γ</mi><mstyle scriptlevel="0" displaystyle="true"><mfrac><msub><mi>ϕ</mi><mi>C</mi></msub><msub><mi>w</mi><mi>C</mi></msub></mfrac></mstyle></mrow><mrow><mi>α</mi><mstyle scriptlevel="0" displaystyle="true"><mfrac><mn>1</mn><msub><mi>w</mi><mi>A</mi></msub></mfrac></mstyle><mo>+</mo><mi>β</mi><mstyle scriptlevel="0" displaystyle="true"><mfrac><mn>1</mn><msub><mi>w</mi><mi>B</mi></msub></mfrac></mstyle><mo>+</mo><mi>γ</mi><mstyle scriptlevel="0" displaystyle="true"><mfrac><mn>1</mn><msub><mi>w</mi><mi>C</mi></msub></mfrac></mstyle></mrow></mfrac><mo>=</mo><mfrac><mrow><msub><mtext>lerp</mtext><mtext>screen</mtext></msub><mo stretchy="false">(</mo><mi>ϕ</mi><mi mathvariant="normal">/</mi><mi>w</mi><mo stretchy="false">)</mo></mrow><mrow><msub><mtext>lerp</mtext><mtext>screen</mtext></msub><mo stretchy="false">(</mo><mn>1</mn><mi mathvariant="normal">/</mi><mi>w</mi><mo stretchy="false">)</mo></mrow></mfrac></mrow><annotation encoding="application/x-tex">\phi(P) = \frac{\alpha \dfrac{\phi_A}{w_A} + \beta \dfrac{\phi_B}{w_B} + \gamma \dfrac{\phi_C}{w_C}}{\alpha \dfrac{1}{w_A} + \beta \dfrac{1}{w_B} + \gamma \dfrac{1}{w_C}} = \frac{\text{lerp}_{\text{screen}}(\phi / w)}{\text{lerp}_{\text{screen}}(1 / w)}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">ϕ</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:4.6449em;vertical-align:-2.0474em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:2.5974em;"><span style="top:-2.16em;"><span class="pstrut" style="height:3.3714em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0269em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">A</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.836em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal" style="margin-right:0.0528em;">β</span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0269em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0502em;">B</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.836em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal" style="margin-right:0.0556em;">γ</span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0269em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0715em;">C</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.836em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span><span style="top:-3.6014em;"><span class="pstrut" style="height:3.3714em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-4.5974em;"><span class="pstrut" style="height:3.3714em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3714em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0269em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">A</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal">ϕ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">A</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.836em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal" style="margin-right:0.0528em;">β</span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3714em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0269em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0502em;">B</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal">ϕ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0502em;">B</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.836em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal" style="margin-right:0.0556em;">γ</span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3714em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0269em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0715em;">C</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal">ϕ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0715em;">C</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.836em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:2.0474em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.363em;vertical-align:-0.936em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.427em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord text"><span class="mord">lerp</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.0573em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">screen</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord">1/</span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="mclose">)</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord text"><span class="mord">lerp</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.0573em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">screen</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">ϕ</span><span class="mord">/</span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="mclose">)</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.936em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+<p>让我们代入具体数字亲眼看看差距有多夸张！考虑一条从近处延伸向远处的线段（一维退化情形，权重 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>−</mo><mi>t</mi></mrow><annotation encoding="application/x-tex">1-t</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span></span></span></span></span> 与 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi></mrow><annotation encoding="application/x-tex">t</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span></span></span></span></span>）：</p>
+<ul>
+<li>顶点 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi></mrow><annotation encoding="application/x-tex">A</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">A</span></span></span></span></span>：屏幕 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">x = 0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">x</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span></span>，观察空间深度 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>z</mi><mi>A</mi></msub><mo>=</mo><mo>−</mo><mn>1</mn><mtext>  </mtext><mo>⟹</mo><mtext>  </mtext><msub><mi>w</mi><mi>A</mi></msub><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">z_A = -1 \implies w_A = 1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.044em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.044em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">A</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">−</span><span class="mord">1</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⟹</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0269em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">A</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span>，属性 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>u</mi><mi>A</mi></msub><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">u_A = 0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">u</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">A</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span></span>；</li>
+<li>顶点 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi></mrow><annotation encoding="application/x-tex">B</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span></span></span></span></span>：屏幕 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo>=</mo><mn>100</mn></mrow><annotation encoding="application/x-tex">x = 100</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">x</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">100</span></span></span></span></span>，观察空间深度 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>z</mi><mi>B</mi></msub><mo>=</mo><mo>−</mo><mn>5</mn><mtext>  </mtext><mo>⟹</mo><mtext>  </mtext><msub><mi>w</mi><mi>B</mi></msub><mo>=</mo><mn>5</mn></mrow><annotation encoding="application/x-tex">z_B = -5 \implies w_B = 5</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.044em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.044em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0502em;">B</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">−</span><span class="mord">5</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⟹</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0269em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0502em;">B</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">5</span></span></span></span></span>，属性 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>u</mi><mi>B</mi></msub><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">u_B = 1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">u</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0502em;">B</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span>。</li>
+</ul>
+<p>取屏幕中点（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mn>0.5</mn></mrow><annotation encoding="application/x-tex">t = 0.5</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.5</span></span></span></span></span>，即 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo>=</mo><mn>50</mn></mrow><annotation encoding="application/x-tex">x = 50</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">x</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">50</span></span></span></span></span>）：</p>
+<ul>
+<li><strong>错误的屏幕线性插值</strong>：直接得 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>u</mi><mtext>linear</mtext></msub><mo>=</mo><mn>0.5</mn></mrow><annotation encoding="application/x-tex">u_{\text{linear}} = 0.5</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">u</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">linear</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.5</span></span></span></span></span>。</li>
+<li><strong>正确的透视校正插值</strong>：先算分母插值后的 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mi>w</mi></mrow><annotation encoding="application/x-tex">1/w</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span></span></span></span></span>：</li>
+</ul>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mfrac><mn>1</mn><mi>w</mi></mfrac><mo>=</mo><mn>0.5</mn><mo>×</mo><mfrac><mn>1</mn><mn>1</mn></mfrac><mo>+</mo><mn>0.5</mn><mo>×</mo><mfrac><mn>1</mn><mn>5</mn></mfrac><mo>=</mo><mn>0.6</mn><mtext>  </mtext><mo>⟹</mo><mtext>  </mtext><mi>w</mi><mo>=</mo><mo>−</mo><mi>z</mi><mo>=</mo><mfrac><mn>1</mn><mn>0.6</mn></mfrac><mo>≈</mo><mn>1.6667</mn></mrow><annotation encoding="application/x-tex">\frac{1}{w} = 0.5 \times \frac{1}{1} + 0.5 \times \frac{1}{5} = 0.6 \implies w = -z = \frac{1}{0.6} \approx 1.6667</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0269em;">w</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.5</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.5</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">5</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6684em;vertical-align:-0.024em;"></span><span class="mord">0.6</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⟹</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord">−</span><span class="mord mathnormal" style="margin-right:0.044em;">z</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">0.6</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1.6667</span></span></span></span></span></div>
+<p>再算分子并相除：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>u</mi><mtext>persp</mtext></msub><mo>=</mo><mfrac><mrow><mn>0.5</mn><mo>×</mo><mstyle scriptlevel="0" displaystyle="true"><mfrac><mn>0</mn><mn>1</mn></mfrac></mstyle><mo>+</mo><mn>0.5</mn><mo>×</mo><mstyle scriptlevel="0" displaystyle="true"><mfrac><mn>1</mn><mn>5</mn></mfrac></mstyle></mrow><mn>0.6</mn></mfrac><mo>=</mo><mfrac><mn>0.1</mn><mn>0.6</mn></mfrac><mo>≈</mo><mn mathvariant="bold">0.1667</mn></mrow><annotation encoding="application/x-tex">u_{\text{persp}} = \frac{0.5 \times \dfrac{0}{1} + 0.5 \times \dfrac{1}{5}}{0.6} = \frac{0.1}{0.6} \approx \mathbf{0.1667}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7167em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">u</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">persp</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:3.0834em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:2.3974em;"><span style="top:-2.6354em;"><span class="pstrut" style="height:3.3214em;"></span><span class="mord"><span class="mord">0.6</span></span></span><span style="top:-3.5514em;"><span class="pstrut" style="height:3.3214em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-4.3974em;"><span class="pstrut" style="height:3.3214em;"></span><span class="mord"><span class="mord">0.5</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">0.5</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">5</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">0.6</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">0.1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord"><span class="mord mathbf">0.1667</span></span></span></span></span></span></div>
+<p>看到了吗？在屏幕上虽然走了一半像素，但因为远端被大幅压缩，真实三维线段上其实才走过 <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mn>6</mn></mrow><annotation encoding="application/x-tex">1/6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/6</span></span></span></span></span></strong>！同样的计算给出 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mn>0.25</mn></mrow><annotation encoding="application/x-tex">t = 0.25</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.25</span></span></span></span></span> 与 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mn>0.75</mn></mrow><annotation encoding="application/x-tex">t = 0.75</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.75</span></span></span></span></span> 处的对照表：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>屏幕比例 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi></mrow><annotation encoding="application/x-tex">t</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span></span></span></span></span></th>
+<th>屏幕线性 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>u</mi><mtext>linear</mtext></msub></mrow><annotation encoding="application/x-tex">u_{\text{linear}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">u</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">linear</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span></th>
+<th>插值深度 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>z</mi><mo>=</mo><mo>−</mo><mn>1</mn><mi mathvariant="normal">/</mi><mtext>lerp</mtext><mo stretchy="false">(</mo><mn>1</mn><mi mathvariant="normal">/</mi><mi>w</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">z = -1 / \text{lerp}(1/w)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.044em;">z</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">−</span><span class="mord">1/</span><span class="mord text"><span class="mord">lerp</span></span><span class="mopen">(</span><span class="mord">1/</span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="mclose">)</span></span></span></span></span></th>
+<th>透视校正 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>u</mi><mtext>persp</mtext></msub></mrow><annotation encoding="application/x-tex">u_{\text{persp}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7167em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">u</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">persp</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span></span></th>
+<th>误差 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∥</mi><msub><mi>u</mi><mtext>lin</mtext></msub><mo>−</mo><msub><mi>u</mi><mtext>persp</mtext></msub><mi mathvariant="normal">∥</mi></mrow><annotation encoding="application/x-tex">\|u_{\text{lin}} - u_{\text{persp}}\|</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">∥</span><span class="mord"><span class="mord mathnormal">u</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">lin</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.0361em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">u</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">persp</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mord">∥</span></span></span></span></span></th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>0.00</code></td>
+<td><code>0.0000</code></td>
+<td><code>-1.0000</code></td>
+<td><code>0.0000</code></td>
+<td><code>0.0000</code></td>
+</tr>
+<tr>
+<td><code>0.25</code></td>
+<td><code>0.2500</code></td>
+<td><code>-1.2500</code></td>
+<td><code>0.0625</code></td>
+<td><code>0.1875</code></td>
+</tr>
+<tr>
+<td><code>0.50</code></td>
+<td><code>0.5000</code></td>
+<td><code>-1.6667</code></td>
+<td><code>0.1667</code></td>
+<td><code>0.3333</code></td>
+</tr>
+<tr>
+<td><code>0.75</code></td>
+<td><code>0.7500</code></td>
+<td><code>-2.5000</code></td>
+<td><code>0.3750</code></td>
+<td><code>0.3750</code></td>
+</tr>
+<tr>
+<td><code>1.00</code></td>
+<td><code>1.0000</code></td>
+<td><code>-5.0000</code></td>
+<td><code>1.0000</code></td>
+<td><code>0.0000</code></td>
+</tr>
+</tbody></table></div>
+<figure class="diagram"><svg viewBox="0 0 760 270" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <rect x="0" y="0" width="760" height="270" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="380" y="25" text-anchor="middle" font-size="14" font-weight="700" fill="var(--svg-ink)">深度差异（wA=1, wB=5）下的插值曲线：透视校正 vs 屏幕线性</text>
+
+  <!-- Left: Coordinate plot x: 76..356 (w=280), y: 218..58 (h=160) -->
+  <rect x="30" y="42" width="356" height="208" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1"/>
+  <!-- Grid lines -->
+  <g stroke="var(--svg-border)" stroke-width="0.8" stroke-dasharray="3 3">
+    <line x1="76" y1="178" x2="356" y2="178"/>
+    <line x1="76" y1="138" x2="356" y2="138"/>
+    <line x1="76" y1="98" x2="356" y2="98"/>
+    <line x1="146" y1="58" x2="146" y2="218"/>
+    <line x1="216" y1="58" x2="216" y2="218"/>
+    <line x1="286" y1="58" x2="286" y2="218"/>
+  </g>
+  <!-- Axes -->
+  <line x1="76" y1="218" x2="356" y2="218" stroke="var(--svg-ink)" stroke-width="1.3"/>
+  <line x1="76" y1="58" x2="76" y2="218" stroke="var(--svg-ink)" stroke-width="1.3"/>
+
+  <!-- Screen-linear diagonal: (76,218) -> (356,58) -->
+  <line x1="76" y1="218" x2="356" y2="58" stroke="var(--svg-rose)" stroke-width="2" stroke-dasharray="6 4"/>
+  <!-- Perspective-correct curve: u(t) = 0.2t / (1 - 0.8t) -->
+  <!-- t=0:(76,218), 0.1:(104,214.5), 0.25:(146,208), 0.4:(188,199.2), 0.5:(216,191.3), 0.6:(244,181.1), 0.75:(286,158), 0.85:(314,133), 0.9:(328,115.1), 0.95:(342,90), 1.0:(356,58) -->
+  <polyline fill="none" stroke="var(--svg-accent)" stroke-width="2.5"
+    points="76,218 104,214.5 146,208 188,199.2 216,191.3 244,181.1 286,158 314,133 328,115.1 342,90 356,58"/>
+
+  <!-- Error bar at t=0.5 -->
+  <line x1="216" y1="138" x2="216" y2="191.3" stroke="var(--svg-amber)" stroke-width="1.8" stroke-dasharray="2 2"/>
+  <circle cx="216" cy="138" r="4" fill="var(--svg-rose)"/>
+  <circle cx="216" cy="191.3" r="4" fill="var(--svg-accent)"/>
+  <text x="224" y="131" font-size="9.5" fill="var(--svg-rose)" font-family="var(--font-mono)">0.500</text>
+  <text x="224" y="198" font-size="9.5" fill="var(--svg-accent)" font-family="var(--font-mono)">0.167</text>
+  <text x="190" y="168" font-size="9.2" font-weight="700" fill="var(--svg-amber)" text-anchor="end">Δ=0.333</text>
+
+  <!-- Axis ticks -->
+  <g font-size="9.5" fill="var(--svg-muted)" font-family="var(--font-mono)">
+    <text x="76" y="232" text-anchor="middle">0</text>
+    <text x="146" y="232" text-anchor="middle">0.25</text>
+    <text x="216" y="232" text-anchor="middle">0.50</text>
+    <text x="286" y="232" text-anchor="middle">0.75</text>
+    <text x="356" y="232" text-anchor="middle">1.0</text>
+    <text x="216" y="245" text-anchor="middle" font-family="var(--font-sans)">屏幕插值比例 t</text>
+
+    <text x="70" y="221" text-anchor="end">0</text>
+    <text x="70" y="141" text-anchor="end">0.5</text>
+    <text x="70" y="61" text-anchor="end">1.0</text>
+  </g>
+  <!-- Legend -->
+  <line x1="90" y1="68" x2="112" y2="68" stroke="var(--svg-rose)" stroke-width="2" stroke-dasharray="5 3"/>
+  <text x="118" y="72" font-size="10" fill="var(--svg-ink)">noperspective (屏幕线性)</text>
+  <line x1="90" y1="84" x2="112" y2="84" stroke="var(--svg-accent)" stroke-width="2.5"/>
+  <text x="118" y="88" font-size="10" fill="var(--svg-ink)">smooth (透视校正)</text>
+
+  <!-- Right: Visual checkerboard strip comparison -->
+  <rect x="404" y="42" width="326" height="208" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="567" y="64" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-ink)">一维贴图等分带投影对比（视觉直观）</text>
+
+  <!-- Wrong linear bar -->
+  <text x="424" y="92" font-size="10.5" font-weight="700" fill="var(--svg-rose)">noperspective（错误：远端不压缩，拉伸失真）</text>
+  <!-- 8 equal segments x=424..710 (w=286, each=35.75) -->
+  <g stroke="var(--svg-border)" stroke-width="0.8">
+    <rect x="424" y="102" width="35.75" height="36" fill="var(--svg-rose-soft)"/>
+    <rect x="459.75" y="102" width="35.75" height="36" fill="var(--svg-surface-alt)"/>
+    <rect x="495.5" y="102" width="35.75" height="36" fill="var(--svg-rose-soft)"/>
+    <rect x="531.25" y="102" width="35.75" height="36" fill="var(--svg-surface-alt)"/>
+    <rect x="567" y="102" width="35.75" height="36" fill="var(--svg-rose-soft)"/>
+    <rect x="602.75" y="102" width="35.75" height="36" fill="var(--svg-surface-alt)"/>
+    <rect x="638.5" y="102" width="35.75" height="36" fill="var(--svg-rose-soft)"/>
+    <rect x="674.25" y="102" width="35.75" height="36" fill="var(--svg-surface-alt)"/>
+  </g>
+
+  <!-- Correct perspective bar: inverse of u=0.2t/(1-0.8t) => t = u / (0.2 + 0.8u) -->
+  <!-- u=0:0, 0.125:0.4167, 0.25:0.625, 0.375:0.75, 0.5:0.8333, 0.625:0.8929, 0.75:0.9375, 0.875:0.9722, 1.0:1.0 -->
+  <!-- x = 424 + t*286 -->
+  <text x="424" y="164" font-size="10.5" font-weight="700" fill="var(--svg-accent)">smooth（正确：近宽远窄，符合真实透视）</text>
+  <g stroke="var(--svg-border)" stroke-width="0.8">
+    <rect x="424" y="174" width="119.2" height="36" fill="var(--svg-accent-soft)"/>
+    <rect x="543.2" y="174" width="59.6" height="36" fill="var(--svg-surface-alt)"/>
+    <rect x="602.8" y="174" width="35.7" height="36" fill="var(--svg-accent-soft)"/>
+    <rect x="638.5" y="174" width="23.8" height="36" fill="var(--svg-surface-alt)"/>
+    <rect x="662.3" y="174" width="17.9" height="36" fill="var(--svg-accent-soft)"/>
+    <rect x="680.2" y="174" width="12.7" height="36" fill="var(--svg-surface-alt)"/>
+    <rect x="692.9" y="174" width="9.9" height="36" fill="var(--svg-accent-soft)"/>
+    <rect x="702.8" y="174" width="7.2" height="36" fill="var(--svg-surface-alt)"/>
+  </g>
+  <text x="424" y="228" font-size="9.5" fill="var(--svg-muted)">近端 A (z=-1, u=0)</text>
+  <text x="710" y="228" font-size="9.5" text-anchor="end" fill="var(--svg-muted)">远端 B (z=-5, u=1)</text>
+</svg><figcaption>图 3-1：透视校正插值（smooth）与屏幕空间仿射线性插值（noperspective）曲线对比</figcaption></figure>
+<h3 id="三种插值限定符"><a class="heading-anchor" href="#三种插值限定符" aria-hidden="true">#</a>三种插值限定符</h3>
+<p>GLSL 提供了三种控制跨阶段数据传递的限定符（<strong>顶点输出与片段输入的限定符必须一致</strong>）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>限定符</th>
+<th>行为</th>
+<th>典型用途</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>smooth</code>（默认）</td>
+<td>按上面的公式做透视校正重心插值</td>
+<td>UV 坐标、世界法线、光照颜色、切线</td>
+</tr>
+<tr>
+<td><code>noperspective</code></td>
+<td>跳过 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mi>w</mi></mrow><annotation encoding="application/x-tex">1/w</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span></span></span></span></span> 除法，直接在屏幕空间做仿射线性插值</td>
+<td>屏幕空间调试网格、某些 2D UI 覆盖效果（可略省指令）</td>
+</tr>
+<tr>
+<td><code>flat</code></td>
+<td><strong>不做任何插值</strong>，整个三角形全部片段统一取“激发顶点（Provoking Vertex，默认最后一个顶点）”的值</td>
+<td>平面着色（Flat Shading）、整数 ID / 材质索引（<strong>整型 <code>in/out</code> 变量强制要求 <code>flat</code></strong>）</td>
+</tr>
+</tbody></table></div>
+<h2 id="uniformubostd140-字节对齐与-ssbo"><a class="heading-anchor" href="#uniformubostd140-字节对齐与-ssbo" aria-hidden="true">#</a>Uniform、UBO、<code>std140</code> 字节对齐与 SSBO</h2>
+<p>除了随每个顶点变化的属性，着色器还需要读取对整次 DrawCall 恒定不变的全局参数，例如变换矩阵 <code>uModel</code>、摄像机位置 <code>uViewPos</code>、时间 <code>uTime</code>。</p>
+<h3 id="传统-uniform-的局限"><a class="heading-anchor" href="#传统-uniform-的局限" aria-hidden="true">#</a>传统 Uniform 的局限</h3>
+<p>普通 <code>uniform</code> 绑定在<strong>单个着色器程序</strong>名下。若场景有 100 个不同的材质着色器，每帧摄像机移动后，CPU 不得不轮流 <code>glUseProgram</code> 并调用 100 次 <code>glUniformMatrix4fv</code> 重复上传完全相同的 <code>view</code> 与 <code>projection</code> 矩阵。这不仅增加了状态切换，还让多着色器之间难以共享大块参数。</p>
+<h3 id="ubouniform-buffer-object与-std140-对齐规则"><a class="heading-anchor" href="#ubouniform-buffer-object与-std140-对齐规则" aria-hidden="true">#</a>UBO（Uniform Buffer Object）与 <code>std140</code> 对齐规则</h3>
+<p><strong>UBO</strong> 把一堆跨着色器共享的 <code>uniform</code> 打包放进一个普通的 GPU 缓冲对象（<code>GL_UNIFORM_BUFFER</code>），然后挂载到一个全局<strong>绑定点（Binding Point，例如 <code>binding = 0</code>）</strong>。所有声明了 <code>layout (std140, binding = 0) uniform CameraBlock { ... };</code> 的着色器，每帧只需要对 UBO 做<strong>一次</strong> <code>glBufferSubData</code> 更新，全场景 100 个着色器立刻同步生效！</p>
+<p>为了保证 C++ CPU 结构体和所有显卡驱动的 GLSL 布局严格一致，<strong>必须显式指定内存布局标准 <code>std140</code></strong>。记住它的四条核心铁律（单位为字节，标量 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>=</mo><mn>4</mn></mrow><annotation encoding="application/x-tex">N = 4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span></span></span></span></span> 字节）：</p>
+<ol>
+<li><strong>标量</strong>（<code>float</code>, <code>int</code>, <code>uint</code>, <code>bool</code>）：基准对齐 = <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn></mrow><annotation encoding="application/x-tex">4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span></span></span></span></span></strong>（注意 GLSL 中 <code>bool</code> 也占 4 字节，绝非 C++ 的 1 字节！）。</li>
+<li><strong><code>vec2</code></strong>：基准对齐 = <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8</mn></mrow><annotation encoding="application/x-tex">8</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span></span></span></span></span></strong>（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">2N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">2</span><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span></span></span>）。</li>
+<li><strong><code>vec3</code> 与 <code>vec4</code></strong>：基准对齐 = <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>16</mn></mrow><annotation encoding="application/x-tex">16</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">16</span></span></span></span></span></strong>（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mi>N</mi></mrow><annotation encoding="application/x-tex">4N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">4</span><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span></span></span>）！<strong><code>vec3</code> 是最容易踩坑的地方：它虽然只占 12 字节，但起始偏移必须对齐到 16 的倍数！</strong></li>
+<li><strong>数组元素与嵌套结构体</strong>：无论元素原本是 <code>float</code> 还是 <code>vec2</code>，在 <code>std140</code> 中，<strong>数组每个元素和嵌套结构体的基准对齐一律向上取整到 <code>vec4</code> 的对齐，即 <code>16</code> 字节</strong>！<code>mat4</code> 等价于 4 个连续 <code>vec4</code> 列向量，占 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>×</mo><mn>16</mn><mo>=</mo><mn>64</mn></mrow><annotation encoding="application/x-tex">4 \times 16 = 64</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">16</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">64</span></span></span></span></span> 字节，对齐 16。</li>
+</ol>
+<p>下面手算一个极易写错的复合 <code>std140</code> 块（包含 <code>float</code>、<code>vec3</code>、<code>float[3]</code>、<code>mat4</code>）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">glsl</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-glsl"><span class="hljs-keyword">layout</span> (<span class="hljs-keyword">std140</span>, <span class="hljs-keyword">binding</span> = <span class="hljs-number">0</span>) <span class="hljs-keyword">uniform</span> SceneParams {
+    <span class="hljs-type">float</span> uTime;       <span class="hljs-comment">// 标量: 对齐4, 大小4</span>
+    <span class="hljs-type">vec3</span>  uSunDir;     <span class="hljs-comment">// 向量: 对齐16, 大小12</span>
+    <span class="hljs-type">float</span> uGain;       <span class="hljs-comment">// 标量: 对齐4, 大小4</span>
+    <span class="hljs-type">float</span> uWeights[<span class="hljs-number">3</span>]; <span class="hljs-comment">// 数组: 每个元素向上取整到16字节!</span>
+    <span class="hljs-type">mat4</span>  uViewProj;   <span class="hljs-comment">// 4 列 vec4: 对齐16, 大小64</span>
+};</code></pre></div>
+<p>逐字段验证偏移与空洞（Padding）：</p>
+<figure class="diagram"><svg viewBox="0 0 760 286" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <rect x="0" y="0" width="760" height="286" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="380" y="25" text-anchor="middle" font-size="14" font-weight="700" fill="var(--svg-ink)">std140 块内存布局图解（每行严格 16 字节 = 4 × float 槽位）</text>
+
+  <!-- Column headers: byte offset inside 16-byte row; x=116..660 => 544px => 136px per 4B float -->
+  <g font-size="10.5" font-family="var(--font-mono)" fill="var(--svg-muted)" text-anchor="middle">
+    <text x="184" y="48">+0 .. +3</text>
+    <text x="320" y="48">+4 .. +7</text>
+    <text x="456" y="48">+8 .. +11</text>
+    <text x="592" y="48">+12 .. +15</text>
+    <text x="706" y="48">行说明</text>
+  </g>
+
+  <!-- Row 0: offset 0..15 -->
+  <text x="106" y="79" text-anchor="end" font-size="11" font-family="var(--font-mono)" fill="var(--svg-ink)">000</text>
+  <rect x="116" y="58" width="136" height="32" rx="3" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.3"/>
+  <text x="184" y="78" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-accent)" font-family="var(--font-mono)">uTime (4B)</text>
+  <rect x="252" y="58" width="408" height="32" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="456" y="78" text-anchor="middle" font-size="10" fill="var(--svg-muted)">Padding 空洞 (12B) — 下一个 vec3 必须对齐 16</text>
+  <text x="706" y="78" text-anchor="middle" font-size="9.5" fill="var(--svg-rose)">浪费 12B</text>
+
+  <!-- Row 1: offset 16..31 (uSunDir packed with uGain!) -->
+  <text x="106" y="117" text-anchor="end" font-size="11" font-family="var(--font-mono)" fill="var(--svg-ink)">016</text>
+  <rect x="116" y="96" width="408" height="32" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.3"/>
+  <text x="320" y="116" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-green)" font-family="var(--font-mono)">uSunDir.xyz (12B, 偏移 16)</text>
+  <rect x="524" y="96" width="136" height="32" rx="3" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.3"/>
+  <text x="592" y="116" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-amber)" font-family="var(--font-mono)">uGain (4B)</text>
+  <text x="706" y="116" text-anchor="middle" font-size="9.5" fill="var(--svg-green)">紧致塞满!</text>
+
+  <!-- Row 2..4: float uWeights[3] -> stride 16 per element! -->
+  <text x="106" y="155" text-anchor="end" font-size="11" font-family="var(--font-mono)" fill="var(--svg-ink)">032</text>
+  <rect x="116" y="134" width="136" height="30" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.3"/>
+  <text x="184" y="153" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-teal)" font-family="var(--font-mono)">uWeights[0]</text>
+  <rect x="252" y="134" width="408" height="30" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.1" stroke-dasharray="4 3"/>
+  <text x="456" y="153" text-anchor="middle" font-size="9.8" fill="var(--svg-muted)">数组步长强制 16B，此处填充 12B</text>
+  <text x="706" y="153" text-anchor="middle" font-size="9.5" fill="var(--svg-rose)">浪费 12B</text>
+
+  <text x="106" y="191" text-anchor="end" font-size="11" font-family="var(--font-mono)" fill="var(--svg-ink)">048</text>
+  <rect x="116" y="170" width="136" height="30" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.3"/>
+  <text x="184" y="189" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-teal)" font-family="var(--font-mono)">uWeights[1]</text>
+  <rect x="252" y="170" width="408" height="30" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.1" stroke-dasharray="4 3"/>
+  <text x="456" y="189" text-anchor="middle" font-size="9.8" fill="var(--svg-muted)">数组步长强制 16B，此处填充 12B</text>
+  <text x="706" y="189" text-anchor="middle" font-size="9.5" fill="var(--svg-rose)">浪费 12B</text>
+
+  <text x="106" y="227" text-anchor="end" font-size="11" font-family="var(--font-mono)" fill="var(--svg-ink)">064</text>
+  <rect x="116" y="206" width="136" height="30" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.3"/>
+  <text x="184" y="225" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-teal)" font-family="var(--font-mono)">uWeights[2]</text>
+  <rect x="252" y="206" width="408" height="30" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.1" stroke-dasharray="4 3"/>
+  <text x="456" y="225" text-anchor="middle" font-size="9.8" fill="var(--svg-muted)">数组步长强制 16B，此处填充 12B</text>
+  <text x="706" y="225" text-anchor="middle" font-size="9.5" fill="var(--svg-rose)">浪费 12B</text>
+
+  <!-- Row 5: uViewProj (64 bytes from 80 to 143) -->
+  <text x="106" y="264" text-anchor="end" font-size="11" font-family="var(--font-mono)" fill="var(--svg-ink)">080</text>
+  <rect x="116" y="242" width="544" height="32" rx="3" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.3"/>
+  <text x="388" y="262" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-rose)" font-family="var(--font-mono)">uViewProj (mat4 = 4 × vec4 = 64B, 覆盖 080..143)</text>
+  <text x="706" y="262" text-anchor="middle" font-size="9.5" fill="var(--svg-ink)">总计 144B</text>
+</svg><figcaption>图 3-2：GLSL UBO std140 内存布局逐字节对齐与 Padding 空洞手算图</figcaption></figure>
+<p>留意图 3-2 里第 <code>016</code> 行和 <code>032..064</code> 行这两个绝佳细节：</p>
+<ul>
+<li><code>uGain</code> 标量的基准对齐是 4，紧随 <code>uSunDir</code>（占用 <code>16..27</code>）之后，刚好能塞进 <code>28..31</code> 那个 4 字节空位里，实现零浪费！</li>
+<li>反过来，<code>uWeights[3]</code> 如果是 <code>std140</code>，总占用高达 <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3</mn><mo>×</mo><mn>16</mn><mo>=</mo><mn>48</mn></mrow><annotation encoding="application/x-tex">3 \times 16 = 48</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">16</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">48</span></span></span></span></span> 字节</strong>（实际有效数据仅 12 字节）；这也是工业界常把 C++ 端 <code>vec3 + float</code> 显式打包成 <code>vec4</code>，以及避免在 UBO 里放标量数组的原因。整个 <code>SceneParams</code> 块总大小为 <code>80 + 64 = 144</code> 字节。</li>
+</ul>
+<h3 id="ubo-vs-ssbo-对比"><a class="heading-anchor" href="#ubo-vs-ssbo-对比" aria-hidden="true">#</a>UBO vs SSBO 对比</h3>
+<p>OpenGL 4.3 引入了更强大的 <strong>SSBO（Shader Storage Buffer Object，目标 <code>GL_SHADER_STORAGE_BUFFER</code>）</strong>。两者对比如下：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>对比维度</th>
+<th>UBO (<code>uniform</code> 块)</th>
+<th>SSBO (<code>buffer</code> 块，GL 4.3+)</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>访问权限</td>
+<td>着色器内<strong>只读</strong></td>
+<td>着色器内<strong>可读写</strong>（支持原子操作 <code>atomicAdd</code>）</td>
+</tr>
+<tr>
+<td>最小保证容量</td>
+<td>仅 <strong>16 KB</strong>（驱动常给 64 KB）</td>
+<td>至少 <strong>128 MB</strong>（实际可达显存上限）</td>
+</tr>
+<tr>
+<td>运行时不定长数组</td>
+<td>不支持</td>
+<td>支持末尾 <code>Particle items[];</code> + <code>.length()</code></td>
+</tr>
+<tr>
+<td>常用布局标准</td>
+<td><code>std140</code></td>
+<td><code>std430</code>（标量数组步长仅 4B，不再强行膨胀到 16B！）</td>
+</tr>
+<tr>
+<td>访问速度</td>
+<td>硬件常量缓存广播极快</td>
+<td>走通用 L1/L2 显存路径，略慢于小 UBO</td>
+</tr>
+</tbody></table></div>
+<p>因此经验法则是：<strong>小而高频广播的只读数据（矩阵、光源头信息）用 UBO；大规模颗粒数组、聚类剔除列表、GPU 计算中间结果用 SSBO。</strong></p>
+<h2 id="工程封装支持热重载的-raii-shader-类"><a class="heading-anchor" href="#工程封装支持热重载的-raii-shader-类" aria-hidden="true">#</a>工程封装：支持热重载的 RAII <code>Shader</code> 类</h2>
+<p>手动写 <code>glCreateShader</code> 很容易泄漏句柄或忘记检查错误，而且在调光照参数或曲线动画时，每次改一行 GLSL 都要重新编译 C++ 会极大拖慢开发节奏。下面我们封装一个完整的 <code>Shader.hpp</code>，具备：</p>
+<ul>
+<li><strong>RAII 析构释放</strong>，禁用拷贝构造/赋值，支持<strong>移动语义</strong>（防止双倍 <code>glDeleteProgram</code>）；</li>
+<li><strong>Uniform 位置哈希缓存</strong>（<code>glGetUniformLocation</code> 反复查询驱动字符串表会产生开销）；</li>
+<li><strong>文件修改时间戳检测热重载（<code>reloadIfChanged</code>）</strong>：只需把你的 <code>.vert</code> 和 <code>.frag</code> 保存在磁盘上，保存瞬间就能在不重启程序的情况下原子替换 GPU 着色器程序——而且<strong>只有新版本编译链接全部成功时才替换旧 <code>m_program</code></strong>，写错语法时旧画面保持完好并在终端精准打印行号错误！</li>
+</ul>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-comment">// Shader.hpp — 现代 C++17 RAII + 移动语义 + Uniform 缓存 + 文件监听热重载</span>
+<span class="hljs-meta">#<span class="hljs-keyword">pragma</span> once</span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;glad/glad.h&gt;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;filesystem&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;fstream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;sstream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;string&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;unordered_map&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;utility&gt;</span></span>
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Shader</span> {
+<span class="hljs-keyword">public</span>:
+    <span class="hljs-built_in">Shader</span>() = <span class="hljs-keyword">default</span>;
+
+    <span class="hljs-built_in">Shader</span>(<span class="hljs-type">const</span> std::filesystem::path&amp; vertPath,
+           <span class="hljs-type">const</span> std::filesystem::path&amp; fragPath)
+        : <span class="hljs-built_in">m_vertPath</span>(vertPath), <span class="hljs-built_in">m_fragPath</span>(fragPath) {
+        <span class="hljs-keyword">if</span> (<span class="hljs-built_in">compileAndLink</span>(<span class="hljs-literal">false</span>)) {
+            m_vertTime = <span class="hljs-built_in">safeLastWriteTime</span>(m_vertPath);
+            m_fragTime = <span class="hljs-built_in">safeLastWriteTime</span>(m_fragPath);
+        }
+    }
+
+    ~<span class="hljs-built_in">Shader</span>() { <span class="hljs-built_in">release</span>(); }
+
+    <span class="hljs-comment">// 禁用拷贝，避免两个对象析构时重复删除同一 OpenGL Program ID</span>
+    <span class="hljs-built_in">Shader</span>(<span class="hljs-type">const</span> Shader&amp;) = <span class="hljs-keyword">delete</span>;
+    Shader&amp; <span class="hljs-keyword">operator</span>=(<span class="hljs-type">const</span> Shader&amp;) = <span class="hljs-keyword">delete</span>;
+
+    <span class="hljs-comment">// 启用移动语义，方便放入 std::vector 或热交换</span>
+    <span class="hljs-built_in">Shader</span>(Shader&amp;&amp; other) <span class="hljs-keyword">noexcept</span>
+        : <span class="hljs-built_in">m_program</span>(std::<span class="hljs-built_in">exchange</span>(other.m_program, <span class="hljs-number">0</span>)),
+          <span class="hljs-built_in">m_vertPath</span>(std::<span class="hljs-built_in">move</span>(other.m_vertPath)),
+          <span class="hljs-built_in">m_fragPath</span>(std::<span class="hljs-built_in">move</span>(other.m_fragPath)),
+          <span class="hljs-built_in">m_vertTime</span>(other.m_vertTime),
+          <span class="hljs-built_in">m_fragTime</span>(other.m_fragTime),
+          <span class="hljs-built_in">m_uniformCache</span>(std::<span class="hljs-built_in">move</span>(other.m_uniformCache)) {}
+
+    Shader&amp; <span class="hljs-keyword">operator</span>=(Shader&amp;&amp; other) <span class="hljs-keyword">noexcept</span> {
+        <span class="hljs-keyword">if</span> (<span class="hljs-keyword">this</span> != &amp;other) {
+            <span class="hljs-built_in">release</span>();
+            m_program      = std::<span class="hljs-built_in">exchange</span>(other.m_program, <span class="hljs-number">0</span>);
+            m_vertPath     = std::<span class="hljs-built_in">move</span>(other.m_vertPath);
+            m_fragPath     = std::<span class="hljs-built_in">move</span>(other.m_fragPath);
+            m_vertTime     = other.m_vertTime;
+            m_fragTime     = other.m_fragTime;
+            m_uniformCache = std::<span class="hljs-built_in">move</span>(other.m_uniformCache);
+        }
+        <span class="hljs-keyword">return</span> *<span class="hljs-keyword">this</span>;
+    }
+
+    <span class="hljs-function"><span class="hljs-type">bool</span> <span class="hljs-title">valid</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> </span>{ <span class="hljs-keyword">return</span> m_program != <span class="hljs-number">0</span>; }
+    <span class="hljs-function">GLuint <span class="hljs-title">id</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> </span>{ <span class="hljs-keyword">return</span> m_program; }
+    <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">use</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> </span>{ <span class="hljs-built_in">glUseProgram</span>(m_program); }
+
+    <span class="hljs-comment">// 每隔若干帧或按需调用：检测到磁盘文件修改即尝试原子热重载</span>
+    <span class="hljs-function"><span class="hljs-type">bool</span> <span class="hljs-title">reloadIfChanged</span><span class="hljs-params">()</span> </span>{
+        <span class="hljs-type">const</span> <span class="hljs-keyword">auto</span> vt = <span class="hljs-built_in">safeLastWriteTime</span>(m_vertPath);
+        <span class="hljs-type">const</span> <span class="hljs-keyword">auto</span> ft = <span class="hljs-built_in">safeLastWriteTime</span>(m_fragPath);
+        <span class="hljs-keyword">if</span> (vt == m_vertTime &amp;&amp; ft == m_fragTime) {
+            <span class="hljs-keyword">return</span> <span class="hljs-literal">false</span>;
+        }
+        m_vertTime = vt;
+        m_fragTime = ft;
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">compileAndLink</span>(<span class="hljs-literal">true</span>);
+    }
+
+    <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">setInt</span><span class="hljs-params">(<span class="hljs-type">const</span> std::string&amp; name, <span class="hljs-type">int</span> v)</span> <span class="hljs-type">const</span> </span>{
+        <span class="hljs-built_in">glUniform1i</span>(<span class="hljs-built_in">getLocation</span>(name), v);
+    }
+    <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">setFloat</span><span class="hljs-params">(<span class="hljs-type">const</span> std::string&amp; name, <span class="hljs-type">float</span> v)</span> <span class="hljs-type">const</span> </span>{
+        <span class="hljs-built_in">glUniform1f</span>(<span class="hljs-built_in">getLocation</span>(name), v);
+    }
+    <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">setVec2</span><span class="hljs-params">(<span class="hljs-type">const</span> std::string&amp; name, <span class="hljs-type">float</span> x, <span class="hljs-type">float</span> y)</span> <span class="hljs-type">const</span> </span>{
+        <span class="hljs-built_in">glUniform2f</span>(<span class="hljs-built_in">getLocation</span>(name), x, y);
+    }
+    <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">setVec3</span><span class="hljs-params">(<span class="hljs-type">const</span> std::string&amp; name, <span class="hljs-type">float</span> x, <span class="hljs-type">float</span> y, <span class="hljs-type">float</span> z)</span> <span class="hljs-type">const</span> </span>{
+        <span class="hljs-built_in">glUniform3f</span>(<span class="hljs-built_in">getLocation</span>(name), x, y, z);
+    }
+
+<span class="hljs-keyword">private</span>:
+    GLuint m_program = <span class="hljs-number">0</span>;
+    std::filesystem::path m_vertPath;
+    std::filesystem::path m_fragPath;
+    std::filesystem::file_time_type m_vertTime{};
+    std::filesystem::file_time_type m_fragTime{};
+    <span class="hljs-keyword">mutable</span> std::unordered_map&lt;std::string, GLint&gt; m_uniformCache;
+
+    <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">release</span><span class="hljs-params">()</span> </span>{
+        <span class="hljs-keyword">if</span> (m_program != <span class="hljs-number">0</span>) {
+            <span class="hljs-built_in">glDeleteProgram</span>(m_program);
+            m_program = <span class="hljs-number">0</span>;
+        }
+        m_uniformCache.<span class="hljs-built_in">clear</span>();
+    }
+
+    <span class="hljs-function">GLint <span class="hljs-title">getLocation</span><span class="hljs-params">(<span class="hljs-type">const</span> std::string&amp; name)</span> <span class="hljs-type">const</span> </span>{
+        <span class="hljs-keyword">auto</span> it = m_uniformCache.<span class="hljs-built_in">find</span>(name);
+        <span class="hljs-keyword">if</span> (it != m_uniformCache.<span class="hljs-built_in">end</span>()) <span class="hljs-keyword">return</span> it-&gt;second;
+        GLint loc = <span class="hljs-built_in">glGetUniformLocation</span>(m_program, name.<span class="hljs-built_in">c_str</span>());
+        <span class="hljs-comment">// 注意：未激活或拼写错误会返回 -1，glUniform* 对 -1 为静默空操作</span>
+        <span class="hljs-keyword">if</span> (loc == <span class="hljs-number">-1</span>) {
+            std::cerr &lt;&lt; <span class="hljs-string">&quot;[Shader Warn] uniform &#x27;&quot;</span> &lt;&lt; name
+                      &lt;&lt; <span class="hljs-string">&quot;&#x27; not found or optimized out\n&quot;</span>;
+        }
+        m_uniformCache.<span class="hljs-built_in">emplace</span>(name, loc);
+        <span class="hljs-keyword">return</span> loc;
+    }
+
+    <span class="hljs-type">static</span> std::<span class="hljs-function">filesystem::file_time_type <span class="hljs-title">safeLastWriteTime</span><span class="hljs-params">(
+        <span class="hljs-type">const</span> std::filesystem::path&amp; p)</span> </span>{
+        std::error_code ec;
+        <span class="hljs-keyword">auto</span> t = std::filesystem::<span class="hljs-built_in">last_write_time</span>(p, ec);
+        <span class="hljs-keyword">return</span> ec ? std::filesystem::file_time_type{} : t;
+    }
+
+    <span class="hljs-function"><span class="hljs-type">static</span> <span class="hljs-type">bool</span> <span class="hljs-title">readTextFile</span><span class="hljs-params">(<span class="hljs-type">const</span> std::filesystem::path&amp; p, std::string&amp; out)</span> </span>{
+        <span class="hljs-function">std::ifstream <span class="hljs-title">ifs</span><span class="hljs-params">(p, std::ios::binary)</span></span>;
+        <span class="hljs-keyword">if</span> (!ifs) {
+            std::cerr &lt;&lt; <span class="hljs-string">&quot;[Shader Error] Cannot open file: &quot;</span> &lt;&lt; p &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+            <span class="hljs-keyword">return</span> <span class="hljs-literal">false</span>;
+        }
+        std::ostringstream oss;
+        oss &lt;&lt; ifs.<span class="hljs-built_in">rdbuf</span>();
+        out = oss.<span class="hljs-built_in">str</span>();
+        <span class="hljs-keyword">return</span> <span class="hljs-literal">true</span>;
+    }
+
+    <span class="hljs-function"><span class="hljs-type">static</span> GLuint <span class="hljs-title">compileStage</span><span class="hljs-params">(GLenum type, <span class="hljs-type">const</span> std::string&amp; src,
+                               <span class="hljs-type">const</span> std::filesystem::path&amp; path)</span> </span>{
+        GLuint id = <span class="hljs-built_in">glCreateShader</span>(type);
+        <span class="hljs-type">const</span> <span class="hljs-type">char</span>* cstr = src.<span class="hljs-built_in">c_str</span>();
+        <span class="hljs-built_in">glShaderSource</span>(id, <span class="hljs-number">1</span>, &amp;cstr, <span class="hljs-literal">nullptr</span>);
+        <span class="hljs-built_in">glCompileShader</span>(id);
+
+        GLint ok = GL_FALSE;
+        <span class="hljs-built_in">glGetShaderiv</span>(id, GL_COMPILE_STATUS, &amp;ok);
+        <span class="hljs-keyword">if</span> (!ok) {
+            GLint len = <span class="hljs-number">0</span>;
+            <span class="hljs-built_in">glGetShaderiv</span>(id, GL_INFO_LOG_LENGTH, &amp;len);
+            <span class="hljs-function">std::string <span class="hljs-title">log</span><span class="hljs-params">(len &gt; <span class="hljs-number">0</span> ? len : <span class="hljs-number">1</span>, <span class="hljs-string">&#x27;\0&#x27;</span>)</span></span>;
+            <span class="hljs-built_in">glGetShaderInfoLog</span>(id, len, <span class="hljs-literal">nullptr</span>, log.<span class="hljs-built_in">data</span>());
+            std::cerr &lt;&lt; <span class="hljs-string">&quot;[Shader Compile Error] &quot;</span> &lt;&lt; path &lt;&lt; <span class="hljs-string">&quot;:\n&quot;</span> &lt;&lt; log &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+            <span class="hljs-built_in">glDeleteShader</span>(id);
+            <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+        }
+        <span class="hljs-keyword">return</span> id;
+    }
+
+    <span class="hljs-function"><span class="hljs-type">bool</span> <span class="hljs-title">compileAndLink</span><span class="hljs-params">(<span class="hljs-type">bool</span> isReload)</span> </span>{
+        std::string vSrc, fSrc;
+        <span class="hljs-keyword">if</span> (!<span class="hljs-built_in">readTextFile</span>(m_vertPath, vSrc) || !<span class="hljs-built_in">readTextFile</span>(m_fragPath, fSrc)) {
+            <span class="hljs-keyword">return</span> <span class="hljs-literal">false</span>;
+        }
+
+        GLuint vs = <span class="hljs-built_in">compileStage</span>(GL_VERTEX_SHADER, vSrc, m_vertPath);
+        <span class="hljs-keyword">if</span> (!vs) <span class="hljs-keyword">return</span> <span class="hljs-literal">false</span>;
+        GLuint fs = <span class="hljs-built_in">compileStage</span>(GL_FRAGMENT_SHADER, fSrc, m_fragPath);
+        <span class="hljs-keyword">if</span> (!fs) {
+            <span class="hljs-built_in">glDeleteShader</span>(vs);
+            <span class="hljs-keyword">return</span> <span class="hljs-literal">false</span>;
+        }
+
+        GLuint newProg = <span class="hljs-built_in">glCreateProgram</span>();
+        <span class="hljs-built_in">glAttachShader</span>(newProg, vs);
+        <span class="hljs-built_in">glAttachShader</span>(newProg, fs);
+        <span class="hljs-built_in">glLinkProgram</span>(newProg);
+        <span class="hljs-built_in">glDeleteShader</span>(vs);
+        <span class="hljs-built_in">glDeleteShader</span>(fs);
+
+        GLint ok = GL_FALSE;
+        <span class="hljs-built_in">glGetProgramiv</span>(newProg, GL_LINK_STATUS, &amp;ok);
+        <span class="hljs-keyword">if</span> (!ok) {
+            GLint len = <span class="hljs-number">0</span>;
+            <span class="hljs-built_in">glGetProgramiv</span>(newProg, GL_INFO_LOG_LENGTH, &amp;len);
+            <span class="hljs-function">std::string <span class="hljs-title">log</span><span class="hljs-params">(len &gt; <span class="hljs-number">0</span> ? len : <span class="hljs-number">1</span>, <span class="hljs-string">&#x27;\0&#x27;</span>)</span></span>;
+            <span class="hljs-built_in">glGetProgramInfoLog</span>(newProg, len, <span class="hljs-literal">nullptr</span>, log.<span class="hljs-built_in">data</span>());
+            std::cerr &lt;&lt; <span class="hljs-string">&quot;[Shader Link Error]:\n&quot;</span> &lt;&lt; log &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+            <span class="hljs-built_in">glDeleteProgram</span>(newProg);
+            <span class="hljs-keyword">return</span> <span class="hljs-literal">false</span>;
+        }
+
+        <span class="hljs-comment">// 原子替换：仅当新程序完全成功时才销毁旧程序并清空缓存</span>
+        <span class="hljs-built_in">release</span>();
+        m_program = newProg;
+        std::cout &lt;&lt; <span class="hljs-string">&quot;[Shader] &quot;</span> &lt;&lt; (isReload ? <span class="hljs-string">&quot;Hot-reloaded &quot;</span> : <span class="hljs-string">&quot;Loaded &quot;</span>)
+                  &lt;&lt; m_vertPath.<span class="hljs-built_in">filename</span>() &lt;&lt; <span class="hljs-string">&quot; + &quot;</span> &lt;&lt; m_fragPath.<span class="hljs-built_in">filename</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+        <span class="hljs-keyword">return</span> <span class="hljs-literal">true</span>;
+    }
+};</code></pre></div>
+<h3 id="配套-glsl-渐变动画与-ubo-调用示例"><a class="heading-anchor" href="#配套-glsl-渐变动画与-ubo-调用示例" aria-hidden="true">#</a>配套 GLSL 渐变动画与 UBO 调用示例</h3>
+<p>将下面两份着色器保存为 <code>shaders/wave.vert</code> 和 <code>shaders/wave.frag</code>，它们通过 <code>std140</code> UBO 接收时间和分辨率，在全屏四边形上绘制一段丝滑的余弦调色板波纹渐变，并演示 <code>smooth</code> UV 插值与 UBO 更新：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">glsl</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-glsl"><span class="hljs-comment">// shaders/wave.vert</span>
+<span class="hljs-meta">#version 430 core</span>
+<span class="hljs-keyword">layout</span> (<span class="hljs-keyword">location</span> = <span class="hljs-number">0</span>) <span class="hljs-keyword">in</span> <span class="hljs-type">vec2</span> aPos;
+<span class="hljs-keyword">layout</span> (<span class="hljs-keyword">location</span> = <span class="hljs-number">1</span>) <span class="hljs-keyword">in</span> <span class="hljs-type">vec2</span> aUV;
+
+<span class="hljs-keyword">smooth</span> <span class="hljs-keyword">out</span> <span class="hljs-type">vec2</span> vUV;
+
+<span class="hljs-type">void</span> main() {
+    vUV = aUV;
+    <span class="hljs-built_in">gl_Position</span> = <span class="hljs-type">vec4</span>(aPos, <span class="hljs-number">0.0</span>, <span class="hljs-number">1.0</span>);
+}</code></pre></div>
+<div class="code-block"><div class="code-header"><span class="code-lang">glsl</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-glsl"><span class="hljs-comment">// shaders/wave.frag</span>
+<span class="hljs-meta">#version 430 core</span>
+<span class="hljs-keyword">smooth</span> <span class="hljs-keyword">in</span> <span class="hljs-type">vec2</span> vUV;
+<span class="hljs-keyword">out</span> <span class="hljs-type">vec4</span> FragColor;
+
+<span class="hljs-keyword">layout</span> (<span class="hljs-keyword">std140</span>, <span class="hljs-keyword">binding</span> = <span class="hljs-number">0</span>) <span class="hljs-keyword">uniform</span> FrameParams {
+    <span class="hljs-type">float</span> uTime;       <span class="hljs-comment">// offset 0</span>
+    <span class="hljs-type">float</span> uAspect;     <span class="hljs-comment">// offset 4</span>
+    <span class="hljs-type">vec2</span>  uResolution; <span class="hljs-comment">// offset 8 (aligned to 8!)</span>
+};
+
+<span class="hljs-comment">// Inigo Quilez 经典余弦调色板</span>
+<span class="hljs-type">vec3</span> cosinePalette(<span class="hljs-type">float</span> t) {
+    <span class="hljs-type">vec3</span> a = <span class="hljs-type">vec3</span>(<span class="hljs-number">0.18</span>, <span class="hljs-number">0.24</span>, <span class="hljs-number">0.36</span>);
+    <span class="hljs-type">vec3</span> b = <span class="hljs-type">vec3</span>(<span class="hljs-number">0.32</span>, <span class="hljs-number">0.42</span>, <span class="hljs-number">0.48</span>);
+    <span class="hljs-type">vec3</span> c = <span class="hljs-type">vec3</span>(<span class="hljs-number">1.0</span>,  <span class="hljs-number">1.0</span>,  <span class="hljs-number">1.0</span>);
+    <span class="hljs-type">vec3</span> d = <span class="hljs-type">vec3</span>(<span class="hljs-number">0.00</span>, <span class="hljs-number">0.15</span>, <span class="hljs-number">0.30</span>);
+    <span class="hljs-keyword">return</span> a + b * <span class="hljs-built_in">cos</span>(<span class="hljs-number">6.28318</span> * (c * t + d));
+}
+
+<span class="hljs-type">void</span> main() {
+    <span class="hljs-type">vec2</span> p = (vUV - <span class="hljs-number">0.5</span>) * <span class="hljs-type">vec2</span>(uAspect, <span class="hljs-number">1.0</span>);
+    <span class="hljs-type">float</span> dist = <span class="hljs-built_in">length</span>(p);
+    <span class="hljs-type">float</span> wave = <span class="hljs-number">0.5</span> + <span class="hljs-number">0.5</span> * <span class="hljs-built_in">sin</span>(dist * <span class="hljs-number">14.0</span> - uTime * <span class="hljs-number">2.5</span>);
+    <span class="hljs-type">vec3</span> col = cosinePalette(dist * <span class="hljs-number">0.9</span> - uTime * <span class="hljs-number">0.15</span> + wave * <span class="hljs-number">0.12</span>);
+    FragColor = <span class="hljs-type">vec4</span>(col, <span class="hljs-number">1.0</span>);
+}</code></pre></div>
+<p>C++ 主循环中对应的 UBO 定义与热重载驱动代码（配合第 2 章的矩形 VAO 即可运行）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-comment">// 与 GLSL FrameParams 严格对齐：0 + 4 + 4 + 8 = 16 字节</span>
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">alignas</span>(<span class="hljs-number">16</span>) FrameParamsUBO {
+    <span class="hljs-type">float</span> time;
+    <span class="hljs-type">float</span> aspect;
+    <span class="hljs-type">float</span> resX;
+    <span class="hljs-type">float</span> resY;
+};
+<span class="hljs-built_in">static_assert</span>(<span class="hljs-built_in">sizeof</span>(FrameParamsUBO) == <span class="hljs-number">16</span>, <span class="hljs-string">&quot;FrameParamsUBO size mismatch!&quot;</span>);
+
+GLuint ubo = <span class="hljs-number">0</span>;
+<span class="hljs-built_in">glGenBuffers</span>(<span class="hljs-number">1</span>, &amp;ubo);
+<span class="hljs-built_in">glBindBuffer</span>(GL_UNIFORM_BUFFER, ubo);
+<span class="hljs-built_in">glBufferData</span>(GL_UNIFORM_BUFFER, <span class="hljs-built_in">sizeof</span>(FrameParamsUBO), <span class="hljs-literal">nullptr</span>, GL_DYNAMIC_DRAW);
+<span class="hljs-built_in">glBindBufferBase</span>(GL_UNIFORM_BUFFER, <span class="hljs-number">0</span>, ubo); <span class="hljs-comment">// 绑定至全局绑定点 binding = 0</span>
+
+<span class="hljs-function">Shader <span class="hljs-title">shader</span><span class="hljs-params">(<span class="hljs-string">&quot;shaders/wave.vert&quot;</span>, <span class="hljs-string">&quot;shaders/wave.frag&quot;</span>)</span></span>;
+<span class="hljs-type">double</span> lastWatch = <span class="hljs-number">0.0</span>;
+
+<span class="hljs-keyword">while</span> (!<span class="hljs-built_in">glfwWindowShouldClose</span>(window)) {
+    <span class="hljs-type">const</span> <span class="hljs-type">double</span> now = <span class="hljs-built_in">glfwGetTime</span>();
+    <span class="hljs-keyword">if</span> (now - lastWatch &gt;= <span class="hljs-number">0.3</span>) { <span class="hljs-comment">// 每 300ms 轮询一次文件时间戳</span>
+        shader.<span class="hljs-built_in">reloadIfChanged</span>();
+        lastWatch = now;
+    }
+
+    <span class="hljs-type">int</span> fbW = <span class="hljs-number">1</span>, fbH = <span class="hljs-number">1</span>;
+    <span class="hljs-built_in">glfwGetFramebufferSize</span>(window, &amp;fbW, &amp;fbH);
+    FrameParamsUBO params{
+        <span class="hljs-built_in">static_cast</span>&lt;<span class="hljs-type">float</span>&gt;(now),
+        <span class="hljs-built_in">static_cast</span>&lt;<span class="hljs-type">float</span>&gt;(fbW) / <span class="hljs-built_in">static_cast</span>&lt;<span class="hljs-type">float</span>&gt;(fbH),
+        <span class="hljs-built_in">static_cast</span>&lt;<span class="hljs-type">float</span>&gt;(fbW),
+        <span class="hljs-built_in">static_cast</span>&lt;<span class="hljs-type">float</span>&gt;(fbH),
+    };
+    <span class="hljs-built_in">glBindBuffer</span>(GL_UNIFORM_BUFFER, ubo);
+    <span class="hljs-built_in">glBufferSubData</span>(GL_UNIFORM_BUFFER, <span class="hljs-number">0</span>, <span class="hljs-built_in">sizeof</span>(params), &amp;params);
+
+    <span class="hljs-built_in">glClear</span>(GL_COLOR_BUFFER_BIT);
+    shader.<span class="hljs-built_in">use</span>();
+    <span class="hljs-built_in">glBindVertexArray</span>(quadVao);
+    <span class="hljs-built_in">glDrawElements</span>(GL_TRIANGLES, <span class="hljs-number">6</span>, GL_UNSIGNED_INT, <span class="hljs-literal">nullptr</span>);
+
+    <span class="hljs-built_in">glfwSwapBuffers</span>(window);
+    <span class="hljs-built_in">glfwPollEvents</span>();
+}</code></pre></div>
+<p>运行并尝试在编辑器里修改 <code>wave.frag</code> 中 <code>sin(dist * 14.0 ...)</code> 为 <code>sin(dist * 28.0 ...)</code> 按下保存，终端会在 0.3 秒内输出热重载成功日志，窗口波纹立刻实时变密！</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">[Shader] Loaded wave.vert + wave.frag
+[Shader] Hot-reloaded wave.vert + wave.frag</code></pre></div>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根本原因</th>
+<th>排查与修复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>UBO 中后半段变量读到全是 <code>0</code> 或乱码</td>
+<td>C++ 端直接按 <code>sizeof(float[3])</code>、<code>glm::vec3</code> 或 <code>bool</code> 紧凑排列，忽略了 <code>std140</code> 的 <code>vec3</code>/数组 16 字节对齐规则</td>
+<td>优先用 <code>glm::vec4</code> 与 <code>alignas(16)</code>；必要时用 <code>glGetActiveUniformsiv(..., GL_UNIFORM_OFFSET, ...)</code> 实测驱动算出的偏移</td>
+</tr>
+<tr>
+<td><code>glUniform*</code> 报错 <code>GL_INVALID_OPERATION</code></td>
+<td>调用 <code>shader.setFloat(...)</code> 之前没有先 <code>shader.use()</code>（或未改用 GL 4.1 的 <code>glProgramUniform*</code>）</td>
+<td>传统 <code>glUniform*</code> 只作用在当前活跃程序上，务必先调用 <code>use()</code></td>
+</tr>
+<tr>
+<td><code>getUniformLocation</code> 明明拼写正确却返回 <code>-1</code></td>
+<td>GLSL 编译器发现该 <code>uniform</code> 未参与最终 <code>FragColor</code> 输出计算，直接把它<strong>死代码裁剪优化</strong>掉了</td>
+<td>属于正常提示而非 bug；确认变量确实被有效引用</td>
+</tr>
+<tr>
+<td>片段着色器编译失败：<code>int must be flat</code></td>
+<td>顶点着色器把 <code>out int vMatId;</code> 传给了片段着色器，但忘记加 <code>flat</code> 限定符（整数无法做插值）</td>
+<td>两端同时改为 <code>flat out int vMatId;</code> / <code>flat in int vMatId;</code></td>
+</tr>
+<tr>
+<td>热重载保存文件瞬间偶发 <code>Cannot open file</code> 或读到空文本</td>
+<td>编辑器采用“截断重写”或“写临时文件再 rename”，恰巧被渲染线程撞上中间态</td>
+<td>读取为空或编译失败时保留旧 <code>m_program</code>，或在下次时间戳检查中延迟一拍重试</td>
+</tr>
+<tr>
+<td>忘记给 <code>Shader</code> 写移动语义导致程序一进循环就黑屏</td>
+<td>把局部 <code>Shader s(...)</code> 放入容器或按值返回，临时对象析构调用了 <code>glDeleteProgram</code></td>
+<td>删除拷贝构造/赋值，仅保留将源对象 <code>m_program</code> 置零的移动语义</td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<ul>
+<li>GLSL 由显卡驱动在运行期即时编译链接成 GPU 硬件指令；跨阶段 <code>out</code>/<code>in</code> 需名称、类型与插值限定符严格匹配。</li>
+<li>三维透视投影下属性并非在屏幕空间线性变化，硬件默认的 <code>smooth</code> 会执行<strong>透视校正重心插值</strong> <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>lerp</mtext><mo stretchy="false">(</mo><mi>ϕ</mi><mi mathvariant="normal">/</mi><mi>w</mi><mo stretchy="false">)</mo><mi mathvariant="normal">/</mi><mtext>lerp</mtext><mo stretchy="false">(</mo><mn>1</mn><mi mathvariant="normal">/</mi><mi>w</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{lerp}(\phi/w) / \text{lerp}(1/w)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">lerp</span></span><span class="mopen">(</span><span class="mord mathnormal">ϕ</span><span class="mord">/</span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="mclose">)</span><span class="mord">/</span><span class="mord text"><span class="mord">lerp</span></span><span class="mopen">(</span><span class="mord">1/</span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="mclose">)</span></span></span></span></span>；整数字段必须标注 <code>flat</code>。</li>
+<li>UBO 通过 <code>std140</code> 布局在多着色器间高速共享只读块（牢记 <code>vec3</code> 对齐 16、<code>bool</code> 占 4、数组元素步长向上取整至 16）；大容量读写或原子更新场景则交给 SSBO（<code>std430</code>）。</li>
+<li>良好的 RAII <code>Shader</code> 类加上基于时间戳的原子热重载，能把调着色器效果的反馈循环从“数十秒重编”缩短到“保存即见”。</li>
+</ul>
+<p>下一章我们把视觉质感再推进一步：给几何表面贴上二维纹理图像，彻底讲透 <strong>UV 环绕、双线性/三线性 Mipmap 过滤、各向异性过滤显存计算、纹理单元槽位</strong>，以及初学者最常忽略却决定真实感生死的 <strong>sRGB / Gamma 2.2 线性光照工作流</strong>。</p>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<ol>
+<li><strong><code>std140</code> 字节偏移手算</strong>：请计算下面 GLSL <code>std140</code> 块中每个成员的字节偏移、大小以及整个块的总字节数（含末尾对齐）：</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">glsl</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-glsl"><span class="hljs-keyword">layout</span> (<span class="hljs-keyword">std140</span>, <span class="hljs-keyword">binding</span> = <span class="hljs-number">1</span>) <span class="hljs-keyword">uniform</span> LightBlock {
+    <span class="hljs-type">bool</span>  uEnabled;
+    <span class="hljs-type">vec2</span>  uRange;
+    <span class="hljs-type">vec3</span>  uColor;
+    <span class="hljs-type">float</span> uIntensity;
+    <span class="hljs-type">vec3</span>  uPositions[<span class="hljs-number">2</span>];
+};</code></pre></div>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>逐项应用 <code>std140</code> 规则：</p>
+<ol>
+<li><code>uEnabled</code>（<code>bool</code>）：基准对齐 4，大小 4 → 偏移 <strong><code>[0, 4)</code></strong>。</li>
+<li><code>uRange</code>（<code>vec2</code>）：基准对齐 8，大小 8 → <code>4</code> 不是 8 的倍数，补 4 字节填充，偏移 <strong><code>[8, 16)</code></strong>。</li>
+<li><code>uColor</code>（<code>vec3</code>）：基准对齐 16，大小 12 → 偏移 <strong><code>[16, 28)</code></strong>。</li>
+<li><code>uIntensity</code>（<code>float</code>）：基准对齐 4，大小 4 → 恰好填入 <code>vec3</code> 后的 4B 空隙，偏移 <strong><code>[28, 32)</code></strong>。</li>
+<li><code>uPositions[2]</code>（<code>vec3</code> 数组）：每元素对齐和步长均为 16：<ul>
+<li><code>uPositions[0]</code>：偏移 <strong><code>[32, 44)</code></strong>（<code>[44, 48)</code> 填充 4B）。</li>
+<li><code>uPositions[1]</code>：偏移 <strong><code>[48, 60)</code></strong>（<code>[60, 64)</code> 填充 4B）。</li>
+</ul>
+</li>
+<li>结构体整体大小需对齐到最大成员对齐（16），故总大小为 <strong>64 字节</strong>。</li>
+</ol>
+<p>对应 C++ 端可直接写为 <code>{ uint32_t enabled; float _pad; float range[2]; float color[3]; float intensity; float positions[2][4]; }</code>，并用 <code>static_assert(sizeof(...) == 64)</code> 守卫！</p>
+</div></details>
+<ol start="2">
+<li><strong>透视校正插值计算</strong>：某三角形中一条边投影到屏幕上的两个端点为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mo stretchy="false">(</mo><msub><mi>z</mi><mi>A</mi></msub><mo>=</mo><mo>−</mo><mn>2</mn><mo separator="true">,</mo><msub><mi>u</mi><mi>A</mi></msub><mo>=</mo><mn>0.2</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">A(z_A = -2, u_A = 0.2)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">A</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.044em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.044em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">A</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">−</span><span class="mord">2</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">u</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">A</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">0.2</span><span class="mclose">)</span></span></span></span></span> 与 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mo stretchy="false">(</mo><msub><mi>z</mi><mi>B</mi></msub><mo>=</mo><mo>−</mo><mn>10</mn><mo separator="true">,</mo><msub><mi>u</mi><mi>B</mi></msub><mo>=</mo><mn>1.0</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">B(z_B = -10, u_B = 1.0)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.044em;">z</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.044em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0502em;">B</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">−</span><span class="mord">10</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">u</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0502em;">B</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1.0</span><span class="mclose">)</span></span></span></span></span>（设 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>w</mi><mo>=</mo><mo>−</mo><mi>z</mi></mrow><annotation encoding="application/x-tex">w = -z</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord">−</span><span class="mord mathnormal" style="margin-right:0.044em;">z</span></span></span></span></span>）。请问在屏幕比例 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mn>0.6</mn></mrow><annotation encoding="application/x-tex">t = 0.6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.6</span></span></span></span></span>（靠近 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi></mrow><annotation encoding="application/x-tex">B</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span></span></span></span></span> 一侧）处，透视校正插值得到的 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi></mrow><annotation encoding="application/x-tex">u</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">u</span></span></span></span></span> 值是多少？它与错误屏幕线性插值相差多少？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>已知 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>w</mi><mi>A</mi></msub><mo>=</mo><mn>2</mn><mo separator="true">,</mo><msub><mi>w</mi><mi>B</mi></msub><mo>=</mo><mn>10</mn></mrow><annotation encoding="application/x-tex">w_A = 2, w_B = 10</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0269em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">A</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">2</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0269em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0502em;">B</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">10</span></span></span></span></span>，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>−</mo><mi>t</mi><mo>=</mo><mn>0.4</mn><mo separator="true">,</mo><mi>t</mi><mo>=</mo><mn>0.6</mn></mrow><annotation encoding="application/x-tex">1 - t = 0.4, t = 0.6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">0.4</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.6</span></span></span></span></span>。先求插值后的 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mi>w</mi></mrow><annotation encoding="application/x-tex">1/w</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span></span></span></span></span>：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mfrac><mn>1</mn><mi>w</mi></mfrac><mo>=</mo><mn>0.4</mn><mo>×</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mo>+</mo><mn>0.6</mn><mo>×</mo><mfrac><mn>1</mn><mn>10</mn></mfrac><mo>=</mo><mn>0.20</mn><mo>+</mo><mn>0.06</mn><mo>=</mo><mn>0.26</mn></mrow><annotation encoding="application/x-tex">\frac{1}{w} = 0.4 \times \frac{1}{2} + 0.6 \times \frac{1}{10} = 0.20 + 0.06 = 0.26</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0269em;">w</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">2</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.6</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">10</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.20</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.06</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.26</span></span></span></span></span></div>
+<p>再求分子 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>lerp</mtext><mo stretchy="false">(</mo><mi>u</mi><mi mathvariant="normal">/</mi><mi>w</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{lerp}(u/w)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">lerp</span></span><span class="mopen">(</span><span class="mord mathnormal">u</span><span class="mord">/</span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span><span class="mclose">)</span></span></span></span></span>：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mn>0.4</mn><mo>×</mo><mfrac><mn>0.2</mn><mn>2</mn></mfrac><mo>+</mo><mn>0.6</mn><mo>×</mo><mfrac><mn>1.0</mn><mn>10</mn></mfrac><mo>=</mo><mn>0.04</mn><mo>+</mo><mn>0.06</mn><mo>=</mo><mn>0.10</mn></mrow><annotation encoding="application/x-tex">0.4 \times \frac{0.2}{2} + 0.6 \times \frac{1.0}{10} = 0.04 + 0.06 = 0.10</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">2</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">0.2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.6</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">10</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1.0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.04</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.06</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.10</span></span></span></span></span></div>
+<p>两者相除得透视校正值：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>u</mi><mtext>persp</mtext></msub><mo>=</mo><mfrac><mn>0.10</mn><mn>0.26</mn></mfrac><mo>≈</mo><mn mathvariant="bold">0.3846</mn></mrow><annotation encoding="application/x-tex">u_{\text{persp}} = \frac{0.10}{0.26} \approx \mathbf{0.3846}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7167em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">u</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">persp</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">0.26</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">0.10</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord"><span class="mord mathbf">0.3846</span></span></span></span></span></span></div>
+<p>而错误的屏幕线性插值为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.4</mn><mo>×</mo><mn>0.2</mn><mo>+</mo><mn>0.6</mn><mo>×</mo><mn>1.0</mn><mo>=</mo><mn mathvariant="bold">0.6800</mn></mrow><annotation encoding="application/x-tex">0.4 \times 0.2 + 0.6 \times 1.0 = \mathbf{0.6800}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.6</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1.0</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord"><span class="mord mathbf">0.6800</span></span></span></span></span></span>，两者相差高达 <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.2954</mn></mrow><annotation encoding="application/x-tex">0.2954</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.2954</span></span></span></span></span></strong>（接近整张纹理三分之一的宽度！）。</p>
+</div></details>
+<ol start="3">
+<li><strong>UBO 与 <code>std430</code> 对比</strong>：如果在 SSBO 中声明一个包含 1,000 个 <code>float</code> 的数组 <code>float heights[1000];</code>，对比 <code>std140</code> 与 <code>std430</code> 各自占用的总显存字节数，以及在片段着色器里修改 <code>heights[i]</code> 是否需要考虑内存屏障？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ul>
+<li><code>std140</code>：每个 <code>float</code> 元素被强行对齐为 16 字节，总计 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1000</mn><mo>×</mo><mn>16</mn><mo>=</mo><mn mathvariant="bold">16,000</mn></mrow><annotation encoding="application/x-tex">1000 \times 16 = \mathbf{16{,}000}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1000</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">16</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathbf">16</span><span class="mord"><span class="mpunct">,</span></span><span class="mord mathbf">000</span></span></span></span></span></span> 字节（空间利用率仅 25%）。</li>
+<li><code>std430</code>：标量数组按自身对齐（4 字节）紧凑排布，总计 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1000</mn><mo>×</mo><mn>4</mn><mo>=</mo><mn mathvariant="bold">4,000</mn></mrow><annotation encoding="application/x-tex">1000 \times 4 = \mathbf{4{,}000}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1000</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathbf">4</span><span class="mord"><span class="mpunct">,</span></span><span class="mord mathbf">000</span></span></span></span></span></span> 字节，<strong>直接省下 75% 空间与带宽</strong>。</li>
+<li>当着色器向 SSBO 写入数据后，如果后续绘制 Pass 或 CPU 马上读取它，<strong>必须显式调用 <code>glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT)</code></strong>（或对应的 <code>GL_BUFFER_UPDATE_BARRIER_BIT</code> 等），因为 GPU 缓存与异步管线不会自动为通用存储写入做跨阶段同步。</li>
+</ul>
+</div></details>
+<ol start="4">
+<li><strong>热重载健壮性改造</strong>：观察本章 <code>Shader::reloadIfChanged()</code>，当编辑器保存时遇到“先清空文件再写入”的瞬间，代码虽然保留了旧 <code>m_program</code>，却提前更新了 <code>m_vertTime = vt</code>，导致如果文件内容此刻为空，下一次轮询因为时间戳相同而<strong>永远不会重试</strong>！请修正这一小 bug。</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>思路非常简单：仅当新文件非空或编译尝试确实成功（或者把时间戳更新移到 <code>readTextFile</code> 读到非空内容、甚至 <code>compileAndLink(true)</code> 成功后，或者当读到空文件时故意不更新时间戳）才提交时间戳。如果是语法错误（非空但编译失败），则更新时间戳防止每 300 ms 疯狂刷屏报错；如果是文件为空（正在被编辑器截断保存），保留旧时间戳以便下一轮重试：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-function"><span class="hljs-type">bool</span> <span class="hljs-title">reloadIfChanged</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-type">const</span> <span class="hljs-keyword">auto</span> vt = <span class="hljs-built_in">safeLastWriteTime</span>(m_vertPath);
+    <span class="hljs-type">const</span> <span class="hljs-keyword">auto</span> ft = <span class="hljs-built_in">safeLastWriteTime</span>(m_fragPath);
+    <span class="hljs-keyword">if</span> (vt == m_vertTime &amp;&amp; ft == m_fragTime) <span class="hljs-keyword">return</span> <span class="hljs-literal">false</span>;
+
+    std::error_code ec1, ec2;
+    <span class="hljs-keyword">if</span> (std::filesystem::<span class="hljs-built_in">file_size</span>(m_vertPath, ec1) == <span class="hljs-number">0</span> ||
+        std::filesystem::<span class="hljs-built_in">file_size</span>(m_fragPath, ec2) == <span class="hljs-number">0</span> || ec1 || ec2) {
+        <span class="hljs-keyword">return</span> <span class="hljs-literal">false</span>; <span class="hljs-comment">// 文件正处于保存中间态，保留旧时间戳等待下次重试</span>
+    }
+    m_vertTime = vt;
+    m_fragTime = ft;
+    <span class="hljs-keyword">return</span> <span class="hljs-built_in">compileAndLink</span>(<span class="hljs-literal">true</span>);
+}</code></pre></div>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="opengl-03-glsl-shaders">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/opengl-02-vao-vbo-triangle/"><span class="pager-label">← 上一章</span><span class="pager-title">OpenGL 02 · GPU 缓冲内存布局：VAO/VBO/EBO 与首个三角形</span></a>
+  <a class="pager-card next" href="/posts/opengl-04-textures-gamma/"><span class="pager-label">下一章 →</span><span class="pager-title">OpenGL 04 · 纹理系统、Mipmap 与 sRGB 线性工作流</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#glsl-编译链接流程与错误诊断机制">GLSL 编译链接流程与错误诊断机制</a></li>
+    <li class="toc-h2"><a href="#顶点到片段的数据桥梁透视校正重心插值">顶点到片段的数据桥梁：透视校正重心插值</a></li>
+    <li class="toc-h3"><a href="#为什么屏幕空间直接线性插值是错的">为什么屏幕空间直接线性插值是错的？</a></li>
+    <li class="toc-h3"><a href="#三种插值限定符">三种插值限定符</a></li>
+    <li class="toc-h2"><a href="#uniformubostd140-字节对齐与-ssbo">Uniform、UBO、std140 字节对齐与 SSBO</a></li>
+    <li class="toc-h3"><a href="#传统-uniform-的局限">传统 Uniform 的局限</a></li>
+    <li class="toc-h3"><a href="#ubouniform-buffer-object与-std140-对齐规则">UBO（Uniform Buffer Object）与 std140 对齐规则</a></li>
+    <li class="toc-h3"><a href="#ubo-vs-ssbo-对比">UBO vs SSBO 对比</a></li>
+    <li class="toc-h2"><a href="#工程封装支持热重载的-raii-shader-类">工程封装：支持热重载的 RAII Shader 类</a></li>
+    <li class="toc-h3"><a href="#配套-glsl-渐变动画与-ubo-调用示例">配套 GLSL 渐变动画与 UBO 调用示例</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

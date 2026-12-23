@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="拆解共享/排他/意向锁兼容矩阵，手推唯一与非唯一索引上 Record/Gap/Next-Key 精确加锁范围，解析插入意向锁、Wait-For Graph 死锁检测与死锁日志逐行阅读实战。">
+<title>数据库 07 · 锁机制、间隙锁、临键锁与死锁检测 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/databases/">
+    <span class="course-badge" style="--course-color:#059669;width:28px;height:28px;font-size:0.7rem;border-radius:7px">DB</span>
+    <span>数据库</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/databases-01-relational-sql/" data-slug="databases-01-relational-sql">
+      <span class="s-num">01</span>
+      <span>关系代数、范式设计与 SQL 执行全解析</span>
+    </a></li>
+    <li><a href="/posts/databases-02-storage-bufferpool/" data-slug="databases-02-storage-bufferpool">
+      <span class="s-num">02</span>
+      <span>存储引擎内部：页布局与 Buffer Pool</span>
+    </a></li>
+    <li><a href="/posts/databases-03-bplustree-index/" data-slug="databases-03-bplustree-index">
+      <span class="s-num">03</span>
+      <span>B+ 树索引原理、分裂合并与代价计算</span>
+    </a></li>
+    <li><a href="/posts/databases-04-optimizer-explain/" data-slug="databases-04-optimizer-explain">
+      <span class="s-num">04</span>
+      <span>查询优化器 CBO、JOIN 算法与 EXPLAIN 精读</span>
+    </a></li>
+    <li><a href="/posts/databases-05-transactions-wal/" data-slug="databases-05-transactions-wal">
+      <span class="s-num">05</span>
+      <span>事务 ACID、WAL 日志与崩溃恢复</span>
+    </a></li>
+    <li><a href="/posts/databases-06-mvcc-isolation/" data-slug="databases-06-mvcc-isolation">
+      <span class="s-num">06</span>
+      <span>MVCC 多版本并发控制与隔离级别</span>
+    </a></li>
+    <li><a href="/posts/databases-07-locks-concurrency/" data-slug="databases-07-locks-concurrency" class="active">
+      <span class="s-num">07</span>
+      <span>锁机制、间隙锁、临键锁与死锁检测</span>
+    </a></li>
+    <li><a href="/posts/databases-08-distributed-raft/" data-slug="databases-08-distributed-raft">
+      <span class="s-num">08</span>
+      <span>分布式数据库、复制、分片与 Raft 共识</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/databases/">数据库</a><span class="sep">/</span><span>第 07 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">数据库 07 · 锁机制、间隙锁、临键锁与死锁检测</h1>
+        <p class="post-summary">拆解共享/排他/意向锁兼容矩阵，手推唯一与非唯一索引上 Record/Gap/Next-Key 精确加锁范围，解析插入意向锁、Wait-For Graph 死锁检测与死锁日志逐行阅读实战。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>3,773 字</span>
+          <span>·</span>
+          <span>约 20 min</span>
+          <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+          <a href="/tags/%E6%95%B0%E6%8D%AE%E5%BA%93/" class="tag">数据库</a><a href="/tags/%E9%94%81%E6%9C%BA%E5%88%B6/" class="tag">锁机制</a><a href="/tags/Next-Key-Lock/" class="tag">Next-Key Lock</a><a href="/tags/%E6%AD%BB%E9%94%81%E6%A3%80%E6%B5%8B/" class="tag">死锁检测</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>完成本章学习后，你应该能够：</p>
+<ul>
+<li>解释意向锁（IS/IX）的工程必要性，默写 S/X/IS/IX 4×4 兼容矩阵；</li>
+<li>准确区分 Record Lock、Gap Lock、Next-Key Lock（左开右闭）与 Insert Intention Lock（插入意向锁），并说清为什么间隙锁之间彼此兼容却会阻塞插入意向锁；</li>
+<li>掌握 MySQL 8.0 <code>REPEATABLE READ</code> 下<strong>精确加锁范围手推方法</strong>（区分唯一索引等值命中/未命中、普通二级索引等值与范围查询）；</li>
+<li>辨析快照读与当前读、两阶段封锁协议（2PL）、悲观锁与乐观锁（CAS + 版本号）；</li>
+<li>手写 Wait-For Graph 有向图环检测死锁，并能逐行读懂 <code>SHOW ENGINE INNODB STATUS</code> 的 <code>LATEST DETECTED DEADLOCK</code> 日志。</li>
+</ul>
+<p>前置知识：已掌握《数据库 03》聚簇与二级索引结构和《数据库 06》MVCC 快照读概念。</p>
+<h2 id="锁粒度兼容矩阵与意向锁is-ix"><a class="heading-anchor" href="#锁粒度兼容矩阵与意向锁is-ix" aria-hidden="true">#</a>锁粒度、兼容矩阵与意向锁（IS / IX）</h2>
+<p>锁按保护粒度可分为全局锁、表级锁、页锁与<strong>行级锁（Row Lock）</strong>。InnoDB 的行锁加在<strong>索引记录</strong>上而非抽象物理行上——因此一旦 <code>WHERE</code> 条件没命中任何索引导致全表扫描，InnoDB 会锁住聚簇索引上的<strong>全部记录及间隙</strong>（效果等同锁全表！）。</p>
+<p>最基本的两种读写锁是 <strong>S 锁（Shared Lock，共享/读锁）</strong>和 <strong>X 锁（Exclusive Lock，排他/写锁）</strong>。现在考虑一个经典工程问题：事务 T1 刚对表 <code>t</code> 中 <code>id = 50000</code> 加了一把行级 X 锁；此时事务 T2 想执行 <code>LOCK TABLES t WRITE</code> 或 <code>ALTER TABLE</code> 申请表级 X 锁。如果存储引擎没有额外机制，T2 就必须<strong>逐行扫描表里的 1000 万行</strong>确认有没有任何一行被加过锁！</p>
+<p><strong>意向锁（Intention Lock，表级锁）</strong>就是为此诞生的“哨兵标志”：任何事务在给某行加 S 锁前，InnoDB 自动先在表上加 <strong>IS 锁</strong>；加 X 锁前，自动先在表上加 <strong>IX 锁</strong>。之后申请表级锁只需 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span> 检查表头标记即可！</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="left">已有锁 \ 请求锁</th>
+<th align="left">IS（意向共享）</th>
+<th align="left">IX（意向排他）</th>
+<th align="left">S（表共享）</th>
+<th align="left">X（表排他）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left"><strong>IS</strong></td>
+<td align="left">兼容 ✓</td>
+<td align="left">兼容 ✓</td>
+<td align="left">兼容 ✓</td>
+<td align="left">冲突 ✗</td>
+</tr>
+<tr>
+<td align="left"><strong>IX</strong></td>
+<td align="left">兼容 ✓</td>
+<td align="left">兼容 ✓</td>
+<td align="left">冲突 ✗</td>
+<td align="left">冲突 ✗</td>
+</tr>
+<tr>
+<td align="left"><strong>S</strong></td>
+<td align="left">兼容 ✓</td>
+<td align="left">冲突 ✗</td>
+<td align="left">兼容 ✓</td>
+<td align="left">冲突 ✗</td>
+</tr>
+<tr>
+<td align="left"><strong>X</strong></td>
+<td align="left">冲突 ✗</td>
+<td align="left">冲突 ✗</td>
+<td align="left">冲突 ✗</td>
+<td align="left">冲突 ✗</td>
+</tr>
+</tbody></table></div>
+<p>注意一个极易搞错的细节：<strong>IS 与 IX、IX 与 IX 之间完全兼容！</strong> 两个事务同时修改第 1 行和第 2 行，都会在表上持有 IX 锁，彼此绝不互斥——真正的互斥发生在行级记录锁层面。</p>
+<h2 id="快照读当前读与-2pl-两阶段封锁"><a class="heading-anchor" href="#快照读当前读与-2pl-两阶段封锁" aria-hidden="true">#</a>快照读、当前读与 2PL 两阶段封锁</h2>
+<p>并非所有 SQL 都会触发行锁：</p>
+<ul>
+<li><strong>快照读（Snapshot Read）</strong>：不带锁修饰的普通 <code>SELECT</code>，直接走 MVCC <code>ReadView</code>（无锁）。</li>
+<li><strong>当前读（Current Read）</strong>：必须读取记录<strong>最新已提交版本</strong>并对目标加锁的操作，包括：<ul>
+<li><code>SELECT ... FOR SHARE</code>（旧语法 <code>LOCK IN SHARE MODE</code>，加 S 锁）</li>
+<li><code>SELECT ... FOR UPDATE</code>（加 X 锁）</li>
+<li><code>UPDATE</code>、<code>DELETE</code>、<code>INSERT</code>（自动加 X 锁）</li>
+</ul>
+</li>
+</ul>
+<p>并发事务必须遵守<strong>两阶段封锁协议（Two-Phase Locking, 2PL）</strong>：<strong>扩展阶段</strong>只加锁不放锁；<strong>收缩阶段</strong>只放锁不加锁。InnoDB 实现的是更严格的 <strong>Strict 2PL</strong>——所有行锁统一保留到事务 <code>COMMIT</code> 或 <code>ROLLBACK</code> 结束的那一瞬间才释放！这直接告诫我们：<strong>大事务中耗时最长的慢 SQL 或外部 HTTP RPC 绝对不能放在持锁事务内部！</strong></p>
+<h2 id="四种-innodb-行锁算法详解"><a class="heading-anchor" href="#四种-innodb-行锁算法详解" aria-hidden="true">#</a>四种 InnoDB 行锁算法详解</h2>
+<p>为了在 <code>REPEATABLE READ</code> 隔离级别下让<strong>当前读也能彻底防范幻读</strong>，InnoDB 设计了四种行锁（假设索引中有记录 <code>5, 10, 15, 20</code>，外加页最小/最大边界 <code>(-∞, +∞)</code>）：</p>
+<ol>
+<li><strong>Record Lock（记录锁）</strong>：仅锁住索引中已存在的<strong>某一条具体记录</strong>本身（例如仅锁 <code>id = 10</code>）。在 <code>READ COMMITTED</code> 下几乎只使用记录锁。</li>
+<li><strong>Gap Lock（间隙锁）</strong>：仅锁住两条记录之间的<strong>开区间 <code>(a, b)</code></strong>（不包含端点记录自身！例如 <code>(5, 10)</code>），唯一目标是<strong>阻止其他事务往该间隙内 <code>INSERT</code> 新记录</strong>。<strong>Gap Lock 的核心特性：间隙锁之间彼此完全兼容！</strong> T1 持有 <code>(5, 10)</code> 的 Gap Lock，T2 照样可以同时持有 <code>(5, 10)</code> 的 Gap Lock（即使标为 <code>X</code> 模式！）。</li>
+<li><strong>Next-Key Lock（临键锁）</strong>：<strong>Record Lock + Gap Lock 的组合</strong>，锁住<strong>左开右闭区间 <code>(a, b]</code></strong>（例如 <code>(5, 10]</code> 表示既锁住间隙 <code>(5, 10)</code>，也锁住记录 <code>10</code> 本身）。它是 InnoDB <code>RR</code> 级别下扫描加锁的默认基本单位！</li>
+<li><strong>Insert Intention Lock（插入意向锁）</strong>：一种特殊的 Gap Lock。当事务执行 <code>INSERT</code> 发现目标位置落入另一个事务持有的 Gap Lock 内时，不会盲目覆写，而是<strong>挂起并登记一把插入意向锁等待</strong>。重点：<strong>多个事务分别往同一间隙插入不同主键时，插入意向锁彼此兼容，互不阻塞；但它与已持有的 Gap Lock 冲突！</strong>（这正是后文高频“插入意向锁死锁”的温床。）</li>
+</ol>
+<h2 id="精确加锁范围手推mysql-80-rr-规则"><a class="heading-anchor" href="#精确加锁范围手推mysql-80-rr-规则" aria-hidden="true">#</a>精确加锁范围手推（MySQL 8.0 RR 规则）</h2>
+<p>以实际生产最常用的 <strong>MySQL 8.0（RR 级别）</strong> 为准，把握三条核心法则（由丁奇在 InnoDB 加锁实践总结并经源码验证）：</p>
+<ul>
+<li><strong>法则 1（基本单位）</strong>：加锁的基本单位是 <strong>Next-Key Lock</strong>，左开右闭 <code>(prev, cur]</code>。</li>
+<li><strong>法则 2（唯一索引等值优化）</strong>：查询访问对象是<strong>唯一索引</strong>时：<ul>
+<li>等值命中已存在记录 → Next-Key Lock <strong>退化为 Record Lock</strong>（仅锁该行）；</li>
+<li>等值<strong>未命中</strong> → 找到第一个大于目标的记录后，Next-Key Lock <strong>退化为 Gap Lock</strong>（不锁右端点记录）。</li>
+</ul>
+</li>
+<li><strong>法则 3（范围/普通索引向右遍历边界）</strong>：对于<strong>普通二级索引</strong>等值查询，即使命中了也必须继续向右扫描到第一个不满足条件的值，且最后一个不满足条件的 Next-Key Lock 会退化为 <strong>Gap Lock</strong>（因为等值不匹配不需要锁住该右端点记录）。<strong>注意二级索引加锁时，若执行更新或 <code>FOR UPDATE</code>，还会对命中的主键聚簇索引记录追加 Record Lock</strong>。</li>
+</ul>
+<p>设表 <code>t(id INT PRIMARY KEY, c INT, KEY idx_c(c))</code> 已有 4 行：<code>(5, 5), (10, 10), (15, 15), (20, 20)</code>。</p>
+<figure class="diagram"><svg viewBox="0 0 760 325" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
+  <rect x="0" y="0" width="760" height="325" rx="10" fill="var(--svg-bg)"/>
+  <text x="380" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">表已有记录：5, 10, 15, 20（数轴上空心圈 ○ 表示不含端点，实心圈 ● 表示含记录锁）</text>
+
+  <!-- 公共横轴标尺参考线 -->
+  <g stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="3 3">
+    <line x1="250" y1="42" x2="250" y2="300"/>
+    <line x1="360" y1="42" x2="360" y2="300"/>
+    <line x1="470" y1="42" x2="470" y2="300"/>
+    <line x1="580" y1="42" x2="580" y2="300"/>
+    <line x1="690" y1="42" x2="690" y2="300"/>
+  </g>
+  <g font-family="monospace" font-size="11" fill="var(--svg-muted)" text-anchor="middle">
+    <text x="155" y="46">-∞</text>
+    <text x="250" y="46">5</text>
+    <text x="360" y="46">10</text>
+    <text x="470" y="46">15</text>
+    <text x="580" y="46">20</text>
+    <text x="690" y="46">+∞(Supremum)</text>
+  </g>
+
+  <!-- 案例 1：唯一索引等值命中 -->
+  <rect x="20" y="60" width="720" height="52" rx="6" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="34" y="81" font-size="11" font-weight="700" fill="var(--svg-green)">① 唯一索引命中</text>
+  <text x="34" y="99" font-size="10" font-family="monospace" fill="var(--svg-muted)">id = 10 FOR UPDATE</text>
+  <line x1="160" y1="86" x2="690" y2="86" stroke="var(--svg-border)" stroke-width="2"/>
+  <circle cx="360" cy="86" r="8" fill="var(--svg-green)"/>
+  <text x="360" y="106" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--svg-green)">Record Lock [10]</text>
+
+  <!-- 案例 2：唯一索引等值未命中 -->
+  <rect x="20" y="122" width="720" height="52" rx="6" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="34" y="143" font-size="11" font-weight="700" fill="var(--svg-amber)">② 唯一索引未命中</text>
+  <text x="34" y="161" font-size="10" font-family="monospace" fill="var(--svg-muted)">id = 12 FOR UPDATE</text>
+  <line x1="160" y1="148" x2="690" y2="148" stroke="var(--svg-border)" stroke-width="2"/>
+  <rect x="360" y="141" width="110" height="14" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.6"/>
+  <circle cx="360" cy="148" r="5" fill="var(--svg-bg)" stroke="var(--svg-amber)" stroke-width="2"/>
+  <circle cx="470" cy="148" r="5" fill="var(--svg-bg)" stroke="var(--svg-amber)" stroke-width="2"/>
+  <text x="415" y="168" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--svg-amber)">Gap Lock (10, 15)</text>
+
+  <!-- 案例 3：普通二级索引等值命中 -->
+  <rect x="20" y="184" width="720" height="52" rx="6" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="34" y="205" font-size="11" font-weight="700" fill="var(--svg-accent)">③ 二级索引命中</text>
+  <text x="34" y="223" font-size="10" font-family="monospace" fill="var(--svg-muted)">c = 10 FOR UPDATE</text>
+  <line x1="160" y1="210" x2="690" y2="210" stroke="var(--svg-border)" stroke-width="2"/>
+  <!-- (5, 10] -->
+  <rect x="250" y="203" width="110" height="14" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <!-- (10, 15) -->
+  <rect x="360" y="203" width="110" height="14" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.6"/>
+  <circle cx="250" cy="210" r="5" fill="var(--svg-bg)" stroke="var(--svg-accent)" stroke-width="2"/>
+  <circle cx="360" cy="210" r="7" fill="var(--svg-accent)"/>
+  <circle cx="470" cy="210" r="5" fill="var(--svg-bg)" stroke="var(--svg-amber)" stroke-width="2"/>
+  <text x="305" y="230" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--svg-accent)">Next-Key (5, 10]</text>
+  <text x="415" y="230" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--svg-amber)">Gap (10, 15)</text>
+
+  <!-- 案例 4：唯一索引范围查询 >= 10 且 < 15 -->
+  <rect x="20" y="246" width="720" height="58" rx="6" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="34" y="267" font-size="11" font-weight="700" fill="var(--svg-rose)">④ 唯一索引范围</text>
+  <text x="34" y="285" font-size="10" font-family="monospace" fill="var(--svg-muted)">id&gt;=10 AND id&lt;15</text>
+  <line x1="160" y1="272" x2="690" y2="272" stroke="var(--svg-border)" stroke-width="2"/>
+  <rect x="360" y="265" width="110" height="14" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.6"/>
+  <circle cx="360" cy="272" r="7" fill="var(--svg-rose)"/>
+  <circle cx="470" cy="272" r="7" fill="var(--svg-rose)"/>
+  <text x="415" y="295" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--svg-rose)">Record[10] + Next-Key(10, 15]*</text>
+  <text x="615" y="295" text-anchor="middle" font-size="9" fill="var(--svg-muted)">*MySQL 8.0.18 后对 &lt;15 右端点仍常锁至(10,15]或(10,15)</text>
+</svg><figcaption>图 7-1：MySQL 8.0 RR 级别下四类典型当前读的精确加锁范围数轴图</figcaption></figure>
+<aside class="callout callout-caution"><div class="callout-title">警告</div><p><strong>范围查询要格外警惕 <code>supremum</code>！</strong> 若执行 <code>SELECT * FROM t WHERE id &gt;= 15 FOR UPDATE</code>（表最大主键是 <code>20</code>），InnoDB 不仅锁住 <code>15</code> 与 <code>(15, 20]</code>，还会一路扫到页尾伪记录 <strong><code>Supremum</code></strong>，锁住 <strong><code>(20, +∞)</code></strong>，期间<strong>任何更大新主键的 <code>INSERT</code> 都会被阻塞</strong>！验证真实加锁范围最权威的工具是直接查询 MySQL 8.0 的 <strong><code>performance_schema.data_locks</code></strong> 表（<code>LOCK_TYPE</code>、<code>LOCK_MODE</code>、<code>LOCK_DATA</code> 一清二楚）。</p>
+</aside>
+<h3 id="全景手推汇总表mysql-80-rr表数据-5-10-15-20"><a class="heading-anchor" href="#全景手推汇总表mysql-80-rr表数据-5-10-15-20" aria-hidden="true">#</a>全景手推汇总表（MySQL 8.0 RR，表数据 <code>5, 10, 15, 20</code>）</h3>
+<p>下表把工程与面试中最容易混淆的 <strong>7 种加锁组合</strong>全部摊平对比，便于逐条对照核验：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="left">查询 SQL（均加 <code>FOR UPDATE</code>）</th>
+<th align="left">索引类型</th>
+<th align="left">实际加锁范围</th>
+<th align="left">是否阻塞 <code>INSERT(12)</code></th>
+<th align="left">是否阻塞 <code>UPDATE(id=15)</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left"><code>WHERE id = 10</code></td>
+<td align="left">主键命中</td>
+<td align="left"><code>Record [10]</code></td>
+<td align="left">否 ✓</td>
+<td align="left">否 ✓</td>
+</tr>
+<tr>
+<td align="left"><code>WHERE id = 12</code></td>
+<td align="left">主键未命中</td>
+<td align="left"><code>Gap (10, 15)</code></td>
+<td align="left"><strong>是 ✗</strong></td>
+<td align="left">否 ✓</td>
+</tr>
+<tr>
+<td align="left"><code>WHERE c = 10</code></td>
+<td align="left">二级索引命中</td>
+<td align="left"><code>idx_c</code>: <code>(5,10]</code> + <code>Gap(10,15)</code>；<code>PK</code>: <code>[10]</code></td>
+<td align="left"><strong>是（若 <code>c=12</code>）✗</strong></td>
+<td align="left">否 ✓</td>
+</tr>
+<tr>
+<td align="left"><code>WHERE c = 12</code></td>
+<td align="left">二级索引未命中</td>
+<td align="left"><code>idx_c</code>: <code>Gap (10, 15)</code></td>
+<td align="left"><strong>是（若 <code>c=12</code>）✗</strong></td>
+<td align="left">否 ✓</td>
+</tr>
+<tr>
+<td align="left"><code>WHERE id &gt;= 10 AND id &lt; 15</code></td>
+<td align="left">主键范围</td>
+<td align="left"><code>Record [10]</code> + <code>Next-Key (10, 15]</code>（8.0.18+ 视边界仍可能锁 15）</td>
+<td align="left"><strong>是 ✗</strong></td>
+<td align="left"><strong>可能阻塞</strong></td>
+</tr>
+<tr>
+<td align="left"><code>WHERE id &gt; 15</code></td>
+<td align="left">主键开放上界</td>
+<td align="left"><code>Next-Key (15, 20]</code> + <code>(20, supremum)</code></td>
+<td align="left">否 ✓</td>
+<td align="left">否（锁住 20 与未来插入）</td>
+</tr>
+<tr>
+<td align="left"><code>WHERE c = 10 LIMIT 1</code></td>
+<td align="left">二级索引带 <code>LIMIT</code></td>
+<td align="left">命中首条即停止向右扫描 → 仅 <code>Next-Key (5, 10]</code> + <code>PK [10]</code></td>
+<td align="left">否（右间隙未锁）✓</td>
+<td align="left">否 ✓</td>
+</tr>
+</tbody></table></div>
+<p>注意最后一行 <strong><code>LIMIT 1</code> 的隐秘威力</strong>：如果是 <code>DELETE FROM t WHERE c = 10 LIMIT 1</code>，一旦知道 <code>c</code> 在业务上至多有 1 条匹配行，加上 <code>LIMIT 1</code> 能让 InnoDB 拿到首条后立刻终止遍历，少锁右边整个间隙！</p>
+<h3 id="锁兼容矩阵进阶record-gap-insert-intention"><a class="heading-anchor" href="#锁兼容矩阵进阶record-gap-insert-intention" aria-hidden="true">#</a>锁兼容矩阵进阶：Record / Gap / Insert Intention</h3>
+<p>在行级锁内部，同样存在精妙的兼容关系（<code>X</code> 模式与 <code>S</code> 模式按相同规则对比，此处聚焦最常见的写场景 <code>X</code> 锁冲突）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="left">已有行锁 \ 请求行锁</th>
+<th align="left">Record X</th>
+<th align="left">Gap (X/S)</th>
+<th align="left">Next-Key X</th>
+<th align="left">Insert Intention</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left"><strong>Record X</strong></td>
+<td align="left">冲突 ✗</td>
+<td align="left">兼容（不锁端点）✓</td>
+<td align="left">冲突 ✗</td>
+<td align="left">兼容（不撞同键）✓</td>
+</tr>
+<tr>
+<td align="left"><strong>Gap (X/S)</strong></td>
+<td align="left">兼容 ✓</td>
+<td align="left"><strong>兼容 ✓</strong></td>
+<td align="left">兼容 ✓</td>
+<td align="left"><strong>冲突 ✗</strong></td>
+</tr>
+<tr>
+<td align="left"><strong>Next-Key X</strong></td>
+<td align="left">冲突 ✗</td>
+<td align="left">兼容 ✓</td>
+<td align="left">冲突 ✗</td>
+<td align="left"><strong>冲突 ✗</strong></td>
+</tr>
+<tr>
+<td align="left"><strong>Insert Intention</strong></td>
+<td align="left">兼容 ✓</td>
+<td align="left">兼容 ✓</td>
+<td align="left">冲突 ✗</td>
+<td align="left"><strong>兼容（不同键）✓</strong></td>
+</tr>
+</tbody></table></div>
+<p>这张表一针见血地解释了“<strong>间隙锁之间互不打架，唯独专门拦住插入意向锁</strong>”的设计哲学；同时请注意：即使在没有 Gap Lock 的 <code>READ COMMITTED</code> 下，如果两个事务同时往同一张表 <strong><code>INSERT</code> 相同唯一键</strong>，同样会触发 <code>S</code> 锁检测与死锁！</p>
+<h3 id="亲眼查看真实锁performance_schemadata_locks"><a class="heading-anchor" href="#亲眼查看真实锁performance_schemadata_locks" aria-hidden="true">#</a>亲眼查看真实锁：<code>performance_schema.data_locks</code></h3>
+<p>在 MySQL 8.0 中无需再盲猜加锁范围，开启事务执行一条加锁 SQL 后，另开连接执行以下查询即可看到内存锁哈希表里的每一把真实锁：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">sql</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-sql"><span class="hljs-keyword">SELECT</span> INDEX_NAME, LOCK_TYPE, LOCK_MODE, LOCK_STATUS, LOCK_DATA
+<span class="hljs-keyword">FROM</span> performance_schema.data_locks
+<span class="hljs-keyword">WHERE</span> OBJECT_NAME <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;t&#x27;</span>;</code></pre></div>
+<p>典型输出（对应表 <code>t</code> 执行 <code>SELECT * FROM t WHERE id = 12 FOR UPDATE</code>）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">+------------+-----------+-----------+-------------+-----------+
+| INDEX_NAME | LOCK_TYPE | LOCK_MODE | LOCK_STATUS | LOCK_DATA |
++------------+-----------+-----------+-------------+-----------+
+| NULL       | TABLE     | IX        | GRANTED     | NULL      |
+| PRIMARY    | RECORD    | X,GAP     | GRANTED     | 15        |
++------------+-----------+-----------+-------------+-----------+</code></pre></div>
+<p>读懂这 2 行即可一劳永逸：第 1 行是表级意向排他锁 <code>IX</code>；第 2 行 <code>LOCK_MODE = X,GAP</code> 且 <code>LOCK_DATA = 15</code>，表示锁住了 <strong><code>15</code> 之前的开区间间隙 <code>(10, 15)</code></strong>！若看到 <code>LOCK_MODE = X,REC_NOT_GAP</code> 则为纯 Record Lock，看到 <code>LOCK_MODE = X</code>（无后缀）即为完整的左开右闭 Next-Key Lock。</p>
+<h2 id="死锁检测wait-for-graph-与日志逐行精读"><a class="heading-anchor" href="#死锁检测wait-for-graph-与日志逐行精读" aria-hidden="true">#</a>死锁检测、Wait-For Graph 与日志逐行精读</h2>
+<p>当两个或多个事务各自持有对方等待的锁，就形成<strong>死锁（Deadlock）</strong>。InnoDB 处理死锁有两套机制：</p>
+<ol>
+<li><strong>锁等待超时</strong>（<code>innodb_lock_wait_timeout</code>，默认 50s）：太慢，仅作兜底。</li>
+<li><strong>主动死锁检测</strong>（<code>innodb_deadlock_detect = ON</code>，默认开启）：每次加锁等待时，遍历<strong>等待图（Wait-For Graph, WFG）</strong>做 DFS 找环，时间复杂度为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi mathvariant="normal">∣</mi><mi>V</mi><mi mathvariant="normal">∣</mi><mo>+</mo><mi mathvariant="normal">∣</mi><mi>E</mi><mi mathvariant="normal">∣</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(|V| + |E|)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">∣</span><span class="mord mathnormal" style="margin-right:0.2222em;">V</span><span class="mord">∣</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">∣</span><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="mord">∣</span><span class="mclose">)</span></span></span></span></span>（其中 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∣</mi><mi>V</mi><mi mathvariant="normal">∣</mi></mrow><annotation encoding="application/x-tex">|V|</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">∣</span><span class="mord mathnormal" style="margin-right:0.2222em;">V</span><span class="mord">∣</span></span></span></span></span> 为活跃事务数，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∣</mi><mi>E</mi><mi mathvariant="normal">∣</mi></mrow><annotation encoding="application/x-tex">|E|</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">∣</span><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="mord">∣</span></span></span></span></span> 为等待边数）。一旦成环，立刻挑选<strong>回滚代价较小（修改行数/Undo 日志最少）的事务</strong>作为牺牲品回滚并抛出错误 <code>ERROR 1213 (40001): Deadlock found when trying to get lock</code>！在极端热点下若有 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span></span></span> 个并发线程同时等待同一把行锁，每个新加入线程都要遍历一次图，总检测开销近似恶化为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mi>N</mi></msubsup><mi>O</mi><mo stretchy="false">(</mo><mi>k</mi><mo stretchy="false">)</mo><mo>=</mo><mi>O</mi><mo stretchy="false">(</mo><msup><mi>N</mi><mn>2</mn></msup><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\sum_{k=1}^{N} O(k) = O(N^2)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.2809em;vertical-align:-0.2997em;"></span><span class="mop"><span class="mop op-symbol small-op" style="position:relative;top:0em;">∑</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.9812em;"><span style="top:-2.4003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span><span class="mrel mtight">=</span><span class="mord mtight">1</span></span></span></span><span style="top:-3.2029em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.109em;">N</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2997em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span>。</li>
+</ol>
+<p>InnoDB 的行锁本身并不是“每行开辟一个结构体对象”存内存——那样锁 1000 万行会直接 OOM。它采用 <strong>锁哈希表 + 位图（Lock Bitmap）</strong> 压缩结构：以 <code>(space_id, page_no)</code> 作为哈希键挂接 <code>lock_t</code> 节点，节点尾部附着一个 <strong>Bitmap（每位对应页内记录的 <code>heap_no</code>！）</strong>，因此同时锁住同一页上的 200 条记录，在内存里可能只占用 <strong>1 个 <code>lock_t</code> 结构体加几十字节位图</strong>！而表级 DDL/元数据改动则由 Server 层的 <strong>MDL（Metadata Lock，元数据锁）</strong> 保护：普通增删改查自动加 <code>MDL 读锁</code>，<code>ALTER TABLE</code> 申请 <code>MDL 写锁</code>；只要前面有一个未提交长查询占住 <code>MDL 读锁</code>，后面 <code>ALTER TABLE</code> 就会阻塞并<strong>连带堵塞其后所有新到达的普通 <code>SELECT</code></strong>，这是生产环境造成整库雪崩的头号隐形杀手之一！</p>
+<aside class="callout callout-tip"><div class="callout-title">技巧</div><p><strong>热点行秒杀场景</strong>：如果 1000 个并发线程同时更新同一行库存，Wait-For Graph 每次检查都要扫描千级边，CPU 瞬间飙到 <strong>100%</strong>（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><msup><mi>N</mi><mn>2</mn></msup><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(N^2)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span> 探测风暴）。此时工程上有两种解法：把检测关闭改小超时时间，或者更优雅地把单行库存拆成多槽分段（或用中间件/队列串行化扣减）。</p>
+</aside>
+<figure class="diagram"><svg viewBox="0 0 760 225" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
+  <defs>
+    <marker id="arr-7-2-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)"/>
+    </marker>
+    <marker id="arr-7-2-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-green)"/>
+    </marker>
+    <marker id="arr-7-2-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-muted)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="760" height="225" rx="10" fill="var(--svg-bg)"/>
+
+  <!-- 左图：死锁环 -->
+  <rect x="24" y="20" width="350" height="185" rx="8" fill="var(--svg-surface)" stroke="var(--svg-rose)" stroke-width="1.4"/>
+  <text x="199" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--svg-rose)">A. Wait-For Graph 成环 → 死锁！</text>
+
+  <circle cx="135" cy="96" r="24" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.8"/>
+  <text x="135" y="100" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">T1</text>
+
+  <circle cx="265" cy="96" r="24" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.8"/>
+  <text x="265" y="100" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">T2</text>
+
+  <circle cx="200" cy="166" r="24" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.8"/>
+  <text x="200" y="170" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">T3</text>
+
+  <circle cx="56" cy="156" r="18" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="56" y="160" text-anchor="middle" font-size="10.5" fill="var(--svg-muted)">T4</text>
+
+  <line x1="159" y1="96" x2="238" y2="96" stroke="var(--svg-rose)" stroke-width="2" marker-end="url(#arr-7-2-r)"/>
+  <line x1="250" y1="115" x2="218" y2="147" stroke="var(--svg-rose)" stroke-width="2" marker-end="url(#arr-7-2-r)"/>
+  <line x1="182" y1="147" x2="150" y2="116" stroke="var(--svg-rose)" stroke-width="2" marker-end="url(#arr-7-2-r)"/>
+  <line x1="72" y1="147" x2="115" y2="112" stroke="var(--svg-muted)" stroke-width="1.4" stroke-dasharray="3 3" marker-end="url(#arr-7-2-m)"/>
+
+  <text x="200" y="84" text-anchor="middle" font-size="9.5" fill="var(--svg-rose)">等待锁</text>
+  <text x="296" y="168" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">环: T1→T2→T3→T1</text>
+
+  <!-- 右图：经典预防（全局顺序加锁） -->
+  <rect x="394" y="20" width="342" height="185" rx="8" fill="var(--svg-surface)" stroke="var(--svg-green)" stroke-width="1.4"/>
+  <text x="565" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--svg-green)">B. 破坏“循环等待”：严格按资源序加锁</text>
+
+  <rect x="424" y="64" width="120" height="44" rx="6" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/>
+  <text x="484" y="83" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">事务 T1</text>
+  <text x="484" y="99" text-anchor="middle" font-size="9.5" font-family="monospace" fill="var(--svg-green)">锁 id=1 → id=2</text>
+
+  <rect x="586" y="64" width="120" height="44" rx="6" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+  <text x="646" y="83" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">事务 T2</text>
+  <text x="646" y="99" text-anchor="middle" font-size="9.5" font-family="monospace" fill="var(--svg-teal)">锁 id=1 → id=2</text>
+
+  <line x1="586" y1="86" x2="548" y2="86" stroke="var(--svg-green)" stroke-width="2" marker-end="url(#arr-7-2-g)"/>
+  <text x="567" y="78" text-anchor="middle" font-size="9" fill="var(--svg-green)">仅单向等待</text>
+
+  <rect x="424" y="128" width="282" height="58" rx="6" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="565" y="149" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-ink)">有向等待图退化为无环 DAG（只能高序号等低序号）</text>
+  <text x="565" y="169" text-anchor="middle" font-size="10" fill="var(--svg-muted)">转账场景固定先锁 min(from_id, to_id) 再锁 max，</text>
+  <text x="565" y="182" text-anchor="middle" font-size="10" fill="var(--svg-green)">即可从数学上根除双账户交叉转账死锁！</text>
+</svg><figcaption>图 7-2：等待图（Wait-For Graph）死锁环检测（左）与按主键排序加锁消除环路（右）</figcaption></figure>
+<h3 id="实战精读show-engine-innodb-status-死锁日志"><a class="heading-anchor" href="#实战精读show-engine-innodb-status-死锁日志" aria-hidden="true">#</a>实战精读：<code>SHOW ENGINE INNODB STATUS</code> 死锁日志</h3>
+<p>线上最常见的一类诡异死锁并非交叉更新两行，而是<strong>两条 <code>INSERT</code> / <code>DELETE</code> 在同一个不存在的间隙上撞上了 Gap Lock + Insert Intention Lock</strong>。以下是节选后的典型日志：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">*** (1) TRANSACTION:
+TRANSACTION 421980, ACTIVE 3 sec inserting
+mysql tables in use 1, locked 1
+LOCK WAIT 3 lock struct(s), heap size 1136, 2 row lock(s)
+INSERT INTO orders (id, user_id) VALUES (7, 100)
+*** (1) HOLDS THE LOCK(S):
+RECORD LOCKS space id 24 page no 4 n bits 72 index PRIMARY of table `shop`.`orders` trx id 421980
+lock_mode X locks gap before rec
+*** (1) WAITING FOR THIS LOCK TO BE GRANTED:
+RECORD LOCKS space id 24 page no 4 n bits 72 index PRIMARY of table `shop`.`orders` trx id 421980
+lock_mode X locks gap before rec insert intention waiting
+
+*** (2) TRANSACTION:
+TRANSACTION 421981, ACTIVE 2 sec inserting
+INSERT INTO orders (id, user_id) VALUES (8, 101)
+*** (2) HOLDS THE LOCK(S):
+lock_mode X locks gap before rec
+*** (2) WAITING FOR THIS LOCK TO BE GRANTED:
+lock_mode X locks gap before rec insert intention waiting
+*** WE ROLL BACK TRANSACTION (2)</code></pre></div>
+<p>读懂这段日志只需要抓住四行关键信息：</p>
+<ol>
+<li><code>T1</code> 和 <code>T2</code> 之前各自先执行了一次<strong>未命中的 <code>SELECT ... FOR UPDATE</code></strong>（例如查 <code>id = 7</code> 和 <code>id = 8</code>），因为 Gap Lock <strong>彼此兼容</strong>，所以两者<strong>同时拿到</strong>了 <code>(5, 10)</code> 上的 <code>lock_mode X locks gap before rec</code>！</li>
+<li>随后 <code>T1</code> 执行 <code>INSERT (id=7)</code>，需要 <code>insert intention</code>（插入意向锁），被 <code>T2</code> 持有的 Gap Lock 阻塞！</li>
+<li><code>T2</code> 紧接着也执行 <code>INSERT (id=8)</code>，同样需要 <code>insert intention</code>，被 <code>T1</code> 持有的 Gap Lock 阻塞！</li>
+<li>环路瞬间成型！InnoDB 选定修改量更少的 <code>T2</code> 回滚（<code>WE ROLL BACK TRANSACTION (2)</code>）。</li>
+</ol>
+<p><strong>修复</strong>：先查后插业务若非必要，切勿在 <code>RR</code> 下对不存在行 <code>SELECT ... FOR UPDATE</code>，改用 <strong><code>INSERT ... ON DUPLICATE KEY UPDATE</code></strong> 或唯一约束捕获冲突，或将隔离级别评估调至 <strong><code>READ COMMITTED</code></strong>（彻底关闭常规 Gap Lock）。</p>
+<h2 id="乐观锁casvs-悲观锁"><a class="heading-anchor" href="#乐观锁casvs-悲观锁" aria-hidden="true">#</a>乐观锁（CAS）vs 悲观锁</h2>
+<ul>
+<li><strong>悲观锁</strong>：假设冲突大概率发生，读写前先用 <code>SELECT ... FOR UPDATE</code> 抢占数据库行锁。适合<strong>冲突高频、临界区极短</strong>的强一致写入（如库存扣减、账户转账）。</li>
+<li><strong>乐观锁</strong>：假设冲突极少，不加数据库锁，靠表里增加 <code>version</code> 列实现 <strong>Compare-And-Swap（CAS）</strong>：</li>
+</ul>
+<div class="code-block"><div class="code-header"><span class="code-lang">sql</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-sql"><span class="hljs-comment">-- 1. 无锁读取当前版本号</span>
+<span class="hljs-keyword">SELECT</span> stock, version <span class="hljs-keyword">FROM</span> product <span class="hljs-keyword">WHERE</span> id <span class="hljs-operator">=</span> <span class="hljs-number">101</span>;
+<span class="hljs-comment">-- 2. 更新时原子核对版本号，检查 affected_rows 是否为 1</span>
+<span class="hljs-keyword">UPDATE</span> product <span class="hljs-keyword">SET</span> stock <span class="hljs-operator">=</span> stock <span class="hljs-operator">-</span> <span class="hljs-number">1</span>, version <span class="hljs-operator">=</span> version <span class="hljs-operator">+</span> <span class="hljs-number">1</span>
+<span class="hljs-keyword">WHERE</span> id <span class="hljs-operator">=</span> <span class="hljs-number">101</span> <span class="hljs-keyword">AND</span> version <span class="hljs-operator">=</span> <span class="hljs-number">5</span> <span class="hljs-keyword">AND</span> stock <span class="hljs-operator">&gt;=</span> <span class="hljs-number">1</span>;</code></pre></div>
+<p>乐观锁适合<strong>读多写少、锁持有期间需跨越用户思考/外部调用</strong>的场景，但高争抢热点下会产生大量失败重试风暴；注意用单调递增 <code>version</code> 而非直接比较旧 <code>stock</code>，可顺带规避经典的 <strong>ABA 问题</strong>（库存从 10 变 9 再被退货变回 10）。</p>
+<h2 id="完整可运行代码wait-for-graph-死锁环检测器"><a class="heading-anchor" href="#完整可运行代码wait-for-graph-死锁环检测器" aria-hidden="true">#</a>完整可运行代码：Wait-For Graph 死锁环检测器</h2>
+<p>以下纯 Python 代码实现了 InnoDB 风格的 <strong>Wait-For Graph DFS 三色标记环检测器</strong>（<code>0=未访问</code>, <code>1=递归栈中</code>, <code>2=已完成</code>），能够精准定位死锁环路，同时展示排序加锁方案无环退出。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> <span class="hljs-type">Dict</span>, <span class="hljs-type">List</span>, <span class="hljs-type">Optional</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">find_deadlock_cycle</span>(<span class="hljs-params">wait_for: <span class="hljs-type">Dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-type">List</span>[<span class="hljs-built_in">str</span>]]</span>) -&gt; <span class="hljs-type">Optional</span>[<span class="hljs-type">List</span>[<span class="hljs-built_in">str</span>]]:
+    <span class="hljs-string">&quot;&quot;&quot;
+    Wait-For Graph 死锁环检测（三色 DFS）。
+    边 u -&gt; v 表示事务 u 正在等待事务 v 释放锁。
+    &quot;&quot;&quot;</span>
+    color: <span class="hljs-type">Dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">int</span>] = {}
+    stack: <span class="hljs-type">List</span>[<span class="hljs-built_in">str</span>] = []
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">dfs</span>(<span class="hljs-params">u: <span class="hljs-built_in">str</span></span>) -&gt; <span class="hljs-type">Optional</span>[<span class="hljs-type">List</span>[<span class="hljs-built_in">str</span>]]:
+        color[u] = <span class="hljs-number">1</span>
+        stack.append(u)
+        <span class="hljs-keyword">for</span> v <span class="hljs-keyword">in</span> wait_for.get(u, []):
+            state = color.get(v, <span class="hljs-number">0</span>)
+            <span class="hljs-keyword">if</span> state == <span class="hljs-number">1</span>:
+                idx = stack.index(v)
+                <span class="hljs-keyword">return</span> stack[idx:] + [v]
+            <span class="hljs-keyword">if</span> state == <span class="hljs-number">0</span>:
+                cycle = dfs(v)
+                <span class="hljs-keyword">if</span> cycle <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+                    <span class="hljs-keyword">return</span> cycle
+        stack.pop()
+        color[u] = <span class="hljs-number">2</span>
+        <span class="hljs-keyword">return</span> <span class="hljs-literal">None</span>
+
+    <span class="hljs-keyword">for</span> tx <span class="hljs-keyword">in</span> <span class="hljs-built_in">sorted</span>(wait_for.keys()):
+        <span class="hljs-keyword">if</span> color.get(tx, <span class="hljs-number">0</span>) == <span class="hljs-number">0</span>:
+            cycle = dfs(tx)
+            <span class="hljs-keyword">if</span> cycle <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+                <span class="hljs-keyword">return</span> cycle
+    <span class="hljs-keyword">return</span> <span class="hljs-literal">None</span>
+
+
+<span class="hljs-keyword">if</span> __name__ == <span class="hljs-string">&quot;__main__&quot;</span>:
+    <span class="hljs-comment"># 场景 1：存在死锁环 T1 -&gt; T2 -&gt; T3 -&gt; T1（T4 仅尾随等待）</span>
+    wfg_deadlock = {
+        <span class="hljs-string">&quot;T1&quot;</span>: [<span class="hljs-string">&quot;T2&quot;</span>],
+        <span class="hljs-string">&quot;T2&quot;</span>: [<span class="hljs-string">&quot;T3&quot;</span>],
+        <span class="hljs-string">&quot;T3&quot;</span>: [<span class="hljs-string">&quot;T1&quot;</span>],
+        <span class="hljs-string">&quot;T4&quot;</span>: [<span class="hljs-string">&quot;T2&quot;</span>],
+    }
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;场景1 环检测:&quot;</span>, find_deadlock_cycle(wfg_deadlock))
+
+    <span class="hljs-comment"># 场景 2：按主键顺序加锁，图退化为 DAG，无死锁</span>
+    wfg_ordered = {
+        <span class="hljs-string">&quot;T3&quot;</span>: [<span class="hljs-string">&quot;T2&quot;</span>],
+        <span class="hljs-string">&quot;T2&quot;</span>: [<span class="hljs-string">&quot;T1&quot;</span>],
+        <span class="hljs-string">&quot;T4&quot;</span>: [<span class="hljs-string">&quot;T1&quot;</span>],
+    }
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;场景2 环检测:&quot;</span>, find_deadlock_cycle(wfg_ordered))</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">场景1 环检测: ['T1', 'T2', 'T3', 'T1']
+场景2 环检测: None</code></pre></div>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="left">症状</th>
+<th align="left">根本原因</th>
+<th align="left">排查与修复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left"><code>UPDATE t SET x=1 WHERE unindexed_col='a'</code> 把整张表所有写操作全部卡死</td>
+<td align="left">未命中索引触发全表扫描，InnoDB 在 <code>RR</code> 下给全表每条记录及间隙全部加上 Next-Key Lock</td>
+<td align="left">立即为 <code>WHERE</code> 列补索引；生产更新前先用 <code>EXPLAIN</code> 确认不会走 <code>type=ALL</code></td>
+</tr>
+<tr>
+<td align="left">先 <code>SELECT ... FOR UPDATE</code> 查不存在订单再 <code>INSERT</code> 频繁报 <code>Deadlock</code></td>
+<td align="left">多个事务同时拿到兼容的 Gap Lock，随后申请 Insert Intention Lock 互锁</td>
+<td align="left">改为直接 <code>INSERT</code> 配合唯一索引冲突处理，或用 <code>ON DUPLICATE KEY UPDATE</code>；评估使用 <code>RC</code></td>
+</tr>
+<tr>
+<td align="left"><code>performance_schema.data_locks</code> 发现 <code>DELETE</code> 一条不存在范围竟锁住了 <code>supremum</code></td>
+<td align="left"><code>Next-Key Lock</code> 向右扫描遇不到更小匹配值时锁住 <code>(max_key, +∞)</code></td>
+<td align="left">避免开放边界范围当前读；精确用主键等值定位</td>
+</tr>
+<tr>
+<td align="left">秒杀高并发下 MySQL CPU 100% 但 QPS 极低</td>
+<td align="left">大量线程同时争抢同一行引发 Wait-For Graph <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><msup><mi>N</mi><mn>2</mn></msup><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(N^2)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span> 死锁检测风暴</td>
+<td align="left">拆分子库存槽位（分桶减扣），或前置 Redis Lua/队列削峰</td>
+</tr>
+<tr>
+<td align="left">悲观锁事务里嵌了调用第三方支付 HTTP 接口</td>
+<td align="left">Strict 2PL 直到提交才放锁，网络超时直接拖爆数据库连接池</td>
+<td align="left">把外部 RPC 移出数据库事务，改用状态机（<code>PENDING -&gt; PAID</code>）与幂等回调</td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<p>本章补全了单机并发控制的最后一块拼图：表级意向锁（IS/IX）以 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span> 代价化解了表锁与行锁的冲突检测；Record Lock、Gap Lock、Next-Key Lock（左开右闭）与 Insert Intention Lock 精密协同，在 <code>RR</code> 下同时锁住已有记录与间隙以防范幻读。记住“唯一索引命中退化为记录锁、未命中退化为间隙锁、间隙锁互兼容但挡插入意向锁”三条铁律，再结合 <code>performance_schema.data_locks</code> 与死锁日志，即可排查线上 95% 的锁等待事故。</p>
+<p>至此，单机数据库内核（关系代数 → 页存储 → B+ 树 → 优化器 → WAL/ARIES → MVCC → 锁）已经全链路贯通！最后一章我们将视角抬升到<strong>集群与多数据中心</strong>：单机存不下、扛不住、挂了怎么办？深入主从复制、分片与一致性哈希、Snowflake ID、CAP/PACELC、分布式事务全景与 <strong>Raft 共识算法</strong>。</p>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<ol>
+<li><strong>加锁范围精准手推</strong>：设表 <code>t(id INT PRIMARY KEY, k INT, KEY idx_k(k))</code>（MySQL 8.0，RR 级别）现有记录 <code>(1, 1), (5, 5), (10, 10), (15, 15)</code>。请分别写出下面两条语句在 <code>idx_k</code> 与 <code>PRIMARY</code> 上的加锁类型和精确区间：<ul>
+<li>(a) <code>SELECT * FROM t WHERE k = 5 FOR UPDATE;</code></li>
+<li>(b) <code>SELECT * FROM t WHERE id = 8 FOR UPDATE;</code></li>
+</ul>
+</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ul>
+<li><strong>(a) 普通二级索引等值命中</strong>：<ul>
+<li>在 <code>idx_k</code> 上：基本单位 Next-Key Lock 锁住 <strong><code>(1, 5]</code></strong>；因 <code>k</code> 是非唯一索引，继续向右查到 <code>k = 10</code>（不满足等值条件），最后一个 Next-Key Lock 退化为 Gap Lock <strong><code>(5, 10)</code></strong>。合计锁住 <strong><code>(1, 10)</code></strong> 间隙（且含记录 <code>k=5</code>）。</li>
+<li>在 <code>PRIMARY</code> 上：对命中的 <code>id = 5</code> 加 <strong>Record Lock <code>[5]</code></strong>。</li>
+</ul>
+</li>
+<li><strong>(b) 唯一/主键索引等值未命中</strong>：<ul>
+<li>查 <code>id = 8</code> 未命中，找到第一个大于 <code>8</code> 的记录 <code>10</code>，Next-Key Lock <code>(5, 10]</code> 退化为 <strong>Gap Lock <code>(5, 10)</code></strong>，不锁记录 <code>5</code> 和 <code>10</code> 本身。因此另一个事务此时 <code>UPDATE t SET k=99 WHERE id=10</code> 不会被阻塞，但 <code>INSERT INTO t VALUES (7, 7)</code> 会被阻塞！</li>
+</ul>
+</li>
+</ul>
+</div></details>
+<ol start="2">
+<li><strong>为什么 Gap Lock 要设计成彼此兼容？</strong> 如果把 Gap Lock 改成与 X Record Lock 一样“互斥”，会出现什么问题？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>Gap Lock 唯一存在的使命是<strong>阻止其他事务在间隙内插入新记录（防幻读）</strong>，两个事务同时“宣称不许别人在 <code>(5, 10)</code> 插入”本身没有任何数据冲突——因为间隙里根本没有数据行会被读改！如果 Gap Lock 互斥，两个完全合法的只读 <code>SELECT ... WHERE id BETWEEN 6 AND 9 FOR SHARE</code> 就会互相阻塞，或者并发查两个不同不存在键（如 <code>id=7</code> 与 <code>id=8</code>）就会串行化，大幅摧毁吞吐。（尽管如此，兼容性恰恰使得双方都拿锁后再插入会触发死锁，这就是并发控制里吞吐与死锁概率的经典权衡。）</p>
+</div></details>
+<ol start="3">
+<li><strong>死锁判定</strong>：用本章的 Wait-For Graph DFS 思路判断，若有依赖边 <code>T1→T2, T2→T3, T3→T4, T4→T2, T5→T1</code>，图中是否存在死锁？谁在环里、谁只是被无辜牵连阻塞？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p><strong>存在死锁！</strong> 环路为 <strong><code>T2 → T3 → T4 → T2</code></strong>。<code>T2, T3, T4</code> 处于死锁环内，数据库必须从中选一个回滚；而 <strong><code>T1</code> 和 <code>T5</code> 不在环里</strong>，它们只是正常等待环释放锁（无辜牵连者），一旦环中牺牲品被回滚释放锁，<code>T1</code> 与 <code>T5</code> 就会自然继续执行。</p>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="databases-07-locks-concurrency">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/databases-06-mvcc-isolation/"><span class="pager-label">← 上一章</span><span class="pager-title">数据库 06 · MVCC 多版本并发控制与隔离级别</span></a>
+  <a class="pager-card next" href="/posts/databases-08-distributed-raft/"><span class="pager-label">下一章 →</span><span class="pager-title">数据库 08 · 分布式数据库、复制、分片与 Raft 共识</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#锁粒度兼容矩阵与意向锁is-ix">锁粒度、兼容矩阵与意向锁（IS / IX）</a></li>
+    <li class="toc-h2"><a href="#快照读当前读与-2pl-两阶段封锁">快照读、当前读与 2PL 两阶段封锁</a></li>
+    <li class="toc-h2"><a href="#四种-innodb-行锁算法详解">四种 InnoDB 行锁算法详解</a></li>
+    <li class="toc-h2"><a href="#精确加锁范围手推mysql-80-rr-规则">精确加锁范围手推（MySQL 8.0 RR 规则）</a></li>
+    <li class="toc-h3"><a href="#全景手推汇总表mysql-80-rr表数据-5-10-15-20">全景手推汇总表（MySQL 8.0 RR，表数据 5, 10, 15, 20）</a></li>
+    <li class="toc-h3"><a href="#锁兼容矩阵进阶record-gap-insert-intention">锁兼容矩阵进阶：Record / Gap / Insert Intention</a></li>
+    <li class="toc-h3"><a href="#亲眼查看真实锁performance_schemadata_locks">亲眼查看真实锁：performance_schema.data_locks</a></li>
+    <li class="toc-h2"><a href="#死锁检测wait-for-graph-与日志逐行精读">死锁检测、Wait-For Graph 与日志逐行精读</a></li>
+    <li class="toc-h3"><a href="#实战精读show-engine-innodb-status-死锁日志">实战精读：SHOW ENGINE INNODB STATUS 死锁日志</a></li>
+    <li class="toc-h2"><a href="#乐观锁casvs-悲观锁">乐观锁（CAS）vs 悲观锁</a></li>
+    <li class="toc-h2"><a href="#完整可运行代码wait-for-graph-死锁环检测器">完整可运行代码：Wait-For Graph 死锁环检测器</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

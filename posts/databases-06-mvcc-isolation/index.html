@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="用交错时间线图解剖脏读、不可重复读、幻读与写偏斜，推导 InnoDB 隐藏列版本链与 ReadView 四字段可见性算法，辨析 RC/RR 时机差异并对比 PostgreSQL VACUUM。">
+<title>数据库 06 · MVCC 多版本并发控制与隔离级别 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/databases/">
+    <span class="course-badge" style="--course-color:#059669;width:28px;height:28px;font-size:0.7rem;border-radius:7px">DB</span>
+    <span>数据库</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/databases-01-relational-sql/" data-slug="databases-01-relational-sql">
+      <span class="s-num">01</span>
+      <span>关系代数、范式设计与 SQL 执行全解析</span>
+    </a></li>
+    <li><a href="/posts/databases-02-storage-bufferpool/" data-slug="databases-02-storage-bufferpool">
+      <span class="s-num">02</span>
+      <span>存储引擎内部：页布局与 Buffer Pool</span>
+    </a></li>
+    <li><a href="/posts/databases-03-bplustree-index/" data-slug="databases-03-bplustree-index">
+      <span class="s-num">03</span>
+      <span>B+ 树索引原理、分裂合并与代价计算</span>
+    </a></li>
+    <li><a href="/posts/databases-04-optimizer-explain/" data-slug="databases-04-optimizer-explain">
+      <span class="s-num">04</span>
+      <span>查询优化器 CBO、JOIN 算法与 EXPLAIN 精读</span>
+    </a></li>
+    <li><a href="/posts/databases-05-transactions-wal/" data-slug="databases-05-transactions-wal">
+      <span class="s-num">05</span>
+      <span>事务 ACID、WAL 日志与崩溃恢复</span>
+    </a></li>
+    <li><a href="/posts/databases-06-mvcc-isolation/" data-slug="databases-06-mvcc-isolation" class="active">
+      <span class="s-num">06</span>
+      <span>MVCC 多版本并发控制与隔离级别</span>
+    </a></li>
+    <li><a href="/posts/databases-07-locks-concurrency/" data-slug="databases-07-locks-concurrency">
+      <span class="s-num">07</span>
+      <span>锁机制、间隙锁、临键锁与死锁检测</span>
+    </a></li>
+    <li><a href="/posts/databases-08-distributed-raft/" data-slug="databases-08-distributed-raft">
+      <span class="s-num">08</span>
+      <span>分布式数据库、复制、分片与 Raft 共识</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/databases/">数据库</a><span class="sep">/</span><span>第 06 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">数据库 06 · MVCC 多版本并发控制与隔离级别</h1>
+        <p class="post-summary">用交错时间线图解剖脏读、不可重复读、幻读与写偏斜，推导 InnoDB 隐藏列版本链与 ReadView 四字段可见性算法，辨析 RC/RR 时机差异并对比 PostgreSQL VACUUM。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>3,617 字</span>
+          <span>·</span>
+          <span>约 19 min</span>
+          <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+          <a href="/tags/%E6%95%B0%E6%8D%AE%E5%BA%93/" class="tag">数据库</a><a href="/tags/MVCC/" class="tag">MVCC</a><a href="/tags/%E9%9A%94%E7%A6%BB%E7%BA%A7%E5%88%AB/" class="tag">隔离级别</a><a href="/tags/ReadView/" class="tag">ReadView</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>完成本章学习后，你应该能够：</p>
+<ul>
+<li>准确区分脏读、不可重复读、幻读、更新丢失与写偏斜五类并发异常，并对照 ANSI SQL-92 隔离级别矩阵与各引擎真实行为；</li>
+<li>默写出 InnoDB 聚簇索引隐藏列（<code>DB_TRX_ID</code>、<code>DB_ROLL_PTR</code>）与 Undo Log 版本链结构；</li>
+<li>精确写出 ReadView 四个字段（<code>m_ids</code>、<code>min_trx_id</code>、<code>max_trx_id</code>、<code>creator_trx_id</code>）及 4 条可见性判定分支；</li>
+<li>手推 RC 与 RR 两种隔离级别下的多事务读取结果，并解释著名的“RR 事务内 <code>UPDATE</code> 后突然读到他人已提交数据”现象；</li>
+<li>对比 InnoDB（独立 Undo 版本链）与 PostgreSQL（堆表多版本 + <code>xmin</code>/<code>xmax</code> + <code>VACUUM</code>）的架构取舍。</li>
+</ul>
+<p>前置知识：已理解《数据库 02》聚簇索引记录隐藏列和《数据库 05》Undo Log 与事务提交机制。</p>
+<h2 id="五类并发异常与时间线图解"><a class="heading-anchor" href="#五类并发异常与时间线图解" aria-hidden="true">#</a>五类并发异常与时间线图解</h2>
+<p>如果所有事务只能一条接一条串行执行，数据库绝不会出错，但吞吐量会跌回单核时代。为了在并发下压低锁冲突，SQL 标准定义了不同程度的隔离松弛，也随之暴露了五类经典异常：</p>
+<ol>
+<li><strong>脏读（Dirty Read）</strong>：T1 读到了 T2 <strong>尚未提交</strong>的修改；随后 T2 回滚，T1 拿到的数据在历史上从未存在过。</li>
+<li><strong>不可重复读（Non-Repeatable Read）</strong>：T1 在同一事务内两次读<strong>同一行</strong>，期间 T2 修改并<strong>提交</strong>了该行，导致 T1 两次读到的值不同。</li>
+<li><strong>幻读（Phantom Read）</strong>：T1 两次按<strong>相同范围条件</strong>查询（如 <code>WHERE age &gt; 20</code>），期间 T2 <strong>插入（或删除）并提交</strong>了满足条件的新行，导致 T1 第二次看到多出（或消失）的“幽灵行”。</li>
+<li><strong>写偏斜（Write Skew）</strong>：T1 和 T2 基于<strong>同一个快照</strong>各自检查业务不变量并修改<strong>不同的行</strong>，单独看都合法，合并提交后却击穿了全局不变量！（例如医院值班表规定至少 1 名医生在岗，当前 A、B 均在岗；T1 看到 2 人在岗于是让 A 请假，T2 也看到 2 人在岗于是让 B 请假，提交后 <strong>0 人在岗</strong>！）</li>
+<li><strong>更新丢失（Lost Update）</strong>：两事务读同一旧值并各自加 10 后覆写，其中一方的更新被静默覆盖。</li>
+</ol>
+<figure class="diagram"><svg viewBox="0 0 760 320" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
+  <rect x="0" y="0" width="760" height="320" rx="10" fill="var(--svg-bg)"/>
+
+  <!-- 1. 脏读 -->
+  <rect x="20" y="20" width="350" height="132" rx="8" fill="var(--svg-surface)" stroke="var(--svg-rose)" stroke-width="1.3"/>
+  <text x="195" y="42" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-rose)">1. 脏读（Dirty Read）</text>
+  <line x1="66" y1="68" x2="344" y2="68" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <line x1="66" y1="112" x2="344" y2="112" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="42" y="72" font-size="11" font-weight="700" fill="var(--svg-accent)">T1</text>
+  <text x="42" y="116" font-size="11" font-weight="700" fill="var(--svg-teal)">T2</text>
+  <rect x="82" y="97" width="84" height="28" rx="4" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+  <text x="124" y="115" text-anchor="middle" font-size="9.5" fill="var(--svg-ink)">SET bal=500</text>
+  <rect x="176" y="53" width="84" height="28" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)"/>
+  <text x="218" y="71" text-anchor="middle" font-size="9.5" fill="var(--svg-rose)">读到 500!</text>
+  <rect x="268" y="97" width="68" height="28" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)"/>
+  <text x="302" y="115" text-anchor="middle" font-size="9.5" fill="var(--svg-rose)">ROLLBACK</text>
+  <text x="195" y="143" text-anchor="middle" font-size="10" fill="var(--svg-muted)">500 从未真正提交，T1 读到不存在的幻影值</text>
+
+  <!-- 2. 不可重复读 -->
+  <rect x="390" y="20" width="350" height="132" rx="8" fill="var(--svg-surface)" stroke="var(--svg-amber)" stroke-width="1.3"/>
+  <text x="565" y="42" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-amber)">2. 不可重复读（Non-Repeatable Read）</text>
+  <line x1="436" y1="68" x2="714" y2="68" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <line x1="436" y1="112" x2="714" y2="112" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="412" y="72" font-size="11" font-weight="700" fill="var(--svg-accent)">T1</text>
+  <text x="412" y="116" font-size="11" font-weight="700" fill="var(--svg-teal)">T2</text>
+  <rect x="444" y="53" width="66" height="28" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="477" y="71" text-anchor="middle" font-size="9.5" fill="var(--svg-ink)">读 bal=100</text>
+  <rect x="516" y="97" width="110" height="28" rx="4" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+  <text x="571" y="115" text-anchor="middle" font-size="9.5" fill="var(--svg-ink)">SET 200; COMMIT</text>
+  <rect x="634" y="53" width="70" height="28" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="669" y="71" text-anchor="middle" font-size="9.5" fill="var(--svg-amber)">读 bal=200!</text>
+  <text x="565" y="143" text-anchor="middle" font-size="10" fill="var(--svg-muted)">针对同一行记录，两次读取结果不一致</text>
+
+  <!-- 3. 幻读 -->
+  <rect x="20" y="168" width="350" height="132" rx="8" fill="var(--svg-surface)" stroke="var(--svg-accent)" stroke-width="1.3"/>
+  <text x="195" y="190" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-accent)">3. 幻读（Phantom Read）</text>
+  <line x1="66" y1="216" x2="344" y2="216" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <line x1="66" y1="260" x2="344" y2="260" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="42" y="220" font-size="11" font-weight="700" fill="var(--svg-accent)">T1</text>
+  <text x="42" y="264" font-size="11" font-weight="700" fill="var(--svg-teal)">T2</text>
+  <rect x="74" y="201" width="72" height="28" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="110" y="219" text-anchor="middle" font-size="9.5" fill="var(--svg-ink)">CNT=3 行</text>
+  <rect x="150" y="245" width="108" height="28" rx="4" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+  <text x="204" y="263" text-anchor="middle" font-size="9.5" fill="var(--svg-ink)">INSERT 新行; COMMIT</text>
+  <rect x="262" y="201" width="72" height="28" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)"/>
+  <text x="298" y="219" text-anchor="middle" font-size="9.5" fill="var(--svg-rose)">CNT=4 行!</text>
+  <text x="195" y="291" text-anchor="middle" font-size="10" fill="var(--svg-muted)">重点是范围结果集的“行数增减”而非单行改值</text>
+
+  <!-- 4. 写偏斜 -->
+  <rect x="390" y="168" width="350" height="132" rx="8" fill="var(--svg-surface)" stroke="var(--svg-teal)" stroke-width="1.3"/>
+  <text x="565" y="190" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-teal)">4. 写偏斜（Write Skew，快照隔离无法防）</text>
+  <line x1="436" y1="216" x2="714" y2="216" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <line x1="436" y1="260" x2="714" y2="260" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="412" y="220" font-size="11" font-weight="700" fill="var(--svg-accent)">T1</text>
+  <text x="412" y="264" font-size="11" font-weight="700" fill="var(--svg-teal)">T2</text>
+  <rect x="444" y="201" width="84" height="28" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="486" y="219" text-anchor="middle" font-size="9" fill="var(--svg-ink)">查在岗=2(A,B)</text>
+  <rect x="444" y="245" width="84" height="28" rx="4" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+  <text x="486" y="263" text-anchor="middle" font-size="9" fill="var(--svg-ink)">查在岗=2(A,B)</text>
+  <rect x="540" y="201" width="110" height="28" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)"/>
+  <text x="595" y="219" text-anchor="middle" font-size="9" fill="var(--svg-rose)">A请假; COMMIT</text>
+  <rect x="576" y="245" width="110" height="28" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)"/>
+  <text x="631" y="263" text-anchor="middle" font-size="9" fill="var(--svg-rose)">B请假; COMMIT</text>
+  <text x="565" y="291" text-anchor="middle" font-size="10" fill="var(--svg-muted)">两事务改不同行无写锁冲突 → 提交后 0 人在岗！</text>
+</svg><figcaption>图 6-1：四大典型并发异常（脏读、不可重复读、幻读、写偏斜）T1/T2 交错时间线</figcaption></figure>
+<h3 id="ansi-sql-92-隔离级别矩阵-vs-真实数据库行为"><a class="heading-anchor" href="#ansi-sql-92-隔离级别矩阵-vs-真实数据库行为" aria-hidden="true">#</a>ANSI SQL-92 隔离级别矩阵 vs 真实数据库行为</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="left">隔离级别</th>
+<th align="left">脏读</th>
+<th align="left">不可重复读</th>
+<th align="left">幻读（SQL 标准）</th>
+<th align="left">写偏斜</th>
+<th align="left">引擎说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left"><code>READ UNCOMMITTED</code></td>
+<td align="left">可能</td>
+<td align="left">可能</td>
+<td align="left">可能</td>
+<td align="left">可能</td>
+<td align="left">几乎不用</td>
+</tr>
+<tr>
+<td align="left"><code>READ COMMITTED</code>（RC）</td>
+<td align="left"><strong>杜绝</strong></td>
+<td align="left">可能</td>
+<td align="left">可能</td>
+<td align="left">可能</td>
+<td align="left">Oracle / PostgreSQL 默认</td>
+</tr>
+<tr>
+<td align="left"><code>REPEATABLE READ</code>（RR）</td>
+<td align="left"><strong>杜绝</strong></td>
+<td align="left"><strong>杜绝</strong></td>
+<td align="left">标准允许；InnoDB 很大程度防</td>
+<td align="left"><strong>可能</strong></td>
+<td align="left"><strong>MySQL InnoDB 默认</strong></td>
+</tr>
+<tr>
+<td align="left"><code>SERIALIZABLE</code></td>
+<td align="left"><strong>杜绝</strong></td>
+<td align="left"><strong>杜绝</strong></td>
+<td align="left"><strong>杜绝</strong></td>
+<td align="left"><strong>杜绝</strong></td>
+<td align="left">InnoDB 加共享锁；PG 用 SSI</td>
+</tr>
+</tbody></table></div>
+<aside class="callout callout-note"><div class="callout-title">说明</div><p>InnoDB 在 <code>RR</code> 级别下，对于普通<strong>快照读</strong>依赖 MVCC，对于<strong>当前读</strong>（<code>SELECT ... FOR UPDATE</code>、<code>UPDATE</code>、<code>DELETE</code>）依赖 <strong>Next-Key Lock（第 7 章）</strong>，因此<strong>单独看快照读或单独看当前读都能防幻读</strong>；但若两者混用，依然会露出缝隙（下文实操演示）。而 PostgreSQL 的 <code>REPEATABLE READ</code> 本质上是快照隔离（Snapshot Isolation, SI），虽防幻读却不防<strong>写偏斜</strong>；要彻底根除写偏斜，PostgreSQL 在 <code>SERIALIZABLE</code> 中实现了无锁冲突中止的 <strong>SSI（Serializable Snapshot Isolation）</strong>，而 InnoDB 则靠 <code>FOR UPDATE</code> 或强制加 S 锁。</p>
+</aside>
+<h2 id="innodb-mvcc-核心结构隐藏列与-undo-版本链"><a class="heading-anchor" href="#innodb-mvcc-核心结构隐藏列与-undo-版本链" aria-hidden="true">#</a>InnoDB MVCC 核心结构：隐藏列与 Undo 版本链</h2>
+<p>如果只靠锁解决并发，“读阻塞写、写阻塞读”性能会非常糟糕。<strong>MVCC（Multi-Version Concurrency Control，多版本并发控制）</strong>的思想堪称优雅：<strong>给每行数据保留历史版本快照，让普通 <code>SELECT</code>（快照读）直接读历史上某个对它可见的版本，无需加任何锁！</strong></p>
+<p>InnoDB 每条聚簇索引记录背后都藏着两列（已在《数据库 02》见过）：</p>
+<ul>
+<li><strong><code>DB_TRX_ID</code>（6 B）</strong>：最后一次插入或更新该行的事务 ID（全局单调递增）。</li>
+<li><strong><code>DB_ROLL_PTR</code>（7 B）</strong>：回滚指针，指向 <strong>Undo Log</strong> 中该行修改前的上一个版本记录；上一个版本又指向更早版本，由此串成一条<strong>单向链表——版本链（Version Chain）</strong>。表头永远是最新的物理记录，越往后越古老。</li>
+</ul>
+<h2 id="readview-四字段与可见性判定算法"><a class="heading-anchor" href="#readview-四字段与可见性判定算法" aria-hidden="true">#</a>ReadView 四字段与可见性判定算法</h2>
+<p>有了版本链，核心问题只剩一个：<strong>当事务 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi></mrow><annotation encoding="application/x-tex">T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span></span></span></span></span> 发起一条普通 <code>SELECT</code> 时，沿着版本链从头往尾走，哪一个版本对它“可见”？</strong></p>
+<p>InnoDB 为此生成一张一致性读视图 <strong><code>ReadView</code></strong>，只包含四个字段：</p>
+<ol>
+<li><strong><code>m_ids</code></strong>：创建 ReadView 这一瞬间，系统中所有<strong>活跃（已开启但未提交）</strong>的读写事务 ID 列表。</li>
+<li><strong><code>min_trx_id</code></strong>：<code>m_ids</code> 中的最小值（低水位，下界）。</li>
+<li><strong><code>max_trx_id</code></strong>：创建 ReadView 瞬间，系统即将分配给下一个新事务的 ID（高水位，即当前最大已分配事务 ID + 1）。注意它<strong>不是</strong> <code>max(m_ids)</code>！</li>
+<li><strong><code>creator_trx_id</code></strong>：创建该 ReadView 的事务自身的 ID（若为纯只读尚未执行写操作，则为 <code>0</code>）。</li>
+</ol>
+<figure class="diagram"><svg viewBox="0 0 760 285" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
+  <defs>
+    <marker id="arr-6-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="760" height="285" rx="10" fill="var(--svg-bg)"/>
+
+  <!-- 上半部：版本链 -->
+  <text x="380" y="25" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--svg-ink)">A. 聚簇索引最新记录与 Undo Log 版本链（头 → 尾由新到旧）</text>
+
+  <rect x="30" y="42" width="154" height="72" rx="6" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.5"/>
+  <text x="107" y="61" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-rose)">聚簇索引当前行</text>
+  <text x="107" y="79" text-anchor="middle" font-size="11" font-family="monospace" fill="var(--svg-ink)">val = 400</text>
+  <text x="107" y="96" text-anchor="middle" font-size="10" font-family="monospace" fill="var(--svg-muted)">trx_id = 103</text>
+
+  <line x1="184" y1="78" x2="212" y2="78" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#arr-6-2)"/>
+
+  <rect x="216" y="42" width="154" height="72" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.4"/>
+  <text x="293" y="61" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-amber)">Undo 版本 v2</text>
+  <text x="293" y="79" text-anchor="middle" font-size="11" font-family="monospace" fill="var(--svg-ink)">val = 300</text>
+  <text x="293" y="96" text-anchor="middle" font-size="10" font-family="monospace" fill="var(--svg-muted)">trx_id = 102</text>
+
+  <line x1="370" y1="78" x2="398" y2="78" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#arr-6-2)"/>
+
+  <rect x="402" y="42" width="154" height="72" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.4"/>
+  <text x="479" y="61" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-amber)">Undo 版本 v1</text>
+  <text x="479" y="79" text-anchor="middle" font-size="11" font-family="monospace" fill="var(--svg-ink)">val = 200</text>
+  <text x="479" y="96" text-anchor="middle" font-size="10" font-family="monospace" fill="var(--svg-muted)">trx_id = 101</text>
+
+  <line x1="556" y1="78" x2="584" y2="78" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#arr-6-2)"/>
+
+  <rect x="588" y="42" width="144" height="72" rx="6" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.8"/>
+  <text x="660" y="61" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-green)">Undo 版本 v0 ✓</text>
+  <text x="660" y="79" text-anchor="middle" font-size="11" font-family="monospace" fill="var(--svg-ink)">val = 100</text>
+  <text x="660" y="96" text-anchor="middle" font-size="10" font-family="monospace" fill="var(--svg-muted)">trx_id = 90</text>
+
+  <!-- 下半部：ReadView 可见性数轴 -->
+  <rect x="24" y="138" width="712" height="128" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="380" y="160" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--svg-ink)">B. ReadView 事务 ID 判定轴（例：m_ids=[101, 102]，min=101，max=103）</text>
+
+  <!-- 三段色条 -->
+  <rect x="48" y="182" width="212" height="36" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.5"/>
+  <text x="154" y="204" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-green)">trx_id &lt; 101（已提交）→ 可见 ✓</text>
+
+  <rect x="260" y="182" width="252" height="36" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.5"/>
+  <text x="386" y="198" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-amber)">101 ≤ trx_id &lt; 103</text>
+  <text x="386" y="212" text-anchor="middle" font-size="9.5" fill="var(--svg-ink)">在 m_ids 中 → 不可见 ✗ | 不在 → 已提交可见 ✓</text>
+
+  <rect x="512" y="182" width="200" height="36" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.5"/>
+  <text x="612" y="204" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-rose)">trx_id ≥ 103（未来）→ 不可见 ✗</text>
+
+  <!-- 水位标记 -->
+  <line x1="260" y1="172" x2="260" y2="232" stroke="var(--svg-green)" stroke-width="2"/>
+  <text x="260" y="248" text-anchor="middle" font-size="10.5" font-family="monospace" font-weight="700" fill="var(--svg-green)">min_trx_id=101</text>
+
+  <line x1="512" y1="172" x2="512" y2="232" stroke="var(--svg-rose)" stroke-width="2"/>
+  <text x="512" y="248" text-anchor="middle" font-size="10.5" font-family="monospace" font-weight="700" fill="var(--svg-rose)">max_trx_id=103</text>
+
+  <text x="630" y="248" text-anchor="middle" font-size="10" fill="var(--svg-accent)">特例：trx_id == creator_trx_id 恒可见 ✓</text>
+</svg><figcaption>图 6-2：Undo Log 版本链（上）与 ReadView 事务 ID 可见性区间判定轴（下）</figcaption></figure>
+<p>对版本链上每个节点的 <code>trx_id</code>，按以下 <strong>4 条分支顺序判定</strong>（完整等价于 InnoDB <code>ReadView::changes_visible</code> 源码）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">function is_visible(trx_id, rv):
+    # 规则 1：永远看得到自己修改的版本
+    if trx_id == rv.creator_trx_id:
+        return True
+    # 规则 2：严格小于低水位，创建快照前已提交
+    if trx_id &lt; rv.min_trx_id:
+        return True
+    # 规则 3：大于等于高水位，创建快照时或之后才开启
+    if trx_id &gt;= rv.max_trx_id:
+        return False
+    # 规则 4：落在 [min_trx_id, max_trx_id) 中间区间，查活跃列表
+    if trx_id in rv.m_ids:
+        return False   # 快照瞬间尚未提交，不可见
+    return True        # 虽大于 min 但已不在 m_ids 中，说明快照前已提交，可见</code></pre></div>
+<h3 id="rc-与-rr-的本质差别仅在于生成-readview-的时机"><a class="heading-anchor" href="#rc-与-rr-的本质差别仅在于生成-readview-的时机" aria-hidden="true">#</a>RC 与 RR 的本质差别：仅在于生成 ReadView 的时机！</h3>
+<ul>
+<li><strong><code>READ COMMITTED</code>（RC）</strong>：<strong>每一次执行普通 <code>SELECT</code> 语句时</strong>，都重新生成一张全新的 <code>ReadView</code>。所以只要别人提交了，下一句 <code>SELECT</code> 立刻就能看到新值。</li>
+<li><strong><code>REPEATABLE READ</code>（RR）</strong>：<strong>仅在事务中第一次执行普通 <code>SELECT</code> 时</strong>生成一张 <code>ReadView</code>（注意：不是 <code>BEGIN</code> 那一瞬间，除非写了 <code>START TRANSACTION WITH CONSISTENT SNAPSHOT</code>！），此后整个事务内的所有普通 <code>SELECT</code> <strong>始终复用这同一张视图</strong>。</li>
+</ul>
+<p><strong>经典的“RR 半幻读”陷阱手推</strong>：设当前 <code>RR</code> 事务 T104 第一次普通 <code>SELECT</code> 时，<code>m_ids=[101, 102]</code>，<code>min=101</code>，<code>max=103</code>，读到 <code>val=100</code>（<code>trx_id=90</code>）。随后 T103 插入/更新了 <code>val=400</code> 并提交。此时 T104 执行第二次普通 <code>SELECT</code>，依然只看到 <code>100</code>（因为 <code>103 &gt;= max_trx_id=103</code>）。<strong>但接着 T104 执行了一条 <code>UPDATE t SET val = val + 1 WHERE id = 1</code>！</strong> <code>UPDATE</code> 属于<strong>当前读</strong>，必须读取最新已提交版本 <code>400</code> 并改写为 <code>401</code>，同时把聚簇索引头部的 <code>DB_TRX_ID</code> 覆写为 <strong><code>104</code></strong>！紧接着 T104 再执行第三次普通 <code>SELECT</code>，命中的规则 1 <code>trx_id == creator_trx_id (104)</code> 成立，于是<strong>同一 RR 事务内竟然从 <code>100</code> 突变看到了 <code>401</code></strong>！</p>
+<p>为了彻底吃透 RC 与 RR 在每一步的细微差异，我们把完整的并发事务交错状态追踪成时间线表（初始 <code>id=1</code> 值为 <code>100</code>, <code>trx_id=90</code>，同时 <code>T101</code> 与 <code>T102</code> 均已开启并分别改写为 <code>200</code> 和 <code>300</code> 但尚未提交）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="left">时刻</th>
+<th align="left">并发事件</th>
+<th align="left">版本链（头 → 尾）</th>
+<th align="left">RC 当前读视图变化</th>
+<th align="left">RC 读取</th>
+<th align="left">RR 读取（复用首帧）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left"><code>t1</code></td>
+<td align="left">T104 首次普通 <code>SELECT</code></td>
+<td align="left"><code>(300,102)→(200,101)→(100,90)</code></td>
+<td align="left"><code>m=[101,102], min=101, max=103</code></td>
+<td align="left"><code>100</code></td>
+<td align="left"><code>100</code>（冻结视图）</td>
+</tr>
+<tr>
+<td align="left"><code>t2</code></td>
+<td align="left">T101 提交；T103 改 400 并提交</td>
+<td align="left"><code>(400,103)→(300,102)→(200,101)→(100,90)</code></td>
+<td align="left">新建 <code>m=[102], min=102, max=104</code></td>
+<td align="left"><strong><code>400</code></strong></td>
+<td align="left"><code>100</code></td>
+</tr>
+<tr>
+<td align="left"><code>t3</code></td>
+<td align="left">T102 提交</td>
+<td align="left">同上</td>
+<td align="left">新建 <code>m=[], min=104, max=104</code></td>
+<td align="left"><code>400</code></td>
+<td align="left"><code>100</code></td>
+</tr>
+<tr>
+<td align="left"><code>t4</code></td>
+<td align="left">T104 执行 <code>UPDATE +1</code> 再 <code>SELECT</code></td>
+<td align="left"><code>(401,104)→(400,103)→...</code></td>
+<td align="left">命中规则 1 <code>creator=104</code></td>
+<td align="left"><code>401</code></td>
+<td align="left"><strong><code>401</code>（突变！）</strong></td>
+</tr>
+</tbody></table></div>
+<p><strong>为什么 InnoDB 默认用 RR 而互联网大厂（如阿里云、腾讯、美团）很多业务反而建议切到 RC？</strong> 背后是三笔实实在在的工程账：① RC 每次查询新建视图，老版本失效更快，长事务场景下 Undo 版本链更短、读写延迟更稳；② RC <strong>没有常规 Gap Lock</strong>（仅外键和唯一键冲突检查保留），大幅降低第 7 章将会详述的“间隙锁 + 插入意向锁死锁”概率；③ MySQL 5.1 以前使用 <code>STATEMENT</code> 格式 Binlog 时，RC 会导致主从复制语句乱序不一致，但现代 <code>ROW</code> 格式记录行镜像后，RC 配合 <code>ROW</code> Binlog 已经完全主从安全！</p>
+<h3 id="delete-与-insert-在版本链与-purge-中的细节"><a class="heading-anchor" href="#delete-与-insert-在版本链与-purge-中的细节" aria-hidden="true">#</a><code>DELETE</code> 与 <code>INSERT</code> 在版本链与 <code>purge</code> 中的细节</h3>
+<p>很多初学者误以为 <code>DELETE</code> 会立刻从 B+ 树抹掉行记录。事实上在 MVCC 下，执行 <code>DELETE</code> 只是在记录头设置 <code>delete_mask = 1</code> 并写入一条 <code>TRX_UNDO_DEL_MARK_REC</code> 日志，将 <code>DB_TRX_ID</code> 设为当前事务 ID。如果某个更早开启的事务顺着 ReadView 看到该行时认为删除事务尚未提交，它依然会忽略 <code>delete_mask</code> 正常返回旧行。直到全局最老的活跃 ReadView 水位超过删除事务 ID（记作 <code>trx_id &lt; purge_view.min_trx_id</code>），后台 <code>purge</code> 线程才会真正将其从 B+ 树中物理摘除并归还垃圾链表！</p>
+<p>此外，理解 <strong><code>DB_TRX_ID</code> 的 48 位空间</strong>与 <strong><code>DB_ROLL_PTR</code> 的 56 位物理指针</strong>也很关键：<code>DB_ROLL_PTR</code> 包含 <code>1 bit is_insert</code>（区分是否来自插入 Undo）、<code>7 bit rseg_id</code>（定位 128 个回滚段之一）、<code>32 bit page_no</code> 与 <code>16 bit offset</code>（精准寻址 Undo 页内偏移），于是沿版本链回溯只需 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span> 定位下一个 Undo 节点。</p>
+<aside class="callout callout-warning"><div class="callout-title">注意</div><p><strong>二级索引上如何执行 MVCC？</strong> 二级索引叶子页<strong>并没有</strong> <code>DB_TRX_ID</code> 和 <code>DB_ROLL_PTR</code>！它只在页头存了一个 <code>PAGE_MAX_TRX_ID</code>（本页最近一次修改的最大事务 ID）。如果查询的 <code>ReadView.min_trx_id &gt; PAGE_MAX_TRX_ID</code>，说明整页所有记录肯定都在快照之前提交，直接覆盖索引返回；否则<strong>即使原本满足覆盖索引，也必须回表到聚簇索引</strong>沿着版本链核验可见性！</p>
+</aside>
+<h2 id="架构对比innodb-vs-postgresql-mvcc"><a class="heading-anchor" href="#架构对比innodb-vs-postgresql-mvcc" aria-hidden="true">#</a>架构对比：InnoDB vs PostgreSQL MVCC</h2>
+<p>同叫 MVCC，MySQL InnoDB 与 PostgreSQL 却走了截然不同的存储路线：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="left">对比维度</th>
+<th align="left">MySQL InnoDB</th>
+<th align="left">PostgreSQL</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">旧版本存放位置</td>
+<td align="left">独立 <strong>Undo Log</strong> 表空间（聚簇页原地更新）</td>
+<td align="left">直接留在<strong>堆表（Heap）</strong>中（新插一行元组）</td>
+</tr>
+<tr>
+<td align="left">元组头事务标识</td>
+<td align="left"><code>DB_TRX_ID</code> + <code>DB_ROLL_PTR</code>（13B）</td>
+<td align="left"><code>xmin</code>（创建事务）+ <code>xmax</code>（删除/更新事务）</td>
+</tr>
+<tr>
+<td align="left">优点</td>
+<td align="left">表文件紧凑，回滚/读最新行极快</td>
+<td align="left">无需长链回溯 Undo，事务回滚瞬时 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span></td>
+</tr>
+<tr>
+<td align="left">代价与痛点</td>
+<td align="left">长事务拖慢 <code>purge</code> 导致 Undo 膨胀</td>
+<td align="left"><strong>写放大与死元组膨胀</strong>：每次 <code>UPDATE</code> 写整行新元组且可能连带更新所有二级索引</td>
+</tr>
+<tr>
+<td align="left">清理机制</td>
+<td align="left">后台 <code>purge</code> 线程</td>
+<td align="left"><strong><code>VACUUM</code> / <code>autovacuum</code></strong> 回收死元组并冻结老 XID</td>
+</tr>
+</tbody></table></div>
+<h3 id="postgresql-的两大核心机制hot-优化与-32-位-xid-回卷数学"><a class="heading-anchor" href="#postgresql-的两大核心机制hot-优化与-32-位-xid-回卷数学" aria-hidden="true">#</a>PostgreSQL 的两大核心机制：HOT 优化与 32 位 XID 回卷数学</h3>
+<p>为了缓解堆表多版本更新导致“改 1 列却被迫连带修改 5 棵二级索引指向新 <code>ctid</code> 物理地址”的写放大（Uber 著名的 2016 年从 PG 迁回 MySQL 博文就曾剖析此痛点），PostgreSQL 8.3 引入了 <strong>HOT（Heap-Only Tuple，仅堆内元组）</strong>优化：只要满足 ① <strong>更新后的新元组没有修改任何索引列</strong>，且 ② <strong>当前 8KB 堆页内还有足够空闲空间放下新元组</strong>，PostgreSQL 就在同一个页内串联旧元组到新元组的 <code>t_ctid</code> 链，<strong>完全不需要修改任何二级索引！</strong>（二级索引仍指向旧槽位，查到后在同页内顺着 HOT 链多跳一步即可拿到最新版本。）</p>
+<p>另一个极具系统美感的问题是 <strong>Transaction ID Wraparound（事务 ID 回卷）</strong>。PostgreSQL 的 <code>xmin</code>/<code>xmax</code> 是 <strong>32 位无符号整数</strong>，取值空间为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">[</mo><mn>0</mn><mo separator="true">,</mo><msup><mn>2</mn><mn>32</mn></msup><mo>−</mo><mn>1</mn><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">[0, 2^{32}-1]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">32</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">]</span></span></span></span></span>（约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>42.9</mn></mrow><annotation encoding="application/x-tex">42.9</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">42.9</span></span></span></span></span> 亿）。如果采用普通数值比较，计数器归零回绕后“未来新事务”看起来会比老数据还小，导致整张表瞬间逻辑消失！PG 把 32 位整数空间看作一个<strong>模 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>32</mn></msup></mrow><annotation encoding="application/x-tex">2^{32}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">32</span></span></span></span></span></span></span></span></span></span></span></span></span> 的圆环</strong>：对于任意事务 ID <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">x</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">x</span></span></span></span></span>，以它为起点，<strong>逆时针半圈（过去 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>31</mn></msup><mo>≈</mo><mn>21.4</mn></mrow><annotation encoding="application/x-tex">2^{31} \approx 21.4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">31</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">21.4</span></span></span></span></span> 亿个 ID）视为“过去可见”</strong>，<strong>顺时针半圈（未来 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>31</mn></msup></mrow><annotation encoding="application/x-tex">2^{31}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">31</span></span></span></span></span></span></span></span></span></span></span></span></span> 个 ID）视为“未来不可见”</strong>，数学判断式等价于带符号 32 位差值：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>x</mi><mo>≺</mo><mi>y</mi><mtext>  </mtext><mo>⟺</mo><mtext>  </mtext><mo stretchy="false">(</mo><mi>y</mi><mo>−</mo><mi>x</mi><mo stretchy="false">)</mo><mtext> </mtext><mo lspace="0.22em" rspace="0.22em"><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">d</mi></mrow></mo><mtext> </mtext><msup><mn>2</mn><mn>32</mn></msup><mo>∈</mo><mo stretchy="false">[</mo><mn>1</mn><mo separator="true">,</mo><mtext> </mtext><msup><mn>2</mn><mn>31</mn></msup><mo>−</mo><mn>1</mn><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">x \prec y \iff (y - x) \bmod 2^{32} \in [1,\ 2^{31} - 1]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="mord mathnormal">x</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≺</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7194em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⟺</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">x</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.0556em;"></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin"><span class="mord"><span class="mord mathrm">mod</span></span></span><span class="mspace" style="margin-right:0.0556em;"></span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.9032em;vertical-align:-0.0391em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8641em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">32</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.1141em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">1</span><span class="mpunct">,</span><span class="mspace"> </span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8641em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">31</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">]</span></span></span></span></span></div>
+<p>因此，任何一行老数据的年龄 <code>age(xmin)</code> 绝不能逼近 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>31</mn></msup></mrow><annotation encoding="application/x-tex">2^{31}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">31</span></span></span></span></span></span></span></span></span></span></span></span></span>（约 20 亿）。后台 <code>autovacuum</code> 必须定期扫描并把足够老的元组 <code>xmin</code> 替换为特殊常量 <strong><code>FrozenTransactionId</code>（恒为 2）</strong>——这个永久标记比圆环上任何普通事务都老，从而让数据永生！一旦某些僵尸长事务或忘记清理的逻辑复制槽阻止了 <code>VACUUM</code> 推进 <code>relfrozenxid</code>，PostgreSQL 在距离回卷仅剩 100 万~300 万个 XID 时会强制进入<strong>单用户保护模式拒绝全部写入</strong>，避免历史数据被静默蒸发。</p>
+<h2 id="完整可运行实验模拟-innodb-readview-可见性rc-vs-rr"><a class="heading-anchor" href="#完整可运行实验模拟-innodb-readview-可见性rc-vs-rr" aria-hidden="true">#</a>完整可运行实验：模拟 InnoDB ReadView 可见性（RC vs RR）</h2>
+<p>以下 Python 代码精确实现了 <code>ReadView</code> 四字段可见性函数，并完整重现了 4 个关键时间点：初始读、T101/T103 提交（T102 仍活跃）、全部提交、以及 RR 事务 <code>T104</code> 自身执行 <code>UPDATE +1</code> 后的“写后读跳变”现象。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-keyword">from</span> dataclasses <span class="hljs-keyword">import</span> dataclass
+<span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> <span class="hljs-type">List</span>, <span class="hljs-type">Optional</span>, <span class="hljs-type">Tuple</span>
+
+
+<span class="hljs-meta">@dataclass</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">VersionNode</span>:
+    val: <span class="hljs-built_in">int</span>
+    trx_id: <span class="hljs-built_in">int</span>
+
+
+<span class="hljs-meta">@dataclass</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">ReadView</span>:
+    m_ids: <span class="hljs-type">List</span>[<span class="hljs-built_in">int</span>]
+    min_trx_id: <span class="hljs-built_in">int</span>
+    max_trx_id: <span class="hljs-built_in">int</span>
+    creator_trx_id: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">is_visible</span>(<span class="hljs-params">self, trx_id: <span class="hljs-built_in">int</span></span>) -&gt; <span class="hljs-built_in">bool</span>:
+        <span class="hljs-keyword">if</span> trx_id == <span class="hljs-variable language_">self</span>.creator_trx_id:
+            <span class="hljs-keyword">return</span> <span class="hljs-literal">True</span>
+        <span class="hljs-keyword">if</span> trx_id &lt; <span class="hljs-variable language_">self</span>.min_trx_id:
+            <span class="hljs-keyword">return</span> <span class="hljs-literal">True</span>
+        <span class="hljs-keyword">if</span> trx_id &gt;= <span class="hljs-variable language_">self</span>.max_trx_id:
+            <span class="hljs-keyword">return</span> <span class="hljs-literal">False</span>
+        <span class="hljs-keyword">if</span> trx_id <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.m_ids:
+            <span class="hljs-keyword">return</span> <span class="hljs-literal">False</span>
+        <span class="hljs-keyword">return</span> <span class="hljs-literal">True</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">mvcc_select</span>(<span class="hljs-params">chain: <span class="hljs-type">List</span>[VersionNode], rv: ReadView</span>) -&gt; <span class="hljs-type">Optional</span>[<span class="hljs-type">Tuple</span>[<span class="hljs-built_in">int</span>, <span class="hljs-built_in">int</span>]]:
+    <span class="hljs-comment"># chain[0] 是聚簇索引最新记录，后续依次为 Undo Log 旧版本</span>
+    <span class="hljs-keyword">for</span> node <span class="hljs-keyword">in</span> chain:
+        <span class="hljs-keyword">if</span> rv.is_visible(node.trx_id):
+            <span class="hljs-keyword">return</span> node.val, node.trx_id
+    <span class="hljs-keyword">return</span> <span class="hljs-literal">None</span>
+
+
+<span class="hljs-keyword">if</span> __name__ == <span class="hljs-string">&quot;__main__&quot;</span>:
+    <span class="hljs-comment"># 初始版本链（T90 已提交，T101 与 T102 活跃未提交）</span>
+    chain_t1 = [
+        VersionNode(<span class="hljs-number">300</span>, <span class="hljs-number">102</span>),
+        VersionNode(<span class="hljs-number">200</span>, <span class="hljs-number">101</span>),
+        VersionNode(<span class="hljs-number">100</span>, <span class="hljs-number">90</span>),
+    ]
+    rv_rr = ReadView(m_ids=[<span class="hljs-number">101</span>, <span class="hljs-number">102</span>], min_trx_id=<span class="hljs-number">101</span>, max_trx_id=<span class="hljs-number">103</span>, creator_trx_id=<span class="hljs-number">0</span>)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;t1 (101,102 活跃)          RR/RC:&quot;</span>, mvcc_select(chain_t1, rv_rr))
+
+    <span class="hljs-comment"># t2: T101 提交，T103 插入 400 并提交，T102 仍活跃</span>
+    chain_t2 = [VersionNode(<span class="hljs-number">400</span>, <span class="hljs-number">103</span>)] + chain_t1
+    rv_rc_t2 = ReadView(m_ids=[<span class="hljs-number">102</span>], min_trx_id=<span class="hljs-number">102</span>, max_trx_id=<span class="hljs-number">104</span>, creator_trx_id=<span class="hljs-number">0</span>)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;t2 (101,103 已提交;102 活跃) RR   :&quot;</span>, mvcc_select(chain_t2, rv_rr))
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;t2 (101,103 已提交;102 活跃) RC   :&quot;</span>, mvcc_select(chain_t2, rv_rc_t2))
+
+    <span class="hljs-comment"># t3: 所有并发事务均已提交</span>
+    rv_rc_t3 = ReadView(m_ids=[], min_trx_id=<span class="hljs-number">104</span>, max_trx_id=<span class="hljs-number">104</span>, creator_trx_id=<span class="hljs-number">0</span>)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;t3 (全部已提交)             RR   :&quot;</span>, mvcc_select(chain_t2, rv_rr))
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;t3 (全部已提交)             RC   :&quot;</span>, mvcc_select(chain_t2, rv_rc_t3))
+
+    <span class="hljs-comment"># t4: RR 事务 T104 执行 UPDATE val = val + 1（当前读拿到最新 400，写入 401）</span>
+    chain_t4 = [VersionNode(<span class="hljs-number">401</span>, <span class="hljs-number">104</span>)] + chain_t2
+    rv_rr_after_upd = ReadView(
+        m_ids=rv_rr.m_ids,
+        min_trx_id=rv_rr.min_trx_id,
+        max_trx_id=rv_rr.max_trx_id,
+        creator_trx_id=<span class="hljs-number">104</span>,
+    )
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;t4 (RR 下自身 UPDATE+1 后)  RR   :&quot;</span>, mvcc_select(chain_t4, rv_rr_after_upd))</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">t1 (101,102 活跃)          RR/RC: (100, 90)
+t2 (101,103 已提交;102 活跃) RR   : (100, 90)
+t2 (101,103 已提交;102 活跃) RC   : (400, 103)
+t3 (全部已提交)             RR   : (100, 90)
+t3 (全部已提交)             RC   : (400, 103)
+t4 (RR 下自身 UPDATE+1 后)  RR   : (401, 104)</code></pre></div>
+<p>短短 35 行代码，将 MVCC 读视图、RC 与 RR 行为差异，以及“为什么 RR 下自己更新后能看到他人提交的修改”全部还原得一目了然！</p>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="left">症状</th>
+<th align="left">根本原因</th>
+<th align="left">排查与修复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">RR 下 <code>SELECT</code> 看不到订单，但紧接着 <code>UPDATE</code> 竟然影响了 1 行并能查出来了</td>
+<td align="left">快照读复用旧 ReadView，而 <code>UPDATE</code> 是当前读改写了行上的 <code>DB_TRX_ID</code> 为自己</td>
+<td align="left">需强一致读取并修改时，直接用 <code>SELECT ... FOR UPDATE</code> 或原子条件更新 <code>WHERE status = ...</code></td>
+</tr>
+<tr>
+<td align="left">扣款逻辑先 <code>SELECT balance</code> 查余额再 <code>UPDATE balance = new_val</code> 并发超扣</td>
+<td align="left">普通 <code>SELECT</code> 是快照读，不加锁且存在丢失更新与写偏斜</td>
+<td align="left">改用原子 SQL <code>UPDATE acct SET bal = bal - 100 WHERE id = ? AND bal &gt;= 100</code> 校验影响行数，或悲观锁 <code>FOR UPDATE</code></td>
+</tr>
+<tr>
+<td align="left">大型后台批量报表查询拖垮线上 InnoDB 性能</td>
+<td align="left">报表长事务一直持有一个极老的 ReadView，Undo 版本链越来越长、所有并发点查被迫沿长链遍历</td>
+<td align="left">报表迁往只读分析从库；线上务必严控事务生命周期，隔离级别视业务可评估 <code>RC</code> 缩短快照寿命</td>
+</tr>
+<tr>
+<td align="left">PostgreSQL 突发拒写并报警 <code>database must be vacuumed</code></td>
+<td align="left">32 位 <code>xmin</code> 事务 ID 接近 20 亿回卷阈值，<code>autovacuum</code> 跟不上写入速度</td>
+<td align="left">检查长事务/失效复制槽是否阻塞 <code>VACUUM</code>，调优 <code>autovacuum_vacuum_cost_limit</code></td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<p>MVCC 用“多版本 + 无锁 ReadView”实现了极具威力的<strong>读写不互斥</strong>。InnoDB 借助聚簇索引 <code>DB_TRX_ID</code>、<code>DB_ROLL_PTR</code> 与 Undo 版本链保存历史，用 <code>m_ids</code>、<code>min_trx_id</code>、<code>max_trx_id</code>、<code>creator_trx_id</code> 四个字段的 4 条判定规则在毫秒内确定可见版本；RC 与 RR 唯一的核心差别就是每句新建视图还是首次新建后复用。与 PostgreSQL 的堆表 <code>xmin</code>/<code>xmax</code> + <code>VACUUM</code> 方案相比，二者分别选择了“读最新快 / 控 Undo”与“回滚快 / 控膨胀”的不同工程权衡。</p>
+<p>但请始终记住：<strong>MVCC 只解决了“普通快照读”不加锁的问题！当两个事务同时修改同一行，或执行 <code>SELECT ... FOR UPDATE</code> 当前读时，它们必须真刀真枪地靠锁排队列。</strong> 下一章我们彻底拆解 InnoDB 共享/排他/意向锁兼容矩阵、Record/Gap/Next-Key 精确加锁范围手推，以及死锁环检测与日志精读。</p>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<ol>
+<li><strong>ReadView 区间边界手推</strong>：假设某版本链从新到旧依次为 <code>(v=50, trx=205)</code>、<code>(v=40, trx=202)</code>、<code>(v=30, trx=200)</code>、<code>(v=20, trx=195)</code>、<code>(v=10, trx=180)</code>。现在事务 <code>T203</code>（<code>creator_trx_id=203</code>）执行普通 <code>SELECT</code>，其 <code>ReadView</code> 为 <code>m_ids=[195, 202, 203]</code>, <code>min_trx_id=195</code>, <code>max_trx_id=204</code>。请逐节点代入 4 条判定规则，写出最终返回哪一个版本？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>从链头开始逐个判定：</p>
+<ol>
+<li><code>trx=205</code>：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo mathvariant="normal">≠</mo><mn>203</mn></mrow><annotation encoding="application/x-tex">\ne 203</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mrel"><span class="mrel"><span class="mord vbox"><span class="thinbox"><span class="rlap"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="inner"><span class="mord"><span class="mrel"></span></span></span><span class="fix"></span></span></span></span></span><span class="mspace nobreak"></span><span class="mrel">=</span></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">203</span></span></span></span></span>，不小于 <code>195</code>，<strong><code>205 &gt;= max_trx_id (204)</code> → 不可见</strong>。</li>
+<li><code>trx=202</code>：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo mathvariant="normal">≠</mo><mn>203</mn></mrow><annotation encoding="application/x-tex">\ne 203</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mrel"><span class="mrel"><span class="mord vbox"><span class="thinbox"><span class="rlap"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="inner"><span class="mord"><span class="mrel"></span></span></span><span class="fix"></span></span></span></span></span><span class="mspace nobreak"></span><span class="mrel">=</span></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">203</span></span></span></span></span>，落在 <code>[195, 204)</code> 之间，检查 <strong><code>202 in m_ids</code> → 不可见</strong>。</li>
+<li><code>trx=200</code>：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo mathvariant="normal">≠</mo><mn>203</mn></mrow><annotation encoding="application/x-tex">\ne 203</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mrel"><span class="mrel"><span class="mord vbox"><span class="thinbox"><span class="rlap"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="inner"><span class="mord"><span class="mrel"></span></span></span><span class="fix"></span></span></span></span></span><span class="mspace nobreak"></span><span class="mrel">=</span></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">203</span></span></span></span></span>，落在 <code>[195, 204)</code> 之间，检查 <strong><code>200 not in m_ids</code> → 可见！</strong></li>
+</ol>
+<p>最终立即停止遍历，返回 <strong><code>(v=30, trx=200)</code></strong>！（本题专门测试易错点：千万别以为 <code>trx &gt; min_trx_id</code> 就一定不可见，落在 <code>[min, max)</code> 却不在 <code>m_ids</code> 里的 <code>200</code> 是在快照创建前已经提交的事务！）</p>
+</div></details>
+<ol start="2">
+<li><strong>RR 下 <code>BEGIN</code> 后何时真正创建快照？</strong> 设表 <code>t(id PK, v)</code> 原有 <code>(1, 10)</code>。时间线：T1 执行 <code>BEGIN;</code>（不查任何表）→ T2 执行 <code>UPDATE t SET v=20 WHERE id=1; COMMIT;</code> → T1 执行 <code>SELECT v FROM t WHERE id=1;</code>。请问 T1 在 InnoDB <code>RR</code> 级别下读到 <code>10</code> 还是 <code>20</code>？如果希望 <code>BEGIN</code> 那一瞬间就冻结快照，该用什么语句？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>T1 会读到 <strong><code>20</code></strong>！因为在 InnoDB <code>RR</code> 级别下，<code>BEGIN</code>（或 <code>START TRANSACTION</code>）本身<strong>不会</strong>创建 <code>ReadView</code>（也不会分配真实 <code>trx_id</code>），直到事务内<strong>第一条普通 <code>SELECT</code> 语句执行的那一刻</strong>才正式生成 <code>ReadView</code>——此时 T2 已经提交，因此 <code>20</code> 对 T1 可见。如果希望在开启事务瞬间立刻冻结快照（例如 <code>mysqldump --single-transaction</code>），必须显式执行 <strong><code>START TRANSACTION WITH CONSISTENT SNAPSHOT;</code></strong>。</p>
+</div></details>
+<ol start="3">
+<li><strong>写偏斜工程修复</strong>：在医院值班表 <code>on_call(doctor_id PK, on_duty INT)</code> 中，A、B 两位医生初始均 <code>on_duty = 1</code>。业务规则要求“至少保留 1 名医生值班”。如果两个事务在 PostgreSQL <code>RR</code> 或 MySQL <code>RR</code> 下并发执行 <code>SELECT COUNT(*) FROM on_call WHERE on_duty=1;</code>（均查到 2），然后各自把自己的 <code>on_duty</code> 改成 <code>0</code>，如何用最简单可靠的 SQL 修复该写偏斜？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>三种常用工程解：</p>
+<ol>
+<li><strong>在 MySQL InnoDB 下改用当前读锁住全部相关行</strong>：<code>SELECT doctor_id FROM on_call WHERE on_duty = 1 FOR UPDATE;</code> 此时 T1 持锁期间 T2 阻塞；T1 提交将 A 改为 0 后，T2 醒来重新读到仅剩 1 人在岗，拒绝 B 请假。</li>
+<li><strong>引入共享父行 / 互斥锁行（Materializing Conflicts）</strong>：例如在班次表 <code>shift(shift_id, active_cnt)</code> 中先 <code>UPDATE shift SET active_cnt = active_cnt - 1 WHERE shift_id = ? AND active_cnt &gt;= 2</code>，把跨多行的隐式约束显式收敛到单行排他锁上。</li>
+<li><strong>PostgreSQL 下切至 <code>SERIALIZABLE</code>（SSI）</strong>：内核自动检测读写依赖环（rw-antidependency），提交时直接令其中一方报 <code>40001 serialization_failure</code> 供应用层重试。</li>
+</ol>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="databases-06-mvcc-isolation">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/databases-05-transactions-wal/"><span class="pager-label">← 上一章</span><span class="pager-title">数据库 05 · 事务 ACID、WAL 日志与崩溃恢复</span></a>
+  <a class="pager-card next" href="/posts/databases-07-locks-concurrency/"><span class="pager-label">下一章 →</span><span class="pager-title">数据库 07 · 锁机制、间隙锁、临键锁与死锁检测</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#五类并发异常与时间线图解">五类并发异常与时间线图解</a></li>
+    <li class="toc-h3"><a href="#ansi-sql-92-隔离级别矩阵-vs-真实数据库行为">ANSI SQL-92 隔离级别矩阵 vs 真实数据库行为</a></li>
+    <li class="toc-h2"><a href="#innodb-mvcc-核心结构隐藏列与-undo-版本链">InnoDB MVCC 核心结构：隐藏列与 Undo 版本链</a></li>
+    <li class="toc-h2"><a href="#readview-四字段与可见性判定算法">ReadView 四字段与可见性判定算法</a></li>
+    <li class="toc-h3"><a href="#rc-与-rr-的本质差别仅在于生成-readview-的时机">RC 与 RR 的本质差别：仅在于生成 ReadView 的时机！</a></li>
+    <li class="toc-h3"><a href="#delete-与-insert-在版本链与-purge-中的细节">DELETE 与 INSERT 在版本链与 purge 中的细节</a></li>
+    <li class="toc-h2"><a href="#架构对比innodb-vs-postgresql-mvcc">架构对比：InnoDB vs PostgreSQL MVCC</a></li>
+    <li class="toc-h3"><a href="#postgresql-的两大核心机制hot-优化与-32-位-xid-回卷数学">PostgreSQL 的两大核心机制：HOT 优化与 32 位 XID 回卷数学</a></li>
+    <li class="toc-h2"><a href="#完整可运行实验模拟-innodb-readview-可见性rc-vs-rr">完整可运行实验：模拟 InnoDB ReadView 可见性（RC vs RR）</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

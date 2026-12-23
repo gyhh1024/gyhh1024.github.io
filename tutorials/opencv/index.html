@@ -3,102 +3,157 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="OpenCV 图像处理 系列教程目录">
-<title>OpenCV 图像处理 — gyhh1024.github.io</title>
+<meta name="description" content="数学原理 + API 契约 + 静默坑预警：从图像内存布局、HSV/Otsu 推导、仿射与单应性变换、卷积/高斯/双边滤波、Taylor 边缘差分与 Canny、霍夫投票与标定，到扫描仪与车牌综合项目。">
+<title>OpenCV — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
 <link rel="stylesheet" href="/assets/style.css">
-<link rel="stylesheet" href="/assets/highlight.css">
 <link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
-<style>
-/* Inline KaTeX essential styles */
-.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
-.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
-.katex .katex-html>.newline{display:block}
-.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
-.katex .strut{display:inline-block}
-.katex .mathrm{font-style:normal}
-.katex .textit{font-style:italic}
-.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
-.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
-.katex .amsrm{font-family:'KaTeX_AMS'}
-.katex .mathbb{font-family:'KaTeX_AMS'}
-.katex .mathcal{font-family:'KaTeX_Caligraphic'}
-.katex .mathfrak{font-family:'KaTeX_Fraktur'}
-.katex .mathtt{font-family:'KaTeX_Typewriter'}
-.katex .mathscr{font-family:'KaTeX_Script'}
-.katex .mathsf{font-family:'KaTeX_SansSerif'}
-.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
-.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
-.math-inline{display:inline-block;white-space:nowrap}
-</style>
-<script>
-(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
-(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
-var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
-t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
-d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
-try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
-katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
-document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
-</script>
 </head>
-<body>
+<body class="">
 <div class="progress-bar" id="progressBar"></div>
-<div class="wrapper">
-  <header class="site-header" id="siteHeader">
-    <div class="container">
-      <a href="/" class="site-title">gyhh1024.github.io</a>
-      <nav>
-        <a href="/">Home</a>
-        <a href="/tutorials/">教程</a>
-        <a href="/categories/">Categories</a>
-        <a href="/tags/">Tags</a>
-        <a href="/feed.xml">RSS</a>
-      </nav>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
     </div>
-  </header>
-  <main class="container">
-<section class="tag-page">
-<h1 class="page-title">📚 OpenCV 图像处理</h1>
-<p style="color:var(--text-light);font-size:1rem;max-width:720px;margin:0 auto 8px">用 Python + OpenCV 从读图做到目标检测的完整入门线。</p>
-<p style="text-align:center;color:var(--text-muted);font-size:.85rem;margin-bottom:8px">6 章 · 分类：<a href="/categories/dev-practice/" style="color:var(--accent);text-decoration:none">编程开发实战</a></p>
-<div class="post-content" style="margin:28px auto 0;max-width:760px">
-<ol>
-<li><a href="/posts/opencv-01-setup/">OpenCV 01 · 环境搭建与图像基础</a> <span class="post-date">2026-10-13 · 7 min</span></li>
-<li><a href="/posts/opencv-02-pixels-color/">OpenCV 02 · 像素操作、色彩空间与绘图</a> <span class="post-date">2026-10-14 · 6 min</span></li>
-<li><a href="/posts/opencv-03-filters-contours/">OpenCV 03 · 滤波、边缘与轮廓分析</a> <span class="post-date">2026-10-15 · 7 min</span></li>
-<li><a href="/posts/opencv-04-features/">OpenCV 04 · 特征点与图像匹配</a> <span class="post-date">2026-10-16 · 7 min</span></li>
-<li><a href="/posts/opencv-05-calibration/">OpenCV 05 · 相机标定与三维视觉入门</a> <span class="post-date">2026-10-17 · 6 min</span></li>
-<li><a href="/posts/opencv-06-video-dnn/">OpenCV 06 · 视频处理与 DNN 实战</a> <span class="post-date">2026-10-18 · 8 min</span></li>
-</ol>
-</div>
-<p class="back-link"><a href="/tutorials/">← 返回课程总览</a></p>
-</section>
-  </main>
-  <footer class="site-footer">
-    <div class="footer-links">
-      <a href="/">Home</a>
-      <a href="/tutorials/">教程</a>
-      <a href="/categories/">Categories</a>
-      <a href="/tags/">Tags</a>
-      <a href="/feed.xml">RSS</a>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
     </div>
-    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
-  </footer>
+  </div>
+</header>
+<main class="container-narrow">
+  <section class="syllabus-hero">
+    <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><span>OpenCV</span></div>
+    <div class="syllabus-top">
+      <div class="course-badge" style="--course-color:#ea580c;width:52px;height:52px;font-size:1rem">CV</div>
+      <h1>OpenCV</h1>
+    </div>
+    <p class="desc">数学原理 + API 契约 + 静默坑预警：从图像内存布局、HSV/Otsu 推导、仿射与单应性变换、卷积/高斯/双边滤波、Taylor 边缘差分与 Canny、霍夫投票与标定，到扫描仪与车牌综合项目。</p>
+    <div class="syllabus-meta">
+      <span class="pill">基础 → 实战</span>
+      <span>前置知识：Python、NumPy</span>
+      <span>·</span>
+      <span>8 章</span>
+      <span>·</span>
+      <span>3.6 万字</span>
+      <span>·</span>
+      <span>约 218 分钟</span>
+    </div>
+    <a class="btn-primary" href="/posts/opencv-01-image-memory-model/">从第 01 章开始学习 →</a>
+  </section>
+  <div class="chapter-list"><a class="chapter-item" href="/posts/opencv-01-image-memory-model/" data-slug="opencv-01-image-memory-model">
+  <div class="chapter-num">01</div>
+  <div class="chapter-body">
+    <h3>OpenCV 01 · 图像数学模型、内存布局与 API 契约</h3>
+    <p>从连续光场采样量化出发，彻底讲透 BGR 顺序、BT.601 灰度公式、uint8 饱和/回绕、ndarray strides 视图共享、中文路径安全读写与绘图抗锯齿契约。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>3,813 字</span>
+    <span>约 22 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/opencv-02-color-threshold/" data-slug="opencv-02-color-threshold">
+  <div class="chapter-num">02</div>
+  <div class="chapter-body">
+    <h3>OpenCV 02 · 颜色空间解耦与阈值分割</h3>
+    <p>完整推导 RGB→HSV 分段公式、H/2 量化与红色双区间，剖析直方图均衡化 CDF、Otsu 类间方差最大化及 1D 手算表，并对比局部自适应阈值抗阴影机制。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>3,288 字</span>
+    <span>约 21 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/opencv-03-geometry-homography/" data-slug="opencv-03-geometry-homography">
+  <div class="chapter-num">03</div>
+  <div class="chapter-body">
+    <h3>OpenCV 03 · 几何变换、单应性与图像重采样</h3>
+    <p>拆解坐标映射与重采样两步框架，推导旋转扩画布公式、6 自由度仿射与 8 自由度 DLT 单应性矩阵，剖析反向映射避坑及双线性插值二维手算。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>3,680 字</span>
+    <span>约 23 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/opencv-04-filtering-frequency/" data-slug="opencv-04-filtering-frequency">
+  <div class="chapter-num">04</div>
+  <div class="chapter-body">
+    <h3>OpenCV 04 · 空间滤波、卷积可分离与双边保边</h3>
+    <p>辨析相关与卷积、边界填充模式，推导高斯核可分离 O(k²)→O(2k) 加速与中值抗椒盐原理，手算双边滤波空间×值域权重并建立二维 DFT 频谱直觉。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>3,620 字</span>
+    <span>约 21 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/opencv-05-edges-morphology/" data-slug="opencv-05-edges-morphology">
+  <div class="chapter-num">05</div>
+  <div class="chapter-body">
+    <h3>OpenCV 05 · 梯度边缘、Canny 四步与数学形态学</h3>
+    <p>从 Taylor 展开推演 Sobel/Scharr 差分核与 CV_16S 溢出坑，图解 Canny 四步流水线，系统梳理腐蚀、膨胀、开闭运算与顶帽黑帽的集合定义与结构元选择。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,464 字</span>
+    <span>约 29 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/opencv-06-contours-hough-features/" data-slug="opencv-06-contours-hough-features">
+  <div class="chapter-num">06</div>
+  <div class="chapter-body">
+    <h3>OpenCV 06 · 轮廓特征、霍夫投票与角点/特征匹配</h3>
+    <p>解析 Suzuki-Abe 轮廓层级树、格林公式面积与 Hu 矩、Douglas-Peucker 逼近，推导霍夫直线极坐标投票、Harris 结构张量响应与 ORB/RANSAC 特征匹配。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,487 字</span>
+    <span>约 32 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/opencv-07-calibration-stereo/" data-slug="opencv-07-calibration-stereo">
+  <div class="chapter-num">07</div>
+  <div class="chapter-body">
+    <h3>OpenCV 07 · 相机标定、对极几何与双目深度</h3>
+    <p>由针孔模型推导 K[R|t] 与径向切向畸变多项式，讲透张正友棋盘格标定、本质/基础矩阵与极线约束，并用视差公式 Z=fB/d 做误差分析。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,462 字</span>
+    <span>约 35 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/opencv-08-capstone-projects/" data-slug="opencv-08-capstone-projects">
+  <div class="chapter-num">08</div>
+  <div class="chapter-body">
+    <h3>OpenCV 08 · 综合实战：文档扫描仪、车牌定位与视频 DNN 推理</h3>
+    <p>串联角点排序、单应性矫正与自适应二值化完成文档扫描仪；用颜色/形态学/Otsu 多先验做车牌字符分割；最后实现光流追踪与 cv2.dnn 加载 ONNX 的 NMS 后处理。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,497 字</span>
+    <span>约 35 min</span>
+  </div>
+</a></div>
+</main>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
 </div>
-<script>
-(function(){
-  // Reading progress bar
-  var bar=document.getElementById('progressBar');
-  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
-
-  // Sticky header shadow
-  var hdr=document.getElementById('siteHeader');
-  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
-
-  // Scroll reveal animation
-  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
-  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
-})();
-</script>
+<script src="/assets/app.js" defer></script>
 </body>
 </html>

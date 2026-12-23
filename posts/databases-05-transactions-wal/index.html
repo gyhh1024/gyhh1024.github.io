@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="从 ACID 工程本质出发，拆解 Undo Log 回滚段、Redo Log 环形缓冲与 WAL 刷盘三档参数、Steal/No-Force 矩阵、ARIES 三阶段恢复、组提交与 MySQL 两阶段提交 2PC。">
+<title>数据库 05 · 事务 ACID、WAL 日志与崩溃恢复 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/databases/">
+    <span class="course-badge" style="--course-color:#059669;width:28px;height:28px;font-size:0.7rem;border-radius:7px">DB</span>
+    <span>数据库</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/databases-01-relational-sql/" data-slug="databases-01-relational-sql">
+      <span class="s-num">01</span>
+      <span>关系代数、范式设计与 SQL 执行全解析</span>
+    </a></li>
+    <li><a href="/posts/databases-02-storage-bufferpool/" data-slug="databases-02-storage-bufferpool">
+      <span class="s-num">02</span>
+      <span>存储引擎内部：页布局与 Buffer Pool</span>
+    </a></li>
+    <li><a href="/posts/databases-03-bplustree-index/" data-slug="databases-03-bplustree-index">
+      <span class="s-num">03</span>
+      <span>B+ 树索引原理、分裂合并与代价计算</span>
+    </a></li>
+    <li><a href="/posts/databases-04-optimizer-explain/" data-slug="databases-04-optimizer-explain">
+      <span class="s-num">04</span>
+      <span>查询优化器 CBO、JOIN 算法与 EXPLAIN 精读</span>
+    </a></li>
+    <li><a href="/posts/databases-05-transactions-wal/" data-slug="databases-05-transactions-wal" class="active">
+      <span class="s-num">05</span>
+      <span>事务 ACID、WAL 日志与崩溃恢复</span>
+    </a></li>
+    <li><a href="/posts/databases-06-mvcc-isolation/" data-slug="databases-06-mvcc-isolation">
+      <span class="s-num">06</span>
+      <span>MVCC 多版本并发控制与隔离级别</span>
+    </a></li>
+    <li><a href="/posts/databases-07-locks-concurrency/" data-slug="databases-07-locks-concurrency">
+      <span class="s-num">07</span>
+      <span>锁机制、间隙锁、临键锁与死锁检测</span>
+    </a></li>
+    <li><a href="/posts/databases-08-distributed-raft/" data-slug="databases-08-distributed-raft">
+      <span class="s-num">08</span>
+      <span>分布式数据库、复制、分片与 Raft 共识</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/databases/">数据库</a><span class="sep">/</span><span>第 05 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">数据库 05 · 事务 ACID、WAL 日志与崩溃恢复</h1>
+        <p class="post-summary">从 ACID 工程本质出发，拆解 Undo Log 回滚段、Redo Log 环形缓冲与 WAL 刷盘三档参数、Steal/No-Force 矩阵、ARIES 三阶段恢复、组提交与 MySQL 两阶段提交 2PC。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>3,897 字</span>
+          <span>·</span>
+          <span>约 19 min</span>
+          <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+          <a href="/tags/%E6%95%B0%E6%8D%AE%E5%BA%93/" class="tag">数据库</a><a href="/tags/%E4%BA%8B%E5%8A%A1/" class="tag">事务</a><a href="/tags/WAL/" class="tag">WAL</a><a href="/tags/ARIES/" class="tag">ARIES</a><a href="/tags/%E5%B4%A9%E6%BA%83%E6%81%A2%E5%A4%8D/" class="tag">崩溃恢复</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>完成本章学习后，你应该能够：</p>
+<ul>
+<li>准确区分 ACID 四大特性中每项特性对应的底层内核机制（Undo / Redo / MVCC+锁 / 联合约束）；</li>
+<li>画清 Redo Log 环形缓冲中 <code>write_pos</code>、<code>checkpoint</code> 与 LSN 的推进关系，以及 <code>innodb_flush_log_at_trx_commit</code> 设为 <code>0/1/2</code> 时的刷盘路径与丢数据边界；</li>
+<li>用 <strong>Steal / No-Steal × Force / No-Force</strong> 2×2 矩阵论证为何现代数据库一致选择 <strong>Steal + No-Force</strong>；</li>
+<li>逐步手推 <strong>ARIES 崩溃恢复</strong>的 Analysis、Redo（Repeating History）、Undo 三阶段及 CLR 补偿日志记录的作用；</li>
+<li>解释 MySQL 为何需要 <strong>Group Commit</strong> 与 <strong>内部 2PC（二阶段提交）</strong> 来保证 Redo Log 与 Binlog 在任意时刻崩溃后主从一致。</li>
+</ul>
+<p>前置知识：已掌握《数据库 02》的 Buffer Pool 脏页链表（<code>Flush List</code>）、LSN 与 Doublewrite 缓冲概念。</p>
+<h2 id="acid-的本质与内核分工"><a class="heading-anchor" href="#acid-的本质与内核分工" aria-hidden="true">#</a>ACID 的本质与内核分工</h2>
+<p>事务（Transaction）是把一组读写操作绑定为<strong>逻辑工作单元</strong>，确保即便并发访问或中途宕机，数据也不落入半成品状态。ACID 四个字母绝非并列口号，工程实现各有精确分工：</p>
+<ul>
+<li><strong>A（Atomicity，原子性）</strong>：要么全部生效，要么全部回滚。由 <strong>Undo Log（回滚日志）</strong> 实现。</li>
+<li><strong>D（Durability，持久性）</strong>：一旦返回 <code>COMMIT</code> 成功，即便下一微秒服务器断电，数据也不能丢。由 <strong>Redo Log（重做日志）+ WAL 原则</strong> 实现。</li>
+<li><strong>I（Isolation，隔离性）</strong>：并发事务彼此不应看到对方的中间破绽。由 <strong>MVCC（第 6 章）+ 锁机制（第 7 章）</strong> 共同实现。</li>
+<li><strong>C（Consistency，一致性）</strong>：数据库从一个满足全部业务不变量（如转账双方余额总和守恒、外键合法）的状态跃迁到另一个合法状态。<strong>C 是最终结果目标</strong>，靠 A、I、D 外加数据库约束与应用层逻辑共同保证。</li>
+</ul>
+<h2 id="原子性基石undo-log-与回滚段"><a class="heading-anchor" href="#原子性基石undo-log-与回滚段" aria-hidden="true">#</a>原子性基石：Undo Log 与回滚段</h2>
+<p>当事务执行到第 3 条 SQL 突然失败或主动执行 <code>ROLLBACK</code> 时，存储引擎必须撤销前 2 条 SQL 对数据页的修改。<strong>Undo Log</strong> 记录的是<strong>逻辑反向操作</strong>：</p>
+<ul>
+<li>执行 <code>INSERT</code>：写入一条包含<strong>新记录主键值</strong>的 <code>TRX_UNDO_INSERT_REC</code>；回滚时按主键做物理 <code>DELETE</code>。</li>
+<li>执行 <code>DELETE</code>：写入一条包含<strong>整行旧值及主键</strong>的 <code>TRX_UNDO_DEL_MARK_REC</code>（注意删除操作只是先置 <code>delete_mask=1</code>，等无事务引用时再由 <code>purge</code> 线程真正物理清除！）。</li>
+<li>执行 <code>UPDATE</code>：记录<strong>被修改列的旧值与主键</strong>（<code>TRX_UNDO_UPD_EXIST_REC</code>）；回滚时把这些列改回旧值。</li>
+</ul>
+<p>InnoDB 将 Undo Log 组织在<strong>回滚段（Rollback Segment）</strong>内的 Undo 表空间（默认 <code>undo_001</code>/<code>undo_002</code>）中。<strong>注意 Undo 页本身也是普通数据页，同样受 Buffer Pool 缓存、同样受 Redo Log 保护</strong>！另外，Undo Log 还有第二份重磅职责：与隐藏列 <code>DB_ROLL_PTR</code> 串联成多版本链表，支撑第 6 章的 <strong>MVCC 快照读</strong>。因此 <code>UPDATE</code>/<code>DELETE</code> 的 Undo 不能在事务提交后立刻删除，而须等后台 <code>purge</code> 线程确认没有任何活跃 ReadView 再依赖这些旧版本后才能安全回收。</p>
+<h2 id="持久性基石walredo-log-与环形缓冲"><a class="heading-anchor" href="#持久性基石walredo-log-与环形缓冲" aria-hidden="true">#</a>持久性基石：WAL、Redo Log 与环形缓冲</h2>
+<p>如果每次事务 <code>COMMIT</code> 都把被修改的 16KB 脏页立刻随机刷回 <code>.ibd</code> 文件，机械盘每秒只能承受 ~100 次提交，即使改 1 字节也要写 16KB（严重写放大）。<strong>WAL（Write-Ahead Logging，预写日志）</strong> 用一条铁律化解了速度与持久性的矛盾：</p>
+<blockquote>
+<p><strong>WAL 铁律</strong>：在任何被修改的数据页落盘之前，<strong>描述该修改的日志记录必须先持久化到磁盘！</strong></p>
+</blockquote>
+<p><strong>Redo Log</strong> 就是 InnoDB 的 WAL，它是一种<strong>物理-逻辑混合日志（Physiological Logging）</strong>：跨页维度是<strong>物理的</strong>（记录 <code>space_id</code> + <code>page_no</code>），页内维度是<strong>逻辑的</strong>（记录页内偏移及“在某槽位插入记录”或“将偏移 <code>0x210</code> 处数值设为 <code>150</code>”）。相比纯物理镜像记录整张 16KB 页，它通常只有几十字节；相比纯逻辑 SQL，重放无需重新走语法解析和 B+ 树检索，崩溃恢复飞快。而且一个看似简单的索引插入可能同时改写 B+ 树页、页目录与 Undo 页，InnoDB 用 <strong>Mini-Transaction（MTR）</strong> 把这组原子底层页修改打包成一个不可拆分的 Redo 日志组——只有整个 MTR 的所有日志项（以 <code>MLOG_MULTI_REC_END</code> 结尾）全部完整写入磁盘，崩溃恢复才会重放该组，否则整组丢弃，彻底避免了 B+ 树分裂写了一半的物理损坏。</p>
+<p>在量化容量规划时，<strong>LSN（Log Sequence Number）</strong> 以字节为单位全局单调递增。设 Redo Log 环形文件总容量为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>C</mi><mtext>redo</mtext></msub></mrow><annotation encoding="application/x-tex">C_{\text{redo}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">redo</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>，业务峰值写入日志速率为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>R</mi><mtext>redo</mtext></msub></mrow><annotation encoding="application/x-tex">R_{\text{redo}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">redo</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>（MB/s），检查点最大允许落后的安全水位占比为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>γ</mi></mrow><annotation encoding="application/x-tex">\gamma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0556em;">γ</span></span></span></span></span>（通常应保持在 <code>0.75</code> 以内，即 <code>checkpoint age &lt; 75%</code> 防止触发 async/sync flush 急刹车），则系统能承受的突发写入缓冲窗口时间为：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>T</mi><mtext>buffer</mtext></msub><mo>=</mo><mfrac><mrow><mi>γ</mi><mo>⋅</mo><msub><mi>C</mi><mtext>redo</mtext></msub></mrow><msub><mi>R</mi><mtext>redo</mtext></msub></mfrac></mrow><annotation encoding="application/x-tex">T_{\text{buffer}} = \frac{\gamma \cdot C_{\text{redo}}}{R_{\text{redo}}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">buffer</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.1963em;vertical-align:-0.836em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">redo</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0556em;">γ</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">redo</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.836em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+<p>例如某实例每秒产生 <code>50 MB</code> Redo 日志，若仍沿用老版本默认的 <code>2 × 48 MB = 96 MB</code> 总容量，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mtext>buffer</mtext></msub><mo>=</mo><mn>0.75</mn><mo>×</mo><mn>96</mn><mi mathvariant="normal">/</mi><mn>50</mn><mo>≈</mo><mrow><mn mathvariant="bold">1.4</mn><mtext> 秒</mtext></mrow></mrow><annotation encoding="application/x-tex">T_{\text{buffer}} = 0.75 \times 96 / 50 \approx \mathbf{1.4\text{ 秒}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">buffer</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.75</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">96/50</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathbf">1.4</span><span class="mord text"><span class="mord"> </span><span class="mord cjk_fallback">秒</span></span></span></span></span></span></span>！后台 <code>page cleaner</code> 稍微打个盹就会撞满环顶引起写入停顿；而将 <code>innodb_redo_log_capacity</code> 扩充至 <code>4 GB</code> 后，缓冲窗口骤升至 <strong><code>61 秒</code></strong>，从容吸收大批量突发导入波峰。</p>
+<h3 id="sync_binlog-与-innodb_flush_log_at_trx_commit-组合风险矩阵"><a class="heading-anchor" href="#sync_binlog-与-innodb_flush_log_at_trx_commit-组合风险矩阵" aria-hidden="true">#</a><code>sync_binlog</code> 与 <code>innodb_flush_log_at_trx_commit</code> 组合风险矩阵</h3>
+<p>线上常将 InnoDB Redo 刷盘参数与 Server 层 Binlog 刷盘参数混为一谈，必须按组合评估真实持久性：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="left"><code>trx_commit</code></th>
+<th align="left"><code>sync_binlog</code></th>
+<th align="left">进程崩溃丢数据</th>
+<th align="left">操作系统掉电丢数据</th>
+<th align="left">主从一致性风险</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left"><code>1</code></td>
+<td align="left"><code>1</code>（双 1，推荐）</td>
+<td align="left"><strong>零丢失</strong></td>
+<td align="left"><strong>零丢失</strong></td>
+<td align="left"><strong>严格一致</strong></td>
+</tr>
+<tr>
+<td align="left"><code>2</code></td>
+<td align="left"><code>1</code></td>
+<td align="left">零丢失</td>
+<td align="left">丢 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≤</mo><mn>1</mn><mtext> s</mtext></mrow><annotation encoding="application/x-tex">\le 1\text{ s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7719em;vertical-align:-0.136em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span><span class="mord text"><span class="mord"> s</span></span></span></span></span></span></td>
+<td align="left">主库少提交，可能需重做从库</td>
+</tr>
+<tr>
+<td align="left"><code>1</code></td>
+<td align="left"><code>0</code></td>
+<td align="left">零丢失</td>
+<td align="left">Redo 不丢，Binlog 丢 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≤</mo><mn>1</mn><mtext> s</mtext></mrow><annotation encoding="application/x-tex">\le 1\text{ s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7719em;vertical-align:-0.136em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span><span class="mord text"><span class="mord"> s</span></span></span></span></span></span></td>
+<td align="left">主库已提交但从库缺事务</td>
+</tr>
+<tr>
+<td align="left"><code>0</code></td>
+<td align="left"><code>0</code></td>
+<td align="left">丢 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≤</mo><mn>1</mn><mtext> s</mtext></mrow><annotation encoding="application/x-tex">\le 1\text{ s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7719em;vertical-align:-0.136em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span><span class="mord text"><span class="mord"> s</span></span></span></span></span></span></td>
+<td align="left">丢 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≤</mo><mn>1</mn><mtext> s</mtext></mrow><annotation encoding="application/x-tex">\le 1\text{ s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7719em;vertical-align:-0.136em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span><span class="mord text"><span class="mord"> s</span></span></span></span></span></span></td>
+<td align="left">严重分叉（仅限压测/非核心）</td>
+</tr>
+</tbody></table></div>
+<h3 id="环形缓冲与-innodb_flush_log_at_trx_commit"><a class="heading-anchor" href="#环形缓冲与-innodb_flush_log_at_trx_commit" aria-hidden="true">#</a>环形缓冲与 <code>innodb_flush_log_at_trx_commit</code></h3>
+<p>与不断追加归档的 Binlog 不同，InnoDB 的 Redo Log 是一组<strong>固定总容量、循环覆写</strong>的文件组（MySQL 8.0.30+ 为 <code>#ib_redo*</code> 动态环形文件）。两个核心指针在环上追赶：</p>
+<ul>
+<li><strong><code>write_pos</code>（写位置）</strong>：当前最新写入 Redo Log 的 LSN（Log Sequence Number，全局单调递增字节偏移）位置，边写边顺时针推进。</li>
+<li><strong><code>checkpoint</code>（检查点）</strong>：当前所有脏页均已刷盘的安全水位线，随着后台 <code>page cleaner</code> 刷脏顺时针推进，抹除其后已无用的日志空间。</li>
+<li>两者之间的空白弧段才是<strong>剩余可写空间</strong>。如果写入极猛导致 <code>write_pos</code> 追上 <code>checkpoint</code>，InnoDB 必须<strong>彻底挂起所有业务写入</strong>，疯狂刷脏页推进 <code>checkpoint</code>！</li>
+</ul>
+<figure class="diagram"><svg viewBox="0 0 760 280" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
+  <defs>
+    <marker id="arr-5-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="arr-5-1-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-green)"/>
+    </marker>
+    <marker id="arr-5-1-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="760" height="280" rx="10" fill="var(--svg-bg)"/>
+
+  <!-- 左半部：环形缓冲 -->
+  <rect x="20" y="20" width="290" height="240" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="165" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--svg-ink)">A. Redo Log 环形缓冲 (#ib_redo)</text>
+
+  <!-- 外环底座（可用空间） -->
+  <circle cx="165" cy="150" r="76" fill="none" stroke="var(--svg-border)" stroke-width="24"/>
+  <!-- 已写未刷脏弧段（大致顺时针从 -120deg 到 +70deg） -->
+  <path d="M 127 84 A 76 76 0 0 1 191 221" fill="none" stroke="var(--svg-accent)" stroke-width="24"/>
+  <!-- 箭头标注 -->
+  <circle cx="127" cy="84" r="5" fill="var(--svg-green)"/>
+  <text x="86" y="72" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-green)">checkpoint</text>
+  <text x="86" y="85" text-anchor="middle" font-size="9" fill="var(--svg-muted)">刷脏推进 →</text>
+
+  <circle cx="191" cy="221" r="5" fill="var(--svg-rose)"/>
+  <text x="234" y="238" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-rose)">write_pos</text>
+  <text x="234" y="250" text-anchor="middle" font-size="9" fill="var(--svg-muted)">新日志写入 →</text>
+
+  <text x="165" y="143" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-ink)">未刷盘日志</text>
+  <text x="165" y="159" text-anchor="middle" font-size="10" fill="var(--svg-accent)">蓝色弧段</text>
+  <text x="64" y="160" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">可覆写</text>
+  <text x="64" y="173" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">空槽</text>
+
+  <!-- 右半部：innodb_flush_log_at_trx_commit 0/1/2 -->
+  <rect x="328" y="20" width="412" height="240" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="534" y="42" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--svg-ink)">B. innodb_flush_log_at_trx_commit 提交路径</text>
+
+  <!-- 三层内存/磁盘框 -->
+  <rect x="352" y="66" width="110" height="58" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="407" y="90" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-accent)">Log Buffer</text>
+  <text x="407" y="108" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">MySQL 用户态内存</text>
+
+  <rect x="490" y="66" width="110" height="58" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="545" y="90" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-amber)">OS Page Cache</text>
+  <text x="545" y="108" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">内核态页缓存</text>
+
+  <rect x="628" y="66" width="96" height="58" rx="6" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/>
+  <text x="676" y="90" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-green)">Disk 持久化</text>
+  <text x="676" y="108" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">fsync 落盘</text>
+
+  <line x1="462" y1="95" x2="488" y2="95" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#arr-5-1)"/>
+  <text x="475" y="86" text-anchor="middle" font-size="8.5" fill="var(--svg-accent)">write</text>
+  <line x1="600" y1="95" x2="626" y2="95" stroke="var(--svg-green)" stroke-width="1.6" marker-end="url(#arr-5-1-g)"/>
+  <text x="613" y="86" text-anchor="middle" font-size="8.5" fill="var(--svg-green)">fsync</text>
+
+  <!-- 三行策略说明 -->
+  <rect x="352" y="138" width="372" height="32" rx="5" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)"/>
+  <text x="364" y="158" font-size="11" font-weight="700" fill="var(--svg-rose)">= 0</text>
+  <text x="394" y="158" font-size="10.5" fill="var(--svg-ink)">提交仅留 Log Buffer（每秒后台刷盘）→ 进程崩即丢 ≤1s</text>
+
+  <rect x="352" y="178" width="372" height="32" rx="5" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/>
+  <text x="364" y="198" font-size="11" font-weight="700" fill="var(--svg-green)">= 1</text>
+  <text x="394" y="198" font-size="10.5" fill="var(--svg-ink)">每次提交 write + fsync 落盘（默认，金融级零丢失）</text>
+
+  <rect x="352" y="218" width="372" height="32" rx="5" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="364" y="238" font-size="11" font-weight="700" fill="var(--svg-amber)">= 2</text>
+  <text x="394" y="238" font-size="10.5" fill="var(--svg-ink)">每次仅 write 到 OS Cache（每秒 fsync）→ 宕机丢 ≤1s</text>
+</svg><figcaption>图 5-1：Redo Log 环形缓冲追赶模型（左）与三档刷盘策略跨层路径（右）</figcaption></figure>
+<h2 id="steal-no-steal-与-force-no-force-缓冲管理矩阵"><a class="heading-anchor" href="#steal-no-steal-与-force-no-force-缓冲管理矩阵" aria-hidden="true">#</a>Steal / No-Steal 与 Force / No-Force 缓冲管理矩阵</h2>
+<p>数据库缓冲池决定<strong>何时允许把脏页刷到磁盘</strong>，由两个正交策略组成 2×2 矩阵：</p>
+<ul>
+<li><strong>Steal（允许偷写）</strong>：允许在事务<strong>尚未提交</strong>时，把该事务改脏的页提前刷盘腾出内存；<strong>No-Steal</strong> 则禁止，直到提交才允许落盘。</li>
+<li><strong>Force（强制刷页）</strong>：事务<strong>提交时</strong>必须把该事务改脏的所有数据页全部刷盘；<strong>No-Force</strong> 则不需要立刻刷数据页。</li>
+</ul>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="left">策略组合</th>
+<th align="left">是否需要 Undo Log</th>
+<th align="left">是否需要 Redo Log</th>
+<th align="left">工程评价</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">No-Steal + Force</td>
+<td align="left">否</td>
+<td align="left">否</td>
+<td align="left">最简单，但大事务撑爆内存且每次提交随机刷整页极慢</td>
+</tr>
+<tr>
+<td align="left">No-Steal + No-Force</td>
+<td align="left">否</td>
+<td align="left">是</td>
+<td align="left">大事务无法运行（缓冲池放不下脏页）</td>
+</tr>
+<tr>
+<td align="left">Steal + Force</td>
+<td align="left">是</td>
+<td align="left">否</td>
+<td align="left">每次提交随机写数据页，吞吐极差</td>
+</tr>
+<tr>
+<td align="left"><strong>Steal + No-Force</strong></td>
+<td align="left"><strong>是</strong></td>
+<td align="left"><strong>是</strong></td>
+<td align="left"><strong>现代 OLTP 统一选择（InnoDB / PostgreSQL / Oracle）</strong></td>
+</tr>
+</tbody></table></div>
+<p><strong>Steal + No-Force</strong> 实现了极致吞吐：平时后台可随时把大事务脏页刷盘（Steal 解放内存），提交时无需同步写随机数据页（No-Force，只顺序 <code>fsync</code> 几十字节的 Redo Log）；代价则是崩溃恢复变得精妙复杂——必须用 Redo 补齐“已提交但未刷盘的页”，并用 Undo 回滚“未提交但已提前刷盘的页”。</p>
+<h2 id="aries-崩溃恢复三阶段详解"><a class="heading-anchor" href="#aries-崩溃恢复三阶段详解" aria-hidden="true">#</a>ARIES 崩溃恢复三阶段详解</h2>
+<p>1992 年 IBM 提出的 <strong>ARIES（Algorithms for Recovery and Isolation Exploiting Semantics）</strong> 是几乎所有现代关系数据库崩溃恢复的理论蓝本。它的核心思想被凝练为一句话：<strong>Repeating History（重演历史）</strong>——先把磁盘恢复到崩溃前一刹那的完整原貌（哪怕里面混着未提交事务的修改！），再反向回滚所有未提交的“失败者事务（Losers）”。</p>
+<p>ARIES 在内存与检查点日志里维护两张关键状态表：</p>
+<ul>
+<li><strong>Transaction Table（TT，活跃事务表）</strong>：记录每个未结束事务 <code>tx_id</code>、状态（<code>Running</code>/<code>Committing</code>/<code>Undo</code>）及它最新一条日志的 <code>lastLSN</code>。</li>
+<li><strong>Dirty Page Table（DPT，脏页表）</strong>：记录每个脏页 <code>page_id</code> 及其首次被改脏尚未刷盘的日志位置 <strong><code>recLSN</code></strong>。</li>
+</ul>
+<p>同时每条数据页头部记录 <strong><code>pageLSN</code></strong>（最后一次生效于该页的日志 LSN），每条日志记录包含指向同一事务前一条日志的 <strong><code>prevLSN</code></strong>。</p>
+<figure class="diagram"><svg viewBox="0 0 760 250" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
+  <defs>
+    <marker id="arr-5-2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="arr-5-2-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-green)"/>
+    </marker>
+    <marker id="arr-5-2-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="760" height="250" rx="10" fill="var(--svg-bg)"/>
+
+  <!-- 顶部 WAL 主时间轴 -->
+  <text x="380" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">WAL 日志序列号（LSN）时间轴</text>
+  <line x1="40" y1="68" x2="700" y2="68" stroke="var(--svg-border)" stroke-width="4" stroke-linecap="round"/>
+
+  <!-- 关键节点 -->
+  <circle cx="100" cy="68" r="8" fill="var(--svg-teal)"/>
+  <text x="100" y="48" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-teal)">min recLSN</text>
+  <text x="100" y="90" text-anchor="middle" font-size="9.5" font-family="monospace" fill="var(--svg-muted)">LSN 10</text>
+
+  <circle cx="240" cy="68" r="8" fill="var(--svg-amber)"/>
+  <text x="240" y="48" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-amber)">最近 Checkpoint</text>
+  <text x="240" y="90" text-anchor="middle" font-size="9.5" font-family="monospace" fill="var(--svg-muted)">含 TT / DPT 快照</text>
+
+  <circle cx="430" cy="68" r="7" fill="var(--svg-accent)"/>
+  <text x="430" y="90" text-anchor="middle" font-size="9.5" font-family="monospace" fill="var(--svg-muted)">T1 COMMIT</text>
+
+  <circle cx="640" cy="68" r="9" fill="var(--svg-rose)"/>
+  <text x="640" y="48" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-rose)">⚡ 崩溃掉电</text>
+  <text x="640" y="90" text-anchor="middle" font-size="9.5" font-family="monospace" fill="var(--svg-muted)">LSN 50</text>
+
+  <!-- 阶段 1: Analysis -->
+  <line x1="240" y1="120" x2="635" y2="120" stroke="var(--svg-amber)" stroke-width="3" marker-end="url(#arr-5-2)"/>
+  <rect x="295" y="106" width="290" height="26" rx="5" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="440" y="123" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">1. Analysis（正向扫描）：重建崩溃时刻 TT 与 DPT</text>
+
+  <!-- 阶段 2: Redo -->
+  <line x1="100" y1="164" x2="635" y2="164" stroke="var(--svg-green)" stroke-width="3" marker-end="url(#arr-5-2-g)"/>
+  <rect x="195" y="150" width="380" height="26" rx="5" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/>
+  <text x="385" y="167" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">2. Redo（正向重演历史）：自 min(recLSN) 重放所有缺漏修改</text>
+
+  <!-- 阶段 3: Undo -->
+  <line x1="635" y1="208" x2="105" y2="208" stroke="var(--svg-rose)" stroke-width="3" marker-end="url(#arr-5-2-r)"/>
+  <rect x="180" y="194" width="400" height="26" rx="5" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)"/>
+  <text x="380" y="211" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">3. Undo（反向回滚 Losers）：按 prevLSN 撤销并追加 CLR 日志</text>
+
+  <text x="380" y="239" text-anchor="middle" font-size="10.5" fill="var(--svg-muted)">若在 Undo 阶段再次崩溃，CLR 中的 undoNextLSN 确保永不重复回滚，整个恢复算法严格幂等！</text>
+</svg><figcaption>图 5-2：ARIES 崩溃恢复三阶段时间线（Analysis → Redo → Undo）</figcaption></figure>
+<p>三个阶段的关键判定极其严密：</p>
+<ol>
+<li><strong>Analysis（分析）</strong>：从最近一个 Checkpoint 正向扫到日志末尾。遇到 <code>UPDATE</code> 更新 <code>TT[tx].lastLSN</code>，若页不在 <code>DPT</code> 则记录 <code>DPT[page] = lsn</code>；遇到 <code>COMMIT</code>/<code>END</code> 则将事务从 <code>TT</code> 移除。结束时留在 <code>TT</code> 里的就是所有未提交的 <strong>Losers</strong>。</li>
+<li><strong>Redo（重做）</strong>：从 <code>min(DPT.values())</code> 正向扫描。对每条 <code>UPDATE</code>（或 <code>CLR</code>），只有同时满足：① 页在 <code>DPT</code> 中且 <code>lsn &gt;= DPT[page]</code>；② 磁盘读出的页 <code>pageLSN &lt; lsn</code>，才真正重放修改并把 <code>pageLSN</code> 更新为 <code>lsn</code>。如果 <code>pageLSN &gt;= lsn</code> 说明修改早已落盘，直接跳过（保证<strong>幂等</strong>）。</li>
+<li><strong>Undo（撤销）</strong>：把所有 Loser 的 <code>lastLSN</code> 放进最大堆/集合，每次取出<strong>最大 LSN</strong> 反向回滚，将该页恢复为 <code>before_image</code> 并写入一条 <strong>CLR（Compensation Log Record，补偿日志记录）</strong>，其 <code>undoNextLSN</code> 指向被撤销日志的 <code>prevLSN</code>。CLR 本身属于“只前进不回滚”的日志，保证即便在恢复中途二次掉电，重启后也绝不会把已经回滚了一半的记录再回滚第二次！</li>
+</ol>
+<h2 id="group-commit-与-mysql-内部二阶段提交2pc"><a class="heading-anchor" href="#group-commit-与-mysql-内部二阶段提交2pc" aria-hidden="true">#</a>Group Commit 与 MySQL 内部二阶段提交（2PC）</h2>
+<p>开启最安全配置 <code>innodb_flush_log_at_trx_commit=1</code> 和 <code>sync_binlog=1</code> 后，普通 HDD 每次 <code>fsync</code> 都要 10ms，吞吐被锁死在 100 TPS。MySQL 5.6+ 引入 <strong>Binlog Group Commit（组提交）</strong>破局：将提交拆为 <strong>Flush → Sync → Commit</strong> 三个队列阶段，每阶段选举一个 <strong>Leader 线程</strong>，顺手把同时排队的一整批 follower 事务打包执行<strong>一次 <code>fsync</code></strong>，磁盘 IOPS 瞬间放大十倍至百倍！（同时配合参数 <code>binlog_group_commit_sync_delay</code> 主动多等几十微秒攒大批量。）</p>
+<p>更致命的问题是<strong>双日志一致性</strong>：MySQL 有两份独立日志——InnoDB 引擎层的 <strong>Redo Log</strong>（管崩溃恢复）和 Server 层的 <strong>Binlog</strong>（管主从复制与归档）。如果各自独立写盘：</p>
+<ul>
+<li>先写 Redo 后写 Binlog：中途崩了，主库恢复出该事务，但从库少了 Binlog，主从永久不一致！</li>
+<li>先写 Binlog 后写 Redo：中途崩了，从库多出一条事务，主库重启却丢失了！</li>
+</ul>
+<p>MySQL 用 <strong>内部二阶段提交（Internal 2PC）</strong> 将二者原子绑定：</p>
+<ol>
+<li><strong>Prepare 阶段</strong>：InnoDB 写入 Redo Log，标记状态为 <strong><code>PREPARE</code></strong> 并 <code>fsync</code> 落盘；</li>
+<li><strong>Write Binlog 阶段</strong>：Server 层写入 Binlog 并 <code>fsync</code> 落盘；</li>
+<li><strong>Commit 阶段</strong>：InnoDB 将 Redo Log 状态改写为 <strong><code>COMMIT</code></strong>（无需强刷盘，因为判据已在 Binlog！）。</li>
+</ol>
+<p><strong>崩溃恢复判定铁律</strong>：重启扫描到处于 <code>PREPARE</code> 状态的 Redo Log 时，拿 <code>XID</code> 去查 Binlog：</p>
+<ul>
+<li><strong>Binlog 中已存在完整 <code>XID</code> 事务记录</strong>（崩溃在步骤 2 之后、步骤 3 完成前）→ <strong>前滚提交（Commit）</strong>！保证主从一致；</li>
+<li><strong>Binlog 中不存在该 <code>XID</code></strong>（崩溃在步骤 1 之后、步骤 2 完成前）→ <strong>回滚丢弃（Rollback）</strong>！同样保证主从一致。</li>
+</ul>
+<p>为了更彻底地消除任何盲区，我们把整个提交流程中所有 <strong>4 个可能的崩溃瞬间</strong>列成判定矩阵：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="left">崩溃发生瞬间</th>
+<th align="left">Redo Log 状态</th>
+<th align="left">Binlog 状态</th>
+<th align="left">重启恢复裁决</th>
+<th align="left">客户端感知</th>
+<th align="left">主从结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">① Prepare 写入前/中途</td>
+<td align="left">无完整 PREPARE</td>
+<td align="left">无</td>
+<td align="left">丢弃未完成修改</td>
+<td align="left">连接断开（未返回成功）</td>
+<td align="left">均无该事务 ✓</td>
+</tr>
+<tr>
+<td align="left">② Prepare 后、Binlog 写完前</td>
+<td align="left"><code>PREPARE</code></td>
+<td align="left">无完整 <code>XID</code></td>
+<td align="left"><strong>回滚（Rollback）</strong></td>
+<td align="left">连接断开（未返回成功）</td>
+<td align="left">均无该事务 ✓</td>
+</tr>
+<tr>
+<td align="left">③ Binlog 写完、Commit 前</td>
+<td align="left"><code>PREPARE</code></td>
+<td align="left"><strong>有完整 <code>XID</code></strong></td>
+<td align="left"><strong>提交（Commit）</strong></td>
+<td align="left">报错需业务查单幂等重试</td>
+<td align="left">均有该事务 ✓</td>
+</tr>
+<tr>
+<td align="left">④ Commit 完成后</td>
+<td align="left"><code>COMMIT</code></td>
+<td align="left">有完整 <code>XID</code></td>
+<td align="left">正常保留（无需查 Binlog）</td>
+<td align="left">已返回 <code>OK</code></td>
+<td align="left">均有该事务 ✓</td>
+</tr>
+</tbody></table></div>
+<p>注意到第 ③ 行揭示的分布式系统永恒真相：<strong>只要跨节点或跨系统交互，客户端就可能遭遇“超时未收到回执，但服务端其实已经成功提交”的未知状态</strong>，因此任何金融与订单写入接口在应用层都必须配合唯一业务单号实现<strong>幂等性校验</strong>！另外值得一提的是，自 MySQL 8.0 起在 <code>group commit</code> 之上还演化出了 <strong>Write-Ahead Lock-Free Log Buffer</strong> 机制，允许多个用户线程通过 CAS 并发预留 Redo Log Buffer 槽位，由专用 <code>log_writer</code>、<code>log_flusher</code> 后台线程流水线落盘，彻底打破了高核数服务器上的单把 <code>log_sys-&gt;mutex</code> 扩展瓶颈。</p>
+<h2 id="完整可运行模拟wal-aries-三阶段崩溃恢复"><a class="heading-anchor" href="#完整可运行模拟wal-aries-三阶段崩溃恢复" aria-hidden="true">#</a>完整可运行模拟：WAL + ARIES 三阶段崩溃恢复</h2>
+<p>下面的纯 Python 脚本模拟了一次经典掉电事故：事务 <code>T1</code> 提交修改 <code>P1</code>（<code>100 → 150</code> 且恰好刷盘），<code>T2</code> 未提交修改 <code>P2</code>（<code>500 → 450</code>）与 <code>P3</code>（<code>300 → 350</code>），<code>T3</code> 未提交修改 <code>P1</code>（<code>150 → 200</code>）。磁盘掉电后只剩残缺新旧混合状态，脚本完整跑通 Analysis、Redo（含跳过已落盘页）和 Undo（生成 CLR）并验证最终一致结果。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-keyword">from</span> dataclasses <span class="hljs-keyword">import</span> dataclass
+<span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> <span class="hljs-type">Dict</span>, <span class="hljs-type">List</span>, <span class="hljs-type">Optional</span>
+
+
+<span class="hljs-meta">@dataclass</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">LogRec</span>:
+    lsn: <span class="hljs-built_in">int</span>
+    tx: <span class="hljs-built_in">str</span>
+    kind: <span class="hljs-built_in">str</span>  <span class="hljs-comment"># &quot;UPDATE&quot; | &quot;COMMIT&quot; | &quot;CLR&quot;</span>
+    page: <span class="hljs-type">Optional</span>[<span class="hljs-built_in">str</span>] = <span class="hljs-literal">None</span>
+    before: <span class="hljs-type">Optional</span>[<span class="hljs-built_in">int</span>] = <span class="hljs-literal">None</span>
+    after: <span class="hljs-type">Optional</span>[<span class="hljs-built_in">int</span>] = <span class="hljs-literal">None</span>
+    prev_lsn: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    undo_next_lsn: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">aries_recover</span>(<span class="hljs-params">wal: <span class="hljs-type">List</span>[LogRec], disk: <span class="hljs-type">Dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-type">Dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">int</span>]]</span>) -&gt; <span class="hljs-literal">None</span>:
+    log_by_lsn = {r.lsn: r <span class="hljs-keyword">for</span> r <span class="hljs-keyword">in</span> wal}
+    next_lsn = <span class="hljs-built_in">max</span>(log_by_lsn.keys()) + <span class="hljs-number">10</span>
+
+    <span class="hljs-comment"># 阶段 1: Analysis（设 checkpoint 在 LSN 10 前，初始 DPT/TT 为空）</span>
+    dpt: <span class="hljs-type">Dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">int</span>] = {}
+    tt: <span class="hljs-type">Dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">int</span>] = {}  <span class="hljs-comment"># tx -&gt; lastLSN（仅保留未提交活跃事务）</span>
+    <span class="hljs-keyword">for</span> r <span class="hljs-keyword">in</span> wal:
+        <span class="hljs-keyword">if</span> r.kind == <span class="hljs-string">&quot;COMMIT&quot;</span>:
+            tt.pop(r.tx, <span class="hljs-literal">None</span>)
+        <span class="hljs-keyword">else</span>:
+            tt[r.tx] = r.lsn
+            <span class="hljs-keyword">if</span> r.page <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">and</span> r.page <span class="hljs-keyword">not</span> <span class="hljs-keyword">in</span> dpt:
+                dpt[r.page] = r.lsn
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;[Analysis] DPT=<span class="hljs-subst">{dpt}</span>, Losers TT=<span class="hljs-subst">{tt}</span>&quot;</span>)
+
+    <span class="hljs-comment"># 阶段 2: Redo（Repeating History，从 min(recLSN) 正向扫描）</span>
+    min_rec_lsn = <span class="hljs-built_in">min</span>(dpt.values())
+    <span class="hljs-keyword">for</span> r <span class="hljs-keyword">in</span> wal:
+        <span class="hljs-keyword">if</span> r.lsn &lt; min_rec_lsn <span class="hljs-keyword">or</span> r.kind != <span class="hljs-string">&quot;UPDATE&quot;</span>:
+            <span class="hljs-keyword">continue</span>
+        <span class="hljs-keyword">assert</span> r.page <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">and</span> r.after <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>
+        <span class="hljs-keyword">if</span> r.page <span class="hljs-keyword">not</span> <span class="hljs-keyword">in</span> dpt <span class="hljs-keyword">or</span> r.lsn &lt; dpt[r.page]:
+            <span class="hljs-keyword">continue</span>
+        <span class="hljs-keyword">if</span> disk[r.page][<span class="hljs-string">&quot;page_lsn&quot;</span>] &gt;= r.lsn:
+            <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;[Redo] SKIP lsn=<span class="hljs-subst">{r.lsn}</span> <span class="hljs-subst">{r.page}</span> (pageLSN=<span class="hljs-subst">{disk[r.page][<span class="hljs-string">&#x27;page_lsn&#x27;</span>]}</span> &gt;= <span class="hljs-subst">{r.lsn}</span>)&quot;</span>)
+            <span class="hljs-keyword">continue</span>
+        disk[r.page][<span class="hljs-string">&quot;val&quot;</span>] = r.after
+        disk[r.page][<span class="hljs-string">&quot;page_lsn&quot;</span>] = r.lsn
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;[Redo] REDO lsn=<span class="hljs-subst">{r.lsn}</span> <span class="hljs-subst">{r.page}</span> -&gt; <span class="hljs-subst">{r.after}</span>&quot;</span>)
+
+    <span class="hljs-comment"># 阶段 3: Undo（反向回滚 Losers，生成 CLR 保证二次崩溃幂等）</span>
+    to_undo = <span class="hljs-built_in">set</span>(tt.values())
+    <span class="hljs-keyword">while</span> to_undo:
+        cur_lsn = <span class="hljs-built_in">max</span>(to_undo)
+        to_undo.remove(cur_lsn)
+        r = log_by_lsn[cur_lsn]
+        <span class="hljs-keyword">if</span> r.kind == <span class="hljs-string">&quot;UPDATE&quot;</span>:
+            <span class="hljs-keyword">assert</span> r.page <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">and</span> r.before <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>
+            disk[r.page][<span class="hljs-string">&quot;val&quot;</span>] = r.before
+            disk[r.page][<span class="hljs-string">&quot;page_lsn&quot;</span>] = next_lsn
+            clr = LogRec(
+                lsn=next_lsn, tx=r.tx, kind=<span class="hljs-string">&quot;CLR&quot;</span>,
+                page=r.page, after=r.before, undo_next_lsn=r.prev_lsn,
+            )
+            wal.append(clr)
+            <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;[Undo] UNDO lsn=<span class="hljs-subst">{cur_lsn}</span> (<span class="hljs-subst">{r.tx}</span>) <span class="hljs-subst">{r.page}</span> -&gt; <span class="hljs-subst">{r.before}</span> [CLR lsn=<span class="hljs-subst">{next_lsn}</span>, undoNext=<span class="hljs-subst">{r.prev_lsn}</span>]&quot;</span>)
+            next_lsn += <span class="hljs-number">10</span>
+            <span class="hljs-keyword">if</span> r.prev_lsn &gt; <span class="hljs-number">0</span>:
+                to_undo.add(r.prev_lsn)
+
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;[Result] Final Disk=<span class="hljs-subst">{disk}</span>&quot;</span>)
+
+
+<span class="hljs-keyword">if</span> __name__ == <span class="hljs-string">&quot;__main__&quot;</span>:
+    wal = [
+        LogRec(<span class="hljs-number">10</span>, <span class="hljs-string">&quot;T1&quot;</span>, <span class="hljs-string">&quot;UPDATE&quot;</span>, <span class="hljs-string">&quot;P1&quot;</span>, before=<span class="hljs-number">100</span>, after=<span class="hljs-number">150</span>, prev_lsn=<span class="hljs-number">0</span>),
+        LogRec(<span class="hljs-number">20</span>, <span class="hljs-string">&quot;T2&quot;</span>, <span class="hljs-string">&quot;UPDATE&quot;</span>, <span class="hljs-string">&quot;P2&quot;</span>, before=<span class="hljs-number">500</span>, after=<span class="hljs-number">450</span>, prev_lsn=<span class="hljs-number">0</span>),
+        LogRec(<span class="hljs-number">30</span>, <span class="hljs-string">&quot;T1&quot;</span>, <span class="hljs-string">&quot;COMMIT&quot;</span>, prev_lsn=<span class="hljs-number">10</span>),
+        LogRec(<span class="hljs-number">40</span>, <span class="hljs-string">&quot;T3&quot;</span>, <span class="hljs-string">&quot;UPDATE&quot;</span>, <span class="hljs-string">&quot;P1&quot;</span>, before=<span class="hljs-number">150</span>, after=<span class="hljs-number">200</span>, prev_lsn=<span class="hljs-number">0</span>),
+        LogRec(<span class="hljs-number">50</span>, <span class="hljs-string">&quot;T2&quot;</span>, <span class="hljs-string">&quot;UPDATE&quot;</span>, <span class="hljs-string">&quot;P3&quot;</span>, before=<span class="hljs-number">300</span>, after=<span class="hljs-number">350</span>, prev_lsn=<span class="hljs-number">20</span>),
+    ]
+    <span class="hljs-comment"># 崩溃时刻磁盘状态：只有 P1 的 LSN 10 提前刷盘，其余仍为初值</span>
+    disk = {
+        <span class="hljs-string">&quot;P1&quot;</span>: {<span class="hljs-string">&quot;val&quot;</span>: <span class="hljs-number">150</span>, <span class="hljs-string">&quot;page_lsn&quot;</span>: <span class="hljs-number">10</span>},
+        <span class="hljs-string">&quot;P2&quot;</span>: {<span class="hljs-string">&quot;val&quot;</span>: <span class="hljs-number">500</span>, <span class="hljs-string">&quot;page_lsn&quot;</span>: <span class="hljs-number">0</span>},
+        <span class="hljs-string">&quot;P3&quot;</span>: {<span class="hljs-string">&quot;val&quot;</span>: <span class="hljs-number">300</span>, <span class="hljs-string">&quot;page_lsn&quot;</span>: <span class="hljs-number">0</span>},
+    }
+    aries_recover(wal, disk)
+    <span class="hljs-keyword">assert</span> disk[<span class="hljs-string">&quot;P1&quot;</span>][<span class="hljs-string">&quot;val&quot;</span>] == <span class="hljs-number">150</span>  <span class="hljs-comment"># 已提交 T1 保留</span>
+    <span class="hljs-keyword">assert</span> disk[<span class="hljs-string">&quot;P2&quot;</span>][<span class="hljs-string">&quot;val&quot;</span>] == <span class="hljs-number">500</span>  <span class="hljs-comment"># 未提交 T2 已回滚</span>
+    <span class="hljs-keyword">assert</span> disk[<span class="hljs-string">&quot;P3&quot;</span>][<span class="hljs-string">&quot;val&quot;</span>] == <span class="hljs-number">300</span>  <span class="hljs-comment"># 未提交 T2 已回滚</span></code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">[Analysis] DPT={'P1': 10, 'P2': 20, 'P3': 50}, Losers TT={'T2': 50, 'T3': 40}
+[Redo] SKIP lsn=10 P1 (pageLSN=10 &gt;= 10)
+[Redo] REDO lsn=20 P2 -&gt; 450
+[Redo] REDO lsn=40 P1 -&gt; 200
+[Redo] REDO lsn=50 P3 -&gt; 350
+[Undo] UNDO lsn=50 (T2) P3 -&gt; 300 [CLR lsn=60, undoNext=20]
+[Undo] UNDO lsn=40 (T3) P1 -&gt; 150 [CLR lsn=70, undoNext=0]
+[Undo] UNDO lsn=20 (T2) P2 -&gt; 500 [CLR lsn=80, undoNext=0]
+[Result] Final Disk={'P1': {'val': 150, 'page_lsn': 70}, 'P2': {'val': 500, 'page_lsn': 80}, 'P3': {'val': 300, 'page_lsn': 60}}</code></pre></div>
+<p>注意 <code>[Redo] REDO lsn=40 P1 -&gt; 200</code>：虽然 <code>T3</code> 未提交，ARIES 依然严格“重演历史”把 <code>P1</code> 推进到 <code>200</code>，紧接着 <code>[Undo] UNDO lsn=40</code> 再把它精准拉回 <code>150</code> 并写下 <code>CLR 70</code>。</p>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="left">症状</th>
+<th align="left">根本原因</th>
+<th align="left">排查与修复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">写入吞吐周期性掉零并出现长毛刺</td>
+<td align="left">Redo Log 总容量配太小，<code>write_pos</code> 追上 <code>checkpoint</code> 触发强制同步刷脏（Log Space Stall）</td>
+<td align="left">调大 <code>innodb_redo_log_capacity</code>（MySQL 8.0.30+ 建议 2GB~8GB）并合理设置 <code>innodb_io_capacity</code></td>
+</tr>
+<tr>
+<td align="left">大事务 <code>DELETE 1000万行</code> 执行半小时后 <code>ROLLBACK</code> 更慢</td>
+<td align="left">产生巨量 Undo Log 且 Undo 回滚单线程串行执行，磁盘 I/O 被打爆</td>
+<td align="left">严禁单事务操作百万行；按主键分批每次 1000~5000 行提交</td>
+</tr>
+<tr>
+<td align="left">线上误把 <code>innodb_flush_log_at_trx_commit=0</code> + <code>sync_binlog=0</code></td>
+<td align="left">机器掉电直接丢失最近 1 秒全部交易且主从数据永久分叉</td>
+<td align="left">核心业务坚持“双 1”配置（借助 Group Commit 扛住高并发），仅非关键日志库可放宽</td>
+</tr>
+<tr>
+<td align="left">长事务未提交导致磁盘 <code>undo</code> 表空间无限膨胀</td>
+<td align="left">后台 <code>purge</code> 线程被最老活跃事务阻塞，无法回收后续更新产生的历史版本</td>
+<td align="left">监控 <code>information_schema.innodb_trx</code> 告警超长未提交事务；启用 <code>innodb_undo_log_truncate</code></td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<p>事务的工程核心是以顺序追加日志换取极速与可靠性：Undo Log 支撑回滚与 MVCC，Redo Log 凭 WAL 与环形缓冲兑现持久性，两者共同撑起现代数据库的 <strong>Steal + No-Force</strong> 高吞吐架构。ARIES 通过 Analysis、Redo（Repeating History）、Undo（带幂等 CLR）三阶段实现了任意时刻崩溃（甚至恢复途中二次崩溃）的严格自愈；MySQL 则在单机 WAL 之上叠加 Group Commit 与内部 2PC，解决了 Redo 与 Binlog 的原子一致性难题。</p>
+<p>搞懂了“故障不丢不错”，下一章我们回到正常高并发场景：<strong>十个事务同时读写同一行，InnoDB 如何用隐藏列、Undo 版本链和 ReadView 做到读不加锁、写不阻塞读？</strong> 下一章彻底剖析 MVCC 与隔离级别。</p>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<ol>
+<li><strong>内部 2PC 崩溃推演</strong>：假设某事务执行 <code>COMMIT</code>，崩溃恰好发生在 <strong>Redo Log 已写入 <code>PREPARE</code> 且 <code>fsync</code> 成功、Binlog 写入一半（只写了半个事件未完整落盘）</strong> 的瞬间。MySQL 重启后会如何处理该事务？如果主库误将其提交，从库会发生什么？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>重启扫描 Redo Log 发现处于 <code>PREPARE</code> 状态但未 <code>COMMIT</code> 的事务，于是根据其 <code>XID</code> 校验 Binlog。由于 Binlog 只有半截损坏事件（未通过 checksum 或缺失完整 <code>XID_EVENT</code> 提交尾标），恢复流程<strong>判定该事务在 Binlog 中不完整，将其截断并通知 InnoDB 执行回滚（Rollback）</strong>。若主库误提交，主库多出一条数据而从库永远拉不到完整 Binlog 事件，主从数据永久不一致。</p>
+</div></details>
+<ol start="2">
+<li><strong>为何 ARIES 在 Redo 阶段要“费力重做”未提交事务 <code>T3</code> 的修改，而不是在 Redo 阶段直接跳过未提交事务？</strong></li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>直接跳过未提交事务会破坏<strong>页内物理结构完整性与 <code>pageLSN</code> 逻辑</strong>。设想更复杂的并发页操作：未提交事务 <code>T3</code> 在页 <code>P</code> 上插入记录导致页结构重排或分裂，随后已提交事务 <code>T1</code> 在同一个页上继续修改偏移量依赖 <code>T3</code> 结果的位置。如果 Redo 跳过 <code>T3</code>，重放 <code>T1</code> 时页布局已完全错位，会直接崩溃！更何况 <code>T3</code> 的 Undo Log 依赖“先重演到崩溃原貌再按物理/逻辑逆操作回滚”。Repeating History 让 Redo 与 Undo 职责彻底解耦，极大简化了并发恢复正确性证明。</p>
+</div></details>
+<ol start="3">
+<li><strong>双 1 性能与 Group Commit 估算</strong>：假设某 SSD 单次 <code>fsync</code> 延迟约 <code>0.2 ms</code>，并发 50 个业务线程同时提交事务。如果不使用 Group Commit（完全串行 <code>fsync</code>），理论最大 TPS 是多少？开启 Group Commit 后若每批平均合并 25 个事务（每次 <code>fsync</code> 耗时仍近似 <code>0.2 ms</code>），理论 TPS 可提升到多少？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ul>
+<li><strong>无 Group Commit</strong>：每次提交独占一次 <code>fsync</code>（<code>0.2 ms</code>），串行上限为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1000</mn><mtext> ms</mtext><mi mathvariant="normal">/</mi><mn>0.2</mn><mtext> ms</mtext><mo>=</mo><mrow><mn mathvariant="bold">5,000</mn><mtext> TPS</mtext></mrow></mrow><annotation encoding="application/x-tex">1000\text{ ms} / 0.2\text{ ms} = \mathbf{5{,}000\text{ TPS}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1000</span><span class="mord text"><span class="mord"> ms</span></span><span class="mord">/0.2</span><span class="mord text"><span class="mord"> ms</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathbf">5</span><span class="mord"><span class="mpunct">,</span></span><span class="mord mathbf">000</span><span class="mord text"><span class="mord"> TPS</span></span></span></span></span></span></span>（若 Redo 与 Binlog 各自 <code>fsync</code> 一次，则减半为 <strong>2,500 TPS</strong>）。</li>
+<li><strong>开启 Group Commit</strong>：每组 25 个事务共享 1 次 <code>fsync</code>，吞吐提升 <strong>25 倍</strong>（考虑 Flush/Sync 流水线重叠，双日志理论上限可达 <strong>60,000+ TPS</strong>）。实际系统受 CPU 锁竞争限制低于理论值，但量级跃迁正是组提交成为 MySQL 5.6+ 里程碑特性的原因。</li>
+</ul>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="databases-05-transactions-wal">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/databases-04-optimizer-explain/"><span class="pager-label">← 上一章</span><span class="pager-title">数据库 04 · 查询优化器 CBO、JOIN 算法与 EXPLAIN 精读</span></a>
+  <a class="pager-card next" href="/posts/databases-06-mvcc-isolation/"><span class="pager-label">下一章 →</span><span class="pager-title">数据库 06 · MVCC 多版本并发控制与隔离级别</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#acid-的本质与内核分工">ACID 的本质与内核分工</a></li>
+    <li class="toc-h2"><a href="#原子性基石undo-log-与回滚段">原子性基石：Undo Log 与回滚段</a></li>
+    <li class="toc-h2"><a href="#持久性基石walredo-log-与环形缓冲">持久性基石：WAL、Redo Log 与环形缓冲</a></li>
+    <li class="toc-h3"><a href="#sync_binlog-与-innodb_flush_log_at_trx_commit-组合风险矩阵">sync_binlog 与 innodb_flush_log_at_trx_commit 组合风险矩阵</a></li>
+    <li class="toc-h3"><a href="#环形缓冲与-innodb_flush_log_at_trx_commit">环形缓冲与 innodb_flush_log_at_trx_commit</a></li>
+    <li class="toc-h2"><a href="#steal-no-steal-与-force-no-force-缓冲管理矩阵">Steal / No-Steal 与 Force / No-Force 缓冲管理矩阵</a></li>
+    <li class="toc-h2"><a href="#aries-崩溃恢复三阶段详解">ARIES 崩溃恢复三阶段详解</a></li>
+    <li class="toc-h2"><a href="#group-commit-与-mysql-内部二阶段提交2pc">Group Commit 与 MySQL 内部二阶段提交（2PC）</a></li>
+    <li class="toc-h2"><a href="#完整可运行模拟wal-aries-三阶段崩溃恢复">完整可运行模拟：WAL + ARIES 三阶段崩溃恢复</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="从模板实例化与推导规则讲到特化、SFINAE 与 type_traits，掌握可变参数模板与折叠表达式，并用 C++20 Concepts 写出可读的约束与编译期计算。">
+<title>C++ 05 · 模板元编程、SFINAE 与 Concepts — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/cpp/">
+    <span class="course-badge" style="--course-color:#0891b2;width:28px;height:28px;font-size:0.7rem;border-radius:7px">C++</span>
+    <span>C++</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/cpp-01-translation-unit-odr/" data-slug="cpp-01-translation-unit-odr">
+      <span class="s-num">01</span>
+      <span>翻译单元、ODR 与编译链接模型</span>
+    </a></li>
+    <li><a href="/posts/cpp-02-raii-smart-pointers/" data-slug="cpp-02-raii-smart-pointers">
+      <span class="s-num">02</span>
+      <span>RAII 与智能指针：控制块内存布局</span>
+    </a></li>
+    <li><a href="/posts/cpp-03-value-categories-move/" data-slug="cpp-03-value-categories-move">
+      <span class="s-num">03</span>
+      <span>值类别、移动语义与完美转发</span>
+    </a></li>
+    <li><a href="/posts/cpp-04-classes-vtable-oop/" data-slug="cpp-04-classes-vtable-oop">
+      <span class="s-num">04</span>
+      <span>对象布局、vtable 与面向对象底层</span>
+    </a></li>
+    <li><a href="/posts/cpp-05-templates-concepts/" data-slug="cpp-05-templates-concepts" class="active">
+      <span class="s-num">05</span>
+      <span>模板元编程、SFINAE 与 Concepts</span>
+    </a></li>
+    <li><a href="/posts/cpp-06-stl-internals/" data-slug="cpp-06-stl-internals">
+      <span class="s-num">06</span>
+      <span>STL 容器内部结构与性能</span>
+    </a></li>
+    <li><a href="/posts/cpp-07-concurrency-memory-model/" data-slug="cpp-07-concurrency-memory-model">
+      <span class="s-num">07</span>
+      <span>并发编程与原子内存模型</span>
+    </a></li>
+    <li><a href="/posts/cpp-08-toolchain-sanitizers/" data-slug="cpp-08-toolchain-sanitizers">
+      <span class="s-num">08</span>
+      <span>工程化工具链与 Sanitizer 实战</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/cpp/">C++</a><span class="sep">/</span><span>第 05 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">C++ 05 · 模板元编程、SFINAE 与 Concepts</h1>
+        <p class="post-summary">从模板实例化与推导规则讲到特化、SFINAE 与 type_traits，掌握可变参数模板与折叠表达式，并用 C++20 Concepts 写出可读的约束与编译期计算。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>5,451 字</span>
+          <span>·</span>
+          <span>约 30 min</span>
+          <a href="/categories/dev-ai/" class="cat">系统开发与人工智能</a>
+          <a href="/tags/C%2B%2B/" class="tag">C++</a><a href="/tags/%E7%8E%B0%E4%BB%A3C%2B%2B/" class="tag">现代C++</a><a href="/tags/%E7%B3%BB%E7%BB%9F%E7%BC%96%E7%A8%8B/" class="tag">系统编程</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>第 2 章手写 <code>shared_ptr</code> 时，我们借模板把删除器类型编进了类里；第 1 章又见过模板定义留在头文件却忘了实例化而触发的未定义引用。模板是 C++ 的编译期代码生成机制：同一份源码按类型“复印”成不同的函数与类，再由链接器去重。它带来零开销抽象，也带来冗长报错、目标文件膨胀，以及 SFINAE 这种“拿编译失败当分支条件”的技法。C++20 的 Concepts 正是为了把这套技法收编进类型系统。</p>
+<p>读完本章你应当能够：</p>
+<ul>
+<li>解释函数模板与类模板的实例化时机、实参推导规则与两阶段查找，判断一个名字在定义点还是实例化点被绑定。</li>
+<li>区分全特化、偏特化与函数重载，说明函数模板为什么不能偏特化，并用 <code>if constexpr</code> 替代标签分派。</li>
+<li>用 <code>enable_if</code>、<code>void_t</code> 和 <code>decltype</code> 构造 SFINAE 约束，划清“替换失败”与“硬错误”的边界。</li>
+<li>展开参数包，使用折叠表达式完成求和、打印与 <code>type_list</code> 编译期统计，并能读懂折叠的空包规则。</li>
+<li>用 C++20 Concepts 定义、组合约束，解释约束包含，以及重载决议中“更受约束者优先”的偏序规则。</li>
+<li>用 <code>constexpr</code>、<code>consteval</code>、<code>constinit</code> 控制求值时机，说明编译期计算的深度与步数限制。</li>
+</ul>
+<p><strong>前置知识</strong>：第 1 章的翻译单元、模板实例化与 ODR；第 2 章的 RAII 与异常安全；能读写 <code>std::vector&lt;T&gt;</code> 这类标准容器。示例以 C++17 为基线，Concepts 部分需要 GCC 10+、Clang 12+ 或 MSVC 19.28+，统一加 <code>-std=c++20</code>。</p>
+<h2 id="模板不是泛型函数而是编译期复印机"><a class="heading-anchor" href="#模板不是泛型函数而是编译期复印机" aria-hidden="true">#</a>模板不是泛型函数，而是编译期复印机</h2>
+<p><code>template &lt;class T&gt; T max(T a, T b)</code> 本身不是函数，只是一份“模具”。编译器在定义点检查语法和模板参数用法，却不生成机器码；直到某个调用点出现 <code>max(3, 7)</code>，它才用 <code>int</code> 替换 <code>T</code>，把函数体实例化成一个真实的 <code>max&lt;int&gt;</code>，再送去参与重载决议。类模板同理：<code>template &lt;class T&gt; struct Box</code> 是蓝图，<code>Box&lt;int&gt;</code> 才是一个完整类型。</p>
+<h3 id="实参推导编译器能猜什么"><a class="heading-anchor" href="#实参推导编译器能猜什么" aria-hidden="true">#</a>实参推导：编译器能猜什么</h3>
+<p>调用函数模板时，编译器用实参类型反推模板参数。推导只发生在函数参数上，<strong>不</strong>发生在返回类型上（只能靠显式指定或 <code>auto</code> 返回类型推导）。几条规则决定了推导结果：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>调用与声明</th>
+<th>推导结果</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>max(3, 7)</code></td>
+<td><code>T = int</code></td>
+<td>两个实参推导一致</td>
+</tr>
+<tr>
+<td><code>max(3, 7.0)</code></td>
+<td>推导失败</td>
+<td>同一个 <code>T</code> 同时匹配 <code>int</code> 与 <code>double</code></td>
+</tr>
+<tr>
+<td><code>max&lt;double&gt;(3, 7.0)</code></td>
+<td><code>T = double</code></td>
+<td>显式指定后，<code>int</code> 转为 <code>double</code></td>
+</tr>
+<tr>
+<td><code>max(&quot;a&quot;, &quot;b&quot;)</code></td>
+<td><code>T = const char*</code></td>
+<td>比较的是指针地址，不是字典序</td>
+</tr>
+<tr>
+<td><code>template &lt;class T&gt; void f(T)</code> 接 <code>int arr[3]</code></td>
+<td><code>T = int*</code></td>
+<td>按值传参时数组退化为指针</td>
+</tr>
+<tr>
+<td><code>template &lt;class T, size_t N&gt; void f(T (&amp;)[N])</code></td>
+<td><code>T = int, N = 3</code></td>
+<td>引用传参保住了数组长度</td>
+</tr>
+<tr>
+<td><code>template &lt;class T&gt; void g(T&amp;&amp;)</code> 接左值 <code>x</code></td>
+<td><code>T = int&amp;</code></td>
+<td>转发引用，引用折叠成 <code>int&amp;</code></td>
+</tr>
+</tbody></table></div>
+<p>最后一行是完美转发的基础：<code>T&amp;&amp;</code> 既能绑定左值也能绑定右值，左值时 <code>T</code> 推导为 <code>int&amp;</code>，<code>T&amp;&amp;</code> 折叠回 <code>int&amp;</code>；右值时 <code>T</code> 为 <code>int</code>，<code>T&amp;&amp;</code> 就是 <code>int&amp;&amp;</code>。配合 <code>std::forward&lt;T&gt;(x)</code> 才能把原始值类别交给下一层。</p>
+<h3 id="两阶段查找定义点与实例化点"><a class="heading-anchor" href="#两阶段查找定义点与实例化点" aria-hidden="true">#</a>两阶段查找：定义点与实例化点</h3>
+<p>模板体里的名字并非都在实例化时才查。C++ 规定查找分两阶段：<strong>阶段一</strong>在模板定义点完成，检查语法、检查不依赖模板参数的名字，并绑定非依赖调用；<strong>阶段二</strong>在实例化点完成，替换实参后检查依赖表达式，对依赖名做普通查找（沿用定义点结果）加 ADL。下面这段程序把差别摆在了明面上：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">show</span><span class="hljs-params">(<span class="hljs-type">double</span>)</span> </span>{ std::cout &lt;&lt; <span class="hljs-string">&quot;global show(double)\n&quot;</span>; }
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>&gt;
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">call</span><span class="hljs-params">(T t)</span> </span>{
+    <span class="hljs-built_in">show</span>(t);   <span class="hljs-comment">// 依赖调用：阶段一不绑定，阶段二通过 ADL 找到 ns::show</span>
+    <span class="hljs-built_in">show</span>(<span class="hljs-number">1</span>);   <span class="hljs-comment">// 非依赖调用：阶段一就绑定到 ::show(double)</span>
+}
+
+<span class="hljs-keyword">namespace</span> ns {
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">S</span> {};
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">show</span><span class="hljs-params">(S)</span> </span>{ std::cout &lt;&lt; <span class="hljs-string">&quot;ns::show(S)\n&quot;</span>; }
+}  <span class="hljs-comment">// namespace ns</span>
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-built_in">call</span>(ns::S{});
+}</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">ns::show(S)
+global show(double)</code></pre></div>
+<p><code>show(t)</code> 的候选集由“定义点普通查找看到的 <code>::show(double)</code>”和“实例化点 ADL 找到的 <code>ns::show(S)</code>”合并，后者精确匹配而胜出；<code>show(1)</code> 与 <code>T</code> 无关，早在定义点就绑死在 <code>::show(double)</code> 上，哪怕实例化点再声明一个更合适的 <code>show(int)</code> 也改不了它。由此引出一个常见的“诡异”现象：后来声明的全局重载对依赖调用并不可见，除非它位于实参的关联命名空间里。</p>
+<p>依赖名还会带来语法歧义。若 <code>typename T::value_type</code> 中的 <code>T::value_type</code> 是依赖名，必须加 <code>typename</code> 表明它是类型；若调用依赖模板 <code>obj.template foo&lt;int&gt;()</code>，必须加 <code>template</code>。从依赖基类继承来的成员也不会在阶段一被找到，需要写 <code>this-&gt;g()</code> 或 <code>Base&lt;T&gt;::g()</code>。</p>
+<h3 id="实例化编译膨胀与链接去重"><a class="heading-anchor" href="#实例化编译膨胀与链接去重" aria-hidden="true">#</a>实例化、编译膨胀与链接去重</h3>
+<p>函数模板的隐式实例化由“使用”触发，例如调用、取地址、作为参数传给另一个模板。也可以显式命令编译器生成：<code>template int max&lt;int&gt;(int, int);</code> 会在当前翻译单元产出一份实例化定义；<code>extern template int max&lt;int&gt;(int, int);</code> 则告诉编译器“别处已经生成，这里只声明”。类模板实例化的是类定义，成员函数默认<strong>按需实例化</strong>：只调用 <code>Box&lt;T&gt;::get()</code>，不会生成 <code>Box&lt;T&gt;::reset()</code> 的代码，这也是 <code>std::vector</code> 能在 C++17 起支持不完整元素类型的原因之一。</p>
+<p>模板定义必须对每个使用它的翻译单元可见，所以通常放头文件。若把定义放进 <code>.cpp</code>，别的翻译单元只看到声明，无法实例化，链接器只能报 <code>undefined reference</code>——这与第 1 章“模板实例化缺失”是同一件事。多个翻译单元各自生成同一实例化，是否违反 ODR？模板实例化以弱符号（COMDAT）形式存在，链接器会合并去重，因此最终只保留一份机器码。但<strong>编译期</strong>的重复劳动不会消失：若模板有 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi></mrow><annotation encoding="application/x-tex">K</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">K</span></span></span></span></span> 个实例化、被 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>U</mi></mrow><annotation encoding="application/x-tex">U</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">U</span></span></span></span></span> 个翻译单元包含，编译器就要处理 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mo>×</mo><mi>U</mi></mrow><annotation encoding="application/x-tex">K \times U</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">K</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">U</span></span></span></span></span> 份实例化体。例如 5 种类型、40 个翻译单元，编译期要生成并优化 200 份实例化，链接后只剩 5 份。</p>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="400" y="24" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">模板定义 → 两阶段查找 → 按类型实例化 → 链接期去重</text>
+
+  <!-- template definition -->
+  <rect x="28" y="46" width="238" height="120" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.4"/>
+  <text x="147" y="65" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-muted)">模板定义（头文件中，每个 TU 可见）</text>
+  <text x="42" y="86" font-size="10.5" fill="var(--svg-ink)" font-family="var(--font-mono)">template&lt;class T&gt;</text>
+  <text x="42" y="102" font-size="10.5" fill="var(--svg-ink)" font-family="var(--font-mono)">T max(T a, T b) {</text>
+  <text x="42" y="118" font-size="10.5" fill="var(--svg-ink)" font-family="var(--font-mono)">  return a &lt; b ? b : a;</text>
+  <text x="42" y="134" font-size="10.5" fill="var(--svg-ink)" font-family="var(--font-mono)">}</text>
+  <text x="42" y="156" font-size="10" fill="var(--svg-muted)">只检查语法，不生成机器码</text>
+
+  <!-- stage 1 -->
+  <rect x="304" y="46" width="214" height="64" rx="8" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.5"/>
+  <text x="411" y="65" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-accent)">阶段一 · 模板定义点</text>
+  <text x="411" y="82" text-anchor="middle" font-size="10" fill="var(--svg-ink)">语法、非依赖名、普通查找</text>
+  <text x="411" y="98" text-anchor="middle" font-size="10" fill="var(--svg-ink)">show(1) 在此绑定到 ::show(double)</text>
+
+  <!-- stage 2 -->
+  <rect x="304" y="132" width="214" height="84" rx="8" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.5"/>
+  <text x="411" y="151" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-teal)">阶段二 · 实例化点</text>
+  <text x="411" y="168" text-anchor="middle" font-size="10" fill="var(--svg-ink)">替换 T，检查依赖表达式</text>
+  <text x="411" y="184" text-anchor="middle" font-size="10" fill="var(--svg-ink)">依赖调用只做 ADL 查找</text>
+  <text x="411" y="200" text-anchor="middle" font-size="10" fill="var(--svg-ink)">typename / template 消歧</text>
+
+  <!-- arrows: def -> stage1, stage1 -> stage2 -->
+  <line x1="266" y1="88" x2="300" y2="80" stroke="var(--svg-muted)" stroke-width="1.5"/>
+  <polygon points="294,73 304,79 295,86" fill="var(--svg-muted)"/>
+  <line x1="411" y1="110" x2="411" y2="128" stroke="var(--svg-muted)" stroke-width="1.5"/>
+  <polygon points="406,122 411,132 416,122" fill="var(--svg-muted)"/>
+
+  <!-- instantiated functions -->
+  <text x="666" y="46" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-ink)">实例化产物（每个类型一份符号）</text>
+  <rect x="560" y="56" width="212" height="44" rx="6" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.4"/>
+  <text x="666" y="75" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-green)" font-family="var(--font-mono)">max&lt;int&gt;</text>
+  <text x="666" y="91" text-anchor="middle" font-size="10" fill="var(--svg-muted)">独立函数体 + 机器码</text>
+  <rect x="560" y="110" width="212" height="44" rx="6" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.4"/>
+  <text x="666" y="129" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-green)" font-family="var(--font-mono)">max&lt;double&gt;</text>
+  <text x="666" y="145" text-anchor="middle" font-size="10" fill="var(--svg-muted)">独立函数体 + 机器码</text>
+  <rect x="560" y="164" width="212" height="44" rx="6" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.4"/>
+  <text x="666" y="183" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-green)" font-family="var(--font-mono)">max&lt;long&gt;</text>
+  <text x="666" y="199" text-anchor="middle" font-size="10" fill="var(--svg-muted)">独立函数体 + 机器码</text>
+
+  <!-- fan-out -->
+  <line x1="518" y1="172" x2="540" y2="172" stroke="var(--svg-muted)" stroke-width="1.5"/>
+  <line x1="540" y1="78" x2="540" y2="186" stroke="var(--svg-muted)" stroke-width="1.5"/>
+  <line x1="540" y1="78" x2="556" y2="78" stroke="var(--svg-muted)" stroke-width="1.5"/>
+  <polygon points="550,73 560,78 550,83" fill="var(--svg-muted)"/>
+  <line x1="540" y1="132" x2="556" y2="132" stroke="var(--svg-muted)" stroke-width="1.5"/>
+  <polygon points="550,127 560,132 550,137" fill="var(--svg-muted)"/>
+  <line x1="540" y1="186" x2="556" y2="186" stroke="var(--svg-muted)" stroke-width="1.5"/>
+  <polygon points="550,181 560,186 550,191" fill="var(--svg-muted)"/>
+
+  <!-- bottom panel -->
+  <rect x="28" y="238" width="744" height="102" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="400" y="258" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-ink)">代入数字：5 种类型 × 40 个翻译单元</text>
+  <text x="48" y="278" font-size="10.5" fill="var(--svg-ink)">编译期：最多 200 份实例化体被生成、优化，编译时间随「类型数 × TU 数」增长</text>
+  <text x="48" y="297" font-size="10.5" fill="var(--svg-ink)">链接期：实例化是弱符号 / COMDAT，去重后只保留 5 份机器码</text>
+  <text x="48" y="316" font-size="10.5" fill="var(--svg-ink)">若模板定义放进 .cpp：别的 TU 无法实例化 → undefined reference</text>
+  <text x="48" y="334" font-size="10" fill="var(--svg-muted)">类模板成员按需实例化：只调用 1 个成员函数，不会生成其余成员的代码</text>
+</svg><figcaption>图 5-1：模板定义的两阶段查找、按类型实例化与链接期 COMDAT 去重</figcaption></figure>
+<h2 id="特化为特定类型改写模具"><a class="heading-anchor" href="#特化为特定类型改写模具" aria-hidden="true">#</a>特化：为特定类型改写模具</h2>
+<p>模板是通用模具，但某些类型需要特殊做法：<code>std::vector&lt;bool&gt;</code> 把位打包、<code>std::hash&lt;std::string&gt;</code> 不能直接按字节异或、指针类型的“是否相等”与值类型不同。C++ 提供三种改写方式，职责边界很清楚：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>机制</th>
+<th>语法</th>
+<th>适用对象</th>
+<th>是否参与重载决议</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>全特化</td>
+<td><code>template &lt;&gt; struct Trait&lt;int&gt; { ... };</code></td>
+<td>类模板、函数模板、变量模板</td>
+<td>类模板是“选中特化”；函数全特化是独立函数</td>
+</tr>
+<tr>
+<td>偏特化</td>
+<td><code>template &lt;class T&gt; struct Trait&lt;T*&gt; { ... };</code></td>
+<td>仅类模板与变量模板</td>
+<td>编译器按偏序挑选最特化的匹配</td>
+</tr>
+<tr>
+<td>重载</td>
+<td><code>template &lt;class T&gt; void f(T*);</code></td>
+<td>函数模板</td>
+<td>与普通重载一起参与决议</td>
+</tr>
+</tbody></table></div>
+<p><strong>函数模板不能偏特化</strong>。若允许 <code>template &lt;class T&gt; void f(T*)</code> 作为 <code>template &lt;class T&gt; void f(T)</code> 的偏特化，它同时又是一份可参与重载的模板，规则会与“偏序 + 重载决议”纠缠不清；标准干脆要求用重载：写 <code>template &lt;class T&gt; void f(T*)</code> 与 <code>template &lt;class T&gt; void f(T)</code>，让普通重载机制决定谁更匹配。函数全特化则必须谨慎：它必须在首次使用前声明，否则编译器先用隐式实例化点产生了一份，之后再特化就是“先实例化后特化”，行为成了未定义或报错。工程上更推荐用重载或 <code>if constexpr</code> 替代函数全特化。</p>
+<p>类模板的偏特化是 type_traits 的基石。下面这个 <code>TypeName</code> 同时给出了主模板、显式全特化与两个偏特化：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>&gt;
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">TypeName</span> {
+    <span class="hljs-type">static</span> <span class="hljs-keyword">constexpr</span> <span class="hljs-type">const</span> <span class="hljs-type">char</span>* value = <span class="hljs-string">&quot;unknown&quot;</span>;
+};
+
+<span class="hljs-keyword">template</span> &lt;&gt;
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">TypeName</span>&lt;<span class="hljs-type">int</span>&gt; {
+    <span class="hljs-type">static</span> <span class="hljs-keyword">constexpr</span> <span class="hljs-type">const</span> <span class="hljs-type">char</span>* value = <span class="hljs-string">&quot;int&quot;</span>;
+};
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>&gt;
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">TypeName</span>&lt;T*&gt; {
+    <span class="hljs-type">static</span> <span class="hljs-keyword">constexpr</span> <span class="hljs-type">const</span> <span class="hljs-type">char</span>* value = <span class="hljs-string">&quot;pointer&quot;</span>;
+};
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>&gt;
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">TypeName</span>&lt;<span class="hljs-type">const</span> T&gt; {
+    <span class="hljs-type">static</span> <span class="hljs-keyword">constexpr</span> <span class="hljs-type">const</span> <span class="hljs-type">char</span>* value = <span class="hljs-string">&quot;const&quot;</span>;
+};</code></pre></div>
+<p>对 <code>int</code>、<code>const int</code>、<code>int*</code>、<code>const int*</code>、<code>double</code> 取值，依次得到 <code>int</code>、<code>const</code>、<code>pointer</code>、<code>pointer</code>、<code>unknown</code>。注意 <code>const int*</code> 是“指向 const int 的指针”，顶层没有 const，因此匹配 <code>T*</code>（<code>T = const int</code>）；若写成 <code>int* const</code>（const 指针），则 <code>T*</code> 与 <code>const T</code> 都能匹配，偏序规则会选中更特化的 <code>const T</code>。标准库的 <code>std::remove_reference_t</code>、<code>std::remove_cv_t</code>、<code>std::conditional_t</code>、<code>std::decay_t</code> 都是一组组偏特化拼出来的“类型计算器”。</p>
+<p>C++17 的 <code>if constexpr</code> 把大量“编译期选分支”的场景从标签分派中解放出来。标签分派需要两个重载 <code>impl(T, std::true_type)</code> / <code>impl(T, std::false_type)</code>，再传 <code>std::is_integral&lt;T&gt;{}</code>；<code>if constexpr</code> 直接写分支，且<strong>条件依赖模板参数时，未被选中的分支不会被实例化</strong>：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>&gt;
+<span class="hljs-function">std::string <span class="hljs-title">describe</span><span class="hljs-params">(<span class="hljs-type">const</span> T&amp; v)</span> </span>{
+    <span class="hljs-function"><span class="hljs-keyword">if</span> <span class="hljs-title">constexpr</span> <span class="hljs-params">(std::is_integral_v&lt;T&gt;)</span> </span>{
+        <span class="hljs-keyword">return</span> <span class="hljs-string">&quot;integral:&quot;</span> + std::<span class="hljs-built_in">to_string</span>(v);
+    } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> <span class="hljs-built_in">constexpr</span> (std::is_floating_point_v&lt;T&gt;) {
+        <span class="hljs-keyword">return</span> <span class="hljs-string">&quot;float:&quot;</span> + std::<span class="hljs-built_in">to_string</span>(v);
+    } <span class="hljs-keyword">else</span> {
+        <span class="hljs-keyword">return</span> <span class="hljs-string">&quot;other&quot;</span>;
+    }
+}</code></pre></div>
+<p>对 <code>42</code>、<code>3.5</code>、<code>std::string(&quot;hi&quot;)</code> 调用，输出 <code>integral:42 float:3.500000 other</code>。被丢弃的分支虽然不实例化，但<strong>语法仍然要合法</strong>——它必须能通过阶段一的解析；如果分支里写了依赖 <code>T</code> 才成立的表达式（如 <code>v.serialize()</code>），才安全。若把 <code>if constexpr (true)</code> 写在非模板函数里，两个分支都会被检查，类型错误照样报错。<code>if constexpr</code> 也不能替代运行期 <code>if</code>：条件必须是常量表达式，而且只能出现在模板中才能真正“跳过”实例化。</p>
+<h2 id="sfinae-与-type_traits让不匹配的候选安静消失"><a class="heading-anchor" href="#sfinae-与-type_traits让不匹配的候选安静消失" aria-hidden="true">#</a>SFINAE 与 type_traits：让不匹配的候选安静消失</h2>
+<p>重载决议面对函数模板时，要先为每个候选做模板实参推导，再把推导出的类型代入函数签名。标准规定：<strong>若替换过程在“立即上下文”中产生了非法类型或表达式，这不算错误，只是该特化被移出候选集</strong>——Substitution Failure Is Not An Error，缩写 SFINAE。<code>std::enable_if</code> 正是利用这一点：让“条件不满足”表现为“替换不出返回类型”，而不是直接报错。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>&gt;
+std::<span class="hljs-type">enable_if_t</span>&lt;std::is_integral_v&lt;T&gt;, T&gt; <span class="hljs-built_in">twice</span>(T x) { <span class="hljs-keyword">return</span> x + x; }</code></pre></div>
+<p>若 <code>T</code> 不是整数，<code>enable_if_t&lt;false, T&gt;</code> 没有 <code>type</code> 成员，返回类型替换失败，<code>twice</code> 从候选集中消失；若没有别的重载匹配，才报“找不到匹配函数”。<code>enable_if</code> 通常放在返回类型、模板参数的默认实参或额外函数参数上，位置必须处于<strong>立即上下文</strong>；若把 <code>T::value_type</code> 之类写进函数体，失败发生在实例化函数体时，就变成硬错误了。</p>
+<p><code>std::void_t&lt;...&gt;</code> 是 C++17 的检测工具：它把任意一组类型实参映射成 <code>void</code>，只要其中一个类型表达式非法，偏特化就匹配失败，从而得到“特性是否存在”的布尔值。下面的代码检测类型是否有 <code>serialize()</code> 成员，并据此选择重载：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;string&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;type_traits&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;utility&gt;</span></span>
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>&gt;
+<span class="hljs-keyword">using</span> <span class="hljs-type">serialize_result_t</span> = <span class="hljs-keyword">decltype</span>(std::<span class="hljs-built_in">declval</span>&lt;<span class="hljs-type">const</span> T&amp;&gt;().<span class="hljs-built_in">serialize</span>());
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>, <span class="hljs-keyword">class</span> = <span class="hljs-type">void</span>&gt;
+<span class="hljs-keyword">struct</span> has_serialize : std::false_type {};
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>&gt;
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">has_serialize</span>&lt;T, std::<span class="hljs-type">void_t</span>&lt;<span class="hljs-type">serialize_result_t</span>&lt;T&gt;&gt;&gt; : std::true_type {};
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">User</span> {
+    <span class="hljs-function">std::string <span class="hljs-title">serialize</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> </span>{ <span class="hljs-keyword">return</span> <span class="hljs-string">&quot;user:42&quot;</span>; }
+};
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Plain</span> { <span class="hljs-type">int</span> x = <span class="hljs-number">0</span>; };
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>&gt;
+std::<span class="hljs-type">enable_if_t</span>&lt;has_serialize&lt;T&gt;::value, <span class="hljs-type">void</span>&gt; <span class="hljs-built_in">dump</span>(<span class="hljs-type">const</span> T&amp; v) {
+    std::cout &lt;&lt; <span class="hljs-string">&quot;serialize -&gt; &quot;</span> &lt;&lt; v.<span class="hljs-built_in">serialize</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>&gt;
+std::<span class="hljs-type">enable_if_t</span>&lt;!has_serialize&lt;T&gt;::value, <span class="hljs-type">void</span>&gt; <span class="hljs-built_in">dump</span>(<span class="hljs-type">const</span> T&amp;) {
+    std::cout &lt;&lt; <span class="hljs-string">&quot;no serialize\n&quot;</span>;
+}
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    std::cout &lt;&lt; std::boolalpha
+              &lt;&lt; has_serialize&lt;User&gt;::value &lt;&lt; <span class="hljs-string">&#x27; &#x27;</span>
+              &lt;&lt; has_serialize&lt;Plain&gt;::value &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    <span class="hljs-built_in">dump</span>(User{});
+    <span class="hljs-built_in">dump</span>(Plain{});
+}</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">true false
+serialize -&gt; user:42
+no serialize</code></pre></div>
+<p><code>std::declval&lt;const T&amp;&gt;()</code> 只出现在 <code>decltype</code> 这种不求值语境里，用来“假装有一个 T 对象”以检查表达式是否合法。<code>void_t</code> 把替换失败约束在偏特化的第二个模板参数上，因此是 SFINAE 友好的。若换成：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>&gt;
+<span class="hljs-function"><span class="hljs-keyword">auto</span> <span class="hljs-title">dump</span><span class="hljs-params">(<span class="hljs-type">const</span> T&amp; v)</span> -&gt; <span class="hljs-title">decltype</span><span class="hljs-params">(v.serialize())</span> </span>{ v.<span class="hljs-built_in">serialize</span>(); }</code></pre></div>
+<p>那么没有 <code>serialize()</code> 的类型会在返回类型替换阶段被剔除，而如果把 <code>v.serialize()</code> 写进函数体，<code>T = Plain</code> 时错误发生在实例化阶段，编译器直接报“<code>Plain</code> 没有成员 <code>serialize</code>”，不再给别的重载机会。这就是“立即上下文”的实践含义：<strong>签名里的失败可被容忍，函数体里的失败不行</strong>。</p>
+<p>SFINAE 的代价是可读性：约束散落在返回类型、默认模板参数和 <code>decltype</code> 里，报错动辄几十行“替换失败”的模板实例化栈。C++20 的 <code>requires</code> 与 Concepts 把同一件事改写成了声明式的约束检查，错误信息也终于像人话。</p>
+<h2 id="可变参数模板折叠表达式与-type_list"><a class="heading-anchor" href="#可变参数模板折叠表达式与-type_list" aria-hidden="true">#</a>可变参数模板、折叠表达式与 type_list</h2>
+<p>参数包（parameter pack）让模板接受任意多个类型或值：<code>template &lt;class... Ts&gt; struct type_list</code> 里的 <code>Ts</code> 是类型包，<code>void f(int... args)</code> 里是函数参数包。<code>sizeof...(Ts)</code> 在编译期给出包中元素个数；<code>Ts...</code> 是模式展开，模式中可以带更复杂的结构，如 <code>std::tuple&lt;Ts*...&gt;</code>。</p>
+<p>C++17 之前处理参数包只能递归：写一个单参数基例，再写 <code>print(T v, Rest... rest)</code>，每次剥掉第一个参数。C++17 的折叠表达式把递归压成了一行：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>写法</th>
+<th>展开结果（三个参数）</th>
+<th>空包行为</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>(args + ...)</code></td>
+<td><code>a + (b + c)</code></td>
+<td>除 <code>&amp;&amp;</code>、<code>\|\|</code>、<code>,</code> 外非良构</td>
+</tr>
+<tr>
+<td><code>(... + args)</code></td>
+<td><code>(a + b) + c</code></td>
+<td>同上</td>
+</tr>
+<tr>
+<td><code>(0 + ... + args)</code></td>
+<td><code>0 + a + b + c</code></td>
+<td>结果为 <code>0</code></td>
+</tr>
+<tr>
+<td><code>(args + ... + 0)</code></td>
+<td><code>a + b + c + 0</code></td>
+<td>结果为 <code>0</code></td>
+</tr>
+<tr>
+<td><code>(std::cout &lt;&lt; ... &lt;&lt; args)</code></td>
+<td><code>((std::cout &lt;&lt; a) &lt;&lt; b) &lt;&lt; c</code></td>
+<td>不输出任何东西</td>
+</tr>
+<tr>
+<td><code>(f(args), ...)</code></td>
+<td><code>f(a), f(b), f(c)</code></td>
+<td>结果为 <code>void()</code></td>
+</tr>
+</tbody></table></div>
+<p>空包规则很容易踩坑：<code>(args + ...)</code> 在没有参数时无法确定初值，直接非良构；<code>&amp;&amp;</code> 的空折叠是 <code>true</code>，<code>||</code> 是 <code>false</code>，逗号折叠是 <code>void()</code>，这正是“对空包检查所有元素都满足某性质”能写成一行的原因。对三个参数 <code>sum(1, 2, 3, 5)</code>，<code>(args + ...)</code> 展开为 <code>1 + (2 + (3 + 5))</code>，共 3 次加法，即 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span></span> 个参数对应 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">n-1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span> 次二元运算。</p>
+<p>把类型包当成数据结构，可以搭出最简的编译期链表 <code>type_list</code>。下面的程序同时演示了 <code>head</code>、<code>tail</code>、按类型求和的折叠，以及 <code>constexpr</code> 斐波那契：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;array&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;cstddef&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span>... Ts&gt;
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">type_list</span> {
+    <span class="hljs-type">static</span> <span class="hljs-keyword">constexpr</span> std::<span class="hljs-type">size_t</span> size = <span class="hljs-keyword">sizeof</span>...(Ts);
+};
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">List</span>&gt;
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">head</span>;
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>, <span class="hljs-keyword">class</span>... Rest&gt;
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">head</span>&lt;type_list&lt;T, Rest...&gt;&gt; {
+    <span class="hljs-keyword">using</span> type = T;
+};
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">List</span>&gt;
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">tail</span>;
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>, <span class="hljs-keyword">class</span>... Rest&gt;
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">tail</span>&lt;type_list&lt;T, Rest...&gt;&gt; {
+    <span class="hljs-keyword">using</span> type = type_list&lt;Rest...&gt;;
+};
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span>... Ts&gt;
+<span class="hljs-function"><span class="hljs-keyword">constexpr</span> std::<span class="hljs-type">size_t</span> <span class="hljs-title">total_size</span><span class="hljs-params">(type_list&lt;Ts...&gt;)</span> </span>{
+    <span class="hljs-keyword">return</span> (<span class="hljs-built_in">sizeof</span>(Ts) + ... + <span class="hljs-number">0</span>);
+}
+
+<span class="hljs-function"><span class="hljs-keyword">constexpr</span> <span class="hljs-type">long</span> <span class="hljs-type">long</span> <span class="hljs-title">fib</span><span class="hljs-params">(<span class="hljs-type">int</span> n)</span> </span>{
+    <span class="hljs-keyword">return</span> n &lt; <span class="hljs-number">2</span> ? n : <span class="hljs-built_in">fib</span>(n - <span class="hljs-number">1</span>) + <span class="hljs-built_in">fib</span>(n - <span class="hljs-number">2</span>);
+}
+
+<span class="hljs-built_in">static_assert</span>(<span class="hljs-built_in">fib</span>(<span class="hljs-number">10</span>) == <span class="hljs-number">55</span>);
+<span class="hljs-built_in">static_assert</span>(<span class="hljs-built_in">total_size</span>(type_list&lt;<span class="hljs-type">int</span>, <span class="hljs-type">double</span>, <span class="hljs-type">char</span>&gt;{}) == <span class="hljs-number">13</span>);
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-keyword">using</span> L = type_list&lt;<span class="hljs-type">int</span>, <span class="hljs-type">double</span>, <span class="hljs-type">char</span>&gt;;
+    <span class="hljs-keyword">using</span> L2 = tail&lt;L&gt;::type;
+    std::cout &lt;&lt; L::size &lt;&lt; <span class="hljs-string">&#x27; &#x27;</span> &lt;&lt; L2::size &lt;&lt; <span class="hljs-string">&#x27; &#x27;</span>
+              &lt;&lt; <span class="hljs-built_in">sizeof</span>(head&lt;L&gt;::type) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    std::cout &lt;&lt; <span class="hljs-built_in">total_size</span>(L{}) &lt;&lt; <span class="hljs-string">&#x27; &#x27;</span> &lt;&lt; <span class="hljs-built_in">fib</span>(<span class="hljs-number">10</span>) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    std::array&lt;<span class="hljs-type">int</span>, fib(6)&gt; a{};   <span class="hljs-comment">// 数组长度在编译期确定</span>
+    std::cout &lt;&lt; a.<span class="hljs-built_in">size</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">3 2 4
+13 55
+8</code></pre></div>
+<p><code>head</code> 和 <code>tail</code> 都是偏特化：主模板没有定义，只有匹配 <code>type_list&lt;T, Rest...&gt;</code> 的偏特化给出 <code>type</code>。<code>total_size</code> 用 <code>(sizeof(Ts) + ... + 0)</code> 求和，空包时返回 <code>0</code>；<code>int</code>、<code>double</code>、<code>char</code> 之和是 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>+</mo><mn>8</mn><mo>+</mo><mn>1</mn><mo>=</mo><mn>13</mn></mrow><annotation encoding="application/x-tex">4+8+1=13</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">13</span></span></span></span></span>。<code>std::array&lt;int, fib(6)&gt;</code> 里 <code>fib(6)=8</code> 必须是常量表达式，因此 <code>fib</code> 被声明为 <code>constexpr</code>。实际工程中还会用 <code>std::index_sequence</code> 展开元组：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">Tuple</span>, std::<span class="hljs-type">size_t</span>... Is&gt;
+<span class="hljs-function"><span class="hljs-keyword">auto</span> <span class="hljs-title">tuple_sum</span><span class="hljs-params">(<span class="hljs-type">const</span> Tuple&amp; t, std::index_sequence&lt;Is...&gt;)</span> </span>{
+    <span class="hljs-keyword">return</span> (std::<span class="hljs-built_in">get</span>&lt;Is&gt;(t) + ... + <span class="hljs-number">0</span>);
+}
+<span class="hljs-comment">// 调用：tuple_sum(t, std::make_index_sequence&lt;std::tuple_size_v&lt;Tuple&gt;&gt;{})</span></code></pre></div>
+<p><code>std::apply</code> 的内部实现就是这套“索引序列 + 折叠”的组合。递归展开在参数很多时会产生与参数个数同阶的模板深度，折叠表达式则把深度压到常数级，编译更快、错误更短。</p>
+<h2 id="c20-concepts-与-requires把约束写进类型系统"><a class="heading-anchor" href="#c20-concepts-与-requires把约束写进类型系统" aria-hidden="true">#</a>C++20 Concepts 与 requires：把约束写进类型系统</h2>
+<p>Concepts 把“模板参数需要满足什么”提升为语言的一等公民。一个 concept 是命名的布尔常量表达式，通常由 <code>requires</code> 表达式定义：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>&gt;
+<span class="hljs-keyword">concept</span> Addable = <span class="hljs-built_in">requires</span>(T a, T b) {
+    { a + b } -&gt; std::convertible_to&lt;T&gt;;
+};
+
+<span class="hljs-keyword">template</span> &lt;Addable T&gt;
+<span class="hljs-function">T <span class="hljs-title">sum3</span><span class="hljs-params">(T a, T b, T c)</span> </span>{ <span class="hljs-keyword">return</span> a + b + c; }</code></pre></div>
+<p><code>requires</code> 表达式是“不要求值的合法性测试”：它检查列出的表达式是否良构，以及类型约束是否满足，不会真的执行 <code>a + b</code>。四种要求可以混用：简单要求 <code>a + b;</code>、复合要求 <code>{ a + b } -&gt; std::convertible_to&lt;T&gt;;</code>、类型要求 <code>typename T::value_type;</code>、嵌套要求 <code>requires sizeof(T) &gt; 4;</code>。最后的嵌套 <code>requires</code> 也是一个布尔表达式，可以用 <code>&amp;&amp;</code>、<code>||</code> 组合。</p>
+<p>约束可以写在四个位置：类型参数后（<code>template &lt;Addable T&gt;</code>）、模板参数列表后（<code>template &lt;class T&gt; requires Addable&lt;T&gt;</code>）、函数声明后（尾置 <code>requires</code> 子句），以及 C++20 的简写函数参数 <code>void f(Addable auto x)</code>。意义相同，选择哪个只看可读性。标准库已内置大量 concept：<code>std::integral</code>、<code>std::floating_point</code>、<code>std::same_as</code>、<code>std::convertible_to</code>、<code>std::totally_ordered</code>、<code>std::invocable</code>、<code>std::ranges::range</code> 等，日常应优先复用。</p>
+<p>Concepts 与重载决议的配合，关键在于<strong>约束包含（subsumption）</strong>。若约束 B 的每个原子约束都在 A 中出现（即 B 的约束比 A 更强），就称 B 包含 A；两个候选都可行时，更受约束的那个胜出。标准库的 <code>std::signed_integral</code> 定义为 <code>std::integral&lt;T&gt; &amp;&amp; std::is_signed_v&lt;T&gt;</code>，因此对 <code>short</code> 这样的实参，<code>signed_integral</code> 重载比 <code>integral</code> 重载更特化。若两个约束互不包含，则保留两个候选，调用变成歧义。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;concepts&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;string&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;type_traits&gt;</span></span>
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>&gt;
+<span class="hljs-keyword">concept</span> Printable = <span class="hljs-built_in">requires</span>(std::ostream&amp; os, <span class="hljs-type">const</span> T&amp; v) {
+    { os &lt;&lt; v } -&gt; std::same_as&lt;std::ostream&amp;&gt;;
+};
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>&gt;
+<span class="hljs-keyword">concept</span> Addable = <span class="hljs-built_in">requires</span>(T a, T b) {
+    { a + b } -&gt; std::convertible_to&lt;T&gt;;
+};
+
+<span class="hljs-keyword">template</span> &lt;Addable T&gt;
+<span class="hljs-function">T <span class="hljs-title">sum3</span><span class="hljs-params">(T a, T b, T c)</span> </span>{ <span class="hljs-keyword">return</span> a + b + c; }
+
+<span class="hljs-keyword">template</span> &lt;Printable T&gt;
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">show</span><span class="hljs-params">(<span class="hljs-type">const</span> T&amp; v)</span> </span>{ std::cout &lt;&lt; v &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>; }
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Point</span> { <span class="hljs-type">int</span> x, y; };
+Point <span class="hljs-keyword">operator</span>+(Point a, Point b) { <span class="hljs-keyword">return</span> {a.x + b.x, a.y + b.y}; }
+std::ostream&amp; <span class="hljs-keyword">operator</span>&lt;&lt;(std::ostream&amp; os, <span class="hljs-type">const</span> Point&amp; p) {
+    <span class="hljs-keyword">return</span> os &lt;&lt; <span class="hljs-string">&#x27;(&#x27;</span> &lt;&lt; p.x &lt;&lt; <span class="hljs-string">&#x27;,&#x27;</span> &lt;&lt; p.y &lt;&lt; <span class="hljs-string">&#x27;)&#x27;</span>;
+}
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    std::cout &lt;&lt; <span class="hljs-built_in">sum3</span>(<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>) &lt;&lt; <span class="hljs-string">&#x27; &#x27;</span> &lt;&lt; <span class="hljs-built_in">sum3</span>(<span class="hljs-number">1.5</span>, <span class="hljs-number">2.5</span>, <span class="hljs-number">3.0</span>) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    <span class="hljs-built_in">show</span>(Point{<span class="hljs-number">1</span>, <span class="hljs-number">2</span>} + Point{<span class="hljs-number">3</span>, <span class="hljs-number">4</span>});
+    std::cout &lt;&lt; std::boolalpha
+              &lt;&lt; Addable&lt;<span class="hljs-type">int</span>&gt; &lt;&lt; <span class="hljs-string">&#x27; &#x27;</span> &lt;&lt; Addable&lt;Point&gt; &lt;&lt; <span class="hljs-string">&#x27; &#x27;</span>
+              &lt;&lt; Printable&lt;Point&gt; &lt;&lt; <span class="hljs-string">&#x27; &#x27;</span> &lt;&lt; Printable&lt;<span class="hljs-type">int</span>&gt; &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">6 7
+(4,6)
+true true true true</code></pre></div>
+<p><code>sum3(1.5, 2.5, 3.0)</code> 输出 <code>7</code>，因为 <code>std::cout</code> 默认按 6 位有效数字打印 <code>double</code>。<code>Point</code> 通过自定义 <code>operator+</code> 与 <code>operator&lt;&lt;</code> 分别满足 <code>Addable</code> 与 <code>Printable</code>，不需要任何继承或注册。若把 <code>sum3</code> 换成未加约束的模板，报错会发生在函数体的 <code>a + b + c</code>；加了 <code>Addable</code> 后，错误在重载决议阶段就指出“<code>Point</code> 不满足 <code>Addable</code>”，并列出具体是哪条要求失败。</p>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="400" y="24" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">重载决议筛选：SFINAE 在替换阶段剔除，Concepts 在约束阶段比较偏序</text>
+
+  <!-- five stages -->
+  <rect x="22" y="48" width="136" height="84" rx="7" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.4"/>
+  <text x="90" y="67" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-ink)">① 候选函数集</text>
+  <text x="90" y="86" text-anchor="middle" font-size="10" fill="var(--svg-muted)">普通函数 +</text>
+  <text x="90" y="101" text-anchor="middle" font-size="10" fill="var(--svg-muted)">所有函数模板</text>
+  <text x="90" y="119" text-anchor="middle" font-size="10" fill="var(--svg-muted)">按名字与实参收集</text>
+
+  <rect x="176" y="48" width="136" height="84" rx="7" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.4"/>
+  <text x="244" y="67" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-rose)">② 推导与替换</text>
+  <text x="244" y="86" text-anchor="middle" font-size="10" fill="var(--svg-ink)">替换 T，检查签名</text>
+  <text x="244" y="101" text-anchor="middle" font-size="10" fill="var(--svg-ink)">非法 → SFINAE 剔除</text>
+  <text x="244" y="119" text-anchor="middle" font-size="10" fill="var(--svg-muted)">函数体内错误 = 硬错误</text>
+
+  <rect x="330" y="48" width="136" height="84" rx="7" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.4"/>
+  <text x="398" y="67" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-amber)">③ 约束检查</text>
+  <text x="398" y="86" text-anchor="middle" font-size="10" fill="var(--svg-ink)">requires / concept</text>
+  <text x="398" y="101" text-anchor="middle" font-size="10" fill="var(--svg-ink)">求值为 false → 剔除</text>
+  <text x="398" y="119" text-anchor="middle" font-size="10" fill="var(--svg-muted)">不满足时给出原因</text>
+
+  <rect x="484" y="48" width="136" height="84" rx="7" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.4"/>
+  <text x="552" y="67" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-accent)">④ 偏序比较</text>
+  <text x="552" y="86" text-anchor="middle" font-size="10" fill="var(--svg-ink)">更受约束者胜出</text>
+  <text x="552" y="101" text-anchor="middle" font-size="10" fill="var(--svg-ink)">互不包含 → 歧义</text>
+  <text x="552" y="119" text-anchor="middle" font-size="10" fill="var(--svg-muted)">约束包含决定优先级</text>
+
+  <rect x="638" y="48" width="136" height="84" rx="7" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.4"/>
+  <text x="706" y="67" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-teal)">⑤ 最佳匹配</text>
+  <text x="706" y="86" text-anchor="middle" font-size="10" fill="var(--svg-ink)">转换序列比较</text>
+  <text x="706" y="101" text-anchor="middle" font-size="10" fill="var(--svg-ink)">同序列时非模板优先</text>
+  <text x="706" y="119" text-anchor="middle" font-size="10" fill="var(--svg-muted)">生成最终调用</text>
+
+  <!-- arrows -->
+  <line x1="158" y1="90" x2="172" y2="90" stroke="var(--svg-muted)" stroke-width="1.5"/>
+  <polygon points="167,85 177,90 167,95" fill="var(--svg-muted)"/>
+  <line x1="312" y1="90" x2="326" y2="90" stroke="var(--svg-muted)" stroke-width="1.5"/>
+  <polygon points="321,85 331,90 321,95" fill="var(--svg-muted)"/>
+  <line x1="466" y1="90" x2="480" y2="90" stroke="var(--svg-muted)" stroke-width="1.5"/>
+  <polygon points="475,85 485,90 475,95" fill="var(--svg-muted)"/>
+  <line x1="620" y1="90" x2="634" y2="90" stroke="var(--svg-muted)" stroke-width="1.5"/>
+  <polygon points="629,85 639,90 629,95" fill="var(--svg-muted)"/>
+
+  <!-- example panel -->
+  <rect x="22" y="152" width="752" height="190" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="400" y="172" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-ink)">实例：三份候选在三次调用中的命运</text>
+
+  <rect x="40" y="184" width="380" height="30" rx="5" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="52" y="203" font-size="10.5" fill="var(--svg-ink)" font-family="var(--font-mono)">void f(int);</text>
+  <text x="288" y="203" font-size="10" fill="var(--svg-muted)">非模板</text>
+
+  <rect x="40" y="220" width="380" height="30" rx="5" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1"/>
+  <text x="52" y="239" font-size="10.5" fill="var(--svg-ink)" font-family="var(--font-mono)">template&lt;class T&gt; requires Addable&lt;T&gt; void f(T);</text>
+
+  <rect x="40" y="256" width="380" height="30" rx="5" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1"/>
+  <text x="52" y="275" font-size="10.5" fill="var(--svg-ink)" font-family="var(--font-mono)">template&lt;class T&gt; requires RevIterator&lt;T&gt; void f(T);</text>
+
+  <text x="440" y="196" font-size="10.5" fill="var(--svg-ink)" font-family="var(--font-mono)">f(42)</text>
+  <text x="500" y="196" font-size="10.5" fill="var(--svg-accent)">→ 非模板 f(int)：转换序列相同，非模板优先</text>
+  <text x="440" y="230" font-size="10.5" fill="var(--svg-ink)" font-family="var(--font-mono)">f(AddOnly{})</text>
+  <text x="540" y="230" font-size="10.5" fill="var(--svg-amber)">→ 约束 Addable：RevIterator 不满足</text>
+  <text x="440" y="264" font-size="10.5" fill="var(--svg-ink)" font-family="var(--font-mono)">f(RevIter{})</text>
+  <text x="540" y="264" font-size="10.5" fill="var(--svg-green)">→ RevIterator：包含 Addable，更特化</text>
+
+  <text x="40" y="308" font-size="10" fill="var(--svg-muted)">RevIterator&lt;T&gt; = Addable&lt;T&gt; &amp;&amp; requires(T a) { *a; }　→ 原子约束集合是 Addable 的超集</text>
+  <text x="40" y="326" font-size="10" fill="var(--svg-muted)">偏序只看“约束包含”，不看声明先后；若两个约束互不包含，调用直接报歧义</text>
+</svg><figcaption>图 5-2：重载决议的筛选流程与约束包含（更受约束者优先）</figcaption></figure>
+<h2 id="编译期计算constexprconsteval-与-constinit"><a class="heading-anchor" href="#编译期计算constexprconsteval-与-constinit" aria-hidden="true">#</a>编译期计算：constexpr、consteval 与 constinit</h2>
+<p>SFINAE 是“用类型系统做条件分支”，<code>constexpr</code> 则是“把函数搬进编译期执行”。<code>constexpr</code> 函数在实参都是常量表达式时<strong>可以</strong>在编译期求值，否则退化为普通运行时函数；<code>constexpr</code> 变量隐含 <code>const</code>，要求初始化在编译期完成。C++11 的 <code>constexpr</code> 函数体只能有一条 <code>return</code>，C++14 起允许局部变量、循环和分支，C++20 进一步允许 <code>new</code>/<code>delete</code>、<code>std::vector</code>/<code>std::string</code>、<code>try</code>/<code>catch</code> 与虚函数，编译期计算的表达力已接近普通 C++。</p>
+<p>上面 <code>fib</code> 是最朴素的递归版本。设 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">C(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span> 为计算 <code>fib(n)</code> 的调用次数，则 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mo stretchy="false">(</mo><mn>0</mn><mo stretchy="false">)</mo><mo>=</mo><mi>C</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">C(0)=C(1)=1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mopen">(</span><span class="mord">0</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span>，且 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo><mo>=</mo><mi>C</mi><mo stretchy="false">(</mo><mi>n</mi><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo><mo>+</mo><mi>C</mi><mo stretchy="false">(</mo><mi>n</mi><mo>−</mo><mn>2</mn><mo stretchy="false">)</mo><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">C(n)=C(n-1)+C(n-2)+1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">2</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span>，解得 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo><mo>=</mo><mn>2</mn><msub><mi>F</mi><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">C(n)=2F_{n+1}-1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8917em;vertical-align:-0.2083em;"></span><span class="mord">2</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">n</span><span class="mbin mtight">+</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2083em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span>（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mi>k</mi></msub></mrow><annotation encoding="application/x-tex">F_k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span> 为斐波那契数）。于是 <code>fib(10)</code> 的调用次数是 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><msub><mi>F</mi><mn>11</mn></msub><mo>−</mo><mn>1</mn><mo>=</mo><mn>2</mn><mo>×</mo><mn>89</mn><mo>−</mo><mn>1</mn><mo>=</mo><mn>177</mn></mrow><annotation encoding="application/x-tex">2F_{11}-1=2\times 89-1=177</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord">2</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">11</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">89</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">177</span></span></span></span></span>，<code>fib(40)</code> 则膨胀到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><msub><mi>F</mi><mn>41</mn></msub><mo>−</mo><mn>1</mn><mo>=</mo><mn>331160281</mn></mrow><annotation encoding="application/x-tex">2F_{41}-1=331160281</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord">2</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">41</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">331160281</span></span></span></span></span> 次——后者会撞上编译器的常量求值上限（Clang 默认步数约 1,048,576 步，GCC 对深度、循环与操作数也有默认限制），表现为“constexpr evaluation hit maximum step limit”。编译期计算不是免费的，递归写法在大输入上可能比运行时更糟；换成迭代写法，<code>fib(n)</code> 只需 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">n-1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span> 次加法，复杂度从指数级降到线性。</p>
+<p><code>consteval</code>（C++20）声明<strong>立即函数</strong>：每一次调用都必须在常量求值中完成，无法推迟到运行时，否则编译失败；<code>constinit</code> 则只保证变量做常量初始化，不能阻止它被修改，也不产生 <code>const</code>：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-function"><span class="hljs-keyword">consteval</span> <span class="hljs-type">int</span> <span class="hljs-title">square</span><span class="hljs-params">(<span class="hljs-type">int</span> x)</span> </span>{ <span class="hljs-keyword">return</span> x * x; }
+<span class="hljs-keyword">constexpr</span> <span class="hljs-type">int</span> k = <span class="hljs-built_in">square</span>(<span class="hljs-number">12</span>);       <span class="hljs-comment">// 144，编译期常量</span>
+<span class="hljs-keyword">constinit</span> <span class="hljs-type">int</span> g = <span class="hljs-built_in">square</span>(<span class="hljs-number">9</span>);        <span class="hljs-comment">// 81，静态初始化，但 g 不是 const</span>
+<span class="hljs-comment">// constinit int bad = std::rand(); // 错误：不是常量初始化</span>
+<span class="hljs-comment">// int runtime = 7; square(runtime); // 错误：consteval 不能运行时调用</span></code></pre></div>
+<p><code>constinit</code> 解决的是“静态初始化顺序灾难”：命名空间作用域的变量若靠动态初始化，跨翻译单元时可能在被使用前尚未构造；<code>constinit</code> 要求编译器把它放进静态初始化阶段，若无法常量初始化就报错，比运行期偶发崩溃好得多。<code>constexpr</code>、<code>consteval</code> 与 <code>constinit</code> 的分工可以记成一句话：<strong>constexpr 是“能编译期就编译期”，consteval 是“必须编译期”，constinit 是“构造必须编译期，之后可改”</strong>。C++20 的 <code>std::is_constant_evaluated()</code> 与 C++23 的 <code>if consteval</code> 还能让同一函数在两条路径上采取不同实现，例如编译期用简单循环、运行期用 SIMD。</p>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根因</th>
+<th>排查与修复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>模板函数在头文件声明、<code>.cpp</code> 定义，链接报 <code>undefined reference</code></td>
+<td>使用点所在 TU 看不到定义，无法实例化</td>
+<td>把模板定义移回头文件；或在 <code>.cpp</code> 里显式实例化所有需要的类型</td>
+</tr>
+<tr>
+<td>给函数模板写偏特化，编译器报“不能偏特化函数模板”</td>
+<td>函数模板只支持全特化，偏特化必须改写为成对重载</td>
+<td>用 <code>template &lt;class T&gt; void f(T*)</code> 重载；或用 <code>if constexpr</code> 在函数体内分流</td>
+</tr>
+<tr>
+<td><code>enable_if</code> 写在函数体或默认实参之外的“非立即上下文”，SFINAE 失效</td>
+<td>错误发生在实例化函数体阶段，属于硬错误</td>
+<td>把约束放到返回类型、模板参数默认实参或 <code>requires</code> 子句里；C++20 改用 concept</td>
+</tr>
+<tr>
+<td>依赖类型缺少 <code>typename</code> / 依赖模板调用缺少 <code>template</code>，报语法错误</td>
+<td>编译器在定义点无法判断 <code>T::X</code> 是类型还是值</td>
+<td>类型前加 <code>typename</code>、模板成员调用前加 <code>template</code>；依赖基类成员用 <code>this-&gt;</code> 或 <code>Base&lt;T&gt;::</code></td>
+</tr>
+<tr>
+<td>模板参数写 <code>T&amp;&amp;</code> 后左值实参无法绑定或类型推导出 <code>int&amp;</code> 导致重载异常</td>
+<td>混淆转发引用与右值引用；<code>T&amp;&amp;</code> 在模板里是转发引用</td>
+<td>需要转发时配 <code>std::forward&lt;T&gt;</code>；明确只收右值时用 <code>std::type_identity_t&lt;T&gt;&amp;&amp;</code> 或非推导语境</td>
+</tr>
+<tr>
+<td><code>if constexpr</code> 的丢弃分支仍然报错</td>
+<td>丢弃分支不实例化但必须语法合法；非模板函数中两个分支都会被检查</td>
+<td>分支内只写依赖 <code>T</code> 的表达式；把条件做成模板参数；检查是否误用了运行期 <code>if</code></td>
+</tr>
+<tr>
+<td>空参数包上写 <code>(args + ...)</code> 编译失败</td>
+<td>无初值的折叠对空包非良构</td>
+<td>加初值写成 <code>(0 + ... + args)</code>；空包用 <code>&amp;&amp;</code>、<code>||</code>、<code>,</code> 有定义值</td>
+</tr>
+<tr>
+<td>两个 concept 重载调用时报歧义</td>
+<td>两个约束互不包含，或约束写法虽等价但原子约束来源不同</td>
+<td>用“一个 concept 包含另一个”的层级组织约束；或显式写 <code>requires</code> 子句合并；检查原子约束是否来自同一 concept</td>
+</tr>
+<tr>
+<td>编译期递归太深或步数超限</td>
+<td>模板递归/constexpr 递归在常量求值器中耗尽资源</td>
+<td>改成迭代、加记忆化、降低模板深度；检查编译器默认 <code>-fconstexpr-steps</code> / <code>-fconstexpr-ops-limit</code></td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<ul>
+<li>模板是编译期代码生成器：定义点做阶段一检查并绑定非依赖名，实例化点替换实参、做 ADL 与依赖检查；模板定义通常必须放在头文件，实例化体以弱符号/COMDAT 在链接期去重，但编译期的 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mo>×</mo><mi>U</mi></mrow><annotation encoding="application/x-tex">K \times U</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">K</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">U</span></span></span></span></span> 份处理无法省掉。</li>
+<li>类模板支持全特化与偏特化，函数模板只能全特化、偏特化要用重载替代；<code>if constexpr</code> 在模板中跳过未选中分支的实例化，但仍要求语法合法。</li>
+<li>SFINAE 只在立即上下文中生效：签名（返回类型、模板参数、默认实参）里的替换失败会静默剔除候选，函数体内的失败则是硬错误；<code>enable_if</code>、<code>void_t</code>、<code>decltype</code>、<code>declval</code> 是 C++17 时代的检测工具。</li>
+<li>参数包配合 <code>sizeof...</code> 与折叠表达式可在一行内完成求和、打印、逐项调用；空包的折叠规则因运算符而异；<code>type_list</code> 展示了用偏特化做编译期数据结构的基本手法。</li>
+<li>C++20 Concepts 用 <code>requires</code> 表达式声明约束，约束包含决定重载优先级：更受约束者胜出，互不包含则歧义；它把 SFINAE 的“静默替换失败”变成了可读的约束诊断。</li>
+<li><code>constexpr</code> 可编译期也可运行期，<code>consteval</code> 强制编译期，<code>constinit</code> 只约束初始化时机；编译期递归要关注步数上限，迭代与记忆化往往更可靠。</li>
+</ul>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<p><strong>练习 1（偏特化与 trait）</strong>：不借助 <code>&lt;type_traits&gt;</code> 的 <code>is_pointer</code>，自己写 <code>IsPointer</code>，要求对 <code>int*</code>、<code>int</code>、<code>const int*</code>、<code>int* const</code>、<code>void(*)()</code> 都给出正确结果，并解释为什么 <code>const int*</code> 与 <code>int* const</code> 的结果都是 <code>true</code>。如果把偏特化写成 <code>template &lt;class T&gt; struct IsPointer&lt;const T&gt;</code> 会怎样？</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>主模板继承 <code>std::false_type</code>，再给 <code>T*</code> 写偏特化即可：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;type_traits&gt;</span></span>
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>&gt; <span class="hljs-keyword">struct</span> <span class="hljs-title class_">IsPointer</span> : std::false_type {};
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>&gt; <span class="hljs-keyword">struct</span> <span class="hljs-title class_">IsPointer</span>&lt;T*&gt; : std::true_type {};
+
+<span class="hljs-built_in">static_assert</span>(IsPointer&lt;<span class="hljs-type">int</span>*&gt;::value);
+<span class="hljs-built_in">static_assert</span>(!IsPointer&lt;<span class="hljs-type">int</span>&gt;::value);
+<span class="hljs-built_in">static_assert</span>(IsPointer&lt;<span class="hljs-type">const</span> <span class="hljs-type">int</span>*&gt;::value);
+<span class="hljs-built_in">static_assert</span>(IsPointer&lt;<span class="hljs-type">int</span>* <span class="hljs-type">const</span>&gt;::value);
+<span class="hljs-built_in">static_assert</span>(IsPointer&lt;<span class="hljs-built_in">void</span> (*)()&gt;::value);</code></pre></div>
+<p><code>const int*</code> 是“指向 const int 的指针”，匹配 <code>T*</code> 时 <code>T = const int</code>；<code>int* const</code> 是“顶层 const 的指针”，偏特化匹配时顶层 cv 限定不影响 <code>T*</code> 的推导，仍匹配 <code>T*</code>。<code>void(*)()</code> 是函数指针，也匹配 <code>T*</code>。若只写 <code>IsPointer&lt;const T&gt;</code>，它匹配的是“顶层 const”类型：<code>const int</code> 会匹配，<code>const int*</code> 反而不会（顶层无 const），<code>int* const</code> 会匹配但语义是“顶层 const”，判断会失真。标准库的实现会先 <code>remove_cv</code> 再匹配 <code>T*</code>，正是为了把顶层 const 统一处理。</p>
+</div></details>
+<p><strong>练习 2（折叠表达式与空包）</strong>：写一个变量模板 <code>all_true_v&lt;Ts...&gt;</code>，在空包时为 <code>true</code>，并要求所有类型都满足 <code>std::is_integral_v</code>；再写 <code>contains_v&lt;T, List&gt;</code> 判断类型 <code>T</code> 是否在 <code>type_list</code> 中。说明为什么不能直接用 <code>(std::is_integral_v&lt;Ts&gt; &amp;&amp; ...)</code> 之外的其他折叠形式处理空包。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;type_traits&gt;</span></span>
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span>... Ts&gt;
+<span class="hljs-keyword">inline</span> <span class="hljs-keyword">constexpr</span> <span class="hljs-type">bool</span> all_true_v = (std::is_integral_v&lt;Ts&gt; &amp;&amp; ...);
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>, <span class="hljs-keyword">class</span> <span class="hljs-title class_">List</span>&gt; <span class="hljs-keyword">struct</span> <span class="hljs-title class_">contains</span>;
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>, <span class="hljs-keyword">class</span>... Ts&gt;
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">contains</span>&lt;T, type_list&lt;Ts...&gt;&gt;
+    : std::bool_constant&lt;(std::is_same_v&lt;T, Ts&gt; || ...)&gt; {};
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>, <span class="hljs-keyword">class</span> <span class="hljs-title class_">List</span>&gt;
+<span class="hljs-keyword">inline</span> <span class="hljs-keyword">constexpr</span> <span class="hljs-type">bool</span> contains_v = contains&lt;T, List&gt;::value;
+
+<span class="hljs-built_in">static_assert</span>(all_true_v&lt;&gt;);                       <span class="hljs-comment">// 空包：&amp;&amp; 折叠为 true</span>
+<span class="hljs-built_in">static_assert</span>(all_true_v&lt;<span class="hljs-type">int</span>, <span class="hljs-type">long</span>, <span class="hljs-type">char</span>&gt;);
+<span class="hljs-built_in">static_assert</span>(!all_true_v&lt;<span class="hljs-type">int</span>, <span class="hljs-type">double</span>&gt;);
+<span class="hljs-built_in">static_assert</span>(contains_v&lt;<span class="hljs-type">int</span>, type_list&lt;<span class="hljs-type">char</span>, <span class="hljs-type">int</span>, <span class="hljs-type">double</span>&gt;&gt;);
+<span class="hljs-built_in">static_assert</span>(!contains_v&lt;<span class="hljs-type">float</span>, type_list&lt;<span class="hljs-type">char</span>, <span class="hljs-type">int</span>, <span class="hljs-type">double</span>&gt;&gt;);</code></pre></div>
+<p><code>&amp;&amp;</code> 折叠对空包的约定值是 <code>true</code>，<code>||</code> 是 <code>false</code>，这正是“全称/存在”量词在空集上的自然定义。若换成 <code>(std::is_integral_v&lt;Ts&gt; + ...)</code>，空包无法确定初值而非良构；<code>||</code> 写成 <code>(... || std::is_integral_v&lt;Ts&gt;)</code> 的空包值是 <code>false</code>，语义会反转。<code>contains</code> 同样利用了 <code>||</code> 折叠，注意 <code>std::bool_constant</code> 与 <code>std::is_same_v</code> 都是编译期常量，不产生运行时代码。</p>
+</div></details>
+<p><strong>练习 3（约束包含与重载）</strong>：定义 <code>Decrementable</code>（支持 <code>--a</code>）与 <code>RevIterator</code>（在 <code>Decrementable</code> 基础上还支持 <code>*a</code>），并写两个同名重载 <code>advance</code>：一个接受 <code>Decrementable</code>，一个接受 <code>RevIterator</code>。说明传入同时满足两者的类型时调用哪个，传入只满足 <code>Decrementable</code> 的类型时调用哪个，以及如果把两个约束写成互相独立的两组 <code>requires</code> 表达式会发生什么。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;concepts&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>&gt;
+<span class="hljs-keyword">concept</span> Decrementable = <span class="hljs-built_in">requires</span>(T a) { --a; };
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">T</span>&gt;
+<span class="hljs-keyword">concept</span> RevIterator = Decrementable&lt;T&gt; &amp;&amp; <span class="hljs-built_in">requires</span>(T a) { *a; };
+
+<span class="hljs-keyword">template</span> &lt;Decrementable T&gt;
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">advance</span><span class="hljs-params">(T&amp;)</span> </span>{ std::cout &lt;&lt; <span class="hljs-string">&quot;dec\n&quot;</span>; }
+
+<span class="hljs-keyword">template</span> &lt;RevIterator T&gt;
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">advance</span><span class="hljs-params">(T&amp;)</span> </span>{ std::cout &lt;&lt; <span class="hljs-string">&quot;rev\n&quot;</span>; }
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">DecOnly</span> { DecOnly&amp; <span class="hljs-keyword">operator</span>--() { <span class="hljs-keyword">return</span> *<span class="hljs-keyword">this</span>; } };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">RevIter</span> { RevIter&amp; <span class="hljs-keyword">operator</span>--() { <span class="hljs-keyword">return</span> *<span class="hljs-keyword">this</span>; } <span class="hljs-type">int</span> <span class="hljs-keyword">operator</span>*() <span class="hljs-type">const</span> { <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>; } };
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    DecOnly d; RevIter r;
+    <span class="hljs-built_in">advance</span>(d);   <span class="hljs-comment">// dec</span>
+    <span class="hljs-built_in">advance</span>(r);   <span class="hljs-comment">// rev</span>
+}</code></pre></div>
+<p><code>RevIterator&lt;T&gt;</code> 定义为 <code>Decrementable&lt;T&gt; &amp;&amp; requires(T a) { *a; }</code>，它的原子约束是 <code>Decrementable&lt;T&gt;</code> 加上 <code>requires(T a) { *a; }</code>，而 <code>Decrementable&lt;T&gt;</code> 的原子约束是 <code>Decrementable&lt;T&gt;</code> 本身，前者包含后者（集合超集），因此对 <code>RevIter</code> 两个重载都可行但 <code>RevIterator</code> 更受约束，输出 <code>rev</code>；<code>DecOnly</code> 不满足 <code>*a</code>，只剩 <code>Decrementable</code> 可行，输出 <code>dec</code>。若把 <code>RevIterator</code> 写成与 <code>Decrementable</code> 无关的 <code>requires(T a) { --a; *a; }</code>，两个 concept 的原子约束没有包含关系，<code>RevIter</code> 同时满足两者且约束不可比较，调用就会歧义。约束包含看的是原子约束的“来源同一性”，不是逻辑等价。</p>
+</div></details>
+<p><strong>练习 4（编译期计算）</strong>：用类模板偏特化 <code>Fib&lt;N&gt;</code> 在编译期计算斐波那契数，再用 <code>constexpr</code> 迭代函数算一遍，比较 <code>N=10</code> 的结果。说明如果 <code>N=50</code>，类模板递归与 <code>constexpr</code> 递归分别会遇到什么问题，并给出至少一种改进。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-type">int</span> N&gt;
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Fib</span> {
+    <span class="hljs-type">static</span> <span class="hljs-keyword">constexpr</span> <span class="hljs-type">long</span> <span class="hljs-type">long</span> value = Fib&lt;N - <span class="hljs-number">1</span>&gt;::value + Fib&lt;N - <span class="hljs-number">2</span>&gt;::value;
+};
+<span class="hljs-keyword">template</span> &lt;&gt; <span class="hljs-keyword">struct</span> <span class="hljs-title class_">Fib</span>&lt;<span class="hljs-number">0</span>&gt; { <span class="hljs-type">static</span> <span class="hljs-keyword">constexpr</span> <span class="hljs-type">long</span> <span class="hljs-type">long</span> value = <span class="hljs-number">0</span>; };
+<span class="hljs-keyword">template</span> &lt;&gt; <span class="hljs-keyword">struct</span> <span class="hljs-title class_">Fib</span>&lt;<span class="hljs-number">1</span>&gt; { <span class="hljs-type">static</span> <span class="hljs-keyword">constexpr</span> <span class="hljs-type">long</span> <span class="hljs-type">long</span> value = <span class="hljs-number">1</span>; };
+
+<span class="hljs-function"><span class="hljs-keyword">constexpr</span> <span class="hljs-type">long</span> <span class="hljs-type">long</span> <span class="hljs-title">fib_iter</span><span class="hljs-params">(<span class="hljs-type">int</span> n)</span> </span>{
+    <span class="hljs-type">long</span> <span class="hljs-type">long</span> a = <span class="hljs-number">0</span>, b = <span class="hljs-number">1</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n; ++i) { <span class="hljs-type">long</span> <span class="hljs-type">long</span> t = a + b; a = b; b = t; }
+    <span class="hljs-keyword">return</span> a;
+}
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-built_in">static_assert</span>(Fib&lt;<span class="hljs-number">10</span>&gt;::value == <span class="hljs-number">55</span>);
+    <span class="hljs-built_in">static_assert</span>(<span class="hljs-built_in">fib_iter</span>(<span class="hljs-number">10</span>) == <span class="hljs-number">55</span>);
+    std::cout &lt;&lt; Fib&lt;<span class="hljs-number">10</span>&gt;::value &lt;&lt; <span class="hljs-string">&#x27; &#x27;</span> &lt;&lt; <span class="hljs-built_in">fib_iter</span>(<span class="hljs-number">10</span>) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}</code></pre></div>
+<p>两者输出 <code>55 55</code>。类模板版每层 <code>Fib&lt;N&gt;</code> 都要实例化 <code>Fib&lt;N-1&gt;</code> 与 <code>Fib&lt;N-2&gt;</code>，虽然有记忆化（同一特化只实例化一次），但递归展开的实例化深度约为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span></span></span>，<code>N=50</code> 会生成 50 层模板实例化，同时 <code>long long</code> 在 <code>N=93</code> 附近溢出；<code>constexpr</code> 递归版没有记忆化，调用次数按斐波那契指数增长，<code>fib(50)</code> 的递归调用数约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><msub><mi>F</mi><mn>51</mn></msub><mo>−</mo><mn>1</mn><mo>≈</mo><mn>4.0</mn><mo>×</mo><msup><mn>10</mn><mn>10</mn></msup></mrow><annotation encoding="application/x-tex">2F_{51}-1 \approx 4.0\times 10^{10}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord">2</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">51</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4.0</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">10</span></span></span></span></span></span></span></span></span></span></span></span></span>，远超常量求值步数上限。改进：把 <code>constexpr</code> 写成迭代版（线性步数）、对递归加记忆化数组，或直接用模板偏特化 + 迭代；同时注意 <code>N</code> 过大时 <code>long long</code> 溢出，应改用 <code>unsigned long long</code> 或在编译期限定范围。</p>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="cpp-05-templates-concepts">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/cpp-04-classes-vtable-oop/"><span class="pager-label">← 上一章</span><span class="pager-title">C++ 04 · 对象布局、vtable 与面向对象底层</span></a>
+  <a class="pager-card next" href="/posts/cpp-06-stl-internals/"><span class="pager-label">下一章 →</span><span class="pager-title">C++ 06 · STL 容器内部结构与性能</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#模板不是泛型函数而是编译期复印机">模板不是泛型函数，而是编译期复印机</a></li>
+    <li class="toc-h3"><a href="#实参推导编译器能猜什么">实参推导：编译器能猜什么</a></li>
+    <li class="toc-h3"><a href="#两阶段查找定义点与实例化点">两阶段查找：定义点与实例化点</a></li>
+    <li class="toc-h3"><a href="#实例化编译膨胀与链接去重">实例化、编译膨胀与链接去重</a></li>
+    <li class="toc-h2"><a href="#特化为特定类型改写模具">特化：为特定类型改写模具</a></li>
+    <li class="toc-h2"><a href="#sfinae-与-type_traits让不匹配的候选安静消失">SFINAE 与 type_traits：让不匹配的候选安静消失</a></li>
+    <li class="toc-h2"><a href="#可变参数模板折叠表达式与-type_list">可变参数模板、折叠表达式与 type_list</a></li>
+    <li class="toc-h2"><a href="#c20-concepts-与-requires把约束写进类型系统">C++20 Concepts 与 requires：把约束写进类型系统</a></li>
+    <li class="toc-h2"><a href="#编译期计算constexprconsteval-与-constinit">编译期计算：constexpr、consteval 与 constinit</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

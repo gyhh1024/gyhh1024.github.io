@@ -3,102 +3,157 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="计算机系统原理 系列教程目录">
+<meta name="description" content="以 CSAPP 为主线，穿透机器级栈帧、ELF 链接与重定位、Roofline 与 Cache 分块优化、异常控制流、手写动态内存分配器 malloc 与高并发 epoll 网络编程。">
 <title>计算机系统原理 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
 <link rel="stylesheet" href="/assets/style.css">
-<link rel="stylesheet" href="/assets/highlight.css">
 <link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
-<style>
-/* Inline KaTeX essential styles */
-.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
-.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
-.katex .katex-html>.newline{display:block}
-.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
-.katex .strut{display:inline-block}
-.katex .mathrm{font-style:normal}
-.katex .textit{font-style:italic}
-.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
-.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
-.katex .amsrm{font-family:'KaTeX_AMS'}
-.katex .mathbb{font-family:'KaTeX_AMS'}
-.katex .mathcal{font-family:'KaTeX_Caligraphic'}
-.katex .mathfrak{font-family:'KaTeX_Fraktur'}
-.katex .mathtt{font-family:'KaTeX_Typewriter'}
-.katex .mathscr{font-family:'KaTeX_Script'}
-.katex .mathsf{font-family:'KaTeX_SansSerif'}
-.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
-.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
-.math-inline{display:inline-block;white-space:nowrap}
-</style>
-<script>
-(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
-(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
-var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
-t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
-d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
-try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
-katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
-document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
-</script>
 </head>
-<body>
+<body class="">
 <div class="progress-bar" id="progressBar"></div>
-<div class="wrapper">
-  <header class="site-header" id="siteHeader">
-    <div class="container">
-      <a href="/" class="site-title">gyhh1024.github.io</a>
-      <nav>
-        <a href="/">Home</a>
-        <a href="/tutorials/">教程</a>
-        <a href="/categories/">Categories</a>
-        <a href="/tags/">Tags</a>
-        <a href="/feed.xml">RSS</a>
-      </nav>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
     </div>
-  </header>
-  <main class="container">
-<section class="tag-page">
-<h1 class="page-title">📚 计算机系统原理</h1>
-<p style="color:var(--text-light);font-size:1rem;max-width:720px;margin:0 auto 8px">以 CSAPP 为主线：站在系统视角理解程序的每一个字节。</p>
-<p style="text-align:center;color:var(--text-muted);font-size:.85rem;margin-bottom:8px">6 章 · 分类：<a href="/categories/core-courses/" style="color:var(--accent);text-decoration:none">计算机核心课程</a></p>
-<div class="post-content" style="margin:28px auto 0;max-width:760px">
-<ol>
-<li><a href="/posts/computer-systems-01-lifecycle/">计算机系统原理 01 · 程序的一生</a> <span class="post-date">2026-09-29 · 7 min</span></li>
-<li><a href="/posts/computer-systems-02-linking/">计算机系统原理 02 · 链接与装载</a> <span class="post-date">2026-09-30 · 7 min</span></li>
-<li><a href="/posts/computer-systems-03-cache/">计算机系统原理 03 · 编写缓存友好的代码</a> <span class="post-date">2026-10-01 · 7 min</span></li>
-<li><a href="/posts/computer-systems-04-ecf/">计算机系统原理 04 · 异常控制流与信号</a> <span class="post-date">2026-10-02 · 7 min</span></li>
-<li><a href="/posts/computer-systems-05-vm/">计算机系统原理 05 · 虚拟内存与动态分配</a> <span class="post-date">2026-10-03 · 8 min</span></li>
-<li><a href="/posts/computer-systems-06-sio-sockets/">计算机系统原理 06 · 系统级 I/O 与网络编程</a> <span class="post-date">2026-10-04 · 7 min</span></li>
-</ol>
-</div>
-<p class="back-link"><a href="/tutorials/">← 返回课程总览</a></p>
-</section>
-  </main>
-  <footer class="site-footer">
-    <div class="footer-links">
-      <a href="/">Home</a>
-      <a href="/tutorials/">教程</a>
-      <a href="/categories/">Categories</a>
-      <a href="/tags/">Tags</a>
-      <a href="/feed.xml">RSS</a>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
     </div>
-    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
-  </footer>
+  </div>
+</header>
+<main class="container-narrow">
+  <section class="syllabus-hero">
+    <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><span>计算机系统原理</span></div>
+    <div class="syllabus-top">
+      <div class="course-badge" style="--course-color:#2563eb;width:52px;height:52px;font-size:1rem">CS</div>
+      <h1>计算机系统原理</h1>
+    </div>
+    <p class="desc">以 CSAPP 为主线，穿透机器级栈帧、ELF 链接与重定位、Roofline 与 Cache 分块优化、异常控制流、手写动态内存分配器 malloc 与高并发 epoll 网络编程。</p>
+    <div class="syllabus-meta">
+      <span class="pill">进阶</span>
+      <span>前置知识：C 语言、计组基础</span>
+      <span>·</span>
+      <span>8 章</span>
+      <span>·</span>
+      <span>3.2 万字</span>
+      <span>·</span>
+      <span>约 184 分钟</span>
+    </div>
+    <a class="btn-primary" href="/posts/computer-systems-01-bits-encoding/">从第 01 章开始学习 →</a>
+  </section>
+  <div class="chapter-list"><a class="chapter-item" href="/posts/computer-systems-01-bits-encoding/" data-slug="computer-systems-01-bits-encoding">
+  <div class="chapter-num">01</div>
+  <div class="chapter-body">
+    <h3>计算机系统原理 01 · 信息表示与位级运算艺术</h3>
+    <p>从字节序、补码代数、整数溢出判定到 IEEE 754 浮点舍入与无分支位运算，彻底打通底层比特世界的编码规则与数值边界。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>4,776 字</span>
+    <span>约 26 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/computer-systems-02-machine-code/" data-slug="computer-systems-02-machine-code">
+  <div class="chapter-num">02</div>
+  <div class="chapter-body">
+    <h3>计算机系统原理 02 · x86-64 机器级表示与栈帧剖析</h3>
+    <p>拆解 x86-64 寄存器分工、System V 调用约定、寻址与条件传送、递归栈帧布局、结构体对齐填充及栈溢出防护机制。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>4,511 字</span>
+    <span>约 24 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/computer-systems-03-linking-elf/" data-slug="computer-systems-03-linking-elf">
+  <div class="chapter-num">03</div>
+  <div class="chapter-body">
+    <h3>计算机系统原理 03 · 编译流水线、ELF 结构与动态链接</h3>
+    <p>走通预处理到链接四阶段，剖析 ELF 双视角、强弱符号规则、重定位字节手算、静态库顺序陷阱及 PIC/GOT/PLT 延迟绑定全流程。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>3,897 字</span>
+    <span>约 21 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/computer-systems-04-cpu-performance/" data-slug="computer-systems-04-cpu-performance">
+  <div class="chapter-num">04</div>
+  <div class="chapter-body">
+    <h3>计算机系统原理 04 · 程序性能优化与关键路径分析</h3>
+    <p>从超标量乱序执行与 CPE 指标出发，拆解编译器优化障碍、循环展开与多路累积打破依赖链，并定量分析分支预测失败惩罚。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>3,975 字</span>
+    <span>约 23 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/computer-systems-05-cache-roofline/" data-slug="computer-systems-05-cache-roofline">
+  <div class="chapter-num">05</div>
+  <div class="chapter-body">
+    <h3>计算机系统原理 05 · 存储器山、Cache 分块与 Roofline 模型</h3>
+    <p>剖析组相联 Cache 地址拆解与缺失率手算、矩阵乘法分块工作集推导、多核伪共享以及用于定位瓶颈的 Roofline 算术强度曲线。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>3,764 字</span>
+    <span>约 23 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/computer-systems-06-ecf-signals/" data-slug="computer-systems-06-ecf-signals">
+  <div class="chapter-num">06</div>
+  <div class="chapter-body">
+    <h3>计算机系统原理 06 · 异常控制流、进程控制与信号机制</h3>
+    <p>梳理四类硬件异常与进程生命周期，剖析 Linux 信号位图与非排队特性、异步信号安全准则、sigprocmask 竞态修复及非局部跳转。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>3,811 字</span>
+    <span>约 20 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/computer-systems-07-vm-malloc/" data-slug="computer-systems-07-vm-malloc">
+  <div class="chapter-num">07</div>
+  <div class="chapter-body">
+    <h3>计算机系统原理 07 · 虚拟内存地址翻译与手写动态分配器</h3>
+    <p>剖析 x86-64 四级页表翻译与 TLB、mmap/COW 机制，并从零实现带 16 字节对齐、边界标记和四情况合并的完整 C 动态分配器。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>3,737 字</span>
+    <span>约 22 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/computer-systems-08-io-network-concurrency/" data-slug="computer-systems-08-io-network-concurrency">
+  <div class="chapter-num">08</div>
+  <div class="chapter-body">
+    <h3>计算机系统原理 08 · 系统级 I/O、并发与高并发网络编程</h3>
+    <p>拆解 Unix 三层文件表、RIO 健壮读写、epoll 内核红黑树与 LT/ET 差异、线程同步与死锁条件，并实现迷你线程池与非阻塞状态机。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>3,647 字</span>
+    <span>约 25 min</span>
+  </div>
+</a></div>
+</main>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
 </div>
-<script>
-(function(){
-  // Reading progress bar
-  var bar=document.getElementById('progressBar');
-  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
-
-  // Sticky header shadow
-  var hdr=document.getElementById('siteHeader');
-  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
-
-  // Scroll reveal animation
-  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
-  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
-})();
-</script>
+<script src="/assets/app.js" defer></script>
 </body>
 </html>

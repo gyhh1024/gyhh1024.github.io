@@ -1,0 +1,1175 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="串联传感器采集、RTOS 多任务与串口上报构建环境监测站，并覆盖低功耗模式、看门狗、Bootloader/OTA 与软硬件联合调试方法论。">
+<title>嵌入式 08 · 综合项目：环境监测站与低功耗工程 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/embedded/">
+    <span class="course-badge" style="--course-color:#16a34a;width:28px;height:28px;font-size:0.7rem;border-radius:7px">MCU</span>
+    <span>嵌入式</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/embedded-01-startup-linker/" data-slug="embedded-01-startup-linker">
+      <span class="s-num">01</span>
+      <span>ARM Cortex-M 启动文件、链接脚本与内存布局</span>
+    </a></li>
+    <li><a href="/posts/embedded-02-gpio-clock-tree/" data-slug="embedded-02-gpio-clock-tree">
+      <span class="s-num">02</span>
+      <span>寄存器级 GPIO 与时钟树配置</span>
+    </a></li>
+    <li><a href="/posts/embedded-03-nvic-timers-pwm/" data-slug="embedded-03-nvic-timers-pwm">
+      <span class="s-num">03</span>
+      <span>NVIC 中断系统与定时器/PWM</span>
+    </a></li>
+    <li><a href="/posts/embedded-04-adc-dma/" data-slug="embedded-04-adc-dma">
+      <span class="s-num">04</span>
+      <span>ADC 采样、DMA 搬运与乒乓缓冲</span>
+    </a></li>
+    <li><a href="/posts/embedded-05-uart-protocol/" data-slug="embedded-05-uart-protocol">
+      <span class="s-num">05</span>
+      <span>UART 串口通信与自定义协议帧</span>
+    </a></li>
+    <li><a href="/posts/embedded-06-i2c-spi/" data-slug="embedded-06-i2c-spi">
+      <span class="s-num">06</span>
+      <span>I2C 与 SPI 总线时序解剖</span>
+    </a></li>
+    <li><a href="/posts/embedded-07-freertos/" data-slug="embedded-07-freertos">
+      <span class="s-num">07</span>
+      <span>FreeRTOS 任务调度与同步机制</span>
+    </a></li>
+    <li><a href="/posts/embedded-08-capstone-engineering/" data-slug="embedded-08-capstone-engineering" class="active">
+      <span class="s-num">08</span>
+      <span>综合项目：环境监测站与低功耗工程</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/embedded/">嵌入式</a><span class="sep">/</span><span>第 08 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">嵌入式 08 · 综合项目：环境监测站与低功耗工程</h1>
+        <p class="post-summary">串联传感器采集、RTOS 多任务与串口上报构建环境监测站，并覆盖低功耗模式、看门狗、Bootloader/OTA 与软硬件联合调试方法论。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>5,514 字</span>
+          <span>·</span>
+          <span>约 40 min</span>
+          <a href="/categories/dev-ai/" class="cat">系统开发与人工智能</a>
+          <a href="/tags/%E5%B5%8C%E5%85%A5%E5%BC%8F/" class="tag">嵌入式</a><a href="/tags/STM32/" class="tag">STM32</a><a href="/tags/FreeRTOS/" class="tag">FreeRTOS</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>前面七章拆开了启动、GPIO、中断、ADC/DMA、UART、I2C/SPI 与 FreeRTOS。现在把它们装回一台能长期运行的设备：接上 DHT11、BMP280 和光敏电阻，按周期采集温湿度、气压与光照，经 RTOS 与队列交给串口上报，由 Python 画曲线；同时考虑电池供电时怎样把电流压到几十微安、程序跑飞时怎样自愈、固件怎样远程升级、出问题怎样用逻辑分析仪和 HardFault 现场定位。本章不再学新外设，而是建立“功耗、可靠性、可维护性”三条工程主线。</p>
+<p>阅读并完成本章练习后，你应当能够：</p>
+<ul>
+<li>设计环境监测站的分层架构：传感器采集、队列通信、OLED/串口上报与 Python 上位机画曲线。</li>
+<li>驱动 DHT11 单总线与 BMP280（I2C 强制模式），完成光敏 ADC 采集、气压补偿与单位换算。</li>
+<li>比较 Sleep、Stop、Standby 的取舍，用 RTC 闹钟实现占空比唤醒，计算平均电流与电池寿命，并实测 µA 级电流。</li>
+<li>配置 IWDG 超时与“心跳正常才喂狗”策略，记录复位原因，理解低功耗睡眠与看门狗超时的冲突。</li>
+<li>设计 Bootloader 与 A/B 双槽 OTA，处理向量表跳转、CRC 校验、试运行确认与回滚。</li>
+<li>用逻辑分析仪、分级日志与 HardFault 现场（栈帧、CFSR/HFSR/BFAR）定位软硬件故障。</li>
+</ul>
+<p><strong>前置知识</strong>：第 4 章 ADC；第 5 章 UART 协议；第 6 章 I2C/SPI 与 W25Q64；第 7 章 FreeRTOS 任务、队列、互斥量；第 1 章启动与链接；了解 Flash 擦写、Bootloader 与向量表。示例以 STM32F103C8（F1，72 MHz，64 KB Flash，20 KB RAM）为主，OTA 双槽用 F103CB（128 KB）；F4 差异在文中标注。</p>
+<h2 id="项目需求与系统架构"><a class="heading-anchor" href="#项目需求与系统架构" aria-hidden="true">#</a>项目需求与系统架构</h2>
+<p>把需求写成可验收的条目，比直接写代码更重要：</p>
+<ul>
+<li>每 2 s 采集一次：DHT11 温度/湿度（DHT11 最小间隔 1 s）、BMP280 温度/气压（强制模式）、光敏电阻 ADC（PA0）。</li>
+<li>经 USART1（115200 8N1）输出 CSV：<code>ENV,&lt;序号&gt;,&lt;温度×10&gt;,&lt;湿度×10&gt;,&lt;BMP温度×100&gt;,&lt;气压Pa&gt;,&lt;光照原始值&gt;</code>。</li>
+<li>低功耗版本每 60 s 唤醒一轮；连续版本接 USB 供电，开启 IWDG 保护。</li>
+<li>共享 I2C 总线（BMP280 与可选 SSD1306 OLED）用互斥量保护。</li>
+<li>预留 Bootloader + A/B OTA：新固件写入非活动槽，校验后切换，试运行失败回滚。</li>
+<li>上位机 Python 脚本解析 CSV 并实时画四路曲线。</li>
+</ul>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <defs>
+    <marker id="ch8-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="400" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">环境监测站：传感器 → RTOS 任务 → 队列/互斥量 → 串口与上位机</text>
+
+  <!-- 传感器 -->
+  <rect x="28" y="44" width="150" height="252" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="40" y="62" font-size="10" font-weight="700" fill="var(--svg-ink)">传感器</text>
+  <rect x="40" y="74" width="126" height="38" rx="5" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="103" y="90" text-anchor="middle" font-size="10" fill="var(--svg-ink)">DHT11</text>
+  <text x="103" y="104" text-anchor="middle" font-size="10" fill="var(--svg-muted)">单总线 · 2 s</text>
+  <rect x="40" y="124" width="126" height="38" rx="5" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+  <text x="103" y="140" text-anchor="middle" font-size="10" fill="var(--svg-ink)">BMP280</text>
+  <text x="103" y="154" text-anchor="middle" font-size="10" fill="var(--svg-muted)">I2C 0x76</text>
+  <rect x="40" y="174" width="126" height="38" rx="5" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/>
+  <text x="103" y="190" text-anchor="middle" font-size="10" fill="var(--svg-ink)">光敏电阻</text>
+  <text x="103" y="204" text-anchor="middle" font-size="10" fill="var(--svg-muted)">PA0 / ADC1</text>
+  <text x="40" y="238" font-size="10" fill="var(--svg-muted)">DHT11 读取约 25 ms；</text>
+  <text x="40" y="252" font-size="10" fill="var(--svg-muted)">BMP280 强制模式约 10 ms；</text>
+  <text x="40" y="266" font-size="10" fill="var(--svg-muted)">均为 2 s 周期的慢任务。</text>
+
+  <!-- 任务 -->
+  <rect x="200" y="44" width="210" height="252" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="214" y="62" font-size="10" font-weight="700" fill="var(--svg-ink)">FreeRTOS 任务</text>
+  <rect x="214" y="72" width="182" height="36" rx="5" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="305" y="88" text-anchor="middle" font-size="10" fill="var(--svg-ink)">采集任务（优先级 3，2 s）</text>
+  <text x="305" y="101" text-anchor="middle" font-size="10" fill="var(--svg-muted)">DHT11 + BMP280 + ADC</text>
+  <rect x="250" y="116" width="110" height="28" rx="5" fill="var(--svg-surface-alt)" stroke="var(--svg-accent)"/>
+  <text x="305" y="134" text-anchor="middle" font-size="10" fill="var(--svg-ink)">xQueue（4 项）</text>
+  <rect x="214" y="152" width="182" height="36" rx="5" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+  <text x="305" y="168" text-anchor="middle" font-size="10" fill="var(--svg-ink)">上报任务（优先级 2）</text>
+  <text x="305" y="181" text-anchor="middle" font-size="10" fill="var(--svg-muted)">拼 CSV → UART</text>
+  <rect x="214" y="206" width="182" height="40" rx="5" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)"/>
+  <text x="305" y="222" text-anchor="middle" font-size="10" fill="var(--svg-ink)">守护任务（优先级 1）</text>
+  <text x="305" y="236" text-anchor="middle" font-size="10" fill="var(--svg-muted)">心跳新鲜才喂狗 / 进 Standby</text>
+  <text x="214" y="270" font-size="10" fill="var(--svg-muted)">可选显示任务：2 Hz 刷 OLED，</text>
+  <text x="214" y="284" font-size="10" fill="var(--svg-muted)">与采集共享 I2C 互斥量。</text>
+
+  <!-- 输出 -->
+  <rect x="440" y="44" width="170" height="252" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="452" y="62" font-size="10" font-weight="700" fill="var(--svg-ink)">输出与上位机</text>
+  <rect x="452" y="74" width="146" height="42" rx="5" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="525" y="91" text-anchor="middle" font-size="10" fill="var(--svg-ink)">USART1 115200</text>
+  <text x="525" y="105" text-anchor="middle" font-size="10" fill="var(--svg-muted)">ENV,… CSV 行</text>
+  <rect x="452" y="130" width="146" height="46" rx="5" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+  <text x="525" y="148" text-anchor="middle" font-size="10" fill="var(--svg-ink)">Python 上位机</text>
+  <text x="525" y="162" text-anchor="middle" font-size="10" fill="var(--svg-muted)">pyserial + matplotlib</text>
+  <rect x="452" y="196" width="146" height="46" rx="5" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-dasharray="4 3"/>
+  <text x="525" y="214" text-anchor="middle" font-size="10" fill="var(--svg-ink)">SSD1306 OLED（可选）</text>
+  <text x="525" y="228" text-anchor="middle" font-size="10" fill="var(--svg-muted)">1 KB 帧缓冲，I2C 0x3C</text>
+  <text x="452" y="266" font-size="10" fill="var(--svg-muted)">1 KB @400 kHz ≈ 23 ms</text>
+  <text x="452" y="280" font-size="10" fill="var(--svg-muted)">建议 2 Hz 局部刷新。</text>
+
+  <!-- 可靠性 -->
+  <rect x="636" y="44" width="136" height="252" rx="8" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="646" y="62" font-size="10" font-weight="700" fill="var(--svg-ink)">可靠性与升级</text>
+  <rect x="646" y="74" width="116" height="42" rx="5" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)"/>
+  <text x="704" y="91" text-anchor="middle" font-size="10" fill="var(--svg-ink)">IWDG 2 s</text>
+  <text x="704" y="105" text-anchor="middle" font-size="10" fill="var(--svg-muted)">心跳正常才喂</text>
+  <rect x="646" y="128" width="116" height="46" rx="5" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="704" y="146" text-anchor="middle" font-size="10" fill="var(--svg-ink)">Standby + RTC</text>
+  <text x="704" y="160" text-anchor="middle" font-size="10" fill="var(--svg-muted)">60 s 唤醒一轮</text>
+  <rect x="646" y="188" width="116" height="52" rx="5" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/>
+  <text x="704" y="206" text-anchor="middle" font-size="10" fill="var(--svg-ink)">Bootloader</text>
+  <text x="704" y="220" text-anchor="middle" font-size="10" fill="var(--svg-muted)">A/B 双槽 + CRC32</text>
+  <text x="704" y="233" text-anchor="middle" font-size="10" fill="var(--svg-muted)">试运行 / 回滚</text>
+  <text x="646" y="266" font-size="10" fill="var(--svg-muted)">长睡眠与 IWDG 超时</text>
+  <text x="646" y="280" font-size="10" fill="var(--svg-muted)">存在冲突，见正文。</text>
+
+  <!-- 箭头 -->
+  <g stroke="var(--svg-accent)" stroke-width="1.4" fill="none">
+    <path d="M 166 93 H 184 V 191 H 166" stroke="var(--svg-border)"/>
+    <path d="M 166 143 H 184" stroke="var(--svg-border)"/>
+    <path d="M 184 90 H 212" marker-end="url(#ch8-arrow)"/>
+    <path d="M 305 108 V 114" marker-end="url(#ch8-arrow)"/>
+    <path d="M 305 144 V 150" marker-end="url(#ch8-arrow)"/>
+    <path d="M 396 170 H 424 V 95 H 450" marker-end="url(#ch8-arrow)"/>
+    <path d="M 525 116 V 128" marker-end="url(#ch8-arrow)"/>
+    <path d="M 396 188 H 424 V 219 H 450" stroke="var(--svg-amber)" stroke-dasharray="4 3" marker-end="url(#ch8-arrow)"/>
+  </g>
+
+  <!-- 底部说明 -->
+  <rect x="40" y="308" width="720" height="38" rx="6" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="54" y="324" font-size="10" fill="var(--svg-ink)">数据流：采集 → 队列 → 上报（CSV）→ Python；BMP280 与 OLED 共享 I2C，由互斥量保护。</text>
+  <text x="54" y="339" font-size="10" fill="var(--svg-muted)">IWDG 只在采集与上报心跳都新鲜时喂；低功耗版每轮结束进 Standby，RTC 60 s 后唤醒复位。</text>
+</svg><figcaption>图 8-1：环境监测站的任务划分、数据流与可靠性/低功耗支撑模块</figcaption></figure>
+<p>几个关键取舍需要先算清：</p>
+<ul>
+<li><strong>采样周期</strong>：DHT11 最慢、最小间隔 1 s；取 2 s 统一采集，给 BMP280 与 ADC 留出余量，也让串口输出不至于淹没控制台。</li>
+<li><strong>阻塞时间</strong>：DHT11 单总线读一次约 20–30 ms，其中 40 位读取约 4–5 ms 需要关中断保护；BMP280 强制模式等待约 10 ms（可用忙等或 <code>vTaskDelay</code>），两者都在采集任务里，优先级高于上报和显示，保证周期稳定。</li>
+<li><strong>总线共享</strong>：BMP280 与 OLED 都在 I2C1 上，必须用互斥量保护整次事务；如果只是“各自读一次”，软件 I2C 也会因交错时序把两边的 ACK 打乱。</li>
+<li><strong>RAM 预算</strong>：F1 的 20 KB 中，FreeRTOS 堆 8 KB、主栈 1 KB、全局缓冲约 2 KB，留给传感器与队列的余量约 1 KB；BMP280 的 64 位补偿只占少量局部变量，大头是任务栈（采集 384 字、上报 512 字）。</li>
+<li><strong>Flash 预算</strong>：连续版应用约 20–30 KB；A/B 双槽选 128 KB 的 F103CB（Boot 16 KB + A/B 各 52 KB + 元数据 8 KB）；64 KB 的 F103C8 放不下两槽，需外挂 W25Q64 暂存。</li>
+</ul>
+<h2 id="传感器采集dht11bmp280-与光敏-adc"><a class="heading-anchor" href="#传感器采集dht11bmp280-与光敏-adc" aria-hidden="true">#</a>传感器采集：DHT11、BMP280 与光敏 ADC</h2>
+<h3 id="dht11单总线协议与微秒级时序"><a class="heading-anchor" href="#dht11单总线协议与微秒级时序" aria-hidden="true">#</a>DHT11：单总线协议与微秒级时序</h3>
+<p>DHT11 用一根数据线完成双向通信：主机拉低至少 18 ms 作为起始，释放后由模块回低 80 µs、高 80 µs 作为响应，随后连续输出 40 位：每一位先低 50 µs，再以高电平长度区分 <code>0</code>（26–28 µs）与 <code>1</code>（70 µs）；数据依次为湿度整数、湿度小数、温度整数、温度小数、校验和（前四字节之和取低 8 位）。例：湿度 55%、温度 26.0 °C 时五字节为 <code>37 00 1A 00 51</code>。</p>
+<p>硬约束：DHT11 上电后等约 1 s；读取间隔 ≥1 s；数据线上拉 4.7–10 kΩ（模块常自带）；3.3 V 可用，长线建议 5 V 并注意电平兼容。读取时用 DWT 做微秒延时，在每位高电平约 40 µs 处采样区分 0/1。40 位约 4–5 ms，被中断打断会采样错位，所以常见做法是用 <code>taskENTER_CRITICAL()</code> 包住这 5 ms；代价是串口与 tick 推迟 5 ms，对 2 s 周期可接受，更高采样率应改用输入捕获或专用库。</p>
+<h3 id="bmp280强制模式校准表与补偿"><a class="heading-anchor" href="#bmp280强制模式校准表与补偿" aria-hidden="true">#</a>BMP280：强制模式、校准表与补偿</h3>
+<p>BMP280 地址 <code>0x76</code>（SDO 接高为 <code>0x77</code>），<code>0xD0</code> 读芯片 ID 应为 <code>0x58</code>；<code>0x88</code>–<code>0x9F</code> 是 24 字节出厂校准参数（<code>dig_T1..T3</code> 与 <code>dig_P1..P9</code>，小端）；<code>0xF4</code> 控制测量，<code>0xF7</code>–<code>0xFC</code> 输出气压与温度原始值。为了省电，选<strong>强制模式</strong>：每次需要读数时向 <code>0xF4</code> 写 <code>0x25</code>（温度 ×1、气压 ×1、forced），等约 10 ms 后读 6 字节，芯片自动回到睡眠。数据手册 4.2.2 给出的 32 位/64 位定点补偿把原始值换算成温度（0.01 °C，如 2500 表示 25.00 °C）与气压（Q24.8 格式，即 Pa × 256，右移 8 位得 Pa）。F1 没有硬件 64 位除法，但每秒只算一次够用；10 Hz 以上可改用 32 位补偿或查表。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* bmp280.c —— STM32F103C8（F1）：软件 I2C（PB6/PB7）+ BMP280 强制模式
+ * 补偿算法来自 Bosch BMP280 数据手册 4.2.2 的 64 位定点实现；
+ * 温度单位 0.01 °C，气压为 Q24.8（Pa×256），读出后右移 8 位。 */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;stm32f10x.h&quot;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> BMP_ADDR 0x76u</span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> SCL_H()    (GPIOB-&gt;BSRR = (1u &lt;&lt; 6))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> SCL_L()    (GPIOB-&gt;BRR  = (1u &lt;&lt; 6))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> SDA_H()    (GPIOB-&gt;BSRR = (1u &lt;&lt; 7))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> SDA_L()    (GPIOB-&gt;BRR  = (1u &lt;&lt; 7))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> SDA_READ() ((GPIOB-&gt;IDR &gt;&gt; 7) &amp; 1u)</span>
+
+<span class="hljs-type">static</span> <span class="hljs-type">int32_t</span> s_T1, s_T2, s_T3;
+<span class="hljs-type">static</span> <span class="hljs-type">int32_t</span> s_P1, s_P2, s_P3, s_P4, s_P5, s_P6, s_P7, s_P8, s_P9;
+<span class="hljs-type">static</span> <span class="hljs-type">int32_t</span> s_t_fine;
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">delay_ms</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> ms)</span>          <span class="hljs-comment">/* DWT 忙等，避免动 SysTick */</span>
+{
+    <span class="hljs-type">uint32_t</span> start = DWT-&gt;CYCCNT;
+    <span class="hljs-type">uint32_t</span> ticks = ms * <span class="hljs-number">72000u</span>;          <span class="hljs-comment">/* F1 72 MHz；F4 改 168000 */</span>
+    <span class="hljs-keyword">while</span> ((DWT-&gt;CYCCNT - start) &lt; ticks) { }
+}
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">i2c_delay</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> { <span class="hljs-keyword">for</span> (<span class="hljs-keyword">volatile</span> <span class="hljs-type">uint32_t</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">60u</span>; i++) { __NOP(); } }
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">i2c_init</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    RCC-&gt;APB2ENR |= RCC_APB2ENR_IOPBEN;
+    (<span class="hljs-type">void</span>)RCC-&gt;APB2ENR;
+    GPIOB-&gt;CRL = (GPIOB-&gt;CRL &amp; <span class="hljs-number">0x00FFFFFFu</span>) | <span class="hljs-number">0x77000000u</span>; <span class="hljs-comment">/* PB6/PB7 开漏 */</span>
+    SCL_H(); SDA_H(); i2c_delay();
+}
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">i2c_start</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> { SDA_H(); SCL_H(); i2c_delay(); SDA_L(); i2c_delay(); SCL_L(); i2c_delay(); }
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">i2c_stop</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>  { SDA_L(); i2c_delay(); SCL_H(); i2c_delay(); SDA_H(); i2c_delay(); }
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">i2c_write_byte</span><span class="hljs-params">(<span class="hljs-type">uint8_t</span> b)</span>
+{
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">7</span>; i &gt;= <span class="hljs-number">0</span>; i--) {
+        <span class="hljs-keyword">if</span> (b &amp; (<span class="hljs-number">1u</span> &lt;&lt; i)) SDA_H(); <span class="hljs-keyword">else</span> SDA_L();
+        i2c_delay(); SCL_H(); i2c_delay(); SCL_L(); i2c_delay();
+    }
+    SDA_H(); i2c_delay(); SCL_H(); i2c_delay();
+    <span class="hljs-type">int</span> nack = (<span class="hljs-type">int</span>)SDA_READ();
+    SCL_L(); i2c_delay();
+    <span class="hljs-keyword">return</span> nack;
+}
+<span class="hljs-type">static</span> <span class="hljs-type">uint8_t</span> <span class="hljs-title function_">i2c_read_byte</span><span class="hljs-params">(<span class="hljs-type">int</span> ack)</span>
+{
+    <span class="hljs-type">uint8_t</span> b = <span class="hljs-number">0</span>;
+    SDA_H(); i2c_delay();
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">7</span>; i &gt;= <span class="hljs-number">0</span>; i--) {
+        SCL_H(); i2c_delay(); b = (<span class="hljs-type">uint8_t</span>)((b &lt;&lt; <span class="hljs-number">1</span>) | SDA_READ()); SCL_L(); i2c_delay();
+    }
+    <span class="hljs-keyword">if</span> (ack) SDA_L(); <span class="hljs-keyword">else</span> SDA_H();
+    i2c_delay(); SCL_H(); i2c_delay(); SCL_L(); i2c_delay(); SDA_H(); i2c_delay();
+    <span class="hljs-keyword">return</span> b;
+}
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">i2c_write_reg</span><span class="hljs-params">(<span class="hljs-type">uint8_t</span> addr, <span class="hljs-type">uint8_t</span> reg, <span class="hljs-type">uint8_t</span> val)</span>
+{
+    i2c_start();
+    <span class="hljs-keyword">if</span> (i2c_write_byte((<span class="hljs-type">uint8_t</span>)(addr &lt;&lt; <span class="hljs-number">1</span>)) || i2c_write_byte(reg) || i2c_write_byte(val)) {
+        i2c_stop(); <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+    }
+    i2c_stop(); <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">i2c_read_regs</span><span class="hljs-params">(<span class="hljs-type">uint8_t</span> addr, <span class="hljs-type">uint8_t</span> reg, <span class="hljs-type">uint8_t</span> *buf, <span class="hljs-type">uint8_t</span> n)</span>
+{
+    i2c_start();
+    <span class="hljs-keyword">if</span> (i2c_write_byte((<span class="hljs-type">uint8_t</span>)(addr &lt;&lt; <span class="hljs-number">1</span>)) || i2c_write_byte(reg)) { i2c_stop(); <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>; }
+    i2c_start();
+    <span class="hljs-keyword">if</span> (i2c_write_byte((<span class="hljs-type">uint8_t</span>)((addr &lt;&lt; <span class="hljs-number">1</span>) | <span class="hljs-number">1u</span>))) { i2c_stop(); <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>; }
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">uint8_t</span> i = <span class="hljs-number">0</span>; i &lt; n; i++) buf[i] = i2c_read_byte(i + <span class="hljs-number">1u</span> &lt; n);
+    i2c_stop(); <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int32_t</span> <span class="hljs-title function_">compensate_T</span><span class="hljs-params">(<span class="hljs-type">int32_t</span> adc_T)</span>
+{
+    <span class="hljs-type">int64_t</span> v1 = ((((<span class="hljs-type">int64_t</span>)adc_T &gt;&gt; <span class="hljs-number">3</span>) - ((<span class="hljs-type">int64_t</span>)s_T1 &lt;&lt; <span class="hljs-number">1</span>))) * ((<span class="hljs-type">int64_t</span>)s_T2);
+    v1 &gt;&gt;= <span class="hljs-number">11</span>;
+    <span class="hljs-type">int64_t</span> v2 = (((((<span class="hljs-type">int64_t</span>)adc_T &gt;&gt; <span class="hljs-number">4</span>) - ((<span class="hljs-type">int64_t</span>)s_T1)) *
+                   (((<span class="hljs-type">int64_t</span>)adc_T &gt;&gt; <span class="hljs-number">4</span>) - ((<span class="hljs-type">int64_t</span>)s_T1))) &gt;&gt; <span class="hljs-number">12</span>) * ((<span class="hljs-type">int64_t</span>)s_T3);
+    v2 &gt;&gt;= <span class="hljs-number">14</span>;
+    s_t_fine = (<span class="hljs-type">int32_t</span>)(v1 + v2);
+    <span class="hljs-keyword">return</span> (<span class="hljs-type">int32_t</span>)(((<span class="hljs-type">int64_t</span>)s_t_fine * <span class="hljs-number">5</span> + <span class="hljs-number">128</span>) &gt;&gt; <span class="hljs-number">8</span>);   <span class="hljs-comment">/* 0.01 °C */</span>
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">uint32_t</span> <span class="hljs-title function_">compensate_P</span><span class="hljs-params">(<span class="hljs-type">int32_t</span> adc_P)</span>
+{
+    <span class="hljs-type">int64_t</span> v1 = ((<span class="hljs-type">int64_t</span>)s_t_fine) - <span class="hljs-number">128000</span>;
+    <span class="hljs-type">int64_t</span> v2 = v1 * v1 * (<span class="hljs-type">int64_t</span>)s_P6;
+    v2 = v2 + ((v1 * (<span class="hljs-type">int64_t</span>)s_P5) &lt;&lt; <span class="hljs-number">17</span>);
+    v2 = v2 + (((<span class="hljs-type">int64_t</span>)s_P4) &lt;&lt; <span class="hljs-number">35</span>);
+    v1 = ((v1 * v1 * (<span class="hljs-type">int64_t</span>)s_P3) &gt;&gt; <span class="hljs-number">8</span>) + ((v1 * (<span class="hljs-type">int64_t</span>)s_P2) &lt;&lt; <span class="hljs-number">12</span>);
+    v1 = (((((<span class="hljs-type">int64_t</span>)<span class="hljs-number">1</span>) &lt;&lt; <span class="hljs-number">47</span>) + v1) * ((<span class="hljs-type">int64_t</span>)s_P1)) &gt;&gt; <span class="hljs-number">33</span>;
+    <span class="hljs-keyword">if</span> (v1 == <span class="hljs-number">0</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+    <span class="hljs-type">int64_t</span> p = <span class="hljs-number">1048576</span> - adc_P;
+    p = (((p &lt;&lt; <span class="hljs-number">31</span>) - v2) * <span class="hljs-number">3125</span>) / v1;
+    v1 = (((<span class="hljs-type">int64_t</span>)s_P9) * (p &gt;&gt; <span class="hljs-number">13</span>) * (p &gt;&gt; <span class="hljs-number">13</span>)) &gt;&gt; <span class="hljs-number">25</span>;
+    v2 = (((<span class="hljs-type">int64_t</span>)s_P8) * p) &gt;&gt; <span class="hljs-number">19</span>;
+    p = ((p + v1 + v2) &gt;&gt; <span class="hljs-number">8</span>) + (((<span class="hljs-type">int64_t</span>)s_P7) &lt;&lt; <span class="hljs-number">4</span>);
+    <span class="hljs-keyword">return</span> (<span class="hljs-type">uint32_t</span>)p;                     <span class="hljs-comment">/* Q24.8：Pa × 256 */</span>
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">bmp280_init</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    <span class="hljs-type">uint8_t</span> id = <span class="hljs-number">0</span>, c[<span class="hljs-number">24</span>];
+    CoreDebug-&gt;DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT-&gt;CYCCNT = <span class="hljs-number">0u</span>;
+    DWT-&gt;CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+    i2c_init();
+    <span class="hljs-keyword">if</span> (i2c_read_regs(BMP_ADDR, <span class="hljs-number">0xD0u</span>, &amp;id, <span class="hljs-number">1u</span>) != <span class="hljs-number">0</span> || id != <span class="hljs-number">0x58u</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+    <span class="hljs-keyword">if</span> (i2c_read_regs(BMP_ADDR, <span class="hljs-number">0x88u</span>, c, <span class="hljs-number">24u</span>) != <span class="hljs-number">0</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+    s_T1 = (<span class="hljs-type">int32_t</span>)(c[<span class="hljs-number">0</span>] | (c[<span class="hljs-number">1</span>] &lt;&lt; <span class="hljs-number">8</span>));
+    s_T2 = (<span class="hljs-type">int16_t</span>)(c[<span class="hljs-number">2</span>] | (c[<span class="hljs-number">3</span>] &lt;&lt; <span class="hljs-number">8</span>));
+    s_T3 = (<span class="hljs-type">int16_t</span>)(c[<span class="hljs-number">4</span>] | (c[<span class="hljs-number">5</span>] &lt;&lt; <span class="hljs-number">8</span>));
+    s_P1 = (<span class="hljs-type">int32_t</span>)(c[<span class="hljs-number">6</span>] | (c[<span class="hljs-number">7</span>] &lt;&lt; <span class="hljs-number">8</span>));
+    s_P2 = (<span class="hljs-type">int16_t</span>)(c[<span class="hljs-number">8</span>] | (c[<span class="hljs-number">9</span>] &lt;&lt; <span class="hljs-number">8</span>));
+    s_P3 = (<span class="hljs-type">int16_t</span>)(c[<span class="hljs-number">10</span>] | (c[<span class="hljs-number">11</span>] &lt;&lt; <span class="hljs-number">8</span>));
+    s_P4 = (<span class="hljs-type">int16_t</span>)(c[<span class="hljs-number">12</span>] | (c[<span class="hljs-number">13</span>] &lt;&lt; <span class="hljs-number">8</span>));
+    s_P5 = (<span class="hljs-type">int16_t</span>)(c[<span class="hljs-number">14</span>] | (c[<span class="hljs-number">15</span>] &lt;&lt; <span class="hljs-number">8</span>));
+    s_P6 = (<span class="hljs-type">int16_t</span>)(c[<span class="hljs-number">16</span>] | (c[<span class="hljs-number">17</span>] &lt;&lt; <span class="hljs-number">8</span>));
+    s_P7 = (<span class="hljs-type">int16_t</span>)(c[<span class="hljs-number">18</span>] | (c[<span class="hljs-number">19</span>] &lt;&lt; <span class="hljs-number">8</span>));
+    s_P8 = (<span class="hljs-type">int16_t</span>)(c[<span class="hljs-number">20</span>] | (c[<span class="hljs-number">21</span>] &lt;&lt; <span class="hljs-number">8</span>));
+    s_P9 = (<span class="hljs-type">int16_t</span>)(c[<span class="hljs-number">22</span>] | (c[<span class="hljs-number">23</span>] &lt;&lt; <span class="hljs-number">8</span>));
+    (<span class="hljs-type">void</span>)i2c_write_reg(BMP_ADDR, <span class="hljs-number">0xF5u</span>, <span class="hljs-number">0x00u</span>);   <span class="hljs-comment">/* config：滤波关闭 */</span>
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">bmp280_read</span><span class="hljs-params">(<span class="hljs-type">int32_t</span> *temp_c_x100, <span class="hljs-type">int32_t</span> *press_pa)</span>
+{
+    <span class="hljs-type">uint8_t</span> d[<span class="hljs-number">6</span>];
+    <span class="hljs-keyword">if</span> (i2c_write_reg(BMP_ADDR, <span class="hljs-number">0xF4u</span>, <span class="hljs-number">0x25u</span>) != <span class="hljs-number">0</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;  <span class="hljs-comment">/* forced, ×1 */</span>
+    delay_ms(<span class="hljs-number">10u</span>);
+    <span class="hljs-keyword">if</span> (i2c_read_regs(BMP_ADDR, <span class="hljs-number">0xF7u</span>, d, <span class="hljs-number">6u</span>) != <span class="hljs-number">0</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+    <span class="hljs-type">int32_t</span> adc_P = ((<span class="hljs-type">int32_t</span>)d[<span class="hljs-number">0</span>] &lt;&lt; <span class="hljs-number">12</span>) | ((<span class="hljs-type">int32_t</span>)d[<span class="hljs-number">1</span>] &lt;&lt; <span class="hljs-number">4</span>) | (d[<span class="hljs-number">2</span>] &gt;&gt; <span class="hljs-number">4</span>);
+    <span class="hljs-type">int32_t</span> adc_T = ((<span class="hljs-type">int32_t</span>)d[<span class="hljs-number">3</span>] &lt;&lt; <span class="hljs-number">12</span>) | ((<span class="hljs-type">int32_t</span>)d[<span class="hljs-number">4</span>] &lt;&lt; <span class="hljs-number">4</span>) | (d[<span class="hljs-number">5</span>] &gt;&gt; <span class="hljs-number">4</span>);
+    *temp_c_x100 = compensate_T(adc_T);
+    <span class="hljs-type">uint32_t</span> raw = compensate_P(adc_P);
+    *press_pa = (<span class="hljs-type">int32_t</span>)(raw &gt;&gt; <span class="hljs-number">8</span>);                <span class="hljs-comment">/* Q24.8 → Pa */</span>
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}</code></pre></div>
+<p>在程序一里调用 <code>bmp280_init()</code>/<code>bmp280_read()</code>，预期 BMP 温度 <code>2500</code>（25.00 °C）、气压 <code>101325</code> Pa（1013.25 hPa）。读不到 ID <code>0x58</code> 时查地址、PB6/PB7 上拉、供电与焊接；气压乱跳时确认 <code>0xF4=0x25</code> 后等了 10 ms、64 位中间量未溢出、Q24.8 已右移 8 位。海拔估算 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>≈</mo><mn>44330</mn><mrow><mo fence="true">(</mo><mn>1</mn><mo>−</mo><mo stretchy="false">(</mo><mi>p</mi><mi mathvariant="normal">/</mi><msub><mi>p</mi><mn>0</mn></msub><msup><mo stretchy="false">)</mo><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mn>5.255</mn></mrow></msup><mo fence="true">)</mo></mrow></mrow><annotation encoding="application/x-tex">h \approx 44330\left(1 - (p/p_0)^{1/5.255}\right)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.238em;vertical-align:-0.35em;"></span><span class="mord">44330</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size1">(</span></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mopen">(</span><span class="mord mathnormal">p</span><span class="mord">/</span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.888em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1/5.255</span></span></span></span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size1">)</span></span></span></span></span></span></span>，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>p</mi><mn>0</mn></msub><mo>=</mo><mn>101325</mn><mtext> Pa</mtext></mrow><annotation encoding="application/x-tex">p_0=101325\ \text{Pa}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">101325</span><span class="mspace"> </span><span class="mord text"><span class="mord">Pa</span></span></span></span></span></span>；100000 Pa 约 111 m，适合看趋势，不宜当精密高度计。</p>
+<h3 id="光敏电阻与-adc"><a class="heading-anchor" href="#光敏电阻与-adc" aria-hidden="true">#</a>光敏电阻与 ADC</h3>
+<p>光敏电阻与固定电阻分压后接 PA0（ADC1 通道 0），亮度越高阻值越小、ADC 读数随分压电路方向变化。它非线性、个体差异大、受温度影响，适合“亮/暗/相对变化”而不适合直接报 lux；需要 lux 应选数字光照传感器（如 BH1750，I2C）或做多点标定。采样用单次转换：PA0 模拟输入、ADC 12 MHz、55.5 周期，<code>SWSTART</code> 启动、等 <code>EOC</code> 读 <code>DR</code>。分压电阻取 100 kΩ 时，按第 4 章结论加长采样或加运放跟随，否则读数随通道切换漂移。</p>
+<h2 id="低功耗设计sleepstopstandby-与-rtc-唤醒"><a class="heading-anchor" href="#低功耗设计sleepstopstandby-与-rtc-唤醒" aria-hidden="true">#</a>低功耗设计：Sleep、Stop、Standby 与 RTC 唤醒</h2>
+<p>STM32F1 提供三级低功耗模式，取舍在于“关掉多少”和“唤醒后要恢复多少”：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>模式</th>
+<th>关闭/保留</th>
+<th>唤醒源</th>
+<th>唤醒后行为</th>
+<th>典型电流量级（F1，3.3 V，25 °C）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Sleep</td>
+<td>仅 CPU 时钟停，外设与时钟树保留</td>
+<td>任意中断</td>
+<td>从 <code>WFI</code> 下一条指令继续，无需重配时钟</td>
+<td>数十 mA（外设仍在跑）</td>
+</tr>
+<tr>
+<td>Stop</td>
+<td>所有时钟停，1.8 V 域与 SRAM 保留，LDO 可低功耗</td>
+<td>EXTI、RTC 闹钟、USB 等</td>
+<td>系统时钟切回 HSI，需恢复 PLL 与外设</td>
+<td>约 20 µA 量级（RTC 关闭、LDO 低功耗）</td>
+</tr>
+<tr>
+<td>Standby</td>
+<td>1.8 V 域断电，仅备份域（RTC、备份寄存器）保留</td>
+<td>RTC 闹钟、WKUP 引脚、NRST</td>
+<td><strong>唤醒即复位</strong>，从启动代码重新运行</td>
+<td>约 2 µA 量级（RTC 关闭）</td>
+</tr>
+</tbody></table></div>
+<p>注：表中为数据手册典型值，随电压、温度、LSE/RTC 与 I/O 状态变化；F4 的 Stop 子模式与电流不同，以手册为准。Sleep 用 <code>__WFI()</code> 即可进入，但外设仍耗电；Stop 省电且保留 RAM，但要恢复时钟、UART、ADC；Standby 最省电，代价是每次唤醒都相当于冷启动。</p>
+<p>对“每 60 s 采一次、其余时间睡觉”的环境站，<strong>Standby + RTC 占空比</strong>最干净：每轮唤醒即复位 → 启动 RTOS、初始化传感器 → 采集上报 → 等串口发完 → 设 60 s 后 RTC 闹钟 → 进入 Standby。RAM 不保留，无需恢复外设或补 tick；<code>BKP-&gt;DR1</code> 保存轮次，<code>RCC-&gt;CSR</code> 的 <code>SBF</code> 标记“从 Standby 唤醒”。代价是每轮重新初始化、LSE 首次起振多花 1–2 s，且 60 s 内没有任务运行。</p>
+<p>要让 RTOS 持续运行、空闲时短暂睡眠，则需 <strong>tickless idle</strong>：<code>configUSE_TICKLESS_IDLE</code> 配合移植层的 <code>vPortSuppressTicksAndSleep</code>，用 RTC 补偿 tick；它要求移植层支持、时钟恢复正确，Stop 中 UART/DMA 停止、恢复时要重初始化，建议先跑通连续版再评估。</p>
+<h3 id="占空比平均电流与电池寿命"><a class="heading-anchor" href="#占空比平均电流与电池寿命" aria-hidden="true">#</a>占空比、平均电流与电池寿命</h3>
+<p>平均电流由“醒着多久、睡得多深”决定：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>I</mi><mtext>avg</mtext></msub><mo>=</mo><mfrac><mrow><msub><mi>t</mi><mtext>on</mtext></msub><msub><mi>I</mi><mtext>on</mtext></msub><mo>+</mo><mo stretchy="false">(</mo><mi>T</mi><mo>−</mo><msub><mi>t</mi><mtext>on</mtext></msub><mo stretchy="false">)</mo><msub><mi>I</mi><mtext>sleep</mtext></msub></mrow><mi>T</mi></mfrac></mrow><annotation encoding="application/x-tex">I_{\text{avg}} = \frac{t_{\text{on}} I_{\text{on}} + (T - t_{\text{on}}) I_{\text{sleep}}}{T}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0785em;">I</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0785em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">avg</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.113em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.427em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">on</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0785em;">I</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0785em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">on</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">on</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0785em;">I</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0785em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">sleep</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+<p>取 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mo>=</mo><mn>60</mn><mtext> s</mtext></mrow><annotation encoding="application/x-tex">T = 60\ \text{s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">60</span><span class="mspace"> </span><span class="mord text"><span class="mord">s</span></span></span></span></span></span>、<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mtext>on</mtext></msub><mo>=</mo><mn>80</mn><mtext> ms</mtext></mrow><annotation encoding="application/x-tex">t_{\text{on}} = 80\ \text{ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7651em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">on</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">80</span><span class="mspace"> </span><span class="mord text"><span class="mord">ms</span></span></span></span></span></span>、<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>I</mi><mtext>on</mtext></msub><mo>=</mo><mn>28</mn><mtext> mA</mtext></mrow><annotation encoding="application/x-tex">I_{\text{on}} = 28\ \text{mA}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0785em;">I</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0785em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">on</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">28</span><span class="mspace"> </span><span class="mord text"><span class="mord">mA</span></span></span></span></span></span>、<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>I</mi><mtext>sleep</mtext></msub><mo>=</mo><mn>12</mn><mtext> </mtext><mi>μ</mi><mtext>A</mtext></mrow><annotation encoding="application/x-tex">I_{\text{sleep}} = 12\ \mu\text{A}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0785em;">I</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0785em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">sleep</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord">12</span><span class="mspace"> </span><span class="mord mathnormal">μ</span><span class="mord text"><span class="mord">A</span></span></span></span></span></span>，则</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>I</mi><mtext>avg</mtext></msub><mo>=</mo><mfrac><mrow><mn>0.08</mn><mo>×</mo><mn>28</mn><mo>+</mo><mn>59.92</mn><mo>×</mo><mn>0.012</mn></mrow><mn>60</mn></mfrac><mo>≈</mo><mn>0.0493</mn><mtext> mA</mtext><mo>=</mo><mn>49.3</mn><mtext> </mtext><mi>μ</mi><mtext>A</mtext></mrow><annotation encoding="application/x-tex">I_{\text{avg}} = \frac{0.08 \times 28 + 59.92 \times 0.012}{60} \approx 0.0493\ \text{mA} = 49.3\ \mu\text{A}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0785em;">I</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0785em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">avg</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">60</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">0.08</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">28</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">59.92</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">0.012</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">0.0493</span><span class="mspace"> </span><span class="mord text"><span class="mord">mA</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord">49.3</span><span class="mspace"> </span><span class="mord mathnormal">μ</span><span class="mord text"><span class="mord">A</span></span></span></span></span></span></div>
+<p>用 2000 mAh 锂电池，理论续航约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2000</mn><mi mathvariant="normal">/</mi><mn>0.0493</mn><mo>≈</mo><mn>4.1</mn><mo>×</mo><msup><mn>10</mn><mn>4</mn></msup><mtext> h</mtext><mo>≈</mo><mn>4.6</mn></mrow><annotation encoding="application/x-tex">2000/0.0493 \approx 4.1\times10^4\ \text{h} \approx 4.6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">2000/0.0493</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4.1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">4</span></span></span></span></span></span></span></span><span class="mspace"> </span><span class="mord text"><span class="mord">h</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4.6</span></span></span></span></span> 年，实际按 2–3 年评估更稳妥。醒着时间从 80 ms 拉到 300 ms，平均电流约 162 µA，续航掉到 1.4 年——<strong>缩短唤醒窗口与减少每轮工作量比换更大电池更有效</strong>。若用静态电流约 5 mA 的 AMS1117，平均电流立刻升到 5 mA 以上，2000 mAh 只能撑约 17 天。</p>
+<h3 id="电流实测思路"><a class="heading-anchor" href="#电流实测思路" aria-hidden="true">#</a>电流实测思路</h3>
+<p>µA 级电流不能用万用表 mA 档测：分辨率不够，取样电阻的 burden voltage 还会让 MCU 欠压。可用：① <strong>高边采样电流计</strong>（INA219/INA226、Joulescope）串在电源与板子之间，同时看平均电流与唤醒脉冲，注意压降与采样率能否抓住 20 ms 脉冲；② <strong>大取样电阻 + 低失调运放/差分 ADC</strong>，10 Ω 上 10 µA 仅 0.1 mV，需放大并标定；③ <strong>电容法</strong>测平均：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>I</mi><mo>=</mo><mi>C</mi><mtext> </mtext><mi mathvariant="normal">Δ</mi><mi>V</mi><mi mathvariant="normal">/</mi><mi mathvariant="normal">Δ</mi><mi>t</mi></mrow><annotation encoding="application/x-tex">I = C\,\Delta V/\Delta t</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0785em;">I</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">Δ</span><span class="mord mathnormal" style="margin-right:0.2222em;">V</span><span class="mord">/Δ</span><span class="mord mathnormal">t</span></span></span></span></span>，1000 µF 在 60 s 内从 3.30 V 降到 2.85 V 约 7.5 µA；只测平均，漏电/ESR/电压依赖有误差，适合快速对照。</p>
+<p>测前断开调试器与 USB 转串口（CH340 会吃几 mA），逐项排除电源灯、LDO 静态电流、I2C 上拉、DHT11/BMP280 待机电流、BOOT 与未用引脚是否悬空。记录“睡眠电流、唤醒平均电流、单次唤醒电荷量”三项。</p>
+<h2 id="独立看门狗-iwdg"><a class="heading-anchor" href="#独立看门狗-iwdg" aria-hidden="true">#</a>独立看门狗 IWDG</h2>
+<p>IWDG 由内部低速时钟 LSI（F1 典型 40 kHz，datasheet 范围约 30–60 kHz）驱动，独立于主时钟，12 位递减计数器 + 预分频器，一旦启动就不能关闭，只能通过复位停止。超时时间为：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>T</mi><mtext>IWDG</mtext></msub><mo>=</mo><mfrac><mrow><mo stretchy="false">(</mo><mtext>RLR</mtext><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo><mo>×</mo><mtext>prescaler</mtext></mrow><msub><mi>f</mi><mtext>LSI</mtext></msub></mfrac></mrow><annotation encoding="application/x-tex">T_{\text{IWDG}} = \frac{(\text{RLR}+1)\times \text{prescaler}}{f_{\text{LSI}}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">IWDG</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.3074em;vertical-align:-0.8804em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.427em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">LSI</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mopen">(</span><span class="mord text"><span class="mord">RLR</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">1</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord text"><span class="mord">prescaler</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.8804em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+<p>预分频可选 4、8、16、32、64、128、256（<code>IWDG-&gt;PR</code> 写 0–6），<code>RLR</code> 为 12 位重装值。取 <code>PR=4</code>（/64）、<code>RLR=1249</code>：标称 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1250</mn><mo>×</mo><mn>64</mn><mi mathvariant="normal">/</mi><mn>40000</mn><mo>=</mo><mn>2.0</mn><mtext> s</mtext></mrow><annotation encoding="application/x-tex">1250 \times 64 / 40000 = 2.0\ \text{s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1250</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">64/40000</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2.0</span><span class="mspace"> </span><span class="mord text"><span class="mord">s</span></span></span></span></span></span>；按 LSI 最坏情况 60 kHz 约 1.33 s，30 kHz 约 2.67 s。启动序列：<code>KR=0xCCCC</code> 启动、<code>KR=0x5555</code> 解锁、写 <code>PR</code>/<code>RLR</code>、等 <code>SR</code> 的 <code>PVU/RVU</code> 清零、<code>KR=0xAAAA</code> 喂狗；之后每次喂狗写 <code>0xAAAA</code>。</p>
+<p>单纯的“定时喂狗”没有意义：如果采集任务卡死、但喂狗任务照跑，系统照样带病运行。正确策略是<strong>心跳聚合</strong>：采集任务每次成功采样更新 <code>g_sensor_tick</code>，上报任务每次发完更新 <code>g_uplink_tick</code>；守护任务每 500 ms 检查两个时间戳，只有都在 5 s 内才喂狗。任一任务卡死超过阈值，看门狗在 1.3–2.7 s 内复位系统。阈值要大于正常周期（2 s）加抖动，又要小于看门狗超时，避免误复位。</p>
+<p>复位后要能知道“是不是看门狗干的”：<code>RCC-&gt;CSR</code> 有 <code>IWDGRSTF</code>、<code>SFTRSTF</code>、<code>PORRSTF</code> 等标志，开机时读取并写入 <code>BKP-&gt;DRx</code> 或日志，再清 <code>RMVF</code>。调试时置位 <code>DBGMCU-&gt;CR</code> 的 <code>DBG_IWDG_STOP</code> 可冻结 IWDG，发布版本务必清掉。窗口看门狗 WWDG 由 APB1 时钟驱动、带窗口约束（喂早也复位），在 Stop/Standby 中停止，深睡眠仍靠 IWDG 或外部看门狗。</p>
+<p><strong>低功耗与看门狗有一个硬冲突</strong>：IWDG 一旦启动无法关闭，通常认为它在 Stop/Standby 下仍继续计数（以参考手册低功耗章节为准），而 12 位 IWDG 的最长标称超时只有 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4096</mn><mo>×</mo><mn>256</mn><mi mathvariant="normal">/</mi><mn>40000</mn><mo>≈</mo><mn>26.2</mn><mtext> s</mtext></mrow><annotation encoding="application/x-tex">4096 \times 256 / 40000 \approx 26.2\ \text{s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4096</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">256/40000</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">26.2</span><span class="mspace"> </span><span class="mord text"><span class="mord">s</span></span></span></span></span></span>（60 kHz 时仅 17.5 s）。因此“睡 60 s + IWDG 2 s”不可能同时成立。可选方案：① 低功耗构建不启用 IWDG，靠 RTC 唤醒与上电复位自愈，或外接长超时看门狗（如 TPL5010）；② 唤醒周期压到 15 s 以内并留够 LSI 余量；③ 用 IWDG 复位本身作为唤醒/自愈手段（会反复重启，需备份寄存器记录）；④ 连续供电版启用 IWDG，电池版用外部监控。</p>
+<h2 id="bootloaderab-分区与-ota"><a class="heading-anchor" href="#bootloaderab-分区与-ota" aria-hidden="true">#</a>Bootloader、A/B 分区与 OTA</h2>
+<h3 id="分区与向量表"><a class="heading-anchor" href="#分区与向量表" aria-hidden="true">#</a>分区与向量表</h3>
+<p>OTA 的第一问题是 Flash 怎么分。以 F103CB（128 KB，1 KB 页）为例：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>区域</th>
+<th>地址范围</th>
+<th>大小</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Bootloader</td>
+<td><code>0x08000000</code>–<code>0x08003FFF</code></td>
+<td>16 KB</td>
+<td>校验、选择槽、跳转、串口升级</td>
+</tr>
+<tr>
+<td>Slot A</td>
+<td><code>0x08004000</code>–<code>0x08010FFF</code></td>
+<td>52 KB</td>
+<td>应用（当前或候选）</td>
+</tr>
+<tr>
+<td>Slot B</td>
+<td><code>0x08011000</code>–<code>0x0801DFFF</code></td>
+<td>52 KB</td>
+<td>应用（候选或当前）</td>
+</tr>
+<tr>
+<td>元数据</td>
+<td><code>0x0801E000</code>–<code>0x0801FFFF</code></td>
+<td>8 KB</td>
+<td>活动槽、trial、版本、两槽 CRC32</td>
+</tr>
+</tbody></table></div>
+<p>应用必须按槽地址链接（<code>FLASH ORIGIN = 0x08004000</code> 或 0x08011000），向量表放最前，启动时 <code>SCB-&gt;VTOR</code> 指向槽基址（F1 用 <code>VECT_TAB_OFFSET</code> 或在 <code>SystemInit</code> 设置）。跳转前：关中断、停 SysTick、清 PendSV/SysTick 挂起、设 <code>VTOR</code>、<code>__DSB()/__ISB()</code>、用槽首字设 MSP、跳到槽内复位向量；同时校验 MSP 在 RAM 范围、复位向量在槽内，否则回退另一槽。</p>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <defs>
+    <marker id="ch8-flow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="400" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">A/B 双槽 OTA：新固件写非活动槽，Bootloader 校验后切换，试运行失败自动回滚</text>
+
+  <!-- Flash 分区 -->
+  <rect x="24" y="44" width="316" height="256" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="40" y="62" font-size="10" font-weight="700" fill="var(--svg-ink)">F103CB（128 KB）Flash 分区</text>
+
+  <text x="86" y="88" text-anchor="end" font-size="10" fill="var(--svg-muted)">0x08000000</text>
+  <rect x="92" y="74" width="240" height="28" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)"/>
+  <text x="212" y="92" text-anchor="middle" font-size="10" fill="var(--svg-ink)">Bootloader 16 KB（校验 / 选择 / 跳转）</text>
+
+  <text x="86" y="124" text-anchor="end" font-size="10" fill="var(--svg-muted)">0x08004000</text>
+  <rect x="92" y="110" width="240" height="62" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="212" y="136" text-anchor="middle" font-size="10" fill="var(--svg-ink)">Slot A 52 KB</text>
+  <text x="212" y="152" text-anchor="middle" font-size="10" fill="var(--svg-muted)">当前运行 / 候选固件</text>
+
+  <text x="86" y="190" text-anchor="end" font-size="10" fill="var(--svg-muted)">0x08011000</text>
+  <rect x="92" y="176" width="240" height="62" rx="4" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+  <text x="212" y="202" text-anchor="middle" font-size="10" fill="var(--svg-ink)">Slot B 52 KB</text>
+  <text x="212" y="218" text-anchor="middle" font-size="10" fill="var(--svg-muted)">新固件暂存 / 回滚副本</text>
+
+  <text x="86" y="258" text-anchor="end" font-size="10" fill="var(--svg-muted)">0x0801E000</text>
+  <rect x="92" y="244" width="240" height="44" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/>
+  <text x="212" y="262" text-anchor="middle" font-size="10" fill="var(--svg-ink)">元数据 8 KB（双页交替写）</text>
+  <text x="212" y="278" text-anchor="middle" font-size="10" fill="var(--svg-muted)">活动槽 · trial · 版本 · CRC32</text>
+
+  <text x="40" y="294" font-size="10" fill="var(--svg-muted)">应用按槽地址链接；Bootloader 跳转前设 VTOR 与 MSP。</text>
+
+  <!-- 流程 -->
+  <rect x="356" y="44" width="420" height="256" rx="8" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="370" y="62" font-size="10" font-weight="700" fill="var(--svg-ink)">升级流程（App + Bootloader）</text>
+
+  <rect x="370" y="72" width="392" height="30" rx="5" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="382" y="91" font-size="10" fill="var(--svg-ink)">① App 收升级包，分片写入非活动槽，边写边算 CRC32</text>
+  <rect x="370" y="110" width="392" height="30" rx="5" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="382" y="129" font-size="10" fill="var(--svg-ink)">② 整包校验通过：写元数据（活动槽、版本、CRC32、trial=1）</text>
+  <rect x="370" y="148" width="392" height="30" rx="5" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+  <text x="382" y="167" font-size="10" fill="var(--svg-ink)">③ 软复位进 Bootloader：校验向量表与 CRC32，失败则回退旧槽</text>
+  <rect x="370" y="186" width="392" height="30" rx="5" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+  <text x="382" y="205" font-size="10" fill="var(--svg-ink)">④ 校验通过：设 VTOR/MSP，跳转新槽，进入试运行</text>
+  <rect x="370" y="224" width="392" height="46" rx="5" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="382" y="242" font-size="10" fill="var(--svg-ink)">⑤ 新固件运行 30 s 内写 trial=0 确认；若异常/看门狗复位且 trial 仍为 1</text>
+  <text x="382" y="258" font-size="10" fill="var(--svg-ink)">→ Bootloader 回退旧槽（下一次复位不再启动新槽）</text>
+
+  <g stroke="var(--svg-accent)" stroke-width="1.4" fill="none">
+    <path d="M 566 102 V 108" marker-end="url(#ch8-flow)"/>
+    <path d="M 566 140 V 146" marker-end="url(#ch8-flow)"/>
+    <path d="M 566 178 V 184" marker-end="url(#ch8-flow)"/>
+    <path d="M 566 216 V 222" marker-end="url(#ch8-flow)"/>
+  </g>
+  <text x="370" y="288" font-size="10" fill="var(--svg-muted)">跳转前：关中断、停 SysTick、清挂起、设 VTOR、校验 MSP 与复位向量。</text>
+
+  <!-- 底部 -->
+  <rect x="40" y="310" width="720" height="38" rx="6" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="54" y="326" font-size="10" fill="var(--svg-ink)">掉电安全：元数据双页交替写；新槽校验通过前不擦活动槽；Bootloader 不跑 RTOS，擦写 Flash 时按页喂狗。</text>
+  <text x="54" y="341" font-size="10" fill="var(--svg-muted)">F103C8（64 KB）放不下两个 52 KB 槽：用外挂 W25Q64 暂存，或换 CB/ZE；单槽方案要接受回滚能力弱。</text>
+</svg><figcaption>图 8-2：F103CB 的 A/B 双槽分区、元数据与 OTA 升级/回滚流程</figcaption></figure>
+<h3 id="升级流程与防变砖"><a class="heading-anchor" href="#升级流程与防变砖" aria-hidden="true">#</a>升级流程与防变砖</h3>
+<p>完整的 OTA 分成 App 侧与 Bootloader 侧：</p>
+<ol>
+<li><strong>App 接收新固件</strong>：经 UART 协议（第 5 章）或 ESP8266 分包接收，每片写入<strong>非活动槽</strong>并更新 CRC32；期间不擦活动槽。</li>
+<li><strong>写元数据</strong>：整包 CRC 与长度通过后，写“活动槽、trial=1、版本、两槽 CRC32”；用两页交替写，防止写一半掉电损坏。</li>
+<li><strong>软复位</strong>：<code>NVIC_SystemReset()</code>；Bootloader 校验目标槽向量表与 CRC32，失败则尝试另一槽。</li>
+<li><strong>试运行与确认</strong>：新固件 30 s 内自检并写 <code>trial=0</code>；若看门狗复位、HardFault 或连续重启，Bootloader 见 <code>trial</code> 仍为 1 且尝试次数超限，就把活动槽切回旧槽（旧槽未动）。可用 <code>BKP-&gt;DRx</code> 记尝试次数。</li>
+<li><strong>资源约束</strong>：F1 擦写 Flash 时 CPU 停顿，Bootloader 要按页喂狗；1 KB 页、16 位半字写入；115200 传 52 KB 约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>52</mn><mo>×</mo><mn>1024</mn><mo>×</mo><mn>10</mn><mi mathvariant="normal">/</mi><mn>115200</mn><mo>≈</mo><mn>4.6</mn><mtext> s</mtext></mrow><annotation encoding="application/x-tex">52 \times 1024 \times 10 / 115200 \approx 4.6\ \text{s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">52</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1024</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">10/115200</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4.6</span><span class="mspace"> </span><span class="mord text"><span class="mord">s</span></span></span></span></span></span>，加协议与写 Flash 更久，换 921600 或无线时重新核算。</li>
+</ol>
+<p>下面给出 Bootloader 的校验与跳转核心，适用于 F103CB（A/B 双槽）；元数据由 App 在升级完成时写入。若要首次烧录无元数据的固件，Bootloader 会按“A 优先、B 备选”只校验向量表后跳转。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* bootloader.c —— STM32F103CB（F1，128 KB）：A/B 双槽校验与跳转
+ * 分区：Boot 16 KB @0x08000000；A @0x08004000；B @0x08011000；元数据 @0x0801E000。
+ * 跳转前会校验 MSP、复位向量与整槽 CRC32；失败则尝试另一槽。
+ * F4：换 stm32f4xx.h，MSP 上限、槽基址与页大小按实际 Flash 布局调整。 */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;stm32f10x.h&quot;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> SLOT_A      0x08004000u</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> SLOT_B      0x08011000u</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> META_ADDR   0x0801E000u</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> SLOT_BYTES  (52u * 1024u)</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> META_MAGIC  0x454E5631u          <span class="hljs-comment">/* &quot;ENV1&quot; */</span></span>
+
+<span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> {</span>
+    <span class="hljs-type">uint32_t</span> magic;
+    <span class="hljs-type">uint32_t</span> active;                     <span class="hljs-comment">/* 1=A, 2=B */</span>
+    <span class="hljs-type">uint32_t</span> trial;                      <span class="hljs-comment">/* 1=试运行，App 确认后清 0 */</span>
+    <span class="hljs-type">uint32_t</span> size_a, crc_a;
+    <span class="hljs-type">uint32_t</span> size_b, crc_b;
+    <span class="hljs-type">uint32_t</span> version;
+} <span class="hljs-type">meta_t</span>;
+
+<span class="hljs-type">static</span> <span class="hljs-type">uint32_t</span> <span class="hljs-title function_">crc32</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">uint8_t</span> *p, <span class="hljs-type">uint32_t</span> n)</span>
+{
+    <span class="hljs-type">uint32_t</span> crc = <span class="hljs-number">0xFFFFFFFFu</span>;
+    <span class="hljs-keyword">while</span> (n--) {
+        crc ^= *p++;
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">8</span>; i++)
+            crc = (crc &amp; <span class="hljs-number">1u</span>) ? ((crc &gt;&gt; <span class="hljs-number">1</span>) ^ <span class="hljs-number">0xEDB88320u</span>) : (crc &gt;&gt; <span class="hljs-number">1</span>);
+    }
+    <span class="hljs-keyword">return</span> ~crc;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">vec_ok</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> base)</span>
+{
+    <span class="hljs-type">uint32_t</span> msp = *(<span class="hljs-keyword">volatile</span> <span class="hljs-type">uint32_t</span> *)base;
+    <span class="hljs-type">uint32_t</span> reset = *(<span class="hljs-keyword">volatile</span> <span class="hljs-type">uint32_t</span> *)(base + <span class="hljs-number">4u</span>);
+    <span class="hljs-keyword">if</span> (msp &lt; <span class="hljs-number">0x20000000u</span> || msp &gt; <span class="hljs-number">0x20005000u</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;   <span class="hljs-comment">/* F1 20 KB RAM */</span>
+    <span class="hljs-keyword">if</span> (reset &lt; base || reset &gt;= base + SLOT_BYTES) <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">slot_ok</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> base, <span class="hljs-type">uint32_t</span> size, <span class="hljs-type">uint32_t</span> expect_crc)</span>
+{
+    <span class="hljs-keyword">if</span> (size == <span class="hljs-number">0u</span> || size &gt; SLOT_BYTES) <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">if</span> (!vec_ok(base)) <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">return</span> crc32((<span class="hljs-type">const</span> <span class="hljs-type">uint8_t</span> *)base, size) == expect_crc;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">jump_to</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> base)</span>
+{
+    <span class="hljs-type">uint32_t</span> msp = *(<span class="hljs-keyword">volatile</span> <span class="hljs-type">uint32_t</span> *)base;
+    <span class="hljs-type">uint32_t</span> reset = *(<span class="hljs-keyword">volatile</span> <span class="hljs-type">uint32_t</span> *)(base + <span class="hljs-number">4u</span>);
+
+    __disable_irq();
+    SysTick-&gt;CTRL = <span class="hljs-number">0u</span>; SysTick-&gt;LOAD = <span class="hljs-number">0u</span>; SysTick-&gt;VAL = <span class="hljs-number">0u</span>;
+    SCB-&gt;ICSR = SCB_ICSR_PENDSTCLR_Msk | SCB_ICSR_PENDSVCLR_Msk;
+    SCB-&gt;VTOR = base;
+    __DSB();
+    __ISB();
+    __set_MSP(msp);
+    ((<span class="hljs-type">void</span> (*)(<span class="hljs-type">void</span>))reset)();            <span class="hljs-comment">/* 进入 App 的 Reset_Handler；裸机 App 需自行 __enable_irq() */</span>
+    <span class="hljs-keyword">for</span> (;;) { }
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    <span class="hljs-type">const</span> <span class="hljs-type">meta_t</span> *m = (<span class="hljs-type">const</span> <span class="hljs-type">meta_t</span> *)META_ADDR;
+    <span class="hljs-type">uint32_t</span> base = <span class="hljs-number">0u</span>;
+
+    <span class="hljs-keyword">if</span> (m-&gt;magic == META_MAGIC) {
+        <span class="hljs-type">uint32_t</span> active = (m-&gt;active == <span class="hljs-number">2u</span>) ? SLOT_B : SLOT_A;
+        <span class="hljs-type">uint32_t</span> size = (m-&gt;active == <span class="hljs-number">2u</span>) ? m-&gt;size_b : m-&gt;size_a;
+        <span class="hljs-type">uint32_t</span> crc = (m-&gt;active == <span class="hljs-number">2u</span>) ? m-&gt;crc_b : m-&gt;crc_a;
+        <span class="hljs-type">uint32_t</span> other = (m-&gt;active == <span class="hljs-number">2u</span>) ? SLOT_A : SLOT_B;
+        <span class="hljs-type">uint32_t</span> osize = (m-&gt;active == <span class="hljs-number">2u</span>) ? m-&gt;size_a : m-&gt;size_b;
+        <span class="hljs-type">uint32_t</span> ocrc = (m-&gt;active == <span class="hljs-number">2u</span>) ? m-&gt;crc_a : m-&gt;crc_b;
+
+        <span class="hljs-keyword">if</span> (slot_ok(active, size, crc)) base = active;
+        <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (slot_ok(other, osize, ocrc)) base = other;  <span class="hljs-comment">/* 活动槽坏：回退 */</span>
+    } <span class="hljs-keyword">else</span> {
+        <span class="hljs-keyword">if</span> (vec_ok(SLOT_A)) base = SLOT_A;
+        <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (vec_ok(SLOT_B)) base = SLOT_B;
+    }
+
+    <span class="hljs-keyword">if</span> (base == <span class="hljs-number">0u</span>) {
+        <span class="hljs-comment">/* 两槽都不可用：可在此进入串口/DFU 升级模式 */</span>
+        <span class="hljs-keyword">for</span> (;;) { }
+    }
+    jump_to(base);
+    <span class="hljs-keyword">for</span> (;;) { }
+}</code></pre></div>
+<p>预期结果：应用按 <code>0x08004000</code> 链接并烧录后，Bootloader 校验通过并跳转，串口打印环境站日志；故意把活动槽的 CRC 改错或擦掉部分页，Bootloader 会回退到另一槽。常见跳转失败原因：App 链接地址仍从 <code>0x08000000</code> 开始、<code>VTOR</code> 没设、跳转前没关中断/SysTick 导致中断打进旧向量、或 MSP 指向非法值。调试时可在跳转前翻转一个 GPIO，用示波器确认“校验 → 跳转”两段时序。</p>
+<h2 id="调试方法论逻辑分析仪日志与-hardfault"><a class="heading-anchor" href="#调试方法论逻辑分析仪日志与-hardfault" aria-hidden="true">#</a>调试方法论：逻辑分析仪、日志与 HardFault</h2>
+<h3 id="逻辑分析仪与串口日志"><a class="heading-anchor" href="#逻辑分析仪与串口日志" aria-hidden="true">#</a>逻辑分析仪与串口日志</h3>
+<p>逻辑分析仪采样率至少是信号最高频率的 4–10 倍：400 kHz I2C 周期 2.5 µs，建议 ≥4 Msps；9 MHz SPI 位宽约 111 ns，建议 ≥50–100 Msps，24 Msps 分析仪只能看个大概。触发设在 <code>START</code>、<code>CS</code> 下降沿或出错字节前，用协议解码核对：I2C 看第 9 个时钟的 ACK、上升时间与时钟拉伸；SPI 看 CPOL/CPHA、CS 建立保持、MISO 是否在采样沿稳定。没有分析仪时，示波器看电源纹波、复位与 GPIO 翻转也能定位大半问题；把“进入函数/临界区”映射到空闲 GPIO 是最便宜的时间戳。</p>
+<p>串口日志要有分级与限速：启动阶段打印版本、复位原因（<code>RCC-&gt;CSR</code>）、分区与传感器识别结果；运行期只打印状态变化与错误，避免每 2 s 的 CSV 之外再刷调试信息。ISR 里绝不打日志；需要时用环形缓冲或任务通知转交。日志带时间戳与模块前缀，机器与人都能读。<code>printf</code> 一次约 5 ms（115200 下 60 字节），在低功耗系统里会直接决定醒着窗口长度，能省则省。</p>
+<h3 id="hardfault-现场分析"><a class="heading-anchor" href="#hardfault-现场分析" aria-hidden="true">#</a>HardFault 现场分析</h3>
+<p>Cortex-M 进入 HardFault 时，硬件把 R0–R3、R12、LR、PC、xPSR 压到当前栈（任务用 PSP，中断/启动用 MSP），<code>LR</code> 保存 <code>EXC_RETURN</code>：<code>0xFFFFFFF1</code>/<code>F9</code>/<code>FD</code> 分别对应处理模式 MSP、线程模式 MSP/PSP；若 <code>EXC_RETURN</code> 的 bit4 为 0（如 <code>0xFFFFFFED</code>），说明还压入了 S0–S15、FPSCR 等 18 字浮点现场，基本帧位于其上方。用 <code>tst lr, #4</code> 选择 MSP/PSP，把栈帧指针与 <code>EXC_RETURN</code> 传给 C 函数，就能打印出错时的 PC、LR 与 PSR；再读 <code>SCB-&gt;CFSR</code>（可配置故障状态）、<code>SCB-&gt;HFSR</code>（HardFault 状态）、<code>SCB-&gt;BFAR</code>/<code>SCB-&gt;MMFAR</code>（总线/存储错误地址）。<code>CFSR</code> 中 <code>BFARVALID</code>（bit15）+<code>PRECISERR</code>（bit9）表示精确总线错误并给出 BFAR；<code>UNALIGNED</code>（bit24）表示非对齐访问；<code>INVSTATE</code>（bit17）常见于跳转到非法地址或向量表错误；<code>HFSR</code> 的 <code>FORCED</code>（bit30）表示可配置故障被升级为 HardFault。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* fault_handler.c —— F1/F4：HardFault 现场打印（GCC；Keil 用 __asm 包装）
+ * F4 换成 stm32f4xx.h 与对应启动文件；在 main 里先初始化 UART（第 5 章），再触发故障。 */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;stm32f10x.h&quot;</span></span>
+
+<span class="hljs-type">void</span> <span class="hljs-title function_">hardfault_report</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> *frame, <span class="hljs-type">uint32_t</span> exc_return)</span>;
+
+__attribute__((naked)) <span class="hljs-type">void</span> <span class="hljs-title function_">HardFault_Handler</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    __asm <span class="hljs-title function_">volatile</span><span class="hljs-params">(
+        <span class="hljs-string">&quot;tst lr, #4        \n&quot;</span>
+        <span class="hljs-string">&quot;ite eq            \n&quot;</span>
+        <span class="hljs-string">&quot;mrseq r0, msp     \n&quot;</span>
+        <span class="hljs-string">&quot;mrsne r0, psp     \n&quot;</span>
+        <span class="hljs-string">&quot;mov r1, lr        \n&quot;</span>
+        <span class="hljs-string">&quot;b hardfault_report\n&quot;</span>)</span>;
+}
+
+<span class="hljs-type">void</span> <span class="hljs-title function_">hardfault_report</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> *frame, <span class="hljs-type">uint32_t</span> exc_return)</span>
+{
+    <span class="hljs-keyword">if</span> ((exc_return &amp; <span class="hljs-number">0x10u</span>) == <span class="hljs-number">0u</span>) frame += <span class="hljs-number">18</span>;   <span class="hljs-comment">/* 扩展帧：跳过浮点现场 */</span>
+
+    <span class="hljs-type">uint32_t</span> cfsr  = SCB-&gt;CFSR;
+    <span class="hljs-type">uint32_t</span> hfsr  = SCB-&gt;HFSR;
+    <span class="hljs-type">uint32_t</span> bfar  = SCB-&gt;BFAR;
+    <span class="hljs-type">uint32_t</span> mmfar = SCB-&gt;MMFAR;
+
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;\r\n==== HARDFAULT ====\r\n&quot;</span>);
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;EXC_RETURN=%08lX PC=%08lX LR=%08lX xPSR=%08lX\r\n&quot;</span>,
+           (<span class="hljs-type">unsigned</span> <span class="hljs-type">long</span>)exc_return, (<span class="hljs-type">unsigned</span> <span class="hljs-type">long</span>)frame[<span class="hljs-number">6</span>],
+           (<span class="hljs-type">unsigned</span> <span class="hljs-type">long</span>)frame[<span class="hljs-number">5</span>], (<span class="hljs-type">unsigned</span> <span class="hljs-type">long</span>)frame[<span class="hljs-number">7</span>]);
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;R0=%08lX R1=%08lX R2=%08lX R3=%08lX R12=%08lX\r\n&quot;</span>,
+           (<span class="hljs-type">unsigned</span> <span class="hljs-type">long</span>)frame[<span class="hljs-number">0</span>], (<span class="hljs-type">unsigned</span> <span class="hljs-type">long</span>)frame[<span class="hljs-number">1</span>],
+           (<span class="hljs-type">unsigned</span> <span class="hljs-type">long</span>)frame[<span class="hljs-number">2</span>], (<span class="hljs-type">unsigned</span> <span class="hljs-type">long</span>)frame[<span class="hljs-number">3</span>],
+           (<span class="hljs-type">unsigned</span> <span class="hljs-type">long</span>)frame[<span class="hljs-number">4</span>]);
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;CFSR=%08lX HFSR=%08lX BFAR=%08lX MMFAR=%08lX\r\n&quot;</span>,
+           (<span class="hljs-type">unsigned</span> <span class="hljs-type">long</span>)cfsr, (<span class="hljs-type">unsigned</span> <span class="hljs-type">long</span>)hfsr,
+           (<span class="hljs-type">unsigned</span> <span class="hljs-type">long</span>)bfar, (<span class="hljs-type">unsigned</span> <span class="hljs-type">long</span>)mmfar);
+    <span class="hljs-keyword">for</span> (;;) { }
+}</code></pre></div>
+<p>预期输出示例：<code>EXC_RETURN=FFFFFFFD PC=08001234 LR=08004567 xPSR=61000000</code>、<code>CFSR=00008200 HFSR=40000000 BFAR=60000000 MMFAR=00000000</code>。解读：<code>HFSR.FORCED</code> 表示可配置故障升级为 HardFault；<code>CFSR=0x8200</code> 是 <code>BFARVALID</code> + 精确总线错误，出错地址 <code>0x60000000</code>（F1 未使用的外部存储区）；用 <code>arm-none-eabi-addr2line -e app.elf 0x08001234</code> 或 <code>.map</code> 定位到函数与语句。排查：先看 PC 对应哪行，再核对 BFAR/MMFAR 是否为空指针或未使能外设地址，检查栈溢出是否踩坏返回地址；PC 随机时优先怀疑栈溢出、野指针或数组越界。</p>
+<h2 id="综合项目实现与预期结果"><a class="heading-anchor" href="#综合项目实现与预期结果" aria-hidden="true">#</a>综合项目实现与预期结果</h2>
+<p>下面把前面拼成一个完整工程：<code>main.c</code> 负责任务与低功耗，<code>bmp280.c</code> 是上一节的驱动（原型放 <code>bmp280.h</code>），<code>FreeRTOSConfig.h</code> 沿用第 7 章（8 KB 堆、1 ms tick）。<code>LOW_POWER_MODE=0</code> 为连续运行 + IWDG；<code>=1</code> 为每轮采完进 Standby、RTC 60 s 唤醒。PA0 接光敏分压、PA1 接 DHT11、PB6/PB7 接 BMP280、PA9 输出 CSV；OLED 可按第 6 章接入并加 I2C 互斥量，此处略。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* main.c —— STM32F103C8（F1）：环境监测站（DHT11 + BMP280 + 光敏 ADC → RTOS → CSV）
+ * 依赖第 7 章 FreeRTOSConfig.h、上一节 bmp280.c；PA9=TX（115200）。
+ * LOW_POWER_MODE=1 时每轮结束进 Standby，RTC 60 s 后唤醒复位；该模式不启用 IWDG。 */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;stm32f10x.h&quot;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;FreeRTOS.h&quot;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;task.h&quot;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;queue.h&quot;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;event_groups.h&quot;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;bmp280.h&quot;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> LOW_POWER_MODE   0</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> EVT_UPLINK_DONE  (1u &lt;&lt; 0)</span>
+
+<span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> {</span>
+    <span class="hljs-type">int16_t</span>  <span class="hljs-type">dht_t</span>, dht_h;        <span class="hljs-comment">/* 0.1 °C / 0.1 %RH；失败为 -9999 */</span>
+    <span class="hljs-type">int32_t</span>  <span class="hljs-type">bmp_t</span>, press;        <span class="hljs-comment">/* 0.01 °C / Pa；失败为 -9999 / -1 */</span>
+    <span class="hljs-type">uint16_t</span> light;               <span class="hljs-comment">/* ADC 原始值 */</span>
+} <span class="hljs-type">env_t</span>;
+
+<span class="hljs-type">static</span> QueueHandle_t      xEnvQueue;
+<span class="hljs-type">static</span> EventGroupHandle_t xEvents;
+<span class="hljs-type">static</span> <span class="hljs-keyword">volatile</span> TickType_t g_sensor_tick, g_uplink_tick;
+<span class="hljs-meta">#<span class="hljs-keyword">if</span> LOW_POWER_MODE</span>
+<span class="hljs-type">static</span> <span class="hljs-type">uint8_t</span> g_round, g_from_standby;
+<span class="hljs-meta">#<span class="hljs-keyword">endif</span></span>
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">uart_tx_init</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    RCC-&gt;APB2ENR |= RCC_APB2ENR_USART1EN | RCC_APB2ENR_IOPAEN;
+    (<span class="hljs-type">void</span>)RCC-&gt;APB2ENR;
+    GPIOA-&gt;CRH = (GPIOA-&gt;CRH &amp; ~<span class="hljs-number">0x000000F0u</span>) | <span class="hljs-number">0x000000B0u</span>;
+    USART1-&gt;BRR = <span class="hljs-number">0x271u</span>;
+    USART1-&gt;CR1 = USART_CR1_UE | USART_CR1_TE;
+}
+<span class="hljs-type">int</span> _write(<span class="hljs-type">int</span> fd, <span class="hljs-type">char</span> *p, <span class="hljs-type">int</span> n)
+{
+    (<span class="hljs-type">void</span>)fd;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n; i++) {
+        <span class="hljs-keyword">while</span> (!(USART1-&gt;SR &amp; USART_SR_TXE)) { }
+        USART1-&gt;DR = (<span class="hljs-type">uint8_t</span>)p[i];
+    }
+    <span class="hljs-keyword">return</span> n;
+}
+
+<span class="hljs-comment">/* 第 7 章 FreeRTOSConfig.h 要求的三组钩子 */</span>
+<span class="hljs-type">void</span> <span class="hljs-title function_">vAssertCalled</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">char</span> *file, <span class="hljs-type">unsigned</span> <span class="hljs-type">long</span> line)</span>
+{
+    __disable_irq();
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;ASSERT %s:%lu\r\n&quot;</span>, file, line);
+    <span class="hljs-keyword">for</span> (;;) { }
+}
+<span class="hljs-type">void</span> <span class="hljs-title function_">vApplicationStackOverflowHook</span><span class="hljs-params">(TaskHandle_t xTask, <span class="hljs-type">char</span> *name)</span>
+{
+    (<span class="hljs-type">void</span>)xTask;
+    __disable_irq();
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;STACK OVERFLOW: %s\r\n&quot;</span>, name);
+    <span class="hljs-keyword">for</span> (;;) { }
+}
+<span class="hljs-type">void</span> <span class="hljs-title function_">vApplicationMallocFailedHook</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    __disable_irq();
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;MALLOC FAILED\r\n&quot;</span>);
+    <span class="hljs-keyword">for</span> (;;) { }
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">dwt_init</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    CoreDebug-&gt;DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT-&gt;CYCCNT = <span class="hljs-number">0u</span>;
+    DWT-&gt;CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+}
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">delay_us</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> us)</span>
+{
+    <span class="hljs-type">uint32_t</span> s = DWT-&gt;CYCCNT;
+    <span class="hljs-keyword">while</span> ((DWT-&gt;CYCCNT - s) &lt; us * <span class="hljs-number">72u</span>) { }
+}
+
+<span class="hljs-comment">/* ---------- DHT11（PA1，开漏 + 上拉） ---------- */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> DHT_HIGH()  (GPIOA-&gt;BSRR = (1u &lt;&lt; 1))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> DHT_LOW()   (GPIOA-&gt;BRR  = (1u &lt;&lt; 1))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> DHT_READ()  ((GPIOA-&gt;IDR &gt;&gt; 1) &amp; 1u)</span>
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">dht_init</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    GPIOA-&gt;CRL = (GPIOA-&gt;CRL &amp; ~<span class="hljs-number">0x000000F0u</span>) | <span class="hljs-number">0x00000070u</span>; <span class="hljs-comment">/* PA1 开漏 */</span>
+    DHT_HIGH();
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">dht11_read</span><span class="hljs-params">(<span class="hljs-type">int16_t</span> *temp_x10, <span class="hljs-type">int16_t</span> *hum_x10)</span>
+{
+    <span class="hljs-type">uint8_t</span> d[<span class="hljs-number">5</span>] = {<span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>};
+    <span class="hljs-type">uint32_t</span> t0;
+
+    DHT_LOW();
+    vTaskDelay(pdMS_TO_TICKS(<span class="hljs-number">20</span>));           <span class="hljs-comment">/* 起始低电平 ≥18 ms */</span>
+    DHT_HIGH();
+
+    t0 = DWT-&gt;CYCCNT;                        <span class="hljs-comment">/* 等响应：低 80 µs → 高 80 µs */</span>
+    <span class="hljs-keyword">while</span> (DHT_READ() == <span class="hljs-number">1u</span>) { <span class="hljs-keyword">if</span> (DWT-&gt;CYCCNT - t0 &gt; <span class="hljs-number">72u</span> * <span class="hljs-number">200u</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>; }
+    t0 = DWT-&gt;CYCCNT;
+    <span class="hljs-keyword">while</span> (DHT_READ() == <span class="hljs-number">0u</span>) { <span class="hljs-keyword">if</span> (DWT-&gt;CYCCNT - t0 &gt; <span class="hljs-number">72u</span> * <span class="hljs-number">200u</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>; }
+    t0 = DWT-&gt;CYCCNT;
+    <span class="hljs-keyword">while</span> (DHT_READ() == <span class="hljs-number">1u</span>) { <span class="hljs-keyword">if</span> (DWT-&gt;CYCCNT - t0 &gt; <span class="hljs-number">72u</span> * <span class="hljs-number">200u</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>; }
+
+    taskENTER_CRITICAL();                    <span class="hljs-comment">/* 40 位约 4–5 ms，期间不被抢占 */</span>
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">40</span>; i++) {
+        t0 = DWT-&gt;CYCCNT;
+        <span class="hljs-keyword">while</span> (DHT_READ() == <span class="hljs-number">0u</span>) {           <span class="hljs-comment">/* 每位先低 50 µs */</span>
+            <span class="hljs-keyword">if</span> (DWT-&gt;CYCCNT - t0 &gt; <span class="hljs-number">72u</span> * <span class="hljs-number">100u</span>) { taskEXIT_CRITICAL(); <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>; }
+        }
+        delay_us(<span class="hljs-number">40u</span>);                       <span class="hljs-comment">/* 高 26–28 µs 为 0，70 µs 为 1 */</span>
+        <span class="hljs-type">uint8_t</span> bit = DHT_READ();
+        d[i &gt;&gt; <span class="hljs-number">3</span>] = (<span class="hljs-type">uint8_t</span>)((d[i &gt;&gt; <span class="hljs-number">3</span>] &lt;&lt; <span class="hljs-number">1</span>) | bit);
+        t0 = DWT-&gt;CYCCNT;
+        <span class="hljs-keyword">while</span> (DHT_READ() == <span class="hljs-number">1u</span>) {
+            <span class="hljs-keyword">if</span> (DWT-&gt;CYCCNT - t0 &gt; <span class="hljs-number">72u</span> * <span class="hljs-number">100u</span>) { taskEXIT_CRITICAL(); <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>; }
+        }
+    }
+    taskEXIT_CRITICAL();
+
+    <span class="hljs-keyword">if</span> ((<span class="hljs-type">uint8_t</span>)(d[<span class="hljs-number">0</span>] + d[<span class="hljs-number">1</span>] + d[<span class="hljs-number">2</span>] + d[<span class="hljs-number">3</span>]) != d[<span class="hljs-number">4</span>]) <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+    *hum_x10  = (<span class="hljs-type">int16_t</span>)(d[<span class="hljs-number">0</span>] * <span class="hljs-number">10</span> + d[<span class="hljs-number">1</span>]);
+    *temp_x10 = (<span class="hljs-type">int16_t</span>)(d[<span class="hljs-number">2</span>] * <span class="hljs-number">10</span> + d[<span class="hljs-number">3</span>]);
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}
+
+<span class="hljs-comment">/* ---------- 光敏 ADC（PA0 / ADC1_CH0） ---------- */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">adc_init</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    RCC-&gt;APB2ENR |= RCC_APB2ENR_ADC1EN | RCC_APB2ENR_IOPAEN;
+    (<span class="hljs-type">void</span>)RCC-&gt;APB2ENR;
+    RCC-&gt;CFGR = (RCC-&gt;CFGR &amp; ~RCC_CFGR_ADCPRE) | RCC_CFGR_ADCPRE_DIV6;  <span class="hljs-comment">/* 12 MHz */</span>
+    GPIOA-&gt;CRL &amp;= ~<span class="hljs-number">0x0000000Fu</span>;              <span class="hljs-comment">/* PA0 模拟输入 */</span>
+    ADC1-&gt;CR2 |= <span class="hljs-number">1u</span>;                         <span class="hljs-comment">/* ADON */</span>
+    delay_us(<span class="hljs-number">2000u</span>);                         <span class="hljs-comment">/* 上电稳定；调度器未启动，不能用 vTaskDelay */</span>
+    ADC1-&gt;CR2 |= (<span class="hljs-number">1u</span> &lt;&lt; <span class="hljs-number">3</span>);                  <span class="hljs-comment">/* RSTCAL */</span>
+    <span class="hljs-keyword">while</span> (ADC1-&gt;CR2 &amp; (<span class="hljs-number">1u</span> &lt;&lt; <span class="hljs-number">3</span>)) { }
+    ADC1-&gt;CR2 |= (<span class="hljs-number">1u</span> &lt;&lt; <span class="hljs-number">2</span>);                  <span class="hljs-comment">/* CAL */</span>
+    <span class="hljs-keyword">while</span> (ADC1-&gt;CR2 &amp; (<span class="hljs-number">1u</span> &lt;&lt; <span class="hljs-number">2</span>)) { }
+    ADC1-&gt;SMPR2 = (<span class="hljs-number">5u</span> &lt;&lt; <span class="hljs-number">0</span>);                 <span class="hljs-comment">/* CH0：55.5 周期 */</span>
+    ADC1-&gt;CR2 |= (<span class="hljs-number">1u</span> &lt;&lt; <span class="hljs-number">20</span>) | (<span class="hljs-number">7u</span> &lt;&lt; <span class="hljs-number">17</span>);    <span class="hljs-comment">/* EXTTRIG + SWSTART 触发源 */</span>
+}
+<span class="hljs-type">static</span> <span class="hljs-type">uint16_t</span> <span class="hljs-title function_">light_read</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    ADC1-&gt;CR2 |= (<span class="hljs-number">1u</span> &lt;&lt; <span class="hljs-number">22</span>);                 <span class="hljs-comment">/* SWSTART */</span>
+    <span class="hljs-keyword">while</span> (!(ADC1-&gt;SR &amp; (<span class="hljs-number">1u</span> &lt;&lt; <span class="hljs-number">1</span>))) { }      <span class="hljs-comment">/* EOC */</span>
+    <span class="hljs-keyword">return</span> (<span class="hljs-type">uint16_t</span>)ADC1-&gt;DR;
+}
+
+<span class="hljs-comment">/* ---------- 看门狗 / 低功耗 ---------- */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">iwdg_init</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    IWDG-&gt;KR = <span class="hljs-number">0xCCCCu</span>;                      <span class="hljs-comment">/* 启动 */</span>
+    IWDG-&gt;KR = <span class="hljs-number">0x5555u</span>;                      <span class="hljs-comment">/* 解锁 */</span>
+    IWDG-&gt;PR = <span class="hljs-number">4u</span>;                           <span class="hljs-comment">/* /64 */</span>
+    IWDG-&gt;RLR = <span class="hljs-number">1249u</span>;                       <span class="hljs-comment">/* 1250×64/40000 ≈ 2.0 s */</span>
+    <span class="hljs-keyword">while</span> (IWDG-&gt;SR &amp; <span class="hljs-number">0x3u</span>) { }
+    IWDG-&gt;KR = <span class="hljs-number">0xAAAAu</span>;
+}
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">iwdg_feed</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> { IWDG-&gt;KR = <span class="hljs-number">0xAAAAu</span>; }
+
+<span class="hljs-meta">#<span class="hljs-keyword">if</span> LOW_POWER_MODE</span>
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">standby_after</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> seconds)</span>
+{
+    RCC-&gt;APB1ENR |= RCC_APB1ENR_PWREN | RCC_APB1ENR_BKPEN;
+    (<span class="hljs-type">void</span>)RCC-&gt;APB1ENR;
+    PWR-&gt;CR |= PWR_CR_DBP;
+    BKP-&gt;DR1 = (<span class="hljs-type">uint16_t</span>)(g_round + <span class="hljs-number">1u</span>);     <span class="hljs-comment">/* 记录下一轮序号 */</span>
+    RCC-&gt;BDCR |= RCC_BDCR_LSEON;
+    <span class="hljs-keyword">while</span> (!(RCC-&gt;BDCR &amp; RCC_BDCR_LSERDY)) { }
+    RCC-&gt;BDCR = (RCC-&gt;BDCR &amp; ~(<span class="hljs-number">3u</span> &lt;&lt; <span class="hljs-number">8</span>)) | (<span class="hljs-number">1u</span> &lt;&lt; <span class="hljs-number">8</span>) | RCC_BDCR_RTCEN; <span class="hljs-comment">/* RTCSEL=LSE */</span>
+    <span class="hljs-keyword">while</span> (!(RTC-&gt;CRL &amp; RTC_CRL_RTOFF)) { }
+    RTC-&gt;CRL |= RTC_CRL_CNF;
+    RTC-&gt;PRLH = <span class="hljs-number">0u</span>; RTC-&gt;PRLL = <span class="hljs-number">32767u</span>;      <span class="hljs-comment">/* 32.768 kHz / 32768 = 1 Hz */</span>
+    RTC-&gt;CNTH = <span class="hljs-number">0u</span>; RTC-&gt;CNTL = <span class="hljs-number">0u</span>;
+    RTC-&gt;ALRH = <span class="hljs-number">0u</span>; RTC-&gt;ALRL = seconds;
+    RTC-&gt;CRL &amp;= ~RTC_CRL_CNF;
+    <span class="hljs-keyword">while</span> (!(RTC-&gt;CRL &amp; RTC_CRL_RTOFF)) { }
+    RTC-&gt;CRL &amp;= ~RTC_CRL_ALRF;
+    RTC-&gt;CRH |= RTC_CRH_ALRIE;
+    EXTI-&gt;IMR |= (<span class="hljs-number">1u</span> &lt;&lt; <span class="hljs-number">17</span>);
+    EXTI-&gt;RTSR |= (<span class="hljs-number">1u</span> &lt;&lt; <span class="hljs-number">17</span>);
+    PWR-&gt;CR |= PWR_CR_CWUF | PWR_CR_PDDS | PWR_CR_LPDS;  <span class="hljs-comment">/* Standby */</span>
+    SCB-&gt;SCR |= SCB_SCR_SLEEPDEEP_Msk;
+    __WFI();                                 <span class="hljs-comment">/* Standby 唤醒即复位 */</span>
+    <span class="hljs-keyword">for</span> (;;) { }
+}
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">round_boot_init</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    RCC-&gt;APB1ENR |= RCC_APB1ENR_PWREN | RCC_APB1ENR_BKPEN;
+    (<span class="hljs-type">void</span>)RCC-&gt;APB1ENR;
+    PWR-&gt;CR |= PWR_CR_DBP;
+    g_from_standby = (RCC-&gt;CSR &amp; RCC_CSR_SBF) ? <span class="hljs-number">1u</span> : <span class="hljs-number">0u</span>;
+    g_round = g_from_standby ? (<span class="hljs-type">uint8_t</span>)BKP-&gt;DR1 : <span class="hljs-number">1u</span>;
+    <span class="hljs-keyword">if</span> (!g_from_standby) BKP-&gt;DR1 = <span class="hljs-number">1u</span>;
+    RCC-&gt;CSR |= RCC_CSR_RMVF;                <span class="hljs-comment">/* 清复位标志 */</span>
+}
+<span class="hljs-meta">#<span class="hljs-keyword">endif</span></span>
+
+<span class="hljs-comment">/* ---------- 任务 ---------- */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">vSensorTask</span><span class="hljs-params">(<span class="hljs-type">void</span> *arg)</span>
+{
+    (<span class="hljs-type">void</span>)arg;
+    <span class="hljs-type">env_t</span> e;
+    TickType_t last = xTaskGetTickCount();
+    <span class="hljs-keyword">for</span> (;;) {
+        <span class="hljs-type">int16_t</span> tt, hh;
+        e.<span class="hljs-type">dht_t</span> = <span class="hljs-number">-9999</span>; e.dht_h = <span class="hljs-number">-9999</span>;
+        <span class="hljs-keyword">if</span> (dht11_read(&amp;tt, &amp;hh) == <span class="hljs-number">0</span>) { e.<span class="hljs-type">dht_t</span> = tt; e.dht_h = hh; }
+        <span class="hljs-keyword">if</span> (bmp280_read(&amp;e.<span class="hljs-type">bmp_t</span>, &amp;e.press) != <span class="hljs-number">0</span>) { e.<span class="hljs-type">bmp_t</span> = <span class="hljs-number">-9999</span>; e.press = <span class="hljs-number">-1</span>; }
+        e.light = light_read();
+        g_sensor_tick = xTaskGetTickCount();
+        (<span class="hljs-type">void</span>)xQueueSend(xEnvQueue, &amp;e, <span class="hljs-number">0</span>);
+<span class="hljs-meta">#<span class="hljs-keyword">if</span> LOW_POWER_MODE</span>
+        vTaskDelay(portMAX_DELAY);           <span class="hljs-comment">/* 一轮只采一次 */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">else</span></span>
+        vTaskDelayUntil(&amp;last, pdMS_TO_TICKS(<span class="hljs-number">2000</span>));
+<span class="hljs-meta">#<span class="hljs-keyword">endif</span></span>
+    }
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">vUplinkTask</span><span class="hljs-params">(<span class="hljs-type">void</span> *arg)</span>
+{
+    (<span class="hljs-type">void</span>)arg;
+    <span class="hljs-type">env_t</span> e;
+    <span class="hljs-type">uint32_t</span> seq = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (;;) {
+        <span class="hljs-keyword">if</span> (xQueueReceive(xEnvQueue, &amp;e, portMAX_DELAY) != pdPASS) <span class="hljs-keyword">continue</span>;
+        seq++;
+        <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;ENV,%lu,%d,%d,%ld,%ld,%u\r\n&quot;</span>, (<span class="hljs-type">unsigned</span> <span class="hljs-type">long</span>)seq,
+               (<span class="hljs-type">int</span>)e.<span class="hljs-type">dht_t</span>, (<span class="hljs-type">int</span>)e.dht_h, (<span class="hljs-type">long</span>)e.<span class="hljs-type">bmp_t</span>, (<span class="hljs-type">long</span>)e.press, (<span class="hljs-type">unsigned</span>)e.light);
+        g_uplink_tick = xTaskGetTickCount();
+<span class="hljs-meta">#<span class="hljs-keyword">if</span> LOW_POWER_MODE</span>
+        xEventGroupSetBits(xEvents, EVT_UPLINK_DONE);
+        vTaskDelay(portMAX_DELAY);
+<span class="hljs-meta">#<span class="hljs-keyword">endif</span></span>
+    }
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">vHousekeepingTask</span><span class="hljs-params">(<span class="hljs-type">void</span> *arg)</span>
+{
+    (<span class="hljs-type">void</span>)arg;
+<span class="hljs-meta">#<span class="hljs-keyword">if</span> LOW_POWER_MODE</span>
+    EventBits_t bits = xEventGroupWaitBits(xEvents, EVT_UPLINK_DONE, pdTRUE, pdFALSE,
+                                           pdMS_TO_TICKS(<span class="hljs-number">10000</span>));
+    <span class="hljs-keyword">if</span> (bits &amp; EVT_UPLINK_DONE) {
+        <span class="hljs-keyword">while</span> (!(USART1-&gt;SR &amp; USART_SR_TC)) { }
+        <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;[pwr] round %u done, standby 60 s\r\n&quot;</span>, (<span class="hljs-type">unsigned</span>)g_round);
+        <span class="hljs-keyword">while</span> (!(USART1-&gt;SR &amp; USART_SR_TC)) { }
+        standby_after(<span class="hljs-number">60u</span>);
+    }
+    NVIC_SystemReset();                      <span class="hljs-comment">/* 超时：复位重来 */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">else</span></span>
+    <span class="hljs-keyword">for</span> (;;) {
+        TickType_t now = xTaskGetTickCount();
+        <span class="hljs-type">int</span> sensor_ok = (now - g_sensor_tick) &lt; pdMS_TO_TICKS(<span class="hljs-number">5000</span>);
+        <span class="hljs-type">int</span> uplink_ok = (now - g_uplink_tick) &lt; pdMS_TO_TICKS(<span class="hljs-number">5000</span>);
+        <span class="hljs-keyword">if</span> (sensor_ok &amp;&amp; uplink_ok) iwdg_feed();
+        GPIOB-&gt;ODR ^= (<span class="hljs-number">1u</span> &lt;&lt; <span class="hljs-number">13</span>);
+        vTaskDelay(pdMS_TO_TICKS(<span class="hljs-number">500</span>));
+    }
+<span class="hljs-meta">#<span class="hljs-keyword">endif</span></span>
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    uart_tx_init();
+    setvbuf(<span class="hljs-built_in">stdout</span>, <span class="hljs-literal">NULL</span>, _IONBF, <span class="hljs-number">0</span>);
+    SCB-&gt;AIRCR = <span class="hljs-number">0x05FA0000u</span> | (<span class="hljs-number">3u</span> &lt;&lt; <span class="hljs-number">8</span>);    <span class="hljs-comment">/* PRIGROUP=011：4 位抢占、0 位子优先级 */</span>
+    dwt_init();
+
+    RCC-&gt;APB2ENR |= RCC_APB2ENR_IOPBEN;
+    (<span class="hljs-type">void</span>)RCC-&gt;APB2ENR;
+    GPIOB-&gt;CRH = (GPIOB-&gt;CRH &amp; ~(<span class="hljs-number">0xFu</span> &lt;&lt; <span class="hljs-number">20</span>)) | (<span class="hljs-number">0x3u</span> &lt;&lt; <span class="hljs-number">20</span>); <span class="hljs-comment">/* PB13 LED */</span>
+    GPIOB-&gt;BSRR = (<span class="hljs-number">1u</span> &lt;&lt; <span class="hljs-number">13</span>);
+
+    dht_init();
+    adc_init();
+    <span class="hljs-keyword">if</span> (bmp280_init() != <span class="hljs-number">0</span>) <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;[warn] BMP280 not found\r\n&quot;</span>);
+
+<span class="hljs-meta">#<span class="hljs-keyword">if</span> LOW_POWER_MODE</span>
+    round_boot_init();
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;\r\n[boot] round=%u%s\r\n&quot;</span>, (<span class="hljs-type">unsigned</span>)g_round,
+           g_from_standby ? <span class="hljs-string">&quot; (wake from standby)&quot;</span> : <span class="hljs-string">&quot;&quot;</span>);
+<span class="hljs-meta">#<span class="hljs-keyword">else</span></span>
+    iwdg_init();
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;\r\n[boot] env station continuous, IWDG 2 s\r\n&quot;</span>);
+<span class="hljs-meta">#<span class="hljs-keyword">endif</span></span>
+
+    xEnvQueue = xQueueCreate(<span class="hljs-number">4</span>, <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">env_t</span>));
+    xEvents   = xEventGroupCreate();
+    <span class="hljs-keyword">if</span> (!xEnvQueue || !xEvents) { <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;create failed\r\n&quot;</span>); <span class="hljs-keyword">for</span> (;;) { } }
+    xTaskCreate(vSensorTask,       <span class="hljs-string">&quot;sensor&quot;</span>, <span class="hljs-number">384</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-number">3</span>, <span class="hljs-literal">NULL</span>);
+    xTaskCreate(vUplinkTask,       <span class="hljs-string">&quot;uplink&quot;</span>, <span class="hljs-number">512</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-number">2</span>, <span class="hljs-literal">NULL</span>);
+    xTaskCreate(vHousekeepingTask, <span class="hljs-string">&quot;house&quot;</span>,  <span class="hljs-number">256</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-number">1</span>, <span class="hljs-literal">NULL</span>);
+
+    vTaskStartScheduler();
+    <span class="hljs-keyword">for</span> (;;) { }
+}</code></pre></div>
+<p>连续模式预期输出（每 2 s 一行；DHT/BMP 数值随环境变化）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">[boot] env station continuous, IWDG 2 s
+ENV,1,260,550,2500,101325,2410
+ENV,2,261,550,2500,101324,2398
+ENV,3,260,549,2501,101326,2422
+...</code></pre></div>
+<p>把 <code>LOW_POWER_MODE</code> 改为 1，重新编译烧录，预期每 60 s 出现一轮（首次启动不带 <code>wake from standby</code>，之后带）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">[boot] round=1
+ENV,1,260,550,2500,101325,2410
+[pwr] round 1 done, standby 60 s
+（约 60 s 后）
+[boot] round=2 (wake from standby)
+ENV,1,260,550,2500,101325,2410
+[pwr] round 2 done, standby 60 s</code></pre></div>
+<p>注意低功耗模式关闭了 IWDG：60 s 睡眠超出其最长超时；若坚持要看门狗，可把周期改为 15 s 并核对 LSI 偏差，或外接长超时看门狗；连续模式下拔掉 DHT11 或采集卡死，约 7 s 内会看门狗复位（心跳停 5 s + 看门狗 2 s）。</p>
+<h3 id="python-上位机画曲线"><a class="heading-anchor" href="#python-上位机画曲线" aria-hidden="true">#</a>Python 上位机画曲线</h3>
+<div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-comment"># host_plot.py —— 读取 ENV CSV 并实时绘制四路曲线（pip install pyserial matplotlib）</span>
+<span class="hljs-keyword">import</span> sys
+<span class="hljs-keyword">import</span> serial
+<span class="hljs-keyword">import</span> matplotlib.pyplot <span class="hljs-keyword">as</span> plt
+<span class="hljs-keyword">from</span> matplotlib.animation <span class="hljs-keyword">import</span> FuncAnimation
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">parse</span>(<span class="hljs-params">line: <span class="hljs-built_in">str</span></span>):
+    f = line.strip().split(<span class="hljs-string">&quot;,&quot;</span>)
+    <span class="hljs-keyword">if</span> <span class="hljs-built_in">len</span>(f) != <span class="hljs-number">7</span> <span class="hljs-keyword">or</span> f[<span class="hljs-number">0</span>] != <span class="hljs-string">&quot;ENV&quot;</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-literal">None</span>
+    <span class="hljs-keyword">return</span> (<span class="hljs-built_in">int</span>(f[<span class="hljs-number">1</span>]), <span class="hljs-built_in">int</span>(f[<span class="hljs-number">2</span>]) / <span class="hljs-number">10.0</span>, <span class="hljs-built_in">int</span>(f[<span class="hljs-number">3</span>]) / <span class="hljs-number">10.0</span>,
+            <span class="hljs-built_in">int</span>(f[<span class="hljs-number">4</span>]) / <span class="hljs-number">100.0</span>, <span class="hljs-built_in">int</span>(f[<span class="hljs-number">5</span>]) / <span class="hljs-number">100.0</span>, <span class="hljs-built_in">int</span>(f[<span class="hljs-number">6</span>]))
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">main</span>(<span class="hljs-params">port: <span class="hljs-built_in">str</span></span>):
+    ser = serial.Serial(port, <span class="hljs-number">115200</span>, timeout=<span class="hljs-number">0.2</span>)
+    seq, temp, hum, press, light = [], [], [], [], []
+    fig, ax = plt.subplots(<span class="hljs-number">2</span>, <span class="hljs-number">2</span>, figsize=(<span class="hljs-number">10</span>, <span class="hljs-number">6</span>))
+    panels = ((ax[<span class="hljs-number">0</span>, <span class="hljs-number">0</span>], temp, <span class="hljs-string">&quot;Temperature (C)&quot;</span>, <span class="hljs-string">&quot;tab:red&quot;</span>),
+              (ax[<span class="hljs-number">0</span>, <span class="hljs-number">1</span>], hum, <span class="hljs-string">&quot;Humidity (%)&quot;</span>, <span class="hljs-string">&quot;tab:blue&quot;</span>),
+              (ax[<span class="hljs-number">1</span>, <span class="hljs-number">0</span>], press, <span class="hljs-string">&quot;Pressure (hPa)&quot;</span>, <span class="hljs-string">&quot;tab:green&quot;</span>),
+              (ax[<span class="hljs-number">1</span>, <span class="hljs-number">1</span>], light, <span class="hljs-string">&quot;Light (raw)&quot;</span>, <span class="hljs-string">&quot;tab:orange&quot;</span>))
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">update</span>(<span class="hljs-params">_</span>):
+        r = parse(ser.readline().decode(errors=<span class="hljs-string">&quot;ignore&quot;</span>))
+        <span class="hljs-keyword">if</span> r <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+            <span class="hljs-keyword">return</span>
+        seq.append(r[<span class="hljs-number">0</span>]); temp.append(r[<span class="hljs-number">1</span>]); hum.append(r[<span class="hljs-number">2</span>])
+        press.append(r[<span class="hljs-number">3</span>]); light.append(r[<span class="hljs-number">4</span>])
+        <span class="hljs-keyword">for</span> a, y, title, color <span class="hljs-keyword">in</span> panels:
+            a.clear(); a.plot(seq, y, color=color)
+            a.set_title(title); a.set_xlabel(<span class="hljs-string">&quot;seq&quot;</span>); a.grid(<span class="hljs-literal">True</span>, alpha=<span class="hljs-number">0.3</span>)
+        fig.tight_layout()
+
+    ani = FuncAnimation(fig, update, interval=<span class="hljs-number">500</span>, cache_frame_data=<span class="hljs-literal">False</span>)
+    plt.show()
+
+<span class="hljs-keyword">if</span> __name__ == <span class="hljs-string">&quot;__main__&quot;</span>:
+    main(sys.argv[<span class="hljs-number">1</span>] <span class="hljs-keyword">if</span> <span class="hljs-built_in">len</span>(sys.argv) &gt; <span class="hljs-number">1</span> <span class="hljs-keyword">else</span> <span class="hljs-string">&quot;COM3&quot;</span>)</code></pre></div>
+<p>预期结果：运行 <code>python host_plot.py COM3</code> 后弹出 2×2 窗口，温度、湿度、气压、光照四条曲线每 2 s 向左滚动更新；若数值为 <code>-999.9</code> 说明对应传感器读取失败，应先看串口日志与接线。串口被占用时 pyserial 会报 <code>PermissionError</code>，关闭串口助手或重新插拔即可；<code>leftover</code> 与半行由 <code>readline</code> 处理，若波特率不一致会看到解析失败或乱码。</p>
+<h2 id="进阶学习路线"><a class="heading-anchor" href="#进阶学习路线" aria-hidden="true">#</a>进阶学习路线</h2>
+<ul>
+<li><strong>RTOS 进阶</strong>：队列集、流缓冲、任务通知数组、事件组、软件定时器、<code>vTaskList</code>/运行时间统计、MPU 与内存保护；对比 FreeRTOS、RT-Thread、Zephyr。</li>
+<li><strong>功耗与电源</strong>：tickless idle、Stop/Standby 子模式、RTC 校准、VBAT 备份域、低 Iq LDO/DC-DC、能量收集与电池管理；用功耗分析仪建立“每轮电荷量”模型。</li>
+<li><strong>通信与联网</strong>：ESP8266/ESP32 AT 或 MQTT、LoRa、BLE、CAN、RS-485、Modbus；把第 5 章协议升级为带序号、应答、重传与分片。</li>
+<li><strong>OTA 与安全</strong>：A/B 槽、双 Bank、固件签名与安全启动、防回滚、加密传输、外部 Flash 映射、YMODEM/差分升级；理解“不可变 Bootloader”与最小可信基。</li>
+<li><strong>调试与验证</strong>：SWD/JTAG、ETM/SWO、逻辑分析仪解码、单元测试（Unity/cmock）、静态分析（cppcheck）、MISRA C、故障注入、HIL 台架与老化测试。</li>
+<li><strong>资料与项目</strong>：ST 的 RM0008、数据手册与勘误表、FreeRTOS 文档与《Mastering the FreeRTOS Real Time Kernel》、BMP280 数据手册；动手做 LoRa 环境节点、电池记录仪、无刷电机控制或带 OTA 的传感器网关。</li>
+</ul>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根因</th>
+<th>修复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>DHT11 一直读失败或全 0</td>
+<td>上电未等待 1 s；读取间隔 &lt;1 s；数据线无上拉；关中断期间被更长中断打断</td>
+<td>上电延时 1 s；周期 ≥1 s；4.7–10 kΩ 上拉；读 40 位时用临界区，并缩短其他 ISR</td>
+</tr>
+<tr>
+<td>BMP280 读不到 ID 或读数乱跳</td>
+<td>地址用错（0x76/0x77）；I2C 上拉缺失；强制模式没等 10 ms；Q24.8 未右移 8 位</td>
+<td>读 <code>0xD0</code> 应为 <code>0x58</code>；核对地址引脚；等待 10 ms；补偿结果 <code>&gt;&gt; 8</code> 得 Pa</td>
+</tr>
+<tr>
+<td>低功耗电流降不下来</td>
+<td>LDO 静态电流大（如 AMS1117 约 5 mA）；CH340/调试器/电源灯/上拉耗电；外设时钟未关</td>
+<td>换低 Iq LDO 或直供；测前断开调试器与 USB 串口；关外设时钟与 LED；逐路测量</td>
+</tr>
+<tr>
+<td>睡下去不醒或频繁重启</td>
+<td>RTC 闹钟未使能/EXTI17 未配；LSE 未起振；Standby 未清唤醒标志</td>
+<td>检查 <code>BDCR</code> 与 <code>LSERDY</code>；确认 RTC 时钟源与 1 Hz 分频；按手册清 <code>WUF/ALRF</code></td>
+</tr>
+<tr>
+<td>看门狗误复位</td>
+<td>喂狗任务优先级低或被阻塞；DHT11 临界区过长；心跳阈值小于正常周期；LSI 偏快</td>
+<td>提高守护任务优先级或独立喂狗；阈值取 2–3 倍周期；核算 LSI 30–60 kHz 的最坏超时</td>
+</tr>
+<tr>
+<td>OTA 后设备变砖</td>
+<td>擦活动槽前未校验新槽；元数据写一半掉电；App 未按槽地址链接；VTOR/MSP 未设</td>
+<td>先写非活动槽并整包 CRC；元数据双页交替；校验向量表与 MSP；App 设 <code>VTOR</code></td>
+</tr>
+<tr>
+<td>HardFault 只看到随机 PC</td>
+<td>栈溢出破坏栈帧；扩展帧偏移未处理；优化内联导致 PC 对应不准；HardFault 里再触发异常</td>
+<td>处理 <code>EXC_RETURN</code> 扩展帧；用未优化构建；开栈溢出检测；先定位 BFAR/CFSR 再查 PC</td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<ul>
+<li>环境监测站按“采集 → 队列 → 上报 → 上位机”分层：2 s 采样、CSV 上报；DHT11 的 5 ms 临界区与 BMP280 的 10 ms 等待都在采集任务内。</li>
+<li>DHT11 是微秒级单总线协议（起始 ≥18 ms、40 位、校验和），BMP280 用强制模式 + 64 位补偿（温度 0.01 °C、气压 Q24.8），光敏 ADC 只适合相对光照。</li>
+<li>低功耗按占空比核算：Sleep 仅停 CPU，Stop 保留 RAM 但需恢复时钟，Standby 唤醒即复位；60 s 周期选 Standby + RTC，49 µA 平均电流对应 2000 mAh 约 4.6 年理论续航。</li>
+<li>实测 µA 电流要避开万用表 burden voltage 与调试器/LDO/指示灯等隐形负载，可用高边采样电流计或电容充电法交叉验证。</li>
+<li>IWDG 用 LSI（30–60 kHz），最长标称超时约 26 s；必须“心跳聚合”后才喂狗，并记录 <code>IWDGRSTF</code>；60 s 睡眠与看门狗超时存在硬冲突，需在方案层解决。</li>
+<li>OTA 用 A/B 双槽 + 元数据 + CRC32 + 试运行确认：App 写非活动槽，Bootloader 校验向量表与 CRC 后跳转，失败回滚；F1 C8 需外挂 Flash 或换 CB/ZE。</li>
+<li>调试先看电源、时钟与复位，再用逻辑分析仪看波形、用分级日志看时序，HardFault 时结合 <code>EXC_RETURN</code>、栈帧、<code>CFSR/HFSR/BFAR</code> 与 <code>.map</code> 定位到语句。</li>
+</ul>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<ol>
+<li><strong>占空比与电池寿命</strong>：环境站每 30 s 醒一次，醒着 120 ms、平均 32 mA；睡眠 15 µA；电池 1500 mAh。求平均电流与理论续航。若 AMS1117 静态 5 mA 无法关断，续航变成多少？若用 1000 µF 电容在 60 s 内从 3.30 V 降到 2.85 V，测得的平均电流是多少，与理论值不符时如何排查？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>平均电流 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>0.12</mn><mo>×</mo><mn>32</mn><mo>+</mo><mn>29.88</mn><mo>×</mo><mn>0.015</mn><mo stretchy="false">)</mo><mi mathvariant="normal">/</mi><mn>30</mn><mo>≈</mo><mn>0.143</mn><mtext> mA</mtext></mrow><annotation encoding="application/x-tex">(0.12 \times 32 + 29.88 \times 0.015)/30 \approx 0.143\ \text{mA}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">0.12</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">32</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">29.88</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">0.015</span><span class="mclose">)</span><span class="mord">/30</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">0.143</span><span class="mspace"> </span><span class="mord text"><span class="mord">mA</span></span></span></span></span></span>；1500 mAh 理论约 10 500 h（1.2 年），实际按 0.5–0.7 折减。AMS1117 的 5 mA 静态电流使平均约 5.14 mA，续航约 292 h（12 天）；应换 µA 级 Iq LDO 或电池直供。</p>
+<p>电容法 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>I</mi><mo>=</mo><mi>C</mi><mtext> </mtext><mi mathvariant="normal">Δ</mi><mi>V</mi><mi mathvariant="normal">/</mi><mi mathvariant="normal">Δ</mi><mi>t</mi><mo>=</mo><mn>1000</mn><mo>×</mo><msup><mn>10</mn><mrow><mo>−</mo><mn>6</mn></mrow></msup><mo>×</mo><mn>0.45</mn><mi mathvariant="normal">/</mi><mn>60</mn><mo>=</mo><mn>7.5</mn><mtext> </mtext><mi>μ</mi><mtext>A</mtext></mrow><annotation encoding="application/x-tex">I = C\,\Delta V/\Delta t = 1000\times10^{-6}\times0.45/60 = 7.5\ \mu\text{A}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0785em;">I</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">Δ</span><span class="mord mathnormal" style="margin-right:0.2222em;">V</span><span class="mord">/Δ</span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1000</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8974em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">6</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">0.45/60</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord">7.5</span><span class="mspace"> </span><span class="mord mathnormal">μ</span><span class="mord text"><span class="mord">A</span></span></span></span></span></span>。与理论不符时查：电容是否真在供电、漏电与 ESR、测量点是否在稳压前、采样区间是否只覆盖睡眠、是否还有一路未断开的电源。</p>
+</div></details>
+<ol start="2">
+<li><strong>看门狗参数</strong>：系统 LSI 30–60 kHz，要求超时在“正常最坏 1.8 s”与“故障后 3 s 内复位”之间，守护任务每 400 ms 喂一次。如何选 <code>PR/RLR</code>？若每 60 s 进 Standby 能否保留？改 12 s 唤醒可行吗？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>取 <code>PR=4</code>（/64）、<code>RLR=1249</code>：标称 2.0 s，60 kHz 时 1.33 s、30 kHz 时 2.67 s。60 kHz 的 1.33 s 小于 1.8 s 会误复位；标称提到 2.7 s 以上，30 kHz 下又可能超过 3 s，因此单靠 12 位 IWDG 难以兼顾，需放宽约束或换外部看门狗/更准时钟。</p>
+<p>60 s Standby 不可行：IWDG 启动后不能关闭，Stop/Standby 下仍计数，最长标称约 26 s（60 kHz 仅 17.5 s），60 s 必然超时。改 12 s 唤醒并用最大重装（<code>RLR=4095</code>、<code>PR=6</code>）在 60 kHz 下约 17.5 s，余量约 5 s，需按最坏 LSI 实测；更稳妥是低功耗版不用 IWDG 或外接看门狗。</p>
+</div></details>
+<ol start="3">
+<li><strong>OTA 与 Flash 预算</strong>：F103CB（128 KB）按本章分区，应用镜像 40 KB。求 A/B 槽占用是否够用、剩余空间；115200 8N1 下传输 40 KB 至少需多久（不计协议与写 Flash）？若升级中掉电，可能发生在“写 B 槽中途”“元数据写一半”“跳转后试运行中”，分别说明系统应如何恢复。</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>已用 16 + 52 + 52 + 8 = 128 KB；40 KB 应用可放入 52 KB 槽，每槽余 12 KB。115200 下 40 KB 约 3.56 s，加协议与写 Flash 通常 5 s 以上；921600 约 0.45 s。</p>
+<p>掉电恢复：① 写 B 槽中途：B 不完整，元数据仍指向 A，重启校验 A 正常并继续运行，B 作废、下次重写；② 元数据写一半：双页交替 + 有效标记/CRC，Bootloader 读到无效页时用另一页或按 A 优先；③ 试运行中掉电：<code>trial=1</code> 且未确认，重启后尝试次数超限则回退旧槽（旧槽未动）。原则：新槽校验通过前不擦旧槽；元数据原子写；trial + 尝试计数；Bootloader 擦写时按页喂狗。</p>
+</div></details>
+<ol start="4">
+<li><strong>HardFault 现场</strong>：某次复位前串口打印：<code>EXC_RETURN=FFFFFFFD PC=08001234 LR=08004567 xPSR=61000000</code>、<code>CFSR=00008200 HFSR=40000000 BFAR=60000000 MMFAR=00000000</code>。说明故障类型、出错地址与下一步怎么定位。如果 <code>EXC_RETURN=FFFFFFED</code>，栈帧读取要注意什么？如果 <code>CFSR=00000000</code> 但 <code>HFSR=40000000</code>，可能是什么原因？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p><code>EXC_RETURN=0xFFFFFFFD</code> 表示线程模式用 PSP，故障在任务里；<code>PC=0x08001234</code> 是出错指令，<code>LR=0x08004567</code> 是返回地址。<code>HFSR=0x40000000</code> 的 <code>FORCED</code> 表示可配置故障升级；<code>CFSR=0x00008200</code> 为 <code>BFARVALID</code> + <code>PRECISERR</code>，即精确总线错误，<code>BFAR=0x60000000</code>（F1 未使用的外部存储区）是出错访问地址。用 <code>arm-none-eabi-addr2line -e app.elf 0x08001234</code> 与 <code>.map</code> 定位到源行，检查指针、数组越界或栈溢出。</p>
+<p><code>EXC_RETURN=0xFFFFFFED</code> 的 bit4 为 0，表示帧内含 S0–S15、FPSCR 等 18 字浮点现场，需先 <code>frame += 18</code> 再取 <code>frame[6]</code> 作为 PC；否则会把浮点寄存器当成 PC。</p>
+<p><code>CFSR=0</code> 但 <code>HFSR.FORCED=1</code>：可能故障发生在取指/向量表阶段、CFSR 未被记录，或栈帧/状态被破坏；检查 <code>SHCSR</code> 与栈指针是否合法，用调试器复现，重点排查栈溢出与非法跳转。</p>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="embedded-08-capstone-engineering">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/embedded-07-freertos/"><span class="pager-label">← 上一章</span><span class="pager-title">嵌入式 07 · FreeRTOS 任务调度与同步机制</span></a>
+  <div class="pager-empty"></div>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#项目需求与系统架构">项目需求与系统架构</a></li>
+    <li class="toc-h2"><a href="#传感器采集dht11bmp280-与光敏-adc">传感器采集：DHT11、BMP280 与光敏 ADC</a></li>
+    <li class="toc-h3"><a href="#dht11单总线协议与微秒级时序">DHT11：单总线协议与微秒级时序</a></li>
+    <li class="toc-h3"><a href="#bmp280强制模式校准表与补偿">BMP280：强制模式、校准表与补偿</a></li>
+    <li class="toc-h3"><a href="#光敏电阻与-adc">光敏电阻与 ADC</a></li>
+    <li class="toc-h2"><a href="#低功耗设计sleepstopstandby-与-rtc-唤醒">低功耗设计：Sleep、Stop、Standby 与 RTC 唤醒</a></li>
+    <li class="toc-h3"><a href="#占空比平均电流与电池寿命">占空比、平均电流与电池寿命</a></li>
+    <li class="toc-h3"><a href="#电流实测思路">电流实测思路</a></li>
+    <li class="toc-h2"><a href="#独立看门狗-iwdg">独立看门狗 IWDG</a></li>
+    <li class="toc-h2"><a href="#bootloaderab-分区与-ota">Bootloader、A/B 分区与 OTA</a></li>
+    <li class="toc-h3"><a href="#分区与向量表">分区与向量表</a></li>
+    <li class="toc-h3"><a href="#升级流程与防变砖">升级流程与防变砖</a></li>
+    <li class="toc-h2"><a href="#调试方法论逻辑分析仪日志与-hardfault">调试方法论：逻辑分析仪、日志与 HardFault</a></li>
+    <li class="toc-h3"><a href="#逻辑分析仪与串口日志">逻辑分析仪与串口日志</a></li>
+    <li class="toc-h3"><a href="#hardfault-现场分析">HardFault 现场分析</a></li>
+    <li class="toc-h2"><a href="#综合项目实现与预期结果">综合项目实现与预期结果</a></li>
+    <li class="toc-h3"><a href="#python-上位机画曲线">Python 上位机画曲线</a></li>
+    <li class="toc-h2"><a href="#进阶学习路线">进阶学习路线</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

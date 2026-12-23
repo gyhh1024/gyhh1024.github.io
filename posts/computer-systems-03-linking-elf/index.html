@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="走通预处理到链接四阶段，剖析 ELF 双视角、强弱符号规则、重定位字节手算、静态库顺序陷阱及 PIC/GOT/PLT 延迟绑定全流程。">
+<title>计算机系统原理 03 · 编译流水线、ELF 结构与动态链接 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/computer-systems/">
+    <span class="course-badge" style="--course-color:#2563eb;width:28px;height:28px;font-size:0.7rem;border-radius:7px">CS</span>
+    <span>计算机系统原理</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/computer-systems-01-bits-encoding/" data-slug="computer-systems-01-bits-encoding">
+      <span class="s-num">01</span>
+      <span>信息表示与位级运算艺术</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-02-machine-code/" data-slug="computer-systems-02-machine-code">
+      <span class="s-num">02</span>
+      <span>x86-64 机器级表示与栈帧剖析</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-03-linking-elf/" data-slug="computer-systems-03-linking-elf" class="active">
+      <span class="s-num">03</span>
+      <span>编译流水线、ELF 结构与动态链接</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-04-cpu-performance/" data-slug="computer-systems-04-cpu-performance">
+      <span class="s-num">04</span>
+      <span>程序性能优化与关键路径分析</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-05-cache-roofline/" data-slug="computer-systems-05-cache-roofline">
+      <span class="s-num">05</span>
+      <span>存储器山、Cache 分块与 Roofline 模型</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-06-ecf-signals/" data-slug="computer-systems-06-ecf-signals">
+      <span class="s-num">06</span>
+      <span>异常控制流、进程控制与信号机制</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-07-vm-malloc/" data-slug="computer-systems-07-vm-malloc">
+      <span class="s-num">07</span>
+      <span>虚拟内存地址翻译与手写动态分配器</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-08-io-network-concurrency/" data-slug="computer-systems-08-io-network-concurrency">
+      <span class="s-num">08</span>
+      <span>系统级 I/O、并发与高并发网络编程</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/computer-systems/">计算机系统原理</a><span class="sep">/</span><span>第 03 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">计算机系统原理 03 · 编译流水线、ELF 结构与动态链接</h1>
+        <p class="post-summary">走通预处理到链接四阶段，剖析 ELF 双视角、强弱符号规则、重定位字节手算、静态库顺序陷阱及 PIC/GOT/PLT 延迟绑定全流程。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>3,897 字</span>
+          <span>·</span>
+          <span>约 21 min</span>
+          <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+          <a href="/tags/ELF/" class="tag">ELF</a><a href="/tags/%E9%93%BE%E6%8E%A5%E5%99%A8/" class="tag">链接器</a><a href="/tags/%E5%8A%A8%E6%80%81%E9%93%BE%E6%8E%A5/" class="tag">动态链接</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>你一定遇到过 <code>undefined reference to 'pthread_create'</code>、把静态库放错顺序突然编译失败、或者两个 <code>.c</code> 文件里同名全局变量悄悄互相踩坏内存。这些错误都发生在编译器已经愉快工作完毕、轮到<strong>链接器（Linker, <code>ld</code>）</strong>与<strong>动态加载器（Dynamic Linker, <code>ld-linux.so</code>）</strong>上场的时候。</p>
+<p>学完本章后，你应当能够：</p>
+<ul>
+<li>说清从 <code>.c</code> 源码到可执行文件的预处理、编译、汇编、链接四步产物与对应 GCC 开关。</li>
+<li>区分 ELF 文件的<strong>链接视图（节表 Section）</strong>与<strong>执行视图（程序头表 Segment）</strong>，并指出 <code>.text</code>、<code>.rodata</code>、<code>.data</code>、<code>.bss</code> 的加载属性。</li>
+<li>熟练应用强/弱符号三条解析规则，理解为何现代 GCC 默认 <code>-fno-common</code> 以阻断静默覆盖缺陷。</li>
+<li>徒手计算 <code>R_X86_64_PC32</code> 与 <code>R_X86_64_32</code> 重定位项的补丁数值，并按小端序写入目标字节。</li>
+<li>用 <code>E/U/D</code> 集合扫描模型解释静态库 <code>.a</code> 的链接顺序陷阱，并掌握 <code>readelf</code>、<code>objdump</code>、<code>nm</code> 的排查组合。</li>
+<li>完整画出位置无关代码（PIC）下 <code>PLT</code> 与 <code>GOT</code> 在首次调用和第二次调用时的延迟绑定跳转路径。</li>
+</ul>
+<p><strong>前置知识</strong>：第 1 章小端序与补码表示，第 2 章 x86-64 寄存器、<code>call</code>/<code>jmp</code> 指令及栈帧概念。</p>
+<h2 id="编译流水线四阶段"><a class="heading-anchor" href="#编译流水线四阶段" aria-hidden="true">#</a>编译流水线四阶段</h2>
+<p>执行一句看似简单的 <code>gcc main.c sum.c -o prog</code>，驱动器 <code>gcc</code> 实际在后台依次唤醒了四个独立工具：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>工具</th>
+<th>输入 → 输出</th>
+<th>对应 GCC 参数</th>
+<th>核心工作</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1. 预处理</td>
+<td><code>cpp</code></td>
+<td><code>main.c</code> → <code>main.i</code></td>
+<td><code>-E</code></td>
+<td>展开 <code>#include</code>、替换宏、剔除注释与未命中条件编译分支</td>
+</tr>
+<tr>
+<td>2. 编译</td>
+<td><code>cc1</code></td>
+<td><code>main.i</code> → <code>main.s</code></td>
+<td><code>-S</code></td>
+<td>词法/语法/语义分析、IR 优化、寄存器分配并生成汇编文本</td>
+</tr>
+<tr>
+<td>3. 汇编</td>
+<td><code>as</code></td>
+<td><code>main.s</code> → <code>main.o</code></td>
+<td><code>-c</code></td>
+<td>将汇编指令翻译为机器码，打包成<strong>可重定位目标文件</strong>（ELF）</td>
+</tr>
+<tr>
+<td>4. 链接</td>
+<td><code>ld</code></td>
+<td><code>*.o</code> + 库 → <code>prog</code></td>
+<td>默认</td>
+<td>合并同类节、执行<strong>符号解析</strong>与<strong>重定位</strong>，输出可执行 ELF</td>
+</tr>
+</tbody></table></div>
+<p>分离编译的威力在于修改 <code>sum.c</code> 时只需重新编译 <code>sum.o</code> 再重链接，不必从头编译整个工程；但也正因为编译器每次只能看到<strong>一个翻译单元（Translation Unit）</strong>，所有跨文件的函数与变量地址在 <code>.o</code> 文件里都还是待填的“占位符”。</p>
+<h2 id="elf-文件双视角结构节表与程序头"><a class="heading-anchor" href="#elf-文件双视角结构节表与程序头" aria-hidden="true">#</a>ELF 文件双视角结构：节表与程序头</h2>
+<p>Linux 下的可重定位目标文件（<code>.o</code>）、可执行文件（无后缀）与共享库（<code>.so</code>）全部遵循 <strong>ELF（Executable and Linkable Format）</strong> 二进制格式。ELF 最精巧的设计是它同时向两类读者提供了两张索引表：</p>
+<ul>
+<li><strong>链接视图（Linking View）—— 节头表（Section Header Table）</strong>：服务于链接器和调试器。它将文件内容细粒度地切分为不同<strong>节（Section）</strong>：<ul>
+<li><code>.text</code>：已编译的机器指令。</li>
+<li><code>.rodata</code>：只读常量数据（字符串字面量、<code>switch</code> 跳转表、<code>const</code> 全局常量）。</li>
+<li><code>.data</code>：已初始化为非零值的全局与 <code>static</code> 变量（实打实占用磁盘空间）。</li>
+<li><code>.bss</code>（Better Save Space）：未初始化或初始化为 <code>0</code> 的全局与 <code>static</code> 变量。<strong>在磁盘上不占实际数据字节</strong>，仅在节头记录大小，加载时由内核映射零页（Zero Page）！</li>
+<li><code>.symtab</code>：符号表，记录本模块定义和引用的所有函数、全局变量及 <code>static</code> 局部静态变量（不含普通栈局部变量）。</li>
+<li><code>.rela.text</code> / <code>.rela.data</code>：重定位表，列出哪些偏移位置需要在链接时填补真实地址。</li>
+<li><code>.strtab</code>：字符串表，存放符号名和节名的以 <code>'\0'</code> 结尾的字符串。</li>
+</ul>
+</li>
+<li><strong>执行视图（Execution View）—— 程序头表（Program Header Table）</strong>：服务于操作系统内核加载器。运行程序时内核并不关心 <code>.symtab</code> 或几十个细分节，它只需按 <strong>段（Segment，<code>PT_LOAD</code>）</strong> 把权限相同的节合并起来，用 <code>mmap</code> 按 <strong>4 KB 页对齐</strong>直接映射进进程虚拟地址空间！</li>
+</ul>
+<p>下图直观展示了两个 <code>.o</code> 目标文件经过链接器合并后，如何从“链接视图的节”重组为“执行视图的虚拟内存段”：</p>
+<figure class="diagram"><svg viewBox="0 0 760 325" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arrE" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-muted)"/>
+    </marker>
+  </defs>
+  <rect x="8" y="8" width="744" height="309" rx="12" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="380" y="32" text-anchor="middle" font-size="14" font-weight="600" fill="var(--svg-ink)">ELF 双视角：链接器将多份 .o 的同类节合并，并映射为内存权限一致的加载段</text>
+
+  <!-- Left column: main.o -->
+  <text x="108" y="58" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-ink)">main.o（链接视图）</text>
+  <rect x="34" y="66" width="148" height="28" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="108" y="84" text-anchor="middle" font-size="11" fill="var(--svg-muted)">ELF Header</text>
+  <rect x="34" y="96" width="148" height="32" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="108" y="116" text-anchor="middle" font-size="11" font-weight="600" fill="var(--svg-accent)">.text (main)</text>
+  <rect x="34" y="130" width="148" height="26" rx="4" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+  <text x="108" y="147" text-anchor="middle" font-size="11" fill="var(--svg-teal)">.rodata</text>
+  <rect x="34" y="158" width="148" height="26" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/>
+  <text x="108" y="175" text-anchor="middle" font-size="11" fill="var(--svg-green)">.data (array)</text>
+  <rect x="34" y="186" width="148" height="24" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-dasharray="4 2"/>
+  <text x="108" y="202" text-anchor="middle" font-size="10" fill="var(--svg-amber)">.bss（磁盘 0B）</text>
+  <rect x="34" y="212" width="148" height="44" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="108" y="231" text-anchor="middle" font-size="10" fill="var(--svg-muted)">.symtab / .rela.text</text>
+  <text x="108" y="246" text-anchor="middle" font-size="10" fill="var(--svg-muted)">.strtab / Section Table</text>
+
+  <!-- Second object indicator -->
+  <rect x="34" y="268" width="148" height="32" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="108" y="288" text-anchor="middle" font-size="11" fill="var(--svg-ink)">sum.o（含 .text sum）</text>
+
+  <!-- Arrows to ld box -->
+  <line x1="186" y1="158" x2="232" y2="158" stroke="var(--svg-muted)" stroke-width="1.5" marker-end="url(#arrE)"/>
+  <line x1="186" y1="284" x2="232" y2="200" stroke="var(--svg-muted)" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arrE)"/>
+
+  <!-- Middle: Executable ELF -->
+  <text x="336" y="58" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-ink)">可执行文件 prog（ELF）</text>
+  <rect x="238" y="66" width="196" height="28" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="336" y="84" text-anchor="middle" font-size="11" fill="var(--svg-muted)">ELF Header + Program Headers</text>
+
+  <rect x="238" y="96" width="196" height="58" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.4"/>
+  <text x="336" y="118" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-accent)">合并 .text + .init + .plt</text>
+  <text x="336" y="137" text-anchor="middle" font-size="10" fill="var(--svg-muted)">含 main, sum 及启动代码 _start</text>
+
+  <rect x="238" y="156" width="196" height="32" rx="4" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.4"/>
+  <text x="336" y="176" text-anchor="middle" font-size="11" font-weight="600" fill="var(--svg-teal)">合并 .rodata（字符串/常量）</text>
+
+  <rect x="238" y="190" width="196" height="36" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.4"/>
+  <text x="336" y="212" text-anchor="middle" font-size="11" font-weight="600" fill="var(--svg-green)">合并 .data + .got（已初始化）</text>
+
+  <rect x="238" y="228" width="196" height="28" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-dasharray="4 2"/>
+  <text x="336" y="246" text-anchor="middle" font-size="11" fill="var(--svg-amber)">合并 .bss（仅记录 memsz）</text>
+
+  <rect x="238" y="260" width="196" height="40" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="336" y="278" text-anchor="middle" font-size="10" fill="var(--svg-muted)">.symtab / .debug（运行时不加载）</text>
+  <text x="336" y="292" text-anchor="middle" font-size="10" fill="var(--svg-muted)">可用 strip 命令剔除减体积</text>
+
+  <!-- Arrows to Virtual Memory Segments -->
+  <line x1="438" y1="125" x2="494" y2="112" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#arrE)"/>
+  <line x1="438" y1="172" x2="494" y2="168" stroke="var(--svg-teal)" stroke-width="1.6" marker-end="url(#arrE)"/>
+  <line x1="438" y1="215" x2="494" y2="228" stroke="var(--svg-green)" stroke-width="1.6" marker-end="url(#arrE)"/>
+
+  <!-- Right column: Virtual Address Space (Execution View) -->
+  <text x="614" y="58" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-ink)">进程虚拟内存（执行视图段）</text>
+
+  <rect x="498" y="82" width="232" height="58" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="614" y="106" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-accent)">PT_LOAD — 代码段 (R-X)</text>
+  <text x="614" y="125" text-anchor="middle" font-size="10" font-family="monospace" fill="var(--svg-muted)">0x401000（可读可执行，不可写）</text>
+
+  <rect x="498" y="148" width="232" height="44" rx="6" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.6"/>
+  <text x="614" y="168" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-teal)">PT_LOAD — 只读段 (R--)</text>
+  <text x="614" y="183" text-anchor="middle" font-size="10" font-family="monospace" fill="var(--svg-muted)">0x402000（4KB 页对齐隔离）</text>
+
+  <rect x="498" y="200" width="232" height="68" rx="6" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.6"/>
+  <text x="614" y="222" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-green)">PT_LOAD — 数据段 (RW-)</text>
+  <text x="614" y="240" text-anchor="middle" font-size="10" font-family="monospace" fill="var(--svg-muted)">0x404000（含 .data + 补零 .bss）</text>
+  <text x="614" y="256" text-anchor="middle" font-size="10" fill="var(--svg-rose)">不可执行（NX bit = 1）</text>
+
+  <text x="614" y="294" text-anchor="middle" font-size="10" fill="var(--svg-muted)">现代 GCC 默认 -pie，基址由 ASLR 随机化</text>
+</svg><figcaption>图 3-1：可重定位目标文件（链接视图节表）经链接器合并为可执行 ELF（执行视图 PT_LOAD 段）</figcaption></figure>
+<aside class="callout callout-note"><div class="callout-title">说明</div><p>你会注意到执行视图中不同权限段之间被按 <strong>4 KB 页</strong>隔离（例如从 <code>0x401000</code> 跳到 <code>0x402000</code> 乃至 <code>0x404000</code>）。这是因为硬件 MMU 只能以“页”为粒度设置 <code>R/W/X</code> 权限，同一页内的字节无法既可写又只读。</p>
+</aside>
+<h2 id="符号解析强弱符号规则与踩坑实录"><a class="heading-anchor" href="#符号解析强弱符号规则与踩坑实录" aria-hidden="true">#</a>符号解析：强/弱符号规则与踩坑实录</h2>
+<p>链接器把每个 <code>.o</code> 文件里的全局符号分为两类：<strong>强符号（Strong）</strong>包括所有函数定义和<strong>已初始化</strong>（即使初始化为 <code>0</code>！）的全局变量；<strong>弱符号（Weak）</strong>包括<strong>未初始化</strong>的全局变量（传统上放在 <code>COMMON</code> 伪节中）。</p>
+<p>在多个目标文件出现同名全局符号时，传统链接器遵循三条解析规则：</p>
+<ol>
+<li><strong>规则 1</strong>：不允许存在多个同名的强符号（报错 <code>multiple definition</code>）。</li>
+<li><strong>规则 2</strong>：若有一个强符号和多个弱符号同名，<strong>选择强符号</strong>。</li>
+<li><strong>规则 3</strong>：若存在多个同名弱符号，<strong>任意选择一个</strong>（通常选体积较大的那个）。</li>
+</ol>
+<p>请看一个极具杀伤力的真实踩坑案例：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* foo.c */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-type">void</span> <span class="hljs-title function_">f</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>;
+<span class="hljs-type">int</span> y = <span class="hljs-number">15212</span>;
+<span class="hljs-type">int</span> x = <span class="hljs-number">15213</span>;    <span class="hljs-comment">/* 强符号：4 字节 int */</span>
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> {
+    f();
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;x = 0x%x, y = 0x%x\n&quot;</span>, x, y);
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}
+
+<span class="hljs-comment">/* bar.c */</span>
+<span class="hljs-type">double</span> x;         <span class="hljs-comment">/* 弱符号：8 字节 double（若开启 -fcommon！） */</span>
+<span class="hljs-type">void</span> <span class="hljs-title function_">f</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> {
+    x = <span class="hljs-number">-0.0</span>;     <span class="hljs-comment">/* IEEE 754 编码为 0x8000000000000000，写 8 字节！ */</span>
+}</code></pre></div>
+<p>在启用 <code>-fcommon</code> 的旧版 GCC（GCC 9 及更早默认）下，上述代码<strong>连一个报错都没有</strong>直接编译通过！按规则 2，链接器选择了 <code>foo.c</code> 中 4 字节的强符号 <code>x</code>，但在 <code>bar.c</code> 的 <code>f()</code> 函数里，编译器以为 <code>x</code> 是 8 字节的 <code>double</code>，于是把 <code>0x8000000000000000</code> 写入了 <code>x</code> 所在的地址——多出来的 4 字节 <code>0x80000000</code> 直接无声无息地<strong>覆盖掉了紧挨着它的变量 <code>y</code></strong>！运行结果 <code>y</code> 变成了 <code>0x80000000</code>。</p>
+<aside class="callout callout-important"><div class="callout-title">重点</div><p><strong>GCC 10 起已默认启用 <code>-fno-common</code></strong>：未初始化的全局变量不再放入 <code>COMMON</code> 伪节，而是直接视为 <code>.bss</code> 中的<strong>强符号</strong>，一旦跨文件重定义立刻报 <code>multiple definition</code> 拦截！即便如此，工程上仍应养成两个好习惯：只在 <code>.c</code> 内使用的全局符号一律加 <code>static</code>；跨文件共享的变量在 <code>.h</code> 里用 <code>extern</code> 声明且仅在一个 <code>.c</code> 里定义。</p>
+</aside>
+<h2 id="静态重定位公式与字节手算"><a class="heading-anchor" href="#静态重定位公式与字节手算" aria-hidden="true">#</a>静态重定位公式与字节手算</h2>
+<p>当符号解析把所有引用绑定到唯一定义后，链接器就给每个节分配最终的运行时虚拟地址 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">A</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">R</mi></mrow><mo stretchy="false">(</mo><mi>s</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\mathrm{ADDR}(s)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm">ADDR</span></span><span class="mopen">(</span><span class="mord mathnormal">s</span><span class="mclose">)</span></span></span></span></span>，从而也确定了每个符号的虚拟地址 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">A</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">R</mi></mrow><mo stretchy="false">(</mo><mtext>sym</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\mathrm{ADDR}(\text{sym})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm">ADDR</span></span><span class="mopen">(</span><span class="mord text"><span class="mord">sym</span></span><span class="mclose">)</span></span></span></span></span>。接下来它遍历 <code>.rela.text</code> 中的每一条重定位项 <code>r</code>（含偏移 <code>r.offset</code>、目标符号 <code>r.symbol</code>、重定位类型 <code>r.type</code>、附加常数 <code>r.addend</code>），修改指令里的占位符字节。</p>
+<p>在 x86-64 上最常见的两种静态重定位类型如下（记待修正 4 字节在内存中的运行时地址为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>refaddr</mtext><mo>=</mo><mrow><mi mathvariant="normal">A</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">R</mi></mrow><mo stretchy="false">(</mo><mi>s</mi><mo stretchy="false">)</mo><mo>+</mo><mi>r</mi><mi mathvariant="normal">.</mi><mtext>offset</mtext></mrow><annotation encoding="application/x-tex">\text{refaddr} = \mathrm{ADDR}(s) + r.\text{offset}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">refaddr</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm">ADDR</span></span><span class="mopen">(</span><span class="mord mathnormal">s</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="mord">.</span><span class="mord text"><span class="mord">offset</span></span></span></span></span></span>）：</p>
+<ol>
+<li><strong><code>R_X86_64_PC32</code>（PC 相对 32 位地址，用于 <code>call</code> / <code>jmp</code> 以及 RIP 相对数据访问）</strong>：</li>
+</ol>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mtext>patch</mtext><mn>32</mn></msub><mo>=</mo><mrow><mi mathvariant="normal">A</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">R</mi></mrow><mo stretchy="false">(</mo><mi>r</mi><mi mathvariant="normal">.</mi><mtext>symbol</mtext><mo stretchy="false">)</mo><mo>+</mo><mi>r</mi><mi mathvariant="normal">.</mi><mtext>addend</mtext><mo>−</mo><mo fence="false" stretchy="true" minsize="1.2em" maxsize="1.2em">(</mo><mrow><mi mathvariant="normal">A</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">R</mi></mrow><mo stretchy="false">(</mo><mi>s</mi><mo stretchy="false">)</mo><mo>+</mo><mi>r</mi><mi mathvariant="normal">.</mi><mtext>offset</mtext><mo fence="false" stretchy="true" minsize="1.2em" maxsize="1.2em">)</mo></mrow><annotation encoding="application/x-tex">\text{patch}_{32} = \mathrm{ADDR}(r.\text{symbol}) + r.\text{addend} - \big(\mathrm{ADDR}(s) + r.\text{offset}\big)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9386em;vertical-align:-0.2441em;"></span><span class="mord"><span class="mord text"><span class="mord">patch</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.207em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">32</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm">ADDR</span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="mord">.</span><span class="mord text"><span class="mord">symbol</span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7778em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="mord">.</span><span class="mord text"><span class="mord">addend</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mord"><span class="mord mathrm">ADDR</span></span><span class="mopen">(</span><span class="mord mathnormal">s</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="mord">.</span><span class="mord text"><span class="mord">offset</span></span><span class="mord"><span class="delimsizing size1">)</span></span></span></span></span></span></div>
+<ol start="2">
+<li><strong><code>R_X86_64_32</code>（32 位绝对地址，用于非 PIE 程序将全局符号地址作为立即数装入寄存器）</strong>：</li>
+</ol>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mtext>patch</mtext><mn>32</mn></msub><mo>=</mo><mrow><mi mathvariant="normal">A</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">R</mi></mrow><mo stretchy="false">(</mo><mi>r</mi><mi mathvariant="normal">.</mi><mtext>symbol</mtext><mo stretchy="false">)</mo><mo>+</mo><mi>r</mi><mi mathvariant="normal">.</mi><mtext>addend</mtext></mrow><annotation encoding="application/x-tex">\text{patch}_{32} = \mathrm{ADDR}(r.\text{symbol}) + r.\text{addend}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9386em;vertical-align:-0.2441em;"></span><span class="mord"><span class="mord text"><span class="mord">patch</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.207em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">32</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm">ADDR</span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="mord">.</span><span class="mord text"><span class="mord">symbol</span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="mord">.</span><span class="mord text"><span class="mord">addend</span></span></span></span></span></span></div>
+<p>为什么 <code>PC32</code> 的 <code>r.addend</code> 总是 <strong><code>-4</code></strong>？因为 x86-64 执行 <code>call rel32</code>（指令 <code>e8 XX XX XX XX</code>，共 5 字节）时，CPU 已经先把 <code>%rip</code> 自增到了<strong>下一条指令的首地址</strong>，也就是 <code>refaddr + 4</code>！所以指令里填的偏移量必须满足 <code>target = (refaddr + 4) + patch</code>，移项即 <code>patch = target - 4 - refaddr</code>——<code>-4</code> 正是由此而来。</p>
+<h3 id="完整数值手算算例"><a class="heading-anchor" href="#完整数值手算算例" aria-hidden="true">#</a>完整数值手算算例</h3>
+<p>假设非 PIE 链接后地址分配如下：</p>
+<ul>
+<li><code>main</code> 所在的 <code>.text</code> 节起始地址：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">A</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">R</mi></mrow><mo stretchy="false">(</mo><mtext>.text</mtext><mo stretchy="false">)</mo><mo>=</mo><mtext>0x401120</mtext></mrow><annotation encoding="application/x-tex">\mathrm{ADDR}(\text{.text}) = \text{0x401120}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm">ADDR</span></span><span class="mopen">(</span><span class="mord text"><span class="mord">.text</span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord text"><span class="mord">0x401120</span></span></span></span></span></span></li>
+<li>函数 <code>sum</code> 最终地址：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">A</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">R</mi></mrow><mo stretchy="false">(</mo><mtext>sum</mtext><mo stretchy="false">)</mo><mo>=</mo><mtext>0x401150</mtext></mrow><annotation encoding="application/x-tex">\mathrm{ADDR}(\text{sum}) = \text{0x401150}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm">ADDR</span></span><span class="mopen">(</span><span class="mord text"><span class="mord">sum</span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord text"><span class="mord">0x401150</span></span></span></span></span></span></li>
+<li>全局数组 <code>array</code> 最终地址：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">A</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">D</mi><mi mathvariant="normal">R</mi></mrow><mo stretchy="false">(</mo><mtext>array</mtext><mo stretchy="false">)</mo><mo>=</mo><mtext>0x404020</mtext></mrow><annotation encoding="application/x-tex">\mathrm{ADDR}(\text{array}) = \text{0x404020}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm">ADDR</span></span><span class="mopen">(</span><span class="mord text"><span class="mord">array</span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord text"><span class="mord">0x404020</span></span></span></span></span></span></li>
+</ul>
+<p>在 <code>main.o</code> 的反汇编中看到两条待填指令（占位字节全 <code>00</code>）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">0d:  bf 00 00 00 00      mov    $0x0,%edi      # rela: offset=0x0e, R_X86_64_32,   sym=array, addend=0
+12:  e8 00 00 00 00      call   17 &lt;main+0x17&gt; # rela: offset=0x13, R_X86_64_PC32, sym=sum,   addend=-4</code></pre></div>
+<p>逐条手算写入的 4 字节（小端序）：</p>
+<ol>
+<li><strong><code>mov $array, %edi</code>（<code>R_X86_64_32</code>）</strong>：</li>
+</ol>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mtext>patch</mtext><mn>32</mn></msub><mo>=</mo><mtext>0x404020</mtext><mo>+</mo><mn>0</mn><mo>=</mo><mtext>0x00404020</mtext></mrow><annotation encoding="application/x-tex">\text{patch}_{32} = \text{0x404020} + 0 = \text{0x00404020}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9386em;vertical-align:-0.2441em;"></span><span class="mord"><span class="mord text"><span class="mord">patch</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.207em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">32</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">0x404020</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord text"><span class="mord">0x00404020</span></span></span></span></span></span></div>
+<p>   按小端序写入偏移 <code>0x0e</code> 处：<code>20 40 40 00</code>。
+2. <strong><code>call sum</code>（<code>R_X86_64_PC32</code>）</strong>：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>refaddr</mtext><mo>=</mo><mtext>0x401120</mtext><mo>+</mo><mtext>0x13</mtext><mo>=</mo><mtext>0x401133</mtext></mrow><annotation encoding="application/x-tex">\text{refaddr} = \text{0x401120} + \text{0x13} = \text{0x401133}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">refaddr</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">0x401120</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord text"><span class="mord">0x13</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord text"><span class="mord">0x401133</span></span></span></span></span></span></div>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mtext>patch</mtext><mn>32</mn></msub><mo>=</mo><mtext>0x401150</mtext><mo>+</mo><mo stretchy="false">(</mo><mo>−</mo><mn>4</mn><mo stretchy="false">)</mo><mo>−</mo><mtext>0x401133</mtext><mo>=</mo><mtext>0x19</mtext><mtext>  </mtext><mo stretchy="false">(</mo><mtext>十进制 </mtext><mn>25</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{patch}_{32} = \text{0x401150} + (-4) - \text{0x401133} = \text{0x19}\; (\text{十进制 } 25)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9386em;vertical-align:-0.2441em;"></span><span class="mord"><span class="mord text"><span class="mord">patch</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.207em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">32</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">0x401150</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">−</span><span class="mord">4</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord text"><span class="mord">0x401133</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">0x19</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mopen">(</span><span class="mord text"><span class="mord cjk_fallback">十进制</span><span class="mord"> </span></span><span class="mord">25</span><span class="mclose">)</span></span></span></span></span></div>
+<p>   按小端序写入偏移 <code>0x13</code> 处：<code>19 00 00 00</code>。</p>
+<p><strong>反向验算</strong>：运行时执行到 <code>call</code> 指令后，<code>%rip</code> 指向下一条指令地址 <code>0x401133 + 4 = 0x401137</code>，加上偏移 <code>0x19</code> 得到 <code>0x401137 + 0x19 = 0x401150</code>，分毫不差地命中 <code>sum</code> 的入口！</p>
+<h2 id="静态库链接算法与顺序陷阱"><a class="heading-anchor" href="#静态库链接算法与顺序陷阱" aria-hidden="true">#</a>静态库链接算法与顺序陷阱</h2>
+<p>静态库（如 <code>libvec.a</code>）本质上是多个 <code>.o</code> 文件用 <code>ar rcs libvec.a addvec.o multvec.o</code> 打包成的归档文件。链接器<strong>不会</strong>把整个 <code>.a</code> 全塞进可执行文件，而是维护三个集合，<strong>从左到右仅扫描命令行参数一遍</strong>：</p>
+<ul>
+<li><strong><code>E</code></strong>：最终合并到可执行文件中的目标文件集合。</li>
+<li><strong><code>U</code></strong>：当前尚未找到定义的引用符号集合。</li>
+<li><strong><code>D</code></strong>：前面已扫描的目标文件中定义过的符号集合。</li>
+</ul>
+<p>每遇到一个普通 <code>.o</code> 文件，直接加入 <code>E</code> 并更新 <code>U</code> 和 <code>D</code>；每遇到一个 <code>.a</code> 静态库，链接器反复遍历库内成员，<strong>仅当某个成员定义了 <code>U</code> 中的符号时</strong>，才把该成员拉入 <code>E</code> 并更新 <code>U</code>、<code>D</code>；没被用到的成员会被直接跳过。扫描完命令行所有参数后，若 <code>U</code> 仍非空，立刻报错 <code>undefined reference</code>！</p>
+<p>这就是著名的<strong>静态库顺序陷阱</strong>：</p>
+<ul>
+<li><code>gcc libvec.a main.o -o prog</code> → <strong>失败！</strong> 扫 <code>libvec.a</code> 时 <code>U</code> 是空的，一个成员都不会拉入；扫 <code>main.o</code> 时 <code>addvec</code> 才进入 <code>U</code>，但链接器不会回头重扫。</li>
+<li><code>gcc main.o libvec.a -o prog</code> → <strong>成功！</strong> 准则永远是：<strong>把调用者放在左边，被依赖的库放在右边</strong>。</li>
+<li>若两个静态库存在循环依赖（<code>liba.a</code> 调 <code>libb.a</code>，<code>libb.a</code> 又调 <code>liba.a</code>），可写成 <code>liba.a libb.a liba.a</code> 或使用 <code>-Wl,--start-group -la -lb -Wl,--end-group</code> 强制循环扫描至不动点。</li>
+</ul>
+<h2 id="pic-位置无关代码与-gotplt-延迟绑定"><a class="heading-anchor" href="#pic-位置无关代码与-gotplt-延迟绑定" aria-hidden="true">#</a>PIC 位置无关代码与 GOT/PLT 延迟绑定</h2>
+<p>静态链接会造成两大浪费：磁盘和物理内存里每个进程都冗余拷贝了一份 <code>libc</code>，修复一个 OpenSSL 安全漏洞要重新编译全系统软件。<strong>共享库（Shared Library, <code>.so</code>）</strong> 让多个进程共享同一份只读 <code>.text</code> 物理内存页，代价是库在每个进程虚拟地址空间里的加载基址都是<strong>运行时随机确定</strong>的。</p>
+<p>如何让同一份机器码加载到任意地址都能正常运行？答案是 <strong>位置无关代码（Position-Independent Code, PIC）</strong>。它的核心不变量是：</p>
+<blockquote>
+<p><strong>无论一个模块被加载到虚拟内存的哪个地址，它内部的数据段与代码段之间的相对距离始终是编译/链接期已知的常数！</strong></p>
+</blockquote>
+<p>因此，访问模块内部全局变量直接用 RIP 相对寻址 <code>var(%rip)</code> 即可；而对于<strong>外部共享库全局变量或函数</strong>（例如 <code>libc</code> 里的 <code>printf</code>），模块在自己的可写数据段里开辟一张 <strong>GOT（Global Offset Table，全局偏移表）</strong>，每项 8 字节存放目标真实地址。代码只需相对 <code>%rip</code> 读 <code>GOT[i]</code>——指令本身一字节都不用修改，彻底保住了 <code>.text</code> 段的只读与多进程共享！</p>
+<h3 id="plt-与延迟绑定lazy-binding全流程"><a class="heading-anchor" href="#plt-与延迟绑定lazy-binding全流程" aria-hidden="true">#</a>PLT 与延迟绑定（Lazy Binding）全流程</h3>
+<p>一个大型程序可能引用上千个动态库函数，但一次运行也许只调用了其中几十个。如果在启动时就把所有函数地址解析完，会显著拖慢启动速度。为此 Linux 引入了 <strong>PLT（Procedure Linkage Table，过程链接表）</strong> 配合 GOT 实现<strong>按需延迟绑定</strong>：</p>
+<figure class="diagram"><svg viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arrRed" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-amber)"/>
+    </marker>
+    <marker id="arrGrn" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-green)"/>
+    </marker>
+    <marker id="arrBlu" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+  </defs>
+  <rect x="8" y="8" width="744" height="314" rx="12" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="380" y="32" text-anchor="middle" font-size="14" font-weight="600" fill="var(--svg-ink)">PIC 共享函数调用：PLT 与 GOT 延迟绑定（Lazy Binding）全流程</text>
+
+  <!-- Legend -->
+  <line x1="170" y1="53" x2="205" y2="53" stroke="var(--svg-amber)" stroke-width="2.2" marker-end="url(#arrRed)"/>
+  <text x="212" y="57" font-size="11" fill="var(--svg-ink)">首次调用（慢路径，解析并回写）</text>
+  <line x1="425" y1="53" x2="460" y2="53" stroke="var(--svg-green)" stroke-width="2.2" marker-end="url(#arrGrn)"/>
+  <text x="467" y="57" font-size="11" fill="var(--svg-ink)">第二次及以后（快路径，直接跳转）</text>
+
+  <!-- Caller -->
+  <rect x="28" y="102" width="132" height="58" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.4"/>
+  <text x="94" y="126" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-ink)">main (.text)</text>
+  <text x="94" y="145" text-anchor="middle" font-size="10.5" font-family="monospace" fill="var(--svg-accent)">call printf@plt</text>
+
+  <!-- PLT[n] -->
+  <rect x="206" y="78" width="212" height="90" rx="8" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.5"/>
+  <text x="312" y="99" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-accent)">PLT[n]（代码段 R-X）</text>
+  <text x="218" y="120" font-size="10.5" font-family="monospace" fill="var(--svg-ink)">jmp  *GOT[n](%rip)</text>
+  <text x="218" y="139" font-size="10.5" font-family="monospace" fill="var(--svg-muted)">push $reloc_index</text>
+  <text x="218" y="156" font-size="10.5" font-family="monospace" fill="var(--svg-muted)">jmp  PLT[0]</text>
+
+  <!-- GOT -->
+  <rect x="488" y="78" width="234" height="90" rx="8" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.5"/>
+  <text x="605" y="99" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-teal)">GOT 表（数据段 RW-）</text>
+  <rect x="502" y="108" width="206" height="24" rx="3" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="605" y="124" text-anchor="middle" font-size="10" font-family="monospace" fill="var(--svg-muted)">GOT[1]: link_map | GOT[2]: resolver</text>
+  <rect x="502" y="137" width="206" height="24" rx="3" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="605" y="153" text-anchor="middle" font-size="10" font-family="monospace" fill="var(--svg-ink)">GOT[n]: 初始指向 push → 后覆写为真实地址</text>
+
+  <!-- PLT[0] -->
+  <rect x="206" y="218" width="212" height="72" rx="8" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.5"/>
+  <text x="312" y="240" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-amber)">PLT[0]（公共跳板）</text>
+  <text x="218" y="260" font-size="10.5" font-family="monospace" fill="var(--svg-ink)">push GOT[1](%rip)</text>
+  <text x="218" y="277" font-size="10.5" font-family="monospace" fill="var(--svg-ink)">jmp  *GOT[2](%rip)</text>
+
+  <!-- _dl_runtime_resolve & libc -->
+  <rect x="488" y="206" width="234" height="44" rx="8" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.5"/>
+  <text x="605" y="226" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-rose)">_dl_runtime_resolve</text>
+  <text x="605" y="241" text-anchor="middle" font-size="10" fill="var(--svg-muted)">查找符号真实地址并回写 GOT[n]</text>
+
+  <rect x="488" y="266" width="234" height="42" rx="8" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.5"/>
+  <text x="605" y="286" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-green)">libc.so：printf 真实代码</text>
+  <text x="605" y="300" text-anchor="middle" font-size="10" font-family="monospace" fill="var(--svg-muted)">例：0x7f12a4060770</text>
+
+  <!-- Flow arrows -->
+  <!-- main -> PLT[n] -->
+  <line x1="160" y1="126" x2="202" y2="126" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arrBlu)"/>
+  <text x="181" y="118" text-anchor="middle" font-size="10" font-weight="600" fill="var(--svg-accent)">①</text>
+
+  <!-- PLT[n] jmp *GOT[n] -> GOT[n] -->
+  <path d="M 418 118 L 484 146" fill="none" stroke="var(--svg-amber)" stroke-width="2" marker-end="url(#arrRed)"/>
+  <text x="453" y="123" text-anchor="middle" font-size="10" font-weight="600" fill="var(--svg-amber)">② 查表</text>
+
+  <!-- GOT[n] initially jumps back to push in PLT[n] -->
+  <path d="M 502 154 C 460 176, 445 142, 422 140" fill="none" stroke="var(--svg-amber)" stroke-width="1.7" stroke-dasharray="4 3" marker-end="url(#arrRed)"/>
+  <text x="456" y="177" text-anchor="middle" font-size="9.5" fill="var(--svg-amber)">③ 首次弹回</text>
+
+  <!-- PLT[n] -> PLT[0] -->
+  <line x1="312" y1="168" x2="312" y2="214" stroke="var(--svg-amber)" stroke-width="2" marker-end="url(#arrRed)"/>
+  <text x="295" y="196" text-anchor="middle" font-size="10" font-weight="600" fill="var(--svg-amber)">④</text>
+
+  <!-- PLT[0] -> _dl_runtime_resolve -->
+  <line x1="418" y1="242" x2="484" y2="229" stroke="var(--svg-amber)" stroke-width="2" marker-end="url(#arrRed)"/>
+  <text x="452" y="226" text-anchor="middle" font-size="10" font-weight="600" fill="var(--svg-amber)">⑤</text>
+
+  <!-- _dl_runtime_resolve writes back GOT[n] -->
+  <path d="M 722 225 C 744 205, 744 152, 712 149" fill="none" stroke="var(--svg-amber)" stroke-width="1.8" stroke-dasharray="4 2" marker-end="url(#arrRed)"/>
+  <text x="734" y="188" text-anchor="middle" font-size="9.5" font-weight="600" fill="var(--svg-amber)" transform="rotate(-90 734 188)">⑥ 覆写</text>
+
+  <!-- Fast path: GOT[n] -> printf directly -->
+  <path d="M 605 161 L 605 190 L 668 190 L 668 262" fill="none" stroke="var(--svg-green)" stroke-width="2.1" marker-end="url(#arrGrn)"/>
+  <text x="646" y="185" text-anchor="middle" font-size="9.5" font-weight="600" fill="var(--svg-green)">⑦ 快路径</text>
+
+  <!-- Also first call tail-jumps into printf -->
+  <line x1="605" y1="250" x2="605" y2="262" stroke="var(--svg-amber)" stroke-width="1.7" marker-end="url(#arrRed)"/>
+</svg><figcaption>图 3-2：动态链接 GOT/PLT 延迟绑定双路径——首次调用触发解析回写 GOT，第二次起直接零开销跳转</figcaption></figure>
+<p>一步一步核对这 7 个步骤：</p>
+<ul>
+<li><strong>首次调用</strong>：<code>main</code> 跳进 <code>PLT[n]</code> → 执行 <code>jmp *GOT[n](%rip)</code> → 此时 <code>GOT[n]</code> 里填的正是 <code>PLT[n]</code> 下一条指令 <code>push $reloc_index</code> 的地址，所以控制权又绕回 <code>PLT[n]</code> → 压入重定位索引后跳进公共跳板 <code>PLT[0]</code> → 压入模块句柄 <code>GOT[1]</code> 后跳进动态链接器入口 <code>GOT[2]</code>（即 <code>_dl_runtime_resolve</code>）→ 动态链接器在已加载的共享库符号表中找出 <code>printf</code> 真实地址，<strong>覆写进 <code>GOT[n]</code></strong>，并把控制权交给 <code>printf</code>。</li>
+<li><strong>第二次及以后</strong>：<code>main</code> 跳进 <code>PLT[n]</code> → <code>jmp *GOT[n](%rip)</code> <strong>一步直接飞进 <code>libc.so</code> 里的 <code>printf</code></strong>！开销仅仅是一次间接跳转。</li>
+</ul>
+<aside class="callout callout-tip"><div class="callout-title">技巧</div><p>在安全加固选项 <strong>Full RELRO</strong>（<code>-Wl,-z,relro,-z,now</code>）下，动态链接器会在进程启动时一次性完成所有 GOT 解析，然后调用 <code>mprotect</code> 将 GOT 页改为<strong>只读</strong>。它牺牲了少量启动延迟，换取了彻底杜绝“GOT 覆写劫持控制流”攻击的能力。</p>
+</aside>
+<h2 id="实操演练双文件工程与-binutils-工具链解剖"><a class="heading-anchor" href="#实操演练双文件工程与-binutils-工具链解剖" aria-hidden="true">#</a>实操演练：双文件工程与 binutils 工具链解剖</h2>
+<p>创建两个最简 C 文件体验重定位与符号解析：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* sum.c */</span>
+<span class="hljs-type">int</span> <span class="hljs-title function_">sum</span><span class="hljs-params">(<span class="hljs-type">int</span> *a, <span class="hljs-type">int</span> n)</span> {
+    <span class="hljs-type">int</span> s = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n; ++i) {
+        s += a[i];
+    }
+    <span class="hljs-keyword">return</span> s;
+}</code></pre></div>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* main.c */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+
+<span class="hljs-keyword">extern</span> <span class="hljs-type">int</span> <span class="hljs-title function_">sum</span><span class="hljs-params">(<span class="hljs-type">int</span> *a, <span class="hljs-type">int</span> n)</span>;
+<span class="hljs-type">int</span> <span class="hljs-built_in">array</span>[<span class="hljs-number">2</span>] = {<span class="hljs-number">10</span>, <span class="hljs-number">20</span>};
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> {
+    <span class="hljs-type">int</span> val = sum(<span class="hljs-built_in">array</span>, <span class="hljs-number">2</span>);
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;sum = %d\n&quot;</span>, val);
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}</code></pre></div>
+<p>在 Linux 下依次执行下列命令，用 <code>gcc</code>、<code>nm</code>、<code>readelf</code>、<code>objdump</code>、<code>ldd</code> 把 ELF 剥开来看：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># 编译为非 PIE 可重定位与可执行文件，便于对照绝对地址与 PC32 重定位</span>
+gcc -O1 -c main.c sum.c
+gcc -O1 -no-pie main.o sum.o -o prog
+
+<span class="hljs-comment"># 1. 查看符号表（T=代码段全局, U=未定义外部引用, D=已初始化数据段）</span>
+nm main.o
+
+<span class="hljs-comment"># 2. 查看可重定位目标文件的重定位表与反汇编</span>
+objdump -d -r main.o
+
+<span class="hljs-comment"># 3. 查看 ELF 节头表与程序头段映射</span>
+readelf -S prog | <span class="hljs-built_in">head</span> -n 20
+readelf -l prog
+
+<span class="hljs-comment"># 4. 查看最终可执行文件依赖哪些动态共享库</span>
+ldd prog
+./prog</code></pre></div>
+<p>典型的关键输出摘录如下：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">$ nm main.o
+0000000000000000 D array
+0000000000000000 T main
+                 U printf
+                 U sum
+
+$ objdump -d -r main.o
+0000000000000000 &lt;main&gt;:
+   0:  48 83 ec 08           sub    $0x8,%rsp
+   4:  be 02 00 00 00        mov    $0x2,%esi
+   9:  bf 00 00 00 00        mov    $0x0,%edi
+                        a: R_X86_64_32   array
+   e:  e8 00 00 00 00        call   13 &lt;main+0x13&gt;
+                        f: R_X86_64_PC32 sum-0x4
+  13:  89 c6                 mov    %eax,%esi
+  15:  48 8d 3d 00 00 00 00  lea    0x0(%rip),%rdi
+                       18: R_X86_64_PC32 .rodata.str1.1-0x4
+  1c:  b8 00 00 00 00        mov    $0x0,%eax
+  21:  e8 00 00 00 00        call   26 &lt;main+0x26&gt;
+                       22: R_X86_64_PLT32 printf-0x4
+
+$ ./prog
+sum = 30</code></pre></div>
+<aside class="callout callout-note"><div class="callout-title">说明</div><p>你可能会在现代 <code>objdump</code> 输出里看到 <code>R_X86_64_PLT32</code> 而非 <code>R_X86_64_PC32</code>。对于本地函数（如 <code>sum</code>），链接器将其直接按 <code>PC32</code> 公式处理为相对直跳；对于共享库函数（如 <code>printf</code>），则导向 <code>PLT[n]</code> 跳板，本质计算完全相同。</p>
+</aside>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根本原因</th>
+<th>排查与修复方案</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>undefined reference to 'func'</code>，但确定 <code>.a</code> 里有该符号</td>
+<td>静态库放在了依赖它的 <code>.o</code> <strong>左边</strong>，单遍扫描时 <code>U</code> 集为空被跳过</td>
+<td>把 <code>-lfoo</code> 移到依赖者右边；循环依赖用 <code>-Wl,--start-group ... --end-group</code></td>
+</tr>
+<tr>
+<td><code>error while loading shared libraries: libfoo.so: cannot open</code></td>
+<td>动态库不在 <code>/lib</code>、<code>/usr/lib</code> 或 <code>ldconfig</code> 缓存路径中</td>
+<td>编译时加 <code>-Wl,-rpath,'$ORIGIN/lib'</code> 或运行前设 <code>LD_LIBRARY_PATH</code>（慎用生产环境）</td>
+</tr>
+<tr>
+<td>C++ 调用 C 函数报 <code>undefined reference</code>（符号名带 <code>_Z3foo</code>）</td>
+<td>C++ 对函数名做了<strong>名字修饰（Name Mangling）</strong>以支持重载</td>
+<td>在 C 头文件里用 <code>#ifdef __cplusplus extern &quot;C&quot; { #endif</code> 包裹声明</td>
+</tr>
+<tr>
+<td>两个文件都写了 <code>int global;</code> 导致 GCC 10+ 报 <code>multiple definition</code></td>
+<td>GCC 10 起默认 <strong><code>-fno-common</code></strong>，未初始化全局变量也算强符号</td>
+<td>仅在一个 <code>.c</code> 定义，其余文件改为 <code>extern int global;</code> 或加 <code>static</code> 私有化</td>
+</tr>
+<tr>
+<td>编译共享库报 <code>relocation R_X86_64_PC32 ... can not be used when making a shared object</code></td>
+<td>链接进 <code>.so</code> 的 <code>.o</code> 文件编译时漏加了 <strong><code>-fPIC</code></strong></td>
+<td>为所有要打入 <code>.so</code> 的源文件加上 <code>-fPIC</code> 重新编译</td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<p>本章揭开了程序从散落的 <code>.c</code> 源码变为运行中进程的完整黑箱：ELF 同时提供细粒度节视图（服务链接与调试）与按 4 KB 页权限对齐的段视图（服务内核 <code>mmap</code> 加载）；强弱符号规则解释了跨文件命名冲突，重定位公式 <code>R_X86_64_PC32</code> 与 <code>R_X86_64_32</code> 把占位字节精确替换成小端序地址差或绝对地址；静态库 <code>E/U/D</code> 单遍扫描模型说明了库顺序为何生死攸关；而 PIC 与 GOT/PLT 延迟绑定则以精妙的间接跳转兼顾了共享库只读复用、ASLR 随机化与按需解析速度。</p>
+<p>至此程序已经被正确加载并开始执行。但两份语义完全相同的 C 代码，为何有的每秒跑 10 亿次循环，有的却慢上 10 倍？下一章我们将深入 <strong>CPU 超标量流水线、CPI/CPE 指标、编译器优化障碍、循环展开打破关键路径与分支预测惩罚定量分析</strong>。</p>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<p><strong>练习 1</strong>：已知某非 PIE 可执行文件链接后，<code>.text</code> 段起始地址为 <code>0x401200</code>，<code>.data</code> 段起始地址为 <code>0x404040</code>，函数 <code>foo</code> 的最终地址为 <code>0x4011a0</code>，全局变量 <code>g</code> 的最终地址为 <code>0x404050</code>。在 <code>main.o</code> 中有两条重定位记录（均位于 <code>.text</code> 节）：</p>
+<ol>
+<li><code>offset = 0x21</code>，类型 <code>R_X86_64_PC32</code>，符号 <code>foo</code>，<code>addend = -4</code>（<code>call foo</code>）。</li>
+<li><code>offset = 0x12</code>，类型 <code>R_X86_64_PC32</code>，符号 <code>g</code>，<code>addend = -4</code>（<code>mov g(%rip), %eax</code>）。</li>
+</ol>
+<p>请计算两条指令处需写入的 32 位有符号补码值（十进制与十六进制）及小端序 4 字节序列，并反向验算目标地址。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
+<li><p><strong><code>call foo</code>（向低地址跳转）</strong>：</p>
+<ul>
+<li><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>refaddr</mtext><mo>=</mo><mtext>0x401200</mtext><mo>+</mo><mtext>0x21</mtext><mo>=</mo><mtext>0x401221</mtext></mrow><annotation encoding="application/x-tex">\text{refaddr} = \text{0x401200} + \text{0x21} = \text{0x401221}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">refaddr</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">0x401200</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord text"><span class="mord">0x21</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord text"><span class="mord">0x401221</span></span></span></span></span></span></li>
+<li><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mtext>patch</mtext><mn>32</mn></msub><mo>=</mo><mtext>0x4011a0</mtext><mo>+</mo><mo stretchy="false">(</mo><mo>−</mo><mn>4</mn><mo stretchy="false">)</mo><mo>−</mo><mtext>0x401221</mtext><mo>=</mo><mo>−</mo><mn>133</mn><mo>=</mo><mtext>0xFFFFFF7B</mtext></mrow><annotation encoding="application/x-tex">\text{patch}_{32} = \text{0x4011a0} + (-4) - \text{0x401221} = -133 = \text{0xFFFFFF7B}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9386em;vertical-align:-0.2441em;"></span><span class="mord"><span class="mord text"><span class="mord">patch</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.207em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">32</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">0x4011a0</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">−</span><span class="mord">4</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord text"><span class="mord">0x401221</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">−</span><span class="mord">133</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">0xFFFFFF7B</span></span></span></span></span></span></li>
+<li>小端序 4 字节：<strong><code>7b ff ff ff</code></strong></li>
+<li>验算：下一条指令 <code>%rip = 0x401221 + 4 = 0x401225</code>，<code>0x401225 + (-133) = 0x4011a0</code>（精确命中 <code>foo</code>！）。</li>
+</ul>
+</li>
+<li><p><strong><code>mov g(%rip), %eax</code>（向高地址访问数据段）</strong>：</p>
+<ul>
+<li><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>refaddr</mtext><mo>=</mo><mtext>0x401200</mtext><mo>+</mo><mtext>0x12</mtext><mo>=</mo><mtext>0x401212</mtext></mrow><annotation encoding="application/x-tex">\text{refaddr} = \text{0x401200} + \text{0x12} = \text{0x401212}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">refaddr</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">0x401200</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord text"><span class="mord">0x12</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord text"><span class="mord">0x401212</span></span></span></span></span></span></li>
+<li><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mtext>patch</mtext><mn>32</mn></msub><mo>=</mo><mtext>0x404050</mtext><mo>+</mo><mo stretchy="false">(</mo><mo>−</mo><mn>4</mn><mo stretchy="false">)</mo><mo>−</mo><mtext>0x401212</mtext><mo>=</mo><mtext>0x2E3A</mtext><mo>=</mo><mn>11834</mn></mrow><annotation encoding="application/x-tex">\text{patch}_{32} = \text{0x404050} + (-4) - \text{0x401212} = \text{0x2E3A} = 11834</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9386em;vertical-align:-0.2441em;"></span><span class="mord"><span class="mord text"><span class="mord">patch</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.207em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">32</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">0x404050</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">−</span><span class="mord">4</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord text"><span class="mord">0x401212</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">0x2E3A</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">11834</span></span></span></span></span></li>
+<li>小端序 4 字节：<strong><code>3a 2e 00 00</code></strong></li>
+<li>验算：下一条指令 <code>%rip = 0x401212 + 4 = 0x401216</code>，<code>0x401216 + 0x2e3a = 0x404050</code>（精确命中 <code>g</code>！）。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<p><strong>练习 2</strong>：假设有两个静态库和目标文件：</p>
+<ul>
+<li><code>main.o</code> 定义 <code>main</code>，引用 <code>f</code>。</li>
+<li><code>libx.a</code> 包含两个成员：<code>x1.o</code>（定义 <code>f</code>，引用 <code>g</code>）和 <code>x2.o</code>（定义 <code>h</code>）。</li>
+<li><code>liby.a</code> 包含一个成员：<code>y1.o</code>（定义 <code>g</code>，引用 <code>h</code>）。</li>
+</ul>
+<p>请逐个追踪 <code>E</code>、<code>U</code>、<code>D</code> 集合，判断命令 <code>gcc main.o libx.a liby.a</code> 能否链接成功；若失败，请给出至少两种修复命令。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>追踪命令 <code>gcc main.o libx.a liby.a</code>：</p>
+<ol>
+<li>扫 <code>main.o</code>：<code>E={main.o}</code>, <code>D={main}</code>, <code>U={f}</code>。</li>
+<li>扫 <code>libx.a</code>：<code>x1.o</code> 定义了 <code>f</code>（在 <code>U</code> 中！），拉入 <code>x1.o</code> → <code>E={main.o, x1.o}</code>, <code>D={main, f}</code>, <code>U={g}</code>。<code>x2.o</code> 定义的 <code>h</code> 此时不在 <code>U</code> 中，跳过。</li>
+<li>扫 <code>liby.a</code>：<code>y1.o</code> 定义了 <code>g</code>（在 <code>U</code> 中！），拉入 <code>y1.o</code> → <code>E={main.o, x1.o, y1.o}</code>, <code>D={main, f, g}</code>, <code>U={h}</code>。</li>
+<li>扫描结束，<strong><code>U = {h}</code> 非空</strong>，报错 <code>undefined reference to 'h'</code>，<strong>链接失败！</strong></li>
+</ol>
+<p>修复方案（任选其一）：</p>
+<ul>
+<li>重复列出依赖库：<code>gcc main.o libx.a liby.a libx.a</code>（第二遍扫 <code>libx.a</code> 会拉入 <code>x2.o</code> 补齐 <code>h</code>）。</li>
+<li>使用分组参数：<code>gcc main.o -Wl,--start-group libx.a liby.a -Wl,--end-group</code>。</li>
+</ul>
+</div></details>
+<p><strong>练习 3</strong>：在传统 <code>-fcommon</code> 语义下（强/弱符号规则生效），分别判断以下三组模块声明是报错还是选中哪个定义：</p>
+<ul>
+<li>(a) 模块 1：<code>int x = 1;</code>；模块 2：<code>int x = 2;</code></li>
+<li>(b) 模块 1：<code>int x;</code>；模块 2：<code>int x = 2;</code></li>
+<li>(c) 模块 1：<code>int x;</code>；模块 2：<code>double x;</code></li>
+</ul>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ul>
+<li>(a) 两个都是强符号 → 违反规则 1，<strong>链接报错</strong>（<code>multiple definition of 'x'</code>）。</li>
+<li>(b) 模块 1 为弱符号，模块 2 为强符号 → 依据规则 2，<strong>选择模块 2 的 <code>int x = 2</code></strong>（在 GCC 10+ 默认 <code>-fno-common</code> 下则会报错）。</li>
+<li>(c) 两个都是弱符号 → 依据规则 3，<strong>任意选择一个</strong>（GNU <code>ld</code> 传统上选体积较大的 8 字节 <code>double x</code> 并发出 <code>-Wl,--warn-common</code> 警告），这极其危险，因为在模块 1 看来 <code>x</code> 只是 4 字节 <code>int</code>；而在现代 GCC 10+ <code>-fno-common</code> 下会直接报错拦截。</li>
+</ul>
+</div></details>
+<p><strong>练习 4</strong>：为什么在开启 <strong>Full RELRO</strong>（<code>-Wl,-z,relro,-z,now</code>）的情况下，ELF 文件里依然可能存在 PLT/GOT 表项，只是运行时不再进行延迟绑定？</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>因为共享库被加载到随机虚拟地址时，主程序和 <code>.so</code> 的 <code>.text</code> 段必须保持 <strong>PIC（位置无关且只读共享）</strong>，编译器生成机器码时不能把动态符号地址硬编码进指令里。因此 <code>.text</code> 依然通过 <code>call sym@plt</code> → <code>jmp *GOT[n](%rip)</code> 间接跳转（或通过 <code>-fno-plt</code> 直接 <code>call *GOT[n](%rip)</code> 省去跳板！）。Full RELRO 改变的只是<strong>填充 <code>GOT[n]</code> 的时机和页权限</strong>：它让动态链接器在进入 <code>main</code> 之前一次性把所有 <code>GOT[n]</code> 填成真实地址，然后 <code>mprotect</code> 设为只读（<code>R--</code>），从而彻底消除延迟绑定窗口期的 GOT 篡改风险。</p>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="computer-systems-03-linking-elf">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/computer-systems-02-machine-code/"><span class="pager-label">← 上一章</span><span class="pager-title">计算机系统原理 02 · x86-64 机器级表示与栈帧剖析</span></a>
+  <a class="pager-card next" href="/posts/computer-systems-04-cpu-performance/"><span class="pager-label">下一章 →</span><span class="pager-title">计算机系统原理 04 · 程序性能优化与关键路径分析</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#编译流水线四阶段">编译流水线四阶段</a></li>
+    <li class="toc-h2"><a href="#elf-文件双视角结构节表与程序头">ELF 文件双视角结构：节表与程序头</a></li>
+    <li class="toc-h2"><a href="#符号解析强弱符号规则与踩坑实录">符号解析：强/弱符号规则与踩坑实录</a></li>
+    <li class="toc-h2"><a href="#静态重定位公式与字节手算">静态重定位公式与字节手算</a></li>
+    <li class="toc-h3"><a href="#完整数值手算算例">完整数值手算算例</a></li>
+    <li class="toc-h2"><a href="#静态库链接算法与顺序陷阱">静态库链接算法与顺序陷阱</a></li>
+    <li class="toc-h2"><a href="#pic-位置无关代码与-gotplt-延迟绑定">PIC 位置无关代码与 GOT/PLT 延迟绑定</a></li>
+    <li class="toc-h3"><a href="#plt-与延迟绑定lazy-binding全流程">PLT 与延迟绑定（Lazy Binding）全流程</a></li>
+    <li class="toc-h2"><a href="#实操演练双文件工程与-binutils-工具链解剖">实操演练：双文件工程与 binutils 工具链解剖</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

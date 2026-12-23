@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="拆解 Unix 三层文件表、RIO 健壮读写、epoll 内核红黑树与 LT/ET 差异、线程同步与死锁条件，并实现迷你线程池与非阻塞状态机。">
+<title>计算机系统原理 08 · 系统级 I/O、并发与高并发网络编程 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/computer-systems/">
+    <span class="course-badge" style="--course-color:#2563eb;width:28px;height:28px;font-size:0.7rem;border-radius:7px">CS</span>
+    <span>计算机系统原理</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/computer-systems-01-bits-encoding/" data-slug="computer-systems-01-bits-encoding">
+      <span class="s-num">01</span>
+      <span>信息表示与位级运算艺术</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-02-machine-code/" data-slug="computer-systems-02-machine-code">
+      <span class="s-num">02</span>
+      <span>x86-64 机器级表示与栈帧剖析</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-03-linking-elf/" data-slug="computer-systems-03-linking-elf">
+      <span class="s-num">03</span>
+      <span>编译流水线、ELF 结构与动态链接</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-04-cpu-performance/" data-slug="computer-systems-04-cpu-performance">
+      <span class="s-num">04</span>
+      <span>程序性能优化与关键路径分析</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-05-cache-roofline/" data-slug="computer-systems-05-cache-roofline">
+      <span class="s-num">05</span>
+      <span>存储器山、Cache 分块与 Roofline 模型</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-06-ecf-signals/" data-slug="computer-systems-06-ecf-signals">
+      <span class="s-num">06</span>
+      <span>异常控制流、进程控制与信号机制</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-07-vm-malloc/" data-slug="computer-systems-07-vm-malloc">
+      <span class="s-num">07</span>
+      <span>虚拟内存地址翻译与手写动态分配器</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-08-io-network-concurrency/" data-slug="computer-systems-08-io-network-concurrency" class="active">
+      <span class="s-num">08</span>
+      <span>系统级 I/O、并发与高并发网络编程</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/computer-systems/">计算机系统原理</a><span class="sep">/</span><span>第 08 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">计算机系统原理 08 · 系统级 I/O、并发与高并发网络编程</h1>
+        <p class="post-summary">拆解 Unix 三层文件表、RIO 健壮读写、epoll 内核红黑树与 LT/ET 差异、线程同步与死锁条件，并实现迷你线程池与非阻塞状态机。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>3,647 字</span>
+          <span>·</span>
+          <span>约 25 min</span>
+          <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+          <a href="/tags/epoll/" class="tag">epoll</a><a href="/tags/%E7%BD%91%E7%BB%9C%E7%BC%96%E7%A8%8B/" class="tag">网络编程</a><a href="/tags/%E5%B9%B6%E5%8F%91/" class="tag">并发</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>前七章我们把单机进程内部打磨得滴水不漏，但真正创造价值的程序必须与外部世界对话——读写磁盘文件、监听成千上万个 TCP 连接、并在多核之间高效安全地并发协作。本章作为全系列收官之战，将系统级 I/O、事件驱动网络模型与多线程同步融会贯通，构建起现代高性能后端服务器的完整基石。</p>
+<p>学完本章后，你应当能够：</p>
+<ul>
+<li>画出内核维护的<strong>描述符表、打开文件表、v-node 表</strong>三层结构，准确推演 <code>fork()</code>、<code>dup2()</code> 与两次独立 <code>open()</code> 对文件偏移量的不同影响。</li>
+<li>解释网络与管道中<strong>短读/短写（Short Count）</strong>的成因，写出自动处理 <code>EINTR</code> 的 <code>rio_readn</code>/<code>rio_writen</code> 健壮封装。</li>
+<li>对比 <code>select</code>、<code>poll</code> 与 <code>epoll</code> 的复杂度与底层数据结构，透彻理解 <strong>LT（水平触发）vs ET（边缘触发）</strong> 以及 ET 必须配合 <code>O_NONBLOCK</code> 循环排空至 <code>EAGAIN</code> 的原因。</li>
+<li>说出死锁的四个必要条件与破坏策略，熟练用 <code>mutex</code> + 双条件变量（<code>while</code> 守卫虚假唤醒）实现<strong>生产者-消费者有界环形队列</strong>。</li>
+<li>独立编写并读懂<strong>POSIX 迷你线程池</strong>与基于 <strong><code>epoll</code> ET 非阻塞状态机</strong>的高并发网络服务骨架。</li>
+</ul>
+<p><strong>前置知识</strong>：第 6 章进程 <code>fork</code> 与信号（<code>EINTR</code>/<code>SIGPIPE</code>）、第 7 章虚拟内存与动态分配。</p>
+<h2 id="unix-三层文件表opendup2-与-fork-的本质区别"><a class="heading-anchor" href="#unix-三层文件表opendup2-与-fork-的本质区别" aria-hidden="true">#</a>Unix 三层文件表：<code>open</code>、<code>dup2</code> 与 <code>fork</code> 的本质区别</h2>
+<p>Unix 哲学中最经典的一句话是“<strong>一切皆文件</strong>”——普通磁盘文件、管道、终端、甚至 TCP 套接字都统一暴露为一个小整数<strong>文件描述符（File Descriptor, fd）</strong>。但内核内部并不是直接把 <code>fd</code> 映射到磁盘文件的，而是精心设计了<strong>三层表结构</strong>：</p>
+<ol>
+<li><strong>描述符表（Descriptor Table，每进程私有）</strong>：下标即 <code>fd</code>（默认 <code>0=stdin</code>, <code>1=stdout</code>, <code>2=stderr</code>），每项包含 <code>FD_CLOEXEC</code> 等标志以及一个指向全局打开文件表表项的指针。</li>
+<li><strong>打开文件表（Open File Table，全系统共享）</strong>：每个表项保存当前<strong>文件读写偏移量 <code>pos</code></strong>、打开模式（<code>O_RDONLY</code>/<code>O_APPEND</code>）以及<strong>引用计数 <code>refcnt</code></strong>（归零时才真正销毁该表项）。</li>
+<li><strong>v-node / inode 表（全系统共享）</strong>：保存文件本身的静态元数据（权限、大小、类型、磁盘块指针）。</li>
+</ol>
+<figure class="diagram"><svg viewBox="0 0 760 305" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arrF" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="arrFT" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-teal)"/>
+    </marker>
+    <marker id="arrFA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-amber)"/>
+    </marker>
+  </defs>
+  <rect x="8" y="8" width="744" height="289" rx="12" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="380" y="32" text-anchor="middle" font-size="14" font-weight="600" fill="var(--svg-ink)">内核三层文件表：描述符表（私有）→ 打开文件表（共享 pos）→ v-node 表（元数据）</text>
+
+  <!-- Column headers -->
+  <text x="122" y="58" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-accent)">1. 描述符表（每进程私有）</text>
+  <text x="382" y="58" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-teal)">2. 打开文件表（全局共享）</text>
+  <text x="640" y="58" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-green)">3. v-node 表（文件实体）</text>
+
+  <!-- Process A descriptor table -->
+  <rect x="28" y="70" width="188" height="106" rx="8" fill="var(--svg-surface)" stroke="var(--svg-accent)" stroke-width="1.3"/>
+  <text x="122" y="88" text-anchor="middle" font-size="11" font-weight="600" fill="var(--svg-accent)">父进程 P（含 dup2 示例）</text>
+  <rect x="42" y="96" width="160" height="22" rx="3" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="122" y="111" text-anchor="middle" font-size="10.5" font-family="monospace" fill="var(--svg-ink)">fd 1 (stdout) ── dup2</text>
+  <rect x="42" y="122" width="160" height="22" rx="3" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="122" y="137" text-anchor="middle" font-size="10.5" font-family="monospace" fill="var(--svg-ink)">fd 3 (log.txt)</text>
+  <rect x="42" y="148" width="160" height="22" rx="3" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="122" y="163" text-anchor="middle" font-size="10.5" font-family="monospace" fill="var(--svg-ink)">fd 4 (独立 open log)</text>
+
+  <!-- Process B (forked child) -->
+  <rect x="28" y="194" width="188" height="68" rx="8" fill="var(--svg-surface)" stroke="var(--svg-accent)" stroke-width="1.3" stroke-dasharray="5 3"/>
+  <text x="122" y="213" text-anchor="middle" font-size="11" font-weight="600" fill="var(--svg-accent)">子进程 C（fork() 拷贝）</text>
+  <rect x="42" y="222" width="160" height="24" rx="3" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="122" y="238" text-anchor="middle" font-size="10.5" font-family="monospace" fill="var(--svg-ink)">fd 3 (与父共享 pos!)</text>
+
+  <!-- Open File Table entries -->
+  <rect x="276" y="84" width="212" height="72" rx="7" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.5"/>
+  <text x="382" y="106" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--svg-teal)">OpenFile A（同一表项）</text>
+  <text x="382" y="124" text-anchor="middle" font-size="10.5" font-family="monospace" fill="var(--svg-ink)">refcnt = 3 | pos = 128</text>
+  <text x="382" y="142" text-anchor="middle" font-size="10" fill="var(--svg-muted)">由 P:fd1、P:fd3、C:fd3 共同引用</text>
+
+  <rect x="276" y="182" width="212" height="66" rx="7" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.5"/>
+  <text x="382" y="204" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--svg-amber)">OpenFile B（独立表项）</text>
+  <text x="382" y="222" text-anchor="middle" font-size="10.5" font-family="monospace" fill="var(--svg-ink)">refcnt = 1 | pos = 0</text>
+  <text x="382" y="238" text-anchor="middle" font-size="10" fill="var(--svg-muted)">独立偏移，互不干扰！</text>
+
+  <!-- v-node entry -->
+  <rect x="546" y="122" width="188" height="90" rx="8" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.6"/>
+  <text x="640" y="146" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-green)">v-node: log.txt</text>
+  <text x="640" y="167" text-anchor="middle" font-size="10.5" font-family="monospace" fill="var(--svg-ink)">inode #8842 | size=4096</text>
+  <text x="640" y="186" text-anchor="middle" font-size="10" fill="var(--svg-muted)">权限 rw-r--r-- / 数据块指针</text>
+  <text x="640" y="202" text-anchor="middle" font-size="10" fill="var(--svg-muted)">指向同一底层磁盘文件</text>
+
+  <!-- Arrows -->
+  <line x1="202" y1="107" x2="272" y2="112" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#arrF)"/>
+  <line x1="202" y1="133" x2="272" y2="128" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#arrF)"/>
+  <path d="M 202 234 L 244 234 L 244 142 L 272 142" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" stroke-dasharray="4 2" marker-end="url(#arrF)"/>
+  <line x1="202" y1="159" x2="272" y2="206" stroke="var(--svg-amber)" stroke-width="1.6" marker-end="url(#arrFA)"/>
+
+  <line x1="488" y1="120" x2="542" y2="152" stroke="var(--svg-teal)" stroke-width="1.7" marker-end="url(#arrFT)"/>
+  <line x1="488" y1="215" x2="542" y2="186" stroke="var(--svg-amber)" stroke-width="1.7" marker-end="url(#arrFA)"/>
+
+  <text x="380" y="284" text-anchor="middle" font-size="11" fill="var(--svg-muted)">关键结论：close(fd) 只将 refcnt 减 1；只有当 refcnt 降为 0 时内核才真正释放 OpenFile 并关闭底层资源！</text>
+</svg><figcaption>图 8-1：Unix 内核三层文件表结构——对比 dup2 重定向、fork 继承共享偏移与两次独立 open 的不同指向</figcaption></figure>
+<p>这张图瞬间解释了两个经典面试/实战谜题：</p>
+<ul>
+<li>为什么 Shell 重定向 <code>cmd &gt; log.txt</code> 只需 <code>dup2(log_fd, STDOUT_FILENO)</code>？它仅仅把本进程 <code>fd 1</code> 的指针改指 <code>log_fd</code> 对应的 OpenFile 表项，此后 <code>printf</code> 写 <code>fd 1</code> 就丝滑地落进了 <code>log.txt</code>。</li>
+<li>为什么父子进程 <code>fork()</code> 后一起写同一个日志文件，不会互相覆盖，而是顺序接续（但可能交错）？因为它们共享同一个 OpenFile 表项（<strong>共用同一个 <code>pos</code></strong>）；反之若各自独立调用 <code>open()</code>，则有两个独立 <code>pos</code>，先写者会被后写者无情覆写（除非加 <code>O_APPEND</code> 让内核原子地把 <code>pos</code> 移到文件尾再写）！</li>
+</ul>
+<h2 id="短读短写与-rio-健壮-io-封装"><a class="heading-anchor" href="#短读短写与-rio-健壮-io-封装" aria-hidden="true">#</a>短读短写与 RIO 健壮 I/O 封装</h2>
+<p>初学者常误以为 <code>read(fd, buf, 1024)</code> 要么失败，要么一定读满 1024 字节。但在真实系统里，以下情况经常产生<strong>短计数（Short Count）</strong>——返回值大于 <code>0</code> 却小于请求的 <code>n</code>：遇到文件尾 <code>EOF</code>、TCP 协议栈分片导致当前内核接收缓冲只有一部分字节、管道读写端吞吐差、以及最隐蔽的<strong>被信号中断（返回 <code>-1</code> 且 <code>errno == EINTR</code>）</strong>。</p>
+<p>为此 CSAPP 设计了健壮 I/O（<strong>RIO</strong>）无缓冲循环读写封装：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;errno.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;unistd.h&gt;</span></span>
+
+<span class="hljs-comment">/* 健壮地读满 n 字节（除非遇到 EOF 或致命错误），自动重启 EINTR */</span>
+<span class="hljs-type">ssize_t</span> <span class="hljs-title function_">rio_readn</span><span class="hljs-params">(<span class="hljs-type">int</span> fd, <span class="hljs-type">void</span> *usrbuf, <span class="hljs-type">size_t</span> n)</span> {
+    <span class="hljs-type">size_t</span> nleft = n;
+    <span class="hljs-type">ssize_t</span> nread;
+    <span class="hljs-type">char</span> *bufp = (<span class="hljs-type">char</span> *)usrbuf;
+
+    <span class="hljs-keyword">while</span> (nleft &gt; <span class="hljs-number">0</span>) {
+        <span class="hljs-keyword">if</span> ((nread = read(fd, bufp, nleft)) &lt; <span class="hljs-number">0</span>) {
+            <span class="hljs-keyword">if</span> (errno == EINTR) nread = <span class="hljs-number">0</span>;  <span class="hljs-comment">/* 被信号中断，立即重试 */</span>
+            <span class="hljs-keyword">else</span> <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+        } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (nread == <span class="hljs-number">0</span>) {
+            <span class="hljs-keyword">break</span>;                          <span class="hljs-comment">/* EOF */</span>
+        }
+        nleft -= (<span class="hljs-type">size_t</span>)nread;
+        bufp += nread;
+    }
+    <span class="hljs-keyword">return</span> (<span class="hljs-type">ssize_t</span>)(n - nleft);
+}
+
+<span class="hljs-comment">/* 健壮地写完 n 字节（网络编程中应提前忽略 SIGPIPE，让错误返回 EPIPE） */</span>
+<span class="hljs-type">ssize_t</span> <span class="hljs-title function_">rio_writen</span><span class="hljs-params">(<span class="hljs-type">int</span> fd, <span class="hljs-type">const</span> <span class="hljs-type">void</span> *usrbuf, <span class="hljs-type">size_t</span> n)</span> {
+    <span class="hljs-type">size_t</span> nleft = n;
+    <span class="hljs-type">ssize_t</span> nwritten;
+    <span class="hljs-type">const</span> <span class="hljs-type">char</span> *bufp = (<span class="hljs-type">const</span> <span class="hljs-type">char</span> *)usrbuf;
+
+    <span class="hljs-keyword">while</span> (nleft &gt; <span class="hljs-number">0</span>) {
+        <span class="hljs-keyword">if</span> ((nwritten = write(fd, bufp, nleft)) &lt;= <span class="hljs-number">0</span>) {
+            <span class="hljs-keyword">if</span> (nwritten &lt; <span class="hljs-number">0</span> &amp;&amp; errno == EINTR) nwritten = <span class="hljs-number">0</span>;
+            <span class="hljs-keyword">else</span> <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+        }
+        nleft -= (<span class="hljs-type">size_t</span>)nwritten;
+        bufp += nwritten;
+    }
+    <span class="hljs-keyword">return</span> (<span class="hljs-type">ssize_t</span>)n;
+}</code></pre></div>
+<p>对于需要逐行读取文本协议（如 HTTP 请求头 <code>\r\n</code>）的场景，如果每次 <code>read(fd, &amp;c, 1)</code> 只读 1 字节，系统调用上下文切换开销会爆炸；<strong>带缓冲版 <code>rio_readlineb</code></strong> 在用户态维护一个 8 KB 内部缓冲区 <code>rio_t</code>，一次 <code>read</code> 批量预读再在用户态按行切片，兼顾速度与短计数安全。完整实现如下：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-meta">#<span class="hljs-keyword">define</span> RIO_BUFSIZE 8192</span>
+
+<span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> {</span>
+    <span class="hljs-type">int</span> rio_fd;                    <span class="hljs-comment">/* 绑定的文件描述符 */</span>
+    <span class="hljs-type">ssize_t</span> rio_cnt;               <span class="hljs-comment">/* 内部缓冲区剩余未读字节数 */</span>
+    <span class="hljs-type">char</span> *rio_bufptr;              <span class="hljs-comment">/* 下一个待读字节指针 */</span>
+    <span class="hljs-type">char</span> rio_buf[RIO_BUFSIZE];     <span class="hljs-comment">/* 用户态预读缓冲区 */</span>
+} <span class="hljs-type">rio_t</span>;
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">rio_readinitb</span><span class="hljs-params">(<span class="hljs-type">rio_t</span> *rp, <span class="hljs-type">int</span> fd)</span> {
+    rp-&gt;rio_fd = fd;
+    rp-&gt;rio_cnt = <span class="hljs-number">0</span>;
+    rp-&gt;rio_bufptr = rp-&gt;rio_buf;
+}
+
+<span class="hljs-comment">/* 内部预读：缓冲区耗尽时批量 read 填充，并自动忽略 EINTR */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">ssize_t</span> <span class="hljs-title function_">rio_read</span><span class="hljs-params">(<span class="hljs-type">rio_t</span> *rp, <span class="hljs-type">char</span> *usrbuf, <span class="hljs-type">size_t</span> n)</span> {
+    <span class="hljs-keyword">while</span> (rp-&gt;rio_cnt &lt;= <span class="hljs-number">0</span>) {
+        rp-&gt;rio_cnt = read(rp-&gt;rio_fd, rp-&gt;rio_buf, <span class="hljs-keyword">sizeof</span>(rp-&gt;rio_buf));
+        <span class="hljs-keyword">if</span> (rp-&gt;rio_cnt &lt; <span class="hljs-number">0</span>) {
+            <span class="hljs-keyword">if</span> (errno != EINTR) <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+        } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (rp-&gt;rio_cnt == <span class="hljs-number">0</span>) {
+            <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;              <span class="hljs-comment">/* EOF */</span>
+        } <span class="hljs-keyword">else</span> {
+            rp-&gt;rio_bufptr = rp-&gt;rio_buf;
+        }
+    }
+    <span class="hljs-type">size_t</span> cnt = (<span class="hljs-type">size_t</span>)rp-&gt;rio_cnt &lt; n ? (<span class="hljs-type">size_t</span>)rp-&gt;rio_cnt : n;
+    <span class="hljs-built_in">memcpy</span>(usrbuf, rp-&gt;rio_bufptr, cnt);
+    rp-&gt;rio_bufptr += cnt;
+    rp-&gt;rio_cnt -= (<span class="hljs-type">ssize_t</span>)cnt;
+    <span class="hljs-keyword">return</span> (<span class="hljs-type">ssize_t</span>)cnt;
+}
+
+<span class="hljs-comment">/* 健壮按行读取：最多读 maxlen - 1 字节并自动补 &#x27;\0&#x27; */</span>
+<span class="hljs-type">ssize_t</span> <span class="hljs-title function_">rio_readlineb</span><span class="hljs-params">(<span class="hljs-type">rio_t</span> *rp, <span class="hljs-type">char</span> *usrbuf, <span class="hljs-type">size_t</span> maxlen)</span> {
+    <span class="hljs-type">size_t</span> n;
+    <span class="hljs-type">char</span> c, *bufp = usrbuf;
+    <span class="hljs-keyword">for</span> (n = <span class="hljs-number">1</span>; n &lt; maxlen; ++n) {
+        <span class="hljs-type">ssize_t</span> rc = rio_read(rp, &amp;c, <span class="hljs-number">1</span>);
+        <span class="hljs-keyword">if</span> (rc == <span class="hljs-number">1</span>) {
+            *bufp++ = c;
+            <span class="hljs-keyword">if</span> (c == <span class="hljs-string">&#x27;\n&#x27;</span>) { n++; <span class="hljs-keyword">break</span>; }
+        } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (rc == <span class="hljs-number">0</span>) {
+            <span class="hljs-keyword">if</span> (n == <span class="hljs-number">1</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;  <span class="hljs-comment">/* 直接遇到 EOF，无任何数据 */</span>
+            <span class="hljs-keyword">break</span>;
+        } <span class="hljs-keyword">else</span> {
+            <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+        }
+    }
+    *bufp = <span class="hljs-string">&#x27;\0&#x27;</span>;
+    <span class="hljs-keyword">return</span> (<span class="hljs-type">ssize_t</span>)(n - <span class="hljs-number">1</span>);
+}</code></pre></div>
+<h2 id="io-多路复用演进selectpoll-到-epoll"><a class="heading-anchor" href="#io-多路复用演进selectpoll-到-epoll" aria-hidden="true">#</a>I/O 多路复用演进：<code>select</code>、<code>poll</code> 到 <code>epoll</code></h2>
+<p>如果要同时服务 100,000 个并发长连接（经典的 C10K / C100K 问题），为每个连接开一个线程会瞬间耗尽栈内存和上下文切换开销。<strong>I/O 多路复用（I/O Multiplexing）</strong>让单个线程同时盯住所有 <code>fd</code>，谁有数据就绪就只处理谁。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>机制</th>
+<th>最大 fd 限制</th>
+<th>内核数据结构</th>
+<th>每次等待拷贝与扫描复杂度</th>
+<th>触发模式</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong><code>select</code></strong></td>
+<td>默认 <code>FD_SETSIZE = 1024</code>（固定位图）</td>
+<td>每次调用从用户态整张拷入内核</td>
+<td>拷贝 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span> + 轮询扫描 <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span></strong></td>
+<td>仅水平触发 LT</td>
+</tr>
+<tr>
+<td><strong><code>poll</code></strong></td>
+<td>无硬上限（<code>pollfd</code> 动态数组）</td>
+<td>每次调用仍整张拷入内核</td>
+<td>拷贝 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span> + 轮询扫描 <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span></strong></td>
+<td>仅水平触发 LT</td>
+</tr>
+<tr>
+<td><strong><code>epoll</code></strong></td>
+<td>仅受系统内存与 <code>ulimit -n</code> 限制</td>
+<td>内核常驻<strong>红黑树 <code>rbr</code></strong> + <strong>双向就绪链表 <code>rdllist</code></strong></td>
+<td>注册 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>log</mi><mo>⁡</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(\log n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span>；<code>epoll_wait</code> <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>k</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(k)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="mclose">)</span></span></span></span></span></strong>（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span></span> 为活跃数）</td>
+<td><strong>LT 与 ET</strong></td>
+</tr>
+</tbody></table></div>
+<p>当 10 万个连接里同一毫秒只有 10 个活跃时，<code>select</code>/<code>poll</code> 每次都要傻傻扫描全部 10 万项；而 <strong><code>epoll</code> 的事件回调机制</strong>只在网卡中断唤醒某个 socket 的瞬间，把它对应的 <code>epitem</code> 节点挂入 <strong><code>rdllist</code> 就绪链表</strong>，<code>epoll_wait</code> 直接摘取那 10 个就绪事件返回！</p>
+<figure class="diagram"><svg viewBox="0 0 760 285" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arrEp" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-green)"/>
+    </marker>
+    <marker id="arrEpB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+  </defs>
+  <rect x="8" y="8" width="744" height="269" rx="12" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="380" y="32" text-anchor="middle" font-size="14" font-weight="600" fill="var(--svg-ink)">epoll 内核 eventpoll 结构与 LT / ET 触发行为对比</text>
+
+  <!-- Left: eventpoll kernel internals -->
+  <rect x="24" y="52" width="444" height="206" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="246" y="73" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-ink)">内核 struct eventpoll（由 epoll_create1 维护）</text>
+
+  <!-- rb_tree -->
+  <rect x="42" y="86" width="176" height="122" rx="7" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.3"/>
+  <text x="130" y="106" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--svg-accent)">红黑树 rbr（全量 fd）</text>
+  <!-- Simple tree nodes -->
+  <circle cx="130" cy="130" r="13" fill="var(--svg-surface)" stroke="var(--svg-accent)"/>
+  <text x="130" y="134" text-anchor="middle" font-size="9.5" font-family="monospace" fill="var(--svg-ink)">fd7</text>
+  <circle cx="88" cy="172" r="13" fill="var(--svg-surface)" stroke="var(--svg-accent)"/>
+  <text x="88" y="176" text-anchor="middle" font-size="9.5" font-family="monospace" fill="var(--svg-ink)">fd4</text>
+  <circle cx="172" cy="172" r="13" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.6"/>
+  <text x="172" y="176" text-anchor="middle" font-size="9.5" font-family="monospace" fill="var(--svg-green)">fd9</text>
+  <line x1="120" y1="140" x2="97" y2="162" stroke="var(--svg-accent)" stroke-width="1.2"/>
+  <line x1="140" y1="140" x2="163" y2="162" stroke="var(--svg-accent)" stroke-width="1.2"/>
+  <text x="130" y="199" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">epoll_ctl 增删改 O(log n)</text>
+
+  <!-- rdllist -->
+  <rect x="268" y="86" width="182" height="122" rx="7" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.4"/>
+  <text x="359" y="106" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--svg-green)">就绪双向链表 rdllist</text>
+  <rect x="284" y="122" width="64" height="32" rx="4" fill="var(--svg-surface)" stroke="var(--svg-green)"/>
+  <text x="316" y="142" text-anchor="middle" font-size="10.5" font-family="monospace" fill="var(--svg-ink)">fd9</text>
+  <rect x="368" y="122" width="64" height="32" rx="4" fill="var(--svg-surface)" stroke="var(--svg-green)"/>
+  <text x="400" y="142" text-anchor="middle" font-size="10.5" font-family="monospace" fill="var(--svg-ink)">fd23</text>
+  <line x1="348" y1="138" x2="366" y2="138" stroke="var(--svg-green)" stroke-width="1.5"/>
+  <text x="359" y="178" text-anchor="middle" font-size="9.5" fill="var(--svg-ink)">epoll_wait 仅拷出 k 个活跃节点</text>
+  <text x="359" y="194" text-anchor="middle" font-size="10" font-weight="600" fill="var(--svg-green)">复杂度 O(k)，与总连接数无关！</text>
+
+  <!-- Callback arrow from rb_tree fd9 to rdllist -->
+  <line x1="186" y1="168" x2="264" y2="138" stroke="var(--svg-green)" stroke-width="2" marker-end="url(#arrEp)"/>
+  <text x="242" y="236" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-teal)">网卡收包中断 → ep_poll_callback 挂入 rdllist 并唤醒进程</text>
+
+  <!-- Right: LT vs ET comparison -->
+  <rect x="488" y="52" width="248" height="206" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="612" y="73" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-ink)">收到 100B 数据，只读了 40B</text>
+
+  <rect x="504" y="88" width="216" height="72" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.3"/>
+  <text x="612" y="108" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--svg-amber)">LT（水平触发，默认）</text>
+  <text x="612" y="126" text-anchor="middle" font-size="10" fill="var(--svg-ink)">缓冲区仍余 60B（非空电平）</text>
+  <text x="612" y="143" text-anchor="middle" font-size="10" font-weight="600" fill="var(--svg-amber)">下次 epoll_wait 会持续再次通知！</text>
+
+  <rect x="504" y="172" width="216" height="74" rx="6" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.3"/>
+  <text x="612" y="192" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--svg-rose)">ET（边缘触发，EPOLLET）</text>
+  <text x="612" y="210" text-anchor="middle" font-size="10" fill="var(--svg-ink)">仅在数据从无→有跳变时通知 1 次</text>
+  <text x="612" y="227" text-anchor="middle" font-size="10" font-weight="600" fill="var(--svg-rose)">必须 O_NONBLOCK 循环读到 EAGAIN！</text>
+</svg><figcaption>图 8-2：Linux epoll 内核架构——红黑树管理全量监控 fd，事件回调将就绪节点挂入 rdllist，并对比 LT/ET 差异</figcaption></figure>
+<aside class="callout callout-important"><div class="callout-title">重点</div><p>使用 <strong>ET（<code>EPOLLET</code>）</strong> 模式时有两条死规则：</p>
+<ol>
+<li>文件描述符<strong>必须设为非阻塞 <code>O_NONBLOCK</code></strong>，否则循环排空到最后一次读时线程会阻塞卡死整个事件循环！</li>
+<li>收到可读事件后<strong>必须 <code>while</code> 循环读取直到 <code>read</code>/<code>accept</code> 返回 <code>-1</code> 且 <code>errno == EAGAIN</code>（或 <code>EWOULDBLOCK</code>）</strong>；若只读一部分就停手，内核不会再提醒你，剩余字节会在缓冲区里永远饥饿！</li>
+</ol>
+<p>另外，如果采用<strong>多线程 Reactor</strong>（多个工作线程共享同一个 <code>epfd</code> 调 <code>epoll_wait</code> 或把就绪 <code>fd</code> 派发给线程池处理），还务必叠加 <strong><code>EPOLLONESHOT</code></strong> 标志：否则当线程 A 刚读了一半请求还在解析时，新到的 TCP 分片可能再次触发 <code>EPOLLIN</code> 把同一个 <code>fd</code> 交给线程 B，导致<strong>两线程并发乱序读写同一条连接</strong>！使用 <code>EPOLLONESHOT</code> 后，内核保证同一时间最多只有 1 个线程拿到该 <code>fd</code>，处理完毕后再由该线程调用 <code>epoll_ctl(EPOLL_CTL_MOD)</code> 重新武装事件。</p>
+</aside>
+<h2 id="posix-线程同步死锁条件与有界队列"><a class="heading-anchor" href="#posix-线程同步死锁条件与有界队列" aria-hidden="true">#</a>POSIX 线程同步、死锁条件与有界队列</h2>
+<p>I/O 多路复用擅长高并发网络调度，但遇到 CPU 密集型计算或阻塞磁盘任务时，仍需要多核<strong>线程（<code>pthread</code>）</strong>协作。线程之间共享同一进程的地址空间（代码、堆、全局变量），只有<strong>栈、寄存器和线程局部存储（TLS）</strong>私有。</p>
+<p>共享带来零拷贝快感，也带来致命的数据竞争。两个线程同时执行 <code>cnt++</code>（拆成 <code>load</code>、<code>add</code>、<code>store</code> 三条指令），一旦交错落入<strong>进度图（Progress Graph）的不安全区（Unsafe Region）</strong>，就会丢失更新！三大同步原语各司其职：</p>
+<ol>
+<li><strong>互斥锁（<code>pthread_mutex_t</code>）</strong>：保证同一时刻最多只有 1 个线程进入临界区。</li>
+<li><strong>条件变量（<code>pthread_cond_t</code>）</strong>：让线程在某个谓词不成立时原子地<strong>释放锁并休眠</strong>，被通知唤醒后重新抢锁。<strong>务必用 <code>while (!cond)</code> 而非 <code>if (!cond)</code></strong>——因为 POSIX 允许<strong>虚假唤醒（Spurious Wakeup）</strong>，且多个消费者醒来时条件可能已被前者抢先破坏！</li>
+<li><strong>计数信号量（<code>sem_t</code>）</strong>：维护一个非负整数计数值，支持原子 <code>P</code>（<code>sem_wait</code>，减 1，若为 0 则阻塞）与 <code>V</code>（<code>sem_post</code>，加 1 并唤醒等待者）。用 <code>mutex=1</code>、<code>slots=N</code>、<code>items=0</code> 三信号量同样可以优雅实现生产者-消费者模型。</li>
+</ol>
+<h3 id="死锁的四个必要条件与破除之道"><a class="heading-anchor" href="#死锁的四个必要条件与破除之道" aria-hidden="true">#</a>死锁的四个必要条件与破除之道</h3>
+<p>当线程 1 锁住 <code>A</code> 等 <code>B</code>，线程 2 锁住 <code>B</code> 等 <code>A</code>，双方永久互等形成<strong>死锁（Deadlock）</strong>。死锁产生必须同时满足四个条件：</p>
+<ol>
+<li><strong>互斥（Mutual Exclusion）</strong>：资源同一时刻只能由一个线程独占。</li>
+<li><strong>占有且等待（Hold and Wait）</strong>：线程持有一把锁的同时去请求另一把锁。</li>
+<li><strong>不可抢占（No Preemption）</strong>：已分配的锁不能被强制剥夺。</li>
+<li><strong>循环等待（Circular Wait）</strong>：存在一个线程等待环路 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mn>1</mn></msub><mo>→</mo><msub><mi>T</mi><mn>2</mn></msub><mo>→</mo><mo>⋯</mo><mo>→</mo><msub><mi>T</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">T_1 \to T_2 \to \dots \to T_1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="minner">⋯</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>。</li>
+</ol>
+<p>工程上最实用、零开销的破除手段是破坏<strong>循环等待</strong>——<strong>全局统一加锁顺序（Lock Ordering）</strong>：所有线程无论在何处需要同时获取两把锁，必须严格按同一全序（例如按互斥锁内存地址大小，或按业务编号 <code>lock_id</code> 从小到大）依次加锁！</p>
+<h2 id="完整-c-实战一posix-迷你线程池有界环形队列"><a class="heading-anchor" href="#完整-c-实战一posix-迷你线程池有界环形队列" aria-hidden="true">#</a>完整 C 实战一：POSIX 迷你线程池（有界环形队列）</h2>
+<p>下面的 <code>threadpool.c</code> 完整实现了一个基于 <code>mutex</code> + 双条件变量（<code>not_empty</code>、<code>not_full</code>）有界环形缓冲区的多线程线程池，支持任务提交、并发执行与优雅排空退出（<code>gcc -std=c11 -O2 -pthread threadpool.c -o threadpool &amp;&amp; ./threadpool</code>）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;pthread.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdlib.h&gt;</span></span>
+
+<span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> {</span>
+    <span class="hljs-type">void</span> (*fn)(<span class="hljs-type">void</span> *);
+    <span class="hljs-type">void</span> *arg;
+} <span class="hljs-type">task_t</span>;
+
+<span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> {</span>
+    <span class="hljs-type">task_t</span> *buf;
+    <span class="hljs-type">size_t</span> cap;           <span class="hljs-comment">/* 有界环形队列容量 */</span>
+    <span class="hljs-type">size_t</span> head, tail;
+    <span class="hljs-type">size_t</span> count;
+    <span class="hljs-type">int</span> shutdown;         <span class="hljs-comment">/* 优雅退出标志 */</span>
+
+    <span class="hljs-type">pthread_mutex_t</span> lock;
+    <span class="hljs-type">pthread_cond_t</span> not_empty;
+    <span class="hljs-type">pthread_cond_t</span> not_full;
+
+    <span class="hljs-type">pthread_t</span> *workers;
+    <span class="hljs-type">size_t</span> n_workers;
+} <span class="hljs-type">threadpool_t</span>;
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> *<span class="hljs-title function_">worker_loop</span><span class="hljs-params">(<span class="hljs-type">void</span> *arg)</span> {
+    <span class="hljs-type">threadpool_t</span> *pool = (<span class="hljs-type">threadpool_t</span> *)arg;
+    <span class="hljs-keyword">for</span> (;;) {
+        pthread_mutex_lock(&amp;pool-&gt;lock);
+        <span class="hljs-comment">/* 必须用 while 防止虚假唤醒与多消费者竞争 */</span>
+        <span class="hljs-keyword">while</span> (pool-&gt;count == <span class="hljs-number">0</span> &amp;&amp; !pool-&gt;shutdown) {
+            pthread_cond_wait(&amp;pool-&gt;not_empty, &amp;pool-&gt;lock);
+        }
+        <span class="hljs-keyword">if</span> (pool-&gt;count == <span class="hljs-number">0</span> &amp;&amp; pool-&gt;shutdown) {
+            pthread_mutex_unlock(&amp;pool-&gt;lock);
+            <span class="hljs-keyword">return</span> <span class="hljs-literal">NULL</span>;
+        }
+        <span class="hljs-type">task_t</span> t = pool-&gt;buf[pool-&gt;head];
+        pool-&gt;head = (pool-&gt;head + <span class="hljs-number">1</span>) % pool-&gt;cap;
+        pool-&gt;count--;
+        pthread_cond_signal(&amp;pool-&gt;not_full);
+        pthread_mutex_unlock(&amp;pool-&gt;lock);
+
+        <span class="hljs-comment">/* 在锁外执行真正任务，避免阻塞其他工人和生产者 */</span>
+        t.fn(t.arg);
+    }
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">threadpool_t</span> *<span class="hljs-title function_">tp_create</span><span class="hljs-params">(<span class="hljs-type">size_t</span> n_workers, <span class="hljs-type">size_t</span> queue_cap)</span> {
+    <span class="hljs-type">threadpool_t</span> *pool = <span class="hljs-built_in">calloc</span>(<span class="hljs-number">1</span>, <span class="hljs-keyword">sizeof</span>(*pool));
+    <span class="hljs-keyword">if</span> (!pool) <span class="hljs-keyword">return</span> <span class="hljs-literal">NULL</span>;
+    pool-&gt;buf = <span class="hljs-built_in">malloc</span>(queue_cap * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">task_t</span>));
+    pool-&gt;workers = <span class="hljs-built_in">malloc</span>(n_workers * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">pthread_t</span>));
+    <span class="hljs-keyword">if</span> (!pool-&gt;buf || !pool-&gt;workers) {
+        <span class="hljs-built_in">free</span>(pool-&gt;buf); <span class="hljs-built_in">free</span>(pool-&gt;workers); <span class="hljs-built_in">free</span>(pool);
+        <span class="hljs-keyword">return</span> <span class="hljs-literal">NULL</span>;
+    }
+    pool-&gt;cap = queue_cap;
+    pool-&gt;n_workers = n_workers;
+    pthread_mutex_init(&amp;pool-&gt;lock, <span class="hljs-literal">NULL</span>);
+    pthread_cond_init(&amp;pool-&gt;not_empty, <span class="hljs-literal">NULL</span>);
+    pthread_cond_init(&amp;pool-&gt;not_full, <span class="hljs-literal">NULL</span>);
+
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; n_workers; ++i) {
+        pthread_create(&amp;pool-&gt;workers[i], <span class="hljs-literal">NULL</span>, worker_loop, pool);
+    }
+    <span class="hljs-keyword">return</span> pool;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">tp_submit</span><span class="hljs-params">(<span class="hljs-type">threadpool_t</span> *pool, <span class="hljs-type">void</span> (*fn)(<span class="hljs-type">void</span> *), <span class="hljs-type">void</span> *arg)</span> {
+    pthread_mutex_lock(&amp;pool-&gt;lock);
+    <span class="hljs-keyword">while</span> (pool-&gt;count == pool-&gt;cap &amp;&amp; !pool-&gt;shutdown) {
+        pthread_cond_wait(&amp;pool-&gt;not_full, &amp;pool-&gt;lock);
+    }
+    <span class="hljs-keyword">if</span> (pool-&gt;shutdown) {
+        pthread_mutex_unlock(&amp;pool-&gt;lock);
+        <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+    }
+    pool-&gt;buf[pool-&gt;tail] = (<span class="hljs-type">task_t</span>){.fn = fn, .arg = arg};
+    pool-&gt;tail = (pool-&gt;tail + <span class="hljs-number">1</span>) % pool-&gt;cap;
+    pool-&gt;count++;
+    pthread_cond_signal(&amp;pool-&gt;not_empty);
+    pthread_mutex_unlock(&amp;pool-&gt;lock);
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">tp_destroy</span><span class="hljs-params">(<span class="hljs-type">threadpool_t</span> *pool)</span> {
+    pthread_mutex_lock(&amp;pool-&gt;lock);
+    pool-&gt;shutdown = <span class="hljs-number">1</span>;
+    pthread_cond_broadcast(&amp;pool-&gt;not_empty);
+    pthread_cond_broadcast(&amp;pool-&gt;not_full);
+    pthread_mutex_unlock(&amp;pool-&gt;lock);
+
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; pool-&gt;n_workers; ++i) {
+        pthread_join(pool-&gt;workers[i], <span class="hljs-literal">NULL</span>);
+    }
+    pthread_mutex_destroy(&amp;pool-&gt;lock);
+    pthread_cond_destroy(&amp;pool-&gt;not_empty);
+    pthread_cond_destroy(&amp;pool-&gt;not_full);
+    <span class="hljs-built_in">free</span>(pool-&gt;buf);
+    <span class="hljs-built_in">free</span>(pool-&gt;workers);
+    <span class="hljs-built_in">free</span>(pool);
+}
+
+<span class="hljs-comment">/* 示例任务：计算平方并原子累加到全局结果 */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">pthread_mutex_t</span> g_res_lock = PTHREAD_MUTEX_INITIALIZER;
+<span class="hljs-type">static</span> <span class="hljs-type">long</span> g_sum = <span class="hljs-number">0</span>;
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">square_job</span><span class="hljs-params">(<span class="hljs-type">void</span> *arg)</span> {
+    <span class="hljs-type">long</span> x = (<span class="hljs-type">long</span>)(<span class="hljs-type">intptr_t</span>)arg;
+    <span class="hljs-type">long</span> sq = x * x;
+    pthread_mutex_lock(&amp;g_res_lock);
+    g_sum += sq;
+    pthread_mutex_unlock(&amp;g_res_lock);
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> {
+    <span class="hljs-type">threadpool_t</span> *pool = tp_create(<span class="hljs-number">4</span>, <span class="hljs-number">8</span>);
+    <span class="hljs-keyword">if</span> (!pool) <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">long</span> i = <span class="hljs-number">1</span>; i &lt;= <span class="hljs-number">10</span>; ++i) {
+        tp_submit(pool, square_job, (<span class="hljs-type">void</span> *)(<span class="hljs-type">intptr_t</span>)i);
+    }
+    tp_destroy(pool); <span class="hljs-comment">/* 等待队列内所有任务执行完再回收线程 */</span>
+
+    <span class="hljs-comment">/* 1^2 + 2^2 + ... + 10^2 = 10*11*21/6 = 385 */</span>
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;[threadpool] 1^2 + ... + 10^2 = %ld (expected 385)\n&quot;</span>, g_sum);
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">[threadpool] 1^2 + ... + 10^2 = 385 (expected 385)</code></pre></div>
+<h2 id="完整-c-实战二epoll-et-非阻塞状态机设计骨架"><a class="heading-anchor" href="#完整-c-实战二epoll-et-非阻塞状态机设计骨架" aria-hidden="true">#</a>完整 C 实战二：<code>epoll</code> ET 非阻塞状态机设计骨架</h2>
+<p>当面对海量慢连接或半包粘包 TCP 流时，把每个连接建模为一个独立的<strong>非阻塞状态机 <code>conn_t</code></strong>（结合前面的线程池可升级为经典的 <strong>Reactor + Worker 线程池</strong>架构）是 Nginx、Redis 和 Netty 共同的底层范式：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* epoll_et_sm.c — Linux 平台编译：gcc -std=c11 -O2 -Wall epoll_et_sm.c -o echo_sm */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> _POSIX_C_SOURCE 200809L</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;arpa/inet.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;errno.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;fcntl.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;signal.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdlib.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;string.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;sys/epoll.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;sys/socket.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;unistd.h&gt;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> MAX_EVENTS 64</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> BUF_CAP    4096</span>
+
+<span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">enum</span> {</span> ST_RECV_REQ, ST_SEND_RESP, ST_CLOSED } <span class="hljs-type">conn_state_t</span>;
+
+<span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> {</span>
+    <span class="hljs-type">int</span> fd;
+    <span class="hljs-type">conn_state_t</span> state;
+    <span class="hljs-type">char</span> buf[BUF_CAP];
+    <span class="hljs-type">size_t</span> rlen;          <span class="hljs-comment">/* 已收到的字节数 */</span>
+    <span class="hljs-type">size_t</span> woff;          <span class="hljs-comment">/* 已发送的偏移量 */</span>
+} <span class="hljs-type">conn_t</span>;
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">set_nonblocking</span><span class="hljs-params">(<span class="hljs-type">int</span> fd)</span> {
+    <span class="hljs-type">int</span> flags = fcntl(fd, F_GETFL, <span class="hljs-number">0</span>);
+    <span class="hljs-keyword">if</span> (flags &lt; <span class="hljs-number">0</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+    <span class="hljs-keyword">return</span> fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">mod_epoll</span><span class="hljs-params">(<span class="hljs-type">int</span> epfd, <span class="hljs-type">conn_t</span> *c, <span class="hljs-type">uint32_t</span> events)</span> {
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">epoll_event</span> <span class="hljs-title">ev</span>;</span>
+    ev.events = events | EPOLLET;
+    ev.data.ptr = c;
+    epoll_ctl(epfd, EPOLL_CTL_MOD, c-&gt;fd, &amp;ev);
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">close_conn</span><span class="hljs-params">(<span class="hljs-type">int</span> epfd, <span class="hljs-type">conn_t</span> *c)</span> {
+    <span class="hljs-keyword">if</span> (c-&gt;state == ST_CLOSED) <span class="hljs-keyword">return</span>;
+    epoll_ctl(epfd, EPOLL_CTL_DEL, c-&gt;fd, <span class="hljs-literal">NULL</span>);
+    close(c-&gt;fd);
+    c-&gt;state = ST_CLOSED;
+    <span class="hljs-built_in">free</span>(c);
+}
+
+<span class="hljs-comment">/* ET 驱动的状态机：遇到 EAGAIN 立刻让出事件循环，绝不阻塞线程 */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">drive_conn</span><span class="hljs-params">(<span class="hljs-type">int</span> epfd, <span class="hljs-type">conn_t</span> *c, <span class="hljs-type">uint32_t</span> revents)</span> {
+    <span class="hljs-keyword">if</span> (revents &amp; (EPOLLERR | EPOLLHUP)) {
+        close_conn(epfd, c);
+        <span class="hljs-keyword">return</span>;
+    }
+
+    <span class="hljs-keyword">if</span> (c-&gt;state == ST_RECV_REQ &amp;&amp; (revents &amp; EPOLLIN)) {
+        <span class="hljs-keyword">for</span> (;;) {
+            <span class="hljs-keyword">if</span> (c-&gt;rlen == BUF_CAP) { close_conn(epfd, c); <span class="hljs-keyword">return</span>; }
+            <span class="hljs-type">ssize_t</span> n = recv(c-&gt;fd, c-&gt;buf + c-&gt;rlen, BUF_CAP - c-&gt;rlen, <span class="hljs-number">0</span>);
+            <span class="hljs-keyword">if</span> (n &gt; <span class="hljs-number">0</span>) {
+                c-&gt;rlen += (<span class="hljs-type">size_t</span>)n;
+                <span class="hljs-comment">/* 简化协议：检测到换行符 &#x27;\n&#x27; 认为一条完整请求到达，切到写状态 */</span>
+                <span class="hljs-keyword">if</span> (<span class="hljs-built_in">memchr</span>(c-&gt;buf, <span class="hljs-string">&#x27;\n&#x27;</span>, c-&gt;rlen) != <span class="hljs-literal">NULL</span>) {
+                    c-&gt;state = ST_SEND_RESP;
+                    c-&gt;woff = <span class="hljs-number">0</span>;
+                    <span class="hljs-keyword">break</span>;
+                }
+            } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (n == <span class="hljs-number">0</span>) {
+                close_conn(epfd, c);
+                <span class="hljs-keyword">return</span>;
+            } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (errno == EAGAIN || errno == EWOULDBLOCK) {
+                <span class="hljs-keyword">return</span>; <span class="hljs-comment">/* 内核读缓冲已排空，保持监听 EPOLLIN 等下一批字节 */</span>
+            } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (errno == EINTR) {
+                <span class="hljs-keyword">continue</span>;
+            } <span class="hljs-keyword">else</span> {
+                close_conn(epfd, c);
+                <span class="hljs-keyword">return</span>;
+            }
+        }
+    }
+
+    <span class="hljs-keyword">if</span> (c-&gt;state == ST_SEND_RESP) {
+        <span class="hljs-keyword">while</span> (c-&gt;woff &lt; c-&gt;rlen) {
+            <span class="hljs-type">ssize_t</span> n = send(c-&gt;fd, c-&gt;buf + c-&gt;woff, c-&gt;rlen - c-&gt;woff, MSG_NOSIGNAL);
+            <span class="hljs-keyword">if</span> (n &gt; <span class="hljs-number">0</span>) {
+                c-&gt;woff += (<span class="hljs-type">size_t</span>)n;
+            } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (n &lt; <span class="hljs-number">0</span> &amp;&amp; (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                <span class="hljs-comment">/* 内核发送缓冲满了，挂起等待 EPOLLOUT 可写事件 */</span>
+                mod_epoll(epfd, c, EPOLLOUT);
+                <span class="hljs-keyword">return</span>;
+            } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (n &lt; <span class="hljs-number">0</span> &amp;&amp; errno == EINTR) {
+                <span class="hljs-keyword">continue</span>;
+            } <span class="hljs-keyword">else</span> {
+                close_conn(epfd, c);
+                <span class="hljs-keyword">return</span>;
+            }
+        }
+        <span class="hljs-comment">/* 回显完毕，重置状态机继续接收下一条请求（长连接 Keep-Alive） */</span>
+        c-&gt;rlen = <span class="hljs-number">0</span>;
+        c-&gt;woff = <span class="hljs-number">0</span>;
+        c-&gt;state = ST_RECV_REQ;
+        mod_epoll(epfd, c, EPOLLIN);
+    }
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> {
+    signal(SIGPIPE, SIG_IGN); <span class="hljs-comment">/* 关键：防止对端突然 RST 时写 socket 直接杀进程 */</span>
+
+    <span class="hljs-type">int</span> listenfd = socket(AF_INET, SOCK_STREAM, <span class="hljs-number">0</span>);
+    <span class="hljs-type">int</span> opt = <span class="hljs-number">1</span>;
+    setsockopt(listenfd, SOL_SOCKET, SO_REUSEADDR, &amp;opt, <span class="hljs-keyword">sizeof</span>(opt));
+
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">sockaddr_in</span> <span class="hljs-title">addr</span> =</span> {<span class="hljs-number">0</span>};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = htons(<span class="hljs-number">8080</span>);
+
+    <span class="hljs-keyword">if</span> (bind(listenfd, (<span class="hljs-keyword">struct</span> sockaddr *)&amp;addr, <span class="hljs-keyword">sizeof</span>(addr)) &lt; <span class="hljs-number">0</span> ||
+        listen(listenfd, <span class="hljs-number">128</span>) &lt; <span class="hljs-number">0</span> ||
+        set_nonblocking(listenfd) &lt; <span class="hljs-number">0</span>) {
+        perror(<span class="hljs-string">&quot;server init&quot;</span>);
+        <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+    }
+
+    <span class="hljs-type">int</span> epfd = epoll_create1(<span class="hljs-number">0</span>);
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">epoll_event</span> <span class="hljs-title">ev</span> =</span> {.events = EPOLLIN | EPOLLET, .data.ptr = <span class="hljs-literal">NULL</span>};
+    epoll_ctl(epfd, EPOLL_CTL_ADD, listenfd, &amp;ev);
+
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;[echo_sm] listening on 127.0.0.1:8080 (epoll ET + nonblocking)\n&quot;</span>);
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">epoll_event</span> <span class="hljs-title">events</span>[<span class="hljs-title">MAX_EVENTS</span>];</span>
+
+    <span class="hljs-keyword">for</span> (;;) {
+        <span class="hljs-type">int</span> nfds = epoll_wait(epfd, events, MAX_EVENTS, <span class="hljs-number">-1</span>);
+        <span class="hljs-keyword">if</span> (nfds &lt; <span class="hljs-number">0</span>) {
+            <span class="hljs-keyword">if</span> (errno == EINTR) <span class="hljs-keyword">continue</span>;
+            perror(<span class="hljs-string">&quot;epoll_wait&quot;</span>);
+            <span class="hljs-keyword">break</span>;
+        }
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; nfds; ++i) {
+            <span class="hljs-keyword">if</span> (events[i].data.ptr == <span class="hljs-literal">NULL</span>) {
+                <span class="hljs-comment">/* listenfd 也处于 ET 模式，必须 while accept 排空到 EAGAIN！ */</span>
+                <span class="hljs-keyword">for</span> (;;) {
+                    <span class="hljs-type">int</span> cfd = accept(listenfd, <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>);
+                    <span class="hljs-keyword">if</span> (cfd &lt; <span class="hljs-number">0</span>) {
+                        <span class="hljs-keyword">if</span> (errno == EAGAIN || errno == EWOULDBLOCK) <span class="hljs-keyword">break</span>;
+                        <span class="hljs-keyword">if</span> (errno == EINTR) <span class="hljs-keyword">continue</span>;
+                        <span class="hljs-keyword">break</span>;
+                    }
+                    set_nonblocking(cfd);
+                    <span class="hljs-type">conn_t</span> *c = <span class="hljs-built_in">calloc</span>(<span class="hljs-number">1</span>, <span class="hljs-keyword">sizeof</span>(*c));
+                    c-&gt;fd = cfd;
+                    c-&gt;state = ST_RECV_REQ;
+                    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">epoll_event</span> <span class="hljs-title">cev</span> =</span> {.events = EPOLLIN | EPOLLET, .data.ptr = c};
+                    epoll_ctl(epfd, EPOLL_CTL_ADD, cfd, &amp;cev);
+                }
+            } <span class="hljs-keyword">else</span> {
+                drive_conn(epfd, (<span class="hljs-type">conn_t</span> *)events[i].data.ptr, events[i].events);
+            }
+        }
+    }
+    close(epfd);
+    close(listenfd);
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}</code></pre></div>
+<p>启动服务后另开终端测试（例如 <code>printf &quot;hello epoll\n&quot; | nc 127.0.0.1 8080</code>），预期交互输出为：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text"># 服务端终端
+[echo_sm] listening on 127.0.0.1:8080 (epoll ET + nonblocking)
+
+# 客户端终端
+hello epoll</code></pre></div>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根本原因</th>
+<th>排查与修复方案</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>高并发服务器运行一段时间后毫无预兆悄然退出</td>
+<td>客户端异常断开后服务端继续 <code>write</code>/<code>send</code>，内核发出 <strong><code>SIGPIPE</code></strong>（默认动作终止进程）</td>
+<td>启动时设 <code>signal(SIGPIPE, SIG_IGN)</code> 并在 <code>send</code> 传入 <code>MSG_NOSIGNAL</code></td>
+</tr>
+<tr>
+<td>ET 模式下连接偶尔卡死、数据明明已到却收不到</td>
+<td>没循环读到 <strong><code>EAGAIN</code></strong>（或 <code>accept</code> 并发来两条只接了一条）</td>
+<td>所有 ET 监听的 <code>fd</code> 设 <code>O_NONBLOCK</code> 并死磕排空循环至 <code>EAGAIN</code></td>
+</tr>
+<tr>
+<td><code>pthread_cond_wait</code> 用 <code>if</code> 导致从空队列弹出垃圾任务</td>
+<td>发生<strong>虚假唤醒</strong>或被其他消费者抢先取走元素</td>
+<td><strong>铁律</strong>：永远写 <code>while (cond_not_met) pthread_cond_wait(...)</code></td>
+</tr>
+<tr>
+<td>写完 <code>send</code> 后忘了把 <code>EPOLLOUT</code> 切回 <code>EPOLLIN</code></td>
+<td>只要发送缓冲有空位，<code>EPOLLOUT</code> 就持续就绪造成 CPU <strong>100% 空转</strong></td>
+<td>写完数据立刻 <code>mod_epoll(..., EPOLLIN)</code>（见 <code>drive_conn</code> 末尾）</td>
+</tr>
+<tr>
+<td>忘记 <code>SO_REUSEADDR</code>，服务重启报 <code>Address already in use</code></td>
+<td>上一个连接仍停留在 TCP <strong><code>TIME_WAIT</code></strong> 状态（2 MSL）</td>
+<td><code>bind</code> 前设置 <code>setsockopt(..., SO_REUSEADDR, ...)</code></td>
+</tr>
+</tbody></table></div>
+<h3 id="架构视野从-reactor-到-proactor-与-io_uring"><a class="heading-anchor" href="#架构视野从-reactor-到-proactor-与-io_uring" aria-hidden="true">#</a>架构视野：从 Reactor 到 Proactor 与 <code>io_uring</code></h3>
+<p>前文实现的状态机配合线程池属于经典的 <strong>Reactor（反应堆）模型</strong>：应用先向 <code>epoll</code> 注册兴趣事件，由内核告知“某个 <code>fd</code> 现在<strong>可以</strong>非阻塞地读/写了”，然后<strong>应用自己</strong>发起 <code>recv</code>/<code>send</code> 把字节在内核缓冲与用户缓冲之间搬运一遍；若是纯计算型任务则交给 Worker 线程池，I/O 线程绝不阻塞。</p>
+<p>再往前一步是 <strong>Proactor（前摄器）模型</strong>：应用直接向内核递交“帮我把数据读进这段用户缓冲区，<strong>读完之后</strong>再通知我”。在 Linux 5.1+ 上，<strong><code>io_uring</code></strong> 通过用户态与内核态共享的两条无锁环形队列（提交队列 SQ 与完成队列 CQ），同时覆盖了网络 Socket 与常规磁盘文件的真正异步 I/O，在高 QPS 存储与代理场景里大幅削减了 <code>epoll_wait</code> + <code>read</code>/<code>write</code> 系统调用次数。但无论上层抽象如何进化，本章讲透的<strong>三层文件表、非阻塞状态机、<code>EAGAIN</code> 语义与并发锁粒度控制</strong>依然是每一位系统工程师的核心内功。</p>
+<h2 id="本章小结与全系列回顾"><a class="heading-anchor" href="#本章小结与全系列回顾" aria-hidden="true">#</a>本章小结与全系列回顾</h2>
+<p>恭喜你走完了《计算机系统原理》的全部八章！回顾这条从零到一的完整知识链：</p>
+<ol>
+<li><strong>比特与编码（第 1 章）</strong>：大小端、补码代数边界、IEEE 754 浮点与无分支位运算。</li>
+<li><strong>机器级表示（第 2 章）</strong>：x86-64 寄存器 ABI、寻址与 <code>cmov</code>、递归栈帧、结构体对齐与栈溢出防线。</li>
+<li><strong>链接与装载（第 3 章）</strong>：ELF 双视角、强弱符号、<code>PC32</code>/<code>32</code> 重定位字节手算、静态库顺序与 GOT/PLT 延迟绑定。</li>
+<li><strong>CPU 执行性能（第 4 章）</strong>：超标量关键路径、优化障碍、多路累积打破 RAW 依赖链与分支预测惩罚。</li>
+<li><strong>存储层次性能（第 5 章）</strong>：Cache 组相联、矩阵分块工作集推导、伪共享与 Roofline 算术强度模型。</li>
+<li><strong>异常与进程（第 6 章）</strong>：四类异常、<code>fork</code>/<code>execve</code>/<code>waitpid</code>、信号位图、异步安全与 <code>sigprocmask</code> 消竞态。</li>
+<li><strong>内存与分配器（第 7 章）</strong>：四级页表翻译、TLB/COW/mmap、边界标记与亲手实现的迷你 <code>malloc</code>。</li>
+<li><strong>I/O 与高并发（第 8 章）</strong>：三层文件表、RIO 短计数、<code>epoll</code> 红黑树与 LT/ET、线程池死锁破除及非阻塞状态机。</li>
+</ol>
+<p>当你下次再敲下一行 <code>printf</code>、起一个 Web 服务、或排查一条诡异的线上卡顿时，脑海里浮现的将不再是飘在半空的黑盒语法，而是一整座从物理电平一路通向高并发集群的透明玻璃大厦！</p>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<p><strong>练习 1</strong>：假设磁盘文件 <code>foo.txt</code> 初始内容为 <code>&quot;abcdef&quot;</code>（6 字节）。请分别写出下列两段代码最终打印的字符是什么，并用内核三层文件表解释原因：</p>
+<ul>
+<li>代码 A：先 <code>fd1 = open(&quot;foo.txt&quot;, O_RDONLY);</code> 再 <code>fork();</code> 子进程读 1 字节并打印，父进程等子进程结束后读 1 字节并打印。</li>
+<li>代码 B：先 <code>fork();</code> 然后父子进程各自独立调用 <code>open(&quot;foo.txt&quot;, O_RDONLY);</code> 并读 1 字节打印。</li>
+</ul>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ul>
+<li><strong>代码 A</strong>：子进程打印 <strong><code>a</code></strong>，父进程打印 <strong><code>b</code></strong>。因为 <code>fork()</code> 发生在 <code>open()</code> 之后，父子两张描述符表的 <code>fd1</code> 指向<strong>同一个全局 OpenFile 表项</strong>（共享偏移量 <code>pos</code>）。子进程读走 <code>'a'</code> 后 <code>pos</code> 变为 <code>1</code>，父进程再读自然取到 <code>'b'</code>。</li>
+<li><strong>代码 B</strong>：子进程打印 <strong><code>a</code></strong>，父进程也打印 <strong><code>a</code></strong>。因为各自独立调用 <code>open()</code> 会创建<strong>两个独立的 OpenFile 表项</strong>，各自维护一份初始值为 <code>0</code> 的 <code>pos</code>，互不干扰。</li>
+</ul>
+</div></details>
+<p><strong>练习 2</strong>：为什么在 <code>epoll</code> 边缘触发（ET）模式下，<code>listenfd</code> 不能只调用一次 <code>accept()</code>，而必须写成 <code>while ((cfd = accept(...)) &gt;= 0)</code>？请描述会出现什么生产事故。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>假如某个瞬间同时到达了 5 个客户端完成 TCP 三次握手并进入全连接队列（Accept Queue），内核将 <code>listenfd</code> 标记为可读并在 ET 模式下<strong>只发送 1 次通知</strong>。如果代码只调用 1 次 <code>accept()</code>，剩下 4 个已完成握手的连接就会继续憋在队列里！若此后一段时间内再也没有第 6 个新连接到来，那 4 个客户端将<strong>彻底卡死、超时失败</strong>（饥饿）！只有设 <code>listenfd</code> 为 <code>O_NONBLOCK</code> 并死循环 <code>accept()</code> 直到 <code>EAGAIN</code>，才能保证队列被完全排空。</p>
+</div></details>
+<p><strong>练习 3</strong>：某银行转账程序定义了函数 <code>transfer(Account *from, Account *to, int amt)</code>，里面这样加锁：<code>lock(&amp;from-&gt;mu); lock(&amp;to-&gt;mu); ...</code>。</p>
+<ol>
+<li>请构造一个场景说明它会发生死锁（同时点明满足了哪 4 个必要条件）。</li>
+<li>请用最少的代码改动彻底根除该死锁，并考虑 <code>from == to</code> 自转账怎么办？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
+<li>死锁场景：线程 1 调 <code>transfer(&amp;A, &amp;B, 100)</code> 锁住 <code>A.mu</code> 准备去锁 <code>B.mu</code>；同时线程 2 调 <code>transfer(&amp;B, &amp;A, 50)</code> 锁住 <code>B.mu</code> 准备去锁 <code>A.mu</code>。满足互斥、占有且等待（各持一锁等另一锁）、不可抢占及循环等待（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mn>1</mn></msub><mo>→</mo><mi>B</mi><mo>→</mo><msub><mi>T</mi><mn>2</mn></msub><mo>→</mo><mi>A</mi><mo>→</mo><msub><mi>T</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">T_1 \to B \to T_2 \to A \to T_1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">A</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>）。</li>
+<li>根治方案：<strong>按账户地址（或唯一账户 <code>id</code>）全序加锁</strong>，并前置特判自转账：</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-type">void</span> <span class="hljs-title function_">transfer</span><span class="hljs-params">(Account *from, Account *to, <span class="hljs-type">int</span> amt)</span> {
+    <span class="hljs-keyword">if</span> (from == to) <span class="hljs-keyword">return</span>; <span class="hljs-comment">/* 防止同一把非递归互斥锁自死锁！ */</span>
+    Account *first  = (from &lt; to) ? from : to;
+    Account *second = (from &lt; to) ? to   : from;
+    pthread_mutex_lock(&amp;first-&gt;mu);
+    pthread_mutex_lock(&amp;second-&gt;mu);
+    <span class="hljs-comment">/* 执行余额检查与转账操作 */</span>
+    pthread_mutex_unlock(&amp;second-&gt;mu);
+    pthread_mutex_unlock(&amp;first-&gt;mu);
+}</code></pre></div>
+</div></details>
+<p><strong>练习 4</strong>：在本章 <code>threadpool.c</code> 中，为什么 <code>worker_loop</code> 要在调用 <code>t.fn(t.arg)</code> <strong>之前</strong>先执行 <code>pthread_mutex_unlock(&amp;pool-&gt;lock)</code>？如果手滑把 <code>t.fn(t.arg)</code> 放进了锁里面，会产生哪两个严重后果？</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
+<li><strong>并行度退化为 1（假线程池）</strong>：<code>pool-&gt;lock</code> 沦为全局大锁，任意时刻只有 1 个工作线程能干活，另外 3 个线程和所有调用 <code>tp_submit</code> 的生产者全被挡在锁外傻等，4 核性能退化成单核甚至更慢。</li>
+<li><strong>重入死锁风险</strong>：如果某个任务函数 <code>t.fn</code> 内部尝试调用 <code>tp_submit(pool, sub_task, ...)</code> 向同一个线程池提交子任务，它会去抢自己已经持有的 <code>pool-&gt;lock</code>，<strong>立刻触发自死锁</strong>！把锁的粒度严格收缩到“仅保护共享队列指针与计数器”是并发编程的黄金法则。</li>
+</ol>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="computer-systems-08-io-network-concurrency">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/computer-systems-07-vm-malloc/"><span class="pager-label">← 上一章</span><span class="pager-title">计算机系统原理 07 · 虚拟内存地址翻译与手写动态分配器</span></a>
+  <div class="pager-empty"></div>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#unix-三层文件表opendup2-与-fork-的本质区别">Unix 三层文件表：open、dup2 与 fork 的本质区别</a></li>
+    <li class="toc-h2"><a href="#短读短写与-rio-健壮-io-封装">短读短写与 RIO 健壮 I/O 封装</a></li>
+    <li class="toc-h2"><a href="#io-多路复用演进selectpoll-到-epoll">I/O 多路复用演进：select、poll 到 epoll</a></li>
+    <li class="toc-h2"><a href="#posix-线程同步死锁条件与有界队列">POSIX 线程同步、死锁条件与有界队列</a></li>
+    <li class="toc-h3"><a href="#死锁的四个必要条件与破除之道">死锁的四个必要条件与破除之道</a></li>
+    <li class="toc-h2"><a href="#完整-c-实战一posix-迷你线程池有界环形队列">完整 C 实战一：POSIX 迷你线程池（有界环形队列）</a></li>
+    <li class="toc-h2"><a href="#完整-c-实战二epoll-et-非阻塞状态机设计骨架">完整 C 实战二：epoll ET 非阻塞状态机设计骨架</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h3"><a href="#架构视野从-reactor-到-proactor-与-io_uring">架构视野：从 Reactor 到 Proactor 与 io_uring</a></li>
+    <li class="toc-h2"><a href="#本章小结与全系列回顾">本章小结与全系列回顾</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

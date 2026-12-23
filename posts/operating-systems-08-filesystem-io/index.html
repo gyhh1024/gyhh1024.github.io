@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="从机械盘寻道延迟与 ATA PIO/DMA 出发，拆解 ext2/ext4 分区布局、inode 多级间接块容量推导、VFS 四大对象、Journaling 崩溃一致性与零拷贝 sendfile。">
+<title>操作系统 08 · 文件系统、inode、日志崩溃一致性与块 I/O — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/operating-systems/">
+    <span class="course-badge" style="--course-color:#0284c7;width:28px;height:28px;font-size:0.7rem;border-radius:7px">OS</span>
+    <span>操作系统</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 9 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/operating-systems-01-boot-protected-mode/" data-slug="operating-systems-01-boot-protected-mode">
+      <span class="s-num">01</span>
+      <span>开机启动、Multiboot 契约与保护模式 GDT</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-02-process-threads/" data-slug="operating-systems-02-process-threads">
+      <span class="s-num">02</span>
+      <span>进程、线程、PCB 与上下文切换汇编</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-03-interrupt-syscall/" data-slug="operating-systems-03-interrupt-syscall">
+      <span class="s-num">03</span>
+      <span>中断、异常、IDT 与系统调用机制</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-04-cpu-scheduling/" data-slug="operating-systems-04-cpu-scheduling">
+      <span class="s-num">04</span>
+      <span>CPU 调度算法、MLFQ 与 Linux CFS</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-05-concurrency-locks/" data-slug="operating-systems-05-concurrency-locks">
+      <span class="s-num">05</span>
+      <span>并发同步、原子指令、锁与死锁</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-06-paging-vm/" data-slug="operating-systems-06-paging-vm">
+      <span class="s-num">06</span>
+      <span>物理内存管理、多级页表与 TLB</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-07-page-replacement-mmap/" data-slug="operating-systems-07-page-replacement-mmap">
+      <span class="s-num">07</span>
+      <span>页面置换、工作集、mmap 与 OOM</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-08-filesystem-io/" data-slug="operating-systems-08-filesystem-io" class="active">
+      <span class="s-num">08</span>
+      <span>文件系统、inode、日志崩溃一致性与块 I/O</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-09-containers-mini-os/" data-slug="operating-systems-09-containers-mini-os">
+      <span class="s-num">09</span>
+      <span>现代 OS 隔离与全景串联：Namespace/Cgroup 与迷你内核实验</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/operating-systems/">操作系统</a><span class="sep">/</span><span>第 08 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">操作系统 08 · 文件系统、inode、日志崩溃一致性与块 I/O</h1>
+        <p class="post-summary">从机械盘寻道延迟与 ATA PIO/DMA 出发，拆解 ext2/ext4 分区布局、inode 多级间接块容量推导、VFS 四大对象、Journaling 崩溃一致性与零拷贝 sendfile。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>3,906 字</span>
+          <span>·</span>
+          <span>约 22 min</span>
+          <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+          <a href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" class="tag">操作系统</a><a href="/tags/%E6%96%87%E4%BB%B6%E7%B3%BB%E7%BB%9F/" class="tag">文件系统</a><a href="/tags/%E5%9D%97IO/" class="tag">块IO</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>阅读并完成本章练习后，你应当能够：</p>
+<ul>
+<li>计算机械硬盘（HDD）随机读一次的平均 I/O 延迟（寻道时间 + 旋转延迟 + 传输时间），并对比 LBA28 ATA PIO（<code>0x1F0–0x1F7</code>）与 DMA 中断传输的 CPU 占用差异。</li>
+<li>画出 ext2/ext4 块组分区布局与极简教学文件系统布局，精确推导出“12 直接块 + 一/二/三级间接块”架构下的最大单文件字节上限。</li>
+<li>区分硬链接、软链接、<code>dentry</code> 目录缓存与 VFS 四大核心对象（<code>superblock</code>, <code>inode</code>, <code>dentry</code>, <code>file</code>）的指针关系，解释“删除已打开的大文件为何磁盘空间不立即释放”。</li>
+<li>剖析掉电崩溃导致的元数据不一致问题，对比 Journaling 日志文件系统三种模式（<code>writeback</code>, <code>ordered</code>, <code>journal</code>）的安全性与写放大代价。</li>
+<li>统计传统 <code>read + write</code> 与零拷贝 <code>sendfile</code> 在内核/用户空间切换与数据拷贝次数上的本质差距。</li>
+</ul>
+<p><strong>前置知识</strong>：已理解 <a href="operating-systems-03-interrupt-syscall.md">第 3 章</a> 的端口 I/O 与中断、<a href="operating-systems-07-page-replacement-mmap.md">第 7 章</a> 的 Page Cache 与 <code>mmap</code>。</p>
+<h2 id="磁盘物理模型lba-与块-io-传输"><a class="heading-anchor" href="#磁盘物理模型lba-与块-io-传输" aria-hidden="true">#</a>磁盘物理模型、LBA 与块 I/O 传输</h2>
+<p>块设备对操作系统呈现的抽象极其朴素：<strong>一块按固定扇区（512 B 或 4 KB）连续编号的字节数组</strong>。现代接口统一采用 <strong>LBA（Logical Block Addressing）</strong> 逻辑块号（如 ATA LBA28 支持 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>28</mn></msup></mrow><annotation encoding="application/x-tex">2^{28}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">28</span></span></span></span></span></span></span></span></span></span></span></span></span> 扇区 = 128 GB，LBA48 可达 128 PB），淘汰了古老的 CHS（柱面/磁头/扇区）三维寻址。</p>
+<h3 id="机械盘-io-延迟手算"><a class="heading-anchor" href="#机械盘-io-延迟手算" aria-hidden="true">#</a>机械盘 I/O 延迟手算</h3>
+<p>假设一块 7200 RPM（转/分）的传统机械硬盘，平均寻道时间 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mtext>seek</mtext></msub><mo>=</mo><mn>8</mn><mtext> ms</mtext></mrow><annotation encoding="application/x-tex">T_{\text{seek}} = 8\text{ ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">seek</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mord text"><span class="mord"> ms</span></span></span></span></span></span>，持续顺序传输率 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo>=</mo><mn>150</mn><mtext> MB/s</mtext></mrow><annotation encoding="application/x-tex">R = 150\text{ MB/s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">150</span><span class="mord text"><span class="mord"> MB/s</span></span></span></span></span></span>。计算随机读取一个 <code>4 KB</code> 块的平均总耗时：</p>
+<ol>
+<li><strong>平均旋转延迟</strong>（半圈耗时）：</li>
+</ol>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>T</mi><mtext>rot</mtext></msub><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mo>×</mo><mfrac><mrow><mn>60</mn><mtext> s</mtext></mrow><mn>7200</mn></mfrac><mo>=</mo><mfrac><mn>1</mn><mn>2</mn></mfrac><mo>×</mo><mn>8.33</mn><mtext> ms</mtext><mo>≈</mo><mn>4.17</mn><mtext> ms</mtext></mrow><annotation encoding="application/x-tex">T_{\text{rot}} = \frac{1}{2} \times \frac{60\text{ s}}{7200} = \frac{1}{2} \times 8.33\text{ ms} \approx 4.17\text{ ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">rot</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">2</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">7200</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">60</span><span class="mord text"><span class="mord"> s</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">2</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8.33</span><span class="mord text"><span class="mord"> ms</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4.17</span><span class="mord text"><span class="mord"> ms</span></span></span></span></span></span></div>
+<ol start="2">
+<li><strong>数据传输时间</strong>：</li>
+</ol>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>T</mi><mtext>xfer</mtext></msub><mo>=</mo><mfrac><mrow><mn>4</mn><mtext> KB</mtext></mrow><mrow><mn>150</mn><mo>×</mo><mn>1024</mn><mtext> KB/s</mtext></mrow></mfrac><mo>≈</mo><mn>0.026</mn><mtext> ms</mtext></mrow><annotation encoding="application/x-tex">T_{\text{xfer}} = \frac{4\text{ KB}}{150 \times 1024\text{ KB/s}} \approx 0.026\text{ ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">xfer</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.2963em;vertical-align:-0.936em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">150</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">1024</span><span class="mord text"><span class="mord"> KB/s</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">4</span><span class="mord text"><span class="mord"> KB</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.936em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.026</span><span class="mord text"><span class="mord"> ms</span></span></span></span></span></span></div>
+<ol start="3">
+<li><strong>总耗时</strong>：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8</mn><mo>+</mo><mn>4.17</mn><mo>+</mo><mn>0.026</mn><mo>≈</mo><mrow><mn mathvariant="bold">12.20</mn><mtext> ms</mtext></mrow></mrow><annotation encoding="application/x-tex">8 + 4.17 + 0.026 \approx \mathbf{12.20\text{ ms}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4.17</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.026</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord"><span class="mord mathbf">12.20</span><span class="mord text"><span class="mord"> ms</span></span></span></span></span></span></span>（折合随机 4K IOPS 仅约 <strong>82</strong>！而现代 NVMe SSD 仅需几十微秒、数十万 IOPS）。可见对于机械盘，<strong>99.8% 的时间都浪费在移动磁头和等盘片旋转上</strong>——这正是文件系统拼命追求连续分配、块组局部性与 Page Cache 预读合并的根本原因。</li>
+</ol>
+<h3 id="ata-pio-轮询-vs-dma-中断传输与-nvme-多队列"><a class="heading-anchor" href="#ata-pio-轮询-vs-dma-中断传输与-nvme-多队列" aria-hidden="true">#</a>ATA PIO 轮询 vs DMA 中断传输与 NVMe 多队列</h3>
+<p>在教学内核（<code>os-tutorial</code> 第 11 章）中，最易上手的是 <strong>ATA PIO（Programmed I/O）</strong> 模式：CPU 依次操作主通道寄存器——向 <code>0x1F6</code> 写盘号+LBA 高 4 位（<code>0xE0</code> 中 bit7=主盘、bit6=LBA 模式）、向 <code>0x1F2</code> 写扇区数、向 <code>0x1F3–0x1F5</code> 写 LBA 低 24 位、向 <code>0x1F7</code> 写命令字 <code>0x20</code>（READ）或 <code>0x30</code>（WRITE），然后<strong>忙等轮询</strong>状态寄存器 <code>0x1F7</code>（<code>bit7 BSY=0 &amp;&amp; bit3 DRQ=1</code>），最后循环 256 次执行 16 位 <code>inw(0x1F0)</code> 搬回 512 B 扇区：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* 教学内核极简 ATA LBA28 单扇区 PIO 读取核心（os-tutorial 第 11 章） */</span>
+<span class="hljs-type">void</span> <span class="hljs-title function_">ata_read_sector</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> lba, <span class="hljs-type">void</span> *buf)</span> {
+    <span class="hljs-keyword">while</span> (inb(<span class="hljs-number">0x1F7</span>) &amp; <span class="hljs-number">0x80</span>) {}                    <span class="hljs-comment">/* 等 BSY 清零 */</span>
+    outb(<span class="hljs-number">0x1F6</span>, <span class="hljs-number">0xE0</span> | ((lba &gt;&gt; <span class="hljs-number">24</span>) &amp; <span class="hljs-number">0x0F</span>));       <span class="hljs-comment">/* 主盘 + LBA 模式 + 高 4 位 */</span>
+    outb(<span class="hljs-number">0x1F2</span>, <span class="hljs-number">1</span>);                                 <span class="hljs-comment">/* 读 1 个扇区 */</span>
+    outb(<span class="hljs-number">0x1F3</span>, lba &amp; <span class="hljs-number">0xFF</span>);
+    outb(<span class="hljs-number">0x1F4</span>, (lba &gt;&gt; <span class="hljs-number">8</span>) &amp; <span class="hljs-number">0xFF</span>);
+    outb(<span class="hljs-number">0x1F5</span>, (lba &gt;&gt; <span class="hljs-number">16</span>) &amp; <span class="hljs-number">0xFF</span>);
+    outb(<span class="hljs-number">0x1F7</span>, <span class="hljs-number">0x20</span>);                              <span class="hljs-comment">/* READ SECTORS 命令 */</span>
+    <span class="hljs-keyword">while</span> ((inb(<span class="hljs-number">0x1F7</span>) &amp; <span class="hljs-number">0x88</span>) != <span class="hljs-number">0x08</span>) {}          <span class="hljs-comment">/* 等 BSY=0 且 DRQ=1 */</span>
+    <span class="hljs-type">uint16_t</span> *w = (<span class="hljs-type">uint16_t</span> *)buf;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">256</span>; i++) w[i] = inw(<span class="hljs-number">0x1F0</span>);
+}</code></pre></div>
+<p>PIO 的致命缺陷是 <strong>CPU 亲力亲为搬运每个字节并空转等待</strong>。生产级内核普遍采用 <strong>DMA（Direct Memory Access）</strong>：CPU 仅通过寄存器告诉磁盘控制器“目标物理内存地址与字节数”，控制器绕过 CPU 直接走内存总线搬完数据后发一条 IRQ 中断通知 CPU 收尾。而从机械盘演进到 <strong>NVMe SSD</strong> 后，老旧单队列 SATA 接口成为瓶颈；NVMe 直接走 PCIe 通道，提供多达 <strong>65,536 个成对的提交/完成队列（SQ/CQ）</strong>，让每个 CPU 核心独享一条无锁 I/O 通道，配合 Linux <code>blk-mq</code> 多队列层与异步接口 <strong><code>io_uring</code></strong>（共享环形缓冲减少系统调用），把随机 4K 吞吐推升至百万级 IOPS！</p>
+<h2 id="文件系统布局inode-多级索引与容量推导"><a class="heading-anchor" href="#文件系统布局inode-多级索引与容量推导" aria-hidden="true">#</a>文件系统布局、inode 多级索引与容量推导</h2>
+<p>操作系统要把扁平的扇区数组变成有名字、有权限、有目录树的文件集合，核心设计哲学是<strong>数据与元数据分离</strong>：每个文件拥有唯一一张身份证 <strong><code>inode</code>（Index Node）</strong>（存储类型、权限、大小、链接数、时间戳以及<strong>数据块号指针列表</strong>），而<strong>目录本身也是一种特殊文件</strong>，其数据块里存着一张 <code>&lt;文件名, inode号&gt;</code> 映射表（<code>dirent</code>）。</p>
+<ul>
+<li><strong>教学内核极简布局（<code>os-tutorial</code> 第 12 章，8 MB 镜像 / 512 B 块）</strong>：Block 0 保留 → Block 1 <code>superblock</code>（魔数 <code>0x6D6B6673</code>）→ Block 2–65 <code>inode 表</code>（1024 × 32 B）→ Block 66–69 <code>块位图</code> → Block 70+ <code>数据区</code>。</li>
+<li><strong>真实 ext2/ext4 布局</strong>：把磁盘切分成多个独立的 <strong>Block Group（块组）</strong>（如每组 128 MB），每个块组自带一份冗余/本地的 <code>Superblock</code>、<code>Group Descriptor</code>、位图、inode 表与数据块，确保一个文件的 inode 与数据块尽量落在同一个物理柱面组内，极大缩短磁头寻道距离（如图 8-1）。</li>
+</ul>
+<p>顺便算一下<strong>教学内核镜像的磁盘参数</strong>以验证布局严丝合缝：每块 512 B 时，1024 个 <code>struct inode</code>（每项 32 B）恰好占 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1024</mn><mo>×</mo><mn>32</mn><mi mathvariant="normal">/</mi><mn>512</mn><mo>=</mo><mn>64</mn></mrow><annotation encoding="application/x-tex">1024 \times 32 / 512 = 64</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1024</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">32/512</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">64</span></span></span></span></span> 块（即 Block <code>2..65</code>）；4 块位图共 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>×</mo><mn>512</mn><mo>×</mo><mn>8</mn><mo>=</mo><mn>16,384</mn></mrow><annotation encoding="application/x-tex">4 \times 512 \times 8 = 16{,}384</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">512</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">16</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">384</span></span></span></span></span> 位，恰好一对一覆盖整个 <code>8 MB</code> 镜像的 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8</mn><mo>×</mo><mn>1024</mn><mo>×</mo><mn>1024</mn><mi mathvariant="normal">/</mi><mn>512</mn><mo>=</mo><mn>16,384</mn></mrow><annotation encoding="application/x-tex">8 \times 1024 \times 1024 / 512 = 16{,}384</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1024</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1024/512</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">16</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">384</span></span></span></span></span> 个扇区块！在真实的 ext4 中，仅 <code>inode</code> 单项尺寸就从 32 B 扩张到 <strong>256 B</strong>（额外容纳纳秒级时间戳 <code>crtime</code>、扩展属性 <code>xattr</code>、安全上下文 SELinux 标签与 60 B 的内联 Extent 树根），块大小默认提升到 <code>4 KB</code>，同时把 <code>Superblock</code> 的备份稀疏分布在 <code>0, 1, 3, 5, 7, 9, 25...</code> 等少数块组里（<code>sparse_super</code> 特性）以防单点坏道又能节省空间。</p>
+<figure class="diagram"><svg viewBox="0 0 760 282" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="ar8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="760" height="282" rx="10" fill="var(--svg-bg)"/>
+  <text x="380" y="25" text-anchor="middle" font-size="14" font-weight="700" fill="var(--svg-ink)">ext2/ext4 分区块组布局与 inode 多级间接索引树</text>
+
+  <!-- Upper: Disk Block Group Layout -->
+  <g transform="translate(26, 42)">
+    <rect x="0" y="0" width="70" height="44" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+    <text x="35" y="20" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-muted)">Boot</text>
+    <text x="35" y="34" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">引导块</text>
+
+    <rect x="74" y="0" width="90" height="44" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.3"/>
+    <text x="119" y="20" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-ink)">Superblock</text>
+    <text x="119" y="34" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">魔数/块大小</text>
+
+    <rect x="168" y="0" width="84" height="44" rx="4" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.2"/>
+    <text x="210" y="20" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-ink)">GDT 描述</text>
+    <text x="210" y="34" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">各组定位</text>
+
+    <rect x="256" y="0" width="86" height="44" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.2"/>
+    <text x="299" y="20" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-ink)">Block Bmap</text>
+    <text x="299" y="34" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">空闲块位图</text>
+
+    <rect x="346" y="0" width="86" height="44" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.2"/>
+    <text x="389" y="20" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-ink)">Inode Bmap</text>
+    <text x="389" y="34" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">空闲 inode</text>
+
+    <rect x="436" y="0" width="104" height="44" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.3"/>
+    <text x="488" y="20" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-ink)">Inode Table</text>
+    <text x="488" y="34" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">定长元数据表</text>
+
+    <rect x="544" y="0" width="164" height="44" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.3"/>
+    <text x="626" y="20" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">Data Blocks (数据区)</text>
+    <text x="626" y="34" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">文件内容与目录项数组</text>
+  </g>
+  <text x="415" y="102" text-anchor="middle" font-size="10" fill="var(--svg-muted)">← 单个 Block Group 0（磁盘后续重复 Group 1, Group 2, … 以保持局部性） →</text>
+
+  <!-- Lower: Inode Pointer Tree -->
+  <rect x="30" y="120" width="176" height="142" rx="8" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.5"/>
+  <text x="118" y="140" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">struct inode (ext2)</text>
+  <text x="44" y="160" font-size="10.5" fill="var(--svg-muted)">mode / uid / size / nlink</text>
+  <line x1="38" y1="168" x2="198" y2="168" stroke="var(--svg-border)"/>
+  <text x="118" y="186" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-ink)">direct[0..11] (12 项)</text>
+  <text x="118" y="206" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-accent)">indirect (1 级间接)</text>
+  <text x="118" y="226" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-teal)">double_ind (2 级间接)</text>
+  <text x="118" y="246" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-amber)">triple_ind (3 级间接)</text>
+
+  <!-- Direct blocks -->
+  <line x1="206" y1="182" x2="262" y2="146" stroke="var(--svg-accent)" stroke-width="1.5" marker-end="url(#ar8)"/>
+  <rect x="266" y="124" width="180" height="34" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+  <text x="356" y="145" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">12 个数据块 → 48 KB (快路径)</text>
+
+  <!-- Single indirect -->
+  <line x1="206" y1="202" x2="262" y2="184" stroke="var(--svg-accent)" stroke-width="1.5" marker-end="url(#ar8)"/>
+  <rect x="266" y="166" width="120" height="32" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.2"/>
+  <text x="326" y="186" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">1024 个指针</text>
+  <line x1="386" y1="182" x2="430" y2="182" stroke="var(--svg-accent)" stroke-width="1.5" marker-end="url(#ar8)"/>
+  <rect x="434" y="166" width="144" height="32" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+  <text x="506" y="186" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">1024 数据块 → 4 MB</text>
+
+  <!-- Double indirect -->
+  <line x1="206" y1="222" x2="262" y2="218" stroke="var(--svg-accent)" stroke-width="1.5" marker-end="url(#ar8)"/>
+  <rect x="266" y="206" width="96" height="26" rx="4" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.2"/>
+  <text x="314" y="223" text-anchor="middle" font-size="10" fill="var(--svg-ink)">L1 索引</text>
+  <line x1="362" y1="219" x2="394" y2="219" stroke="var(--svg-accent)" stroke-width="1.4" marker-end="url(#ar8)"/>
+  <rect x="398" y="206" width="96" height="26" rx="4" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.2"/>
+  <text x="446" y="223" text-anchor="middle" font-size="10" fill="var(--svg-ink)">L2 索引</text>
+  <line x1="494" y1="219" x2="526" y2="219" stroke="var(--svg-accent)" stroke-width="1.4" marker-end="url(#ar8)"/>
+  <rect x="530" y="206" width="198" height="26" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+  <text x="629" y="223" text-anchor="middle" font-size="10" fill="var(--svg-ink)">1024² 数据块 → 4 GB</text>
+
+  <!-- Triple indirect -->
+  <line x1="206" y1="244" x2="262" y2="250" stroke="var(--svg-accent)" stroke-width="1.5" marker-end="url(#ar8)"/>
+  <rect x="266" y="238" width="228" height="26" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.2"/>
+  <text x="380" y="255" text-anchor="middle" font-size="10" fill="var(--svg-ink)">L1 → L2 → L3 索引块（3 跳）</text>
+  <line x1="494" y1="251" x2="526" y2="251" stroke="var(--svg-accent)" stroke-width="1.4" marker-end="url(#ar8)"/>
+  <rect x="530" y="238" width="198" height="26" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+  <text x="629" y="255" text-anchor="middle" font-size="10" fill="var(--svg-ink)">1024³ 数据块 → 4 TB</text>
+</svg><figcaption>图 8-1：ext2/ext4 磁盘块组布局（上）与 inode 经典 12 直接块 + 一/二/三级间接索引结构（下）</figcaption></figure>
+<h3 id="最大单文件大小精确推导"><a class="heading-anchor" href="#最大单文件大小精确推导" aria-hidden="true">#</a>最大单文件大小精确推导</h3>
+<p>设块大小 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mo>=</mo><mn>4096</mn><mtext> B</mtext></mrow><annotation encoding="application/x-tex">B = 4096\text{ B}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">4096</span><span class="mord text"><span class="mord"> B</span></span></span></span></span></span>（4 KB），每个块号指针占 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mtext> B</mtext></mrow><annotation encoding="application/x-tex">4\text{ B}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">4</span><span class="mord text"><span class="mord"> B</span></span></span></span></span></span>，则一个间接索引块可容纳的指针数为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo>=</mo><mi>B</mi><mi mathvariant="normal">/</mi><mn>4</mn><mo>=</mo><mn>1024</mn></mrow><annotation encoding="application/x-tex">P = B / 4 = 1024</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="mord">/4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1024</span></span></span></span></span>。在经典的“12 直接 + 1 一级 + 1 二级 + 1 三级”结构下：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mtable rowspacing="0.25em" columnalign="right left" columnspacing="0em"><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><msub><mi>S</mi><mi>max</mi><mo>⁡</mo></msub></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mrow><mo fence="true">(</mo><mn>12</mn><mo>+</mo><mi>P</mi><mo>+</mo><msup><mi>P</mi><mn>2</mn></msup><mo>+</mo><msup><mi>P</mi><mn>3</mn></msup><mo fence="true">)</mo></mrow><mo>×</mo><mi>B</mi></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow></mrow></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mrow><mo fence="true">(</mo><mn>12</mn><mo>+</mo><mn>1024</mn><mo>+</mo><msup><mn>1024</mn><mn>2</mn></msup><mo>+</mo><msup><mn>1024</mn><mn>3</mn></msup><mo fence="true">)</mo></mrow><mo>×</mo><mn>4096</mn></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow></mrow></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mn>49,152</mn><mtext> B</mtext><mo>+</mo><mn>4</mn><mtext> MB</mtext><mo>+</mo><mn>4</mn><mtext> GB</mtext><mo>+</mo><mn>4</mn><mtext> TB</mtext></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow></mrow></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mn>4,402,345,721,856</mn><mtext> B</mtext><mo>≈</mo><mrow><mn mathvariant="bold">4.0039</mn><mtext> TB</mtext></mrow></mrow></mstyle></mtd></mtr></mtable><annotation encoding="application/x-tex">\begin{aligned}
+S_{\max} &amp;= \left(12 + P + P^2 + P^3\right) \times B \\
+&amp;= \left(12 + 1024 + 1024^2 + 1024^3\right) \times 4096 \\
+&amp;= 49{,}152\text{ B} + 4\text{ MB} + 4\text{ GB} + 4\text{ TB} \\
+&amp;= 4{,}402{,}345{,}721{,}856\text{ B} \approx \mathbf{4.0039\text{ TB}}
+\end{aligned}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:5.7482em;vertical-align:-2.6241em;"></span><span class="mord"><span class="mtable"><span class="col-align-r"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:3.1241em;"><span style="top:-5.26em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mop mtight"><span class="mtight">m</span><span class="mtight">a</span><span class="mtight">x</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.7359em;"><span class="pstrut" style="height:3em;"></span><span class="mord"></span></span><span style="top:-2.2359em;"><span class="pstrut" style="height:3em;"></span><span class="mord"></span></span><span style="top:-0.7359em;"><span class="pstrut" style="height:3em;"></span><span class="mord"></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:2.6241em;"><span></span></span></span></span></span><span class="col-align-l"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:3.1241em;"><span style="top:-5.26em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size1">(</span></span><span class="mord">12</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8641em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8641em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size1">)</span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span></span></span><span style="top:-3.7359em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size1">(</span></span><span class="mord">12</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">1024</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">102</span><span class="mord"><span class="mord">4</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8641em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">102</span><span class="mord"><span class="mord">4</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8641em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size1">)</span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">4096</span></span></span><span style="top:-2.2359em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord">49</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">152</span><span class="mord text"><span class="mord"> B</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">4</span><span class="mord text"><span class="mord"> MB</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">4</span><span class="mord text"><span class="mord"> GB</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">4</span><span class="mord text"><span class="mord"> TB</span></span></span></span><span style="top:-0.7359em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord">4</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">402</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">345</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">721</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">856</span><span class="mord text"><span class="mord"> B</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord"><span class="mord mathbf">4.0039</span><span class="mord text"><span class="mord"> TB</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:2.6241em;"><span></span></span></span></span></span></span></span></span></span></span></span></div>
+<p>（注：ext4 改用 <strong>Extent 树</strong>直接描述连续区间 <code>(起始逻辑块, 长度, 起始物理块)</code>，既大幅减少大文件的索引元数据，又支持高达 <code>16 TB</code> 以上单文件。）</p>
+<h2 id="vfs-四大对象硬软链接与零拷贝-sendfile"><a class="heading-anchor" href="#vfs-四大对象硬软链接与零拷贝-sendfile" aria-hidden="true">#</a>VFS 四大对象、硬/软链接与零拷贝 <code>sendfile</code></h2>
+<p>Linux 通过 <strong>VFS（Virtual File System，虚拟文件系统）</strong> 屏蔽 ext4、XFS、tmpfs、procfs 等几十种后端的差异，核心依靠四个对象协同工作（如图 8-2 左半部）：</p>
+<ul>
+<li><strong><code>super_block</code></strong>：描述一个已挂载文件系统的全局信息。</li>
+<li><strong><code>inode</code></strong>：文件的唯一真实实体（与名字无关）。</li>
+<li><strong><code>dentry</code>（目录项缓存）</strong>：把路径字符串分量（如 <code>&quot;etc&quot;</code>, <code>&quot;passwd&quot;</code>）高速映射到 <code>inode</code>，避免每次 <code>open(&quot;/a/b/c&quot;)</code> 都重复扫磁盘目录块。</li>
+<li><strong><code>file</code></strong>：进程每次调用 <code>open()</code> 时创建的打开实例，记录<strong>当前读写偏移量 <code>f_pos</code></strong> 与打开标志（<code>O_RDONLY</code> / <code>O_APPEND</code>）。注意：<code>fork()</code> 后父子进程共享同一个 <code>file</code> 结构体（故共享偏移量）；独立 <code>open()</code> 两次同一文件则生成两个不同 <code>file</code> 但指向同一个 <code>inode</code>。</li>
+</ul>
+<p><strong>硬链接 vs 软链接（符号链接）</strong>：</p>
+<ul>
+<li><strong>硬链接</strong>：在目录里新增一条指向<strong>同一 <code>inode</code> 号</strong>的 <code>dirent</code>，同时 <code>inode.nlink++</code>。不能跨文件系统，不能对目录建硬链接（防成环）。只有当 <strong><code>nlink == 0</code> 且打开引用计数 <code>i_count == 0</code></strong> 时，内核才真正释放数据块——这就是为什么删掉一个正在被 Nginx 写入的 <code>10 GB</code> 日志文件后，<code>df</code> 空间却毫无变化！</li>
+<li><strong>软链接</strong>：独立占用一个新 <code>inode</code>，数据块里存着目标路径字符串。可以跨分区、指向目录，但目标被删后会变成悬空链接（Dangling Symlink）。</li>
+</ul>
+<figure class="diagram"><svg viewBox="0 0 760 250" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="ar8g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-green)"/>
+    </marker>
+    <marker id="ar8r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="760" height="250" rx="10" fill="var(--svg-bg)"/>
+  <line x1="364" y1="18" x2="364" y2="232" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="4 4"/>
+
+  <!-- Left: VFS objects -->
+  <text x="182" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">VFS 四大核心对象指针关系</text>
+
+  <rect x="26" y="54" width="120" height="44" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.4"/>
+  <text x="86" y="74" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">task→fd[3]</text>
+  <text x="86" y="90" text-anchor="middle" font-size="10" fill="var(--svg-muted)">进程描述符表</text>
+
+  <rect x="190" y="54" width="146" height="44" rx="6" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.4"/>
+  <text x="263" y="74" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">struct file</text>
+  <text x="263" y="90" text-anchor="middle" font-size="10" fill="var(--svg-muted)">f_pos 偏移 / 读写标志</text>
+
+  <line x1="146" y1="76" x2="186" y2="76" stroke="var(--svg-green)" stroke-width="1.6" marker-end="url(#ar8g)"/>
+
+  <rect x="190" y="126" width="146" height="42" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.4"/>
+  <text x="263" y="145" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">struct dentry</text>
+  <text x="263" y="160" text-anchor="middle" font-size="10" fill="var(--svg-muted)">缓存路径名 "msg.txt"</text>
+
+  <line x1="263" y1="98" x2="263" y2="122" stroke="var(--svg-green)" stroke-width="1.6" marker-end="url(#ar8g)"/>
+
+  <rect x="190" y="190" width="146" height="42" rx="6" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.4"/>
+  <text x="263" y="209" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">struct inode</text>
+  <text x="263" y="224" text-anchor="middle" font-size="10" fill="var(--svg-muted)">nlink / size / 数据块</text>
+
+  <line x1="263" y1="168" x2="263" y2="186" stroke="var(--svg-green)" stroke-width="1.6" marker-end="url(#ar8g)"/>
+
+  <rect x="26" y="190" width="120" height="42" rx="6" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.3"/>
+  <text x="86" y="209" text-anchor="middle" font-size="11" font-weight="600" fill="var(--svg-ink)">super_block</text>
+  <text x="86" y="224" text-anchor="middle" font-size="10" fill="var(--svg-muted)">ext4 / tmpfs</text>
+
+  <line x1="190" y1="211" x2="150" y2="211" stroke="var(--svg-green)" stroke-width="1.4" marker-end="url(#ar8g)"/>
+
+  <!-- Right: Zero-copy sendfile -->
+  <text x="562" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">传统 read+write vs 零拷贝 sendfile</text>
+
+  <!-- Traditional -->
+  <text x="386" y="54" font-size="11.5" font-weight="700" fill="var(--svg-rose)">① 传统（4 次切换 + 4 次拷贝，2 次 CPU 参与）</text>
+  <rect x="386" y="64" width="70" height="36" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="421" y="86" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">磁盘</text>
+  <rect x="478" y="64" width="78" height="36" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="517" y="86" text-anchor="middle" font-size="10" fill="var(--svg-ink)">Page Cache</text>
+  <rect x="578" y="64" width="66" height="36" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)"/>
+  <text x="611" y="86" text-anchor="middle" font-size="10" fill="var(--svg-ink)">用户缓冲</text>
+  <rect x="666" y="64" width="72" height="36" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="702" y="86" text-anchor="middle" font-size="10" fill="var(--svg-ink)">Socket/网卡</text>
+
+  <line x1="456" y1="82" x2="475" y2="82" stroke="var(--svg-rose)" stroke-width="1.5" marker-end="url(#ar8r)"/>
+  <text x="466" y="114" text-anchor="middle" font-size="9" fill="var(--svg-muted)">DMA</text>
+  <line x1="556" y1="82" x2="575" y2="82" stroke="var(--svg-rose)" stroke-width="1.5" marker-end="url(#ar8r)"/>
+  <text x="566" y="114" text-anchor="middle" font-size="9" fill="var(--svg-rose)">CPU</text>
+  <line x1="644" y1="82" x2="663" y2="82" stroke="var(--svg-rose)" stroke-width="1.5" marker-end="url(#ar8r)"/>
+  <text x="654" y="114" text-anchor="middle" font-size="9" fill="var(--svg-rose)">CPU+DMA</text>
+
+  <!-- sendfile zero-copy -->
+  <text x="386" y="148" font-size="11.5" font-weight="700" fill="var(--svg-green)">② sendfile + SG-DMA（2 次切换 + 2 次 DMA，0 次 CPU 拷贝）</text>
+  <rect x="386" y="160" width="78" height="38" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="425" y="183" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">磁盘</text>
+  <rect x="502" y="160" width="110" height="38" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.6"/>
+  <text x="557" y="183" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-ink)">Page Cache</text>
+  <rect x="650" y="160" width="88" height="38" rx="4" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.6"/>
+  <text x="694" y="183" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-ink)">网卡 (DMA)</text>
+
+  <line x1="464" y1="179" x2="498" y2="179" stroke="var(--svg-green)" stroke-width="2" marker-end="url(#ar8g)"/>
+  <text x="481" y="214" text-anchor="middle" font-size="9.5" fill="var(--svg-green)">DMA</text>
+  <line x1="612" y1="179" x2="646" y2="179" stroke="var(--svg-green)" stroke-width="2" marker-end="url(#ar8g)"/>
+  <text x="629" y="214" text-anchor="middle" font-size="9.5" fill="var(--svg-green)">SG-DMA 描述符</text>
+</svg><figcaption>图 8-2：VFS 四大核心对象关联模型（左）与传统 read/write vs 零拷贝 sendfile 数据路径对比（右）</figcaption></figure>
+<h2 id="崩溃一致性与-journaling-日志三模式"><a class="heading-anchor" href="#崩溃一致性与-journaling-日志三模式" aria-hidden="true">#</a>崩溃一致性与 Journaling 日志三模式</h2>
+<p>向一个文件追加 1 个数据块至少需要修改 3 处磁盘结构：<code>块位图（置 1）</code>、<code>inode（size++ 并填新块号）</code>、<code>数据块（写入真实内容）</code>。如果在完成任意一半时突然拔掉电源，文件系统就会惨遭破坏——例如 inode 已指向该块但位图还是 0（以后会被分配给别的文件导致串写！），或者位图是 1 但 inode 没挂上（永久空间泄漏）。</p>
+<p>现代文件系统（ext3/ext4, XFS, NTFS）引入 <strong>Journaling（预写日志，WAL）</strong>：在真正改动磁盘主数据结构（Checkpoint）之前，先把事务写入一段顺序连续的日志区并打上 <code>Commit</code> 提交标记。崩溃重启时只需重放（Replay）已提交的日志事务即可瞬间恢复一致，无需耗时几小时全盘 <code>fsck</code>！ext4 提供三种日志模式权衡：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>日志模式</th>
+<th>日志中记录什么</th>
+<th>崩溃后一致性与内容风险</th>
+<th>性能 / 写放大</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong><code>writeback</code></strong></td>
+<td>仅元数据</td>
+<td>元数据一致，但<strong>数据块可能还是旧垃圾或零</strong></td>
+<td>最快（写 1 次数据）</td>
+</tr>
+<tr>
+<td><strong><code>ordered</code>（默认）</strong></td>
+<td>仅元数据，但<strong>强制先落盘数据块再写 Commit</strong></td>
+<td>元数据与文件新内容一致</td>
+<td>折中优秀</td>
+</tr>
+<tr>
+<td><strong><code>journal</code></strong></td>
+<td>元数据 + <strong>全部数据块</strong></td>
+<td>最强（原子全量回滚），适合关键小库</td>
+<td>最慢（所有数据双写 2 次）</td>
+</tr>
+</tbody></table></div>
+<h3 id="超越日志cow-文件系统btrfs-zfs-apfs与-extent-树"><a class="heading-anchor" href="#超越日志cow-文件系统btrfs-zfs-apfs与-extent-树" aria-hidden="true">#</a>超越日志：CoW 文件系统（Btrfs / ZFS / APFS）与 Extent 树</h3>
+<p>Journaling 的本质仍是“原地修改（In-place Update）+ 额外重放保护”。另一大流派 <strong>Copy-on-Write（写时复制）文件系统</strong>（如 ZFS、Btrfs、苹果 APFS）彻底抛弃了原地覆盖：每次修改数据块和各级索引树节点时，都在磁盘空闲处写出一条<strong>新的块链</strong>，最后原子地切换根超级块指针（Uberblock）。这种设计天生免疫于崩溃半写损坏（Write Hole），还顺手送上了<strong>瞬时零拷贝快照（Snapshot）</strong>与端到端数据校验和（Checksum）静默损坏修复。</p>
+<p>同样地，传统 ext2/ext3 面对一个 <code>100 GB</code> 连续大文件时，光间接指针块就要消耗约 <code>100 MB</code> 元数据！<strong>ext4 的 Extent 树</strong>把连续物理区间压缩成一条仅 <strong>12 字节</strong>的描述符 <code>(ee_block 起始逻辑块, ee_len 连续长度, ee_start 起始物理块)</code>：一个单独的 Extent 最长就能直接代表 <code>128 MB</code> 连续数据，不仅将大文件元数据压缩千倍，更让删除超大文件（<code>rm</code>）耗时从数秒骤降到几毫秒！</p>
+<h3 id="page-cache-脏页回写路径解析与磁盘-io-调度"><a class="heading-anchor" href="#page-cache-脏页回写路径解析与磁盘-io-调度" aria-hidden="true">#</a>Page Cache 脏页回写、路径解析与磁盘 I/O 调度</h3>
+<p>除了日志与索引，内核在 VFS 与块设备驱动之间还部署了两道关键性能优化闸门：</p>
+<ol>
+<li><strong>Page Cache 异步回写（Writeback）与双水位线</strong>：当你调用 <code>write()</code> 返回 <code>0</code> 时，数据<strong>绝大多数情况下尚未真正落盘</strong>，而是仅写入了内存里的 Page Cache 并把该页标记为 <strong>Dirty（脏页）</strong>。后台内核线程 <code>flusher</code> 遵循两条系统水位线控制回写节奏：<ul>
+<li>脏页占可用内存达到 <strong><code>vm.dirty_background_ratio</code>（默认 10%）</strong>：唤醒后台线程悄悄异步刷盘，业务进程完全无感；</li>
+<li>脏页飙升突破 <strong><code>vm.dirty_ratio</code>（默认 20%）</strong>：强制<strong>阻塞调用 <code>write()</code> 的业务线程本身</strong>亲自限速同步刷盘（防止内存瞬间被未落盘数据撑爆或掉电丢失过量数据），这也是很多高并发写服务每隔几十秒出现一次短暂卡顿毛刺的幕后元凶！</li>
+</ul>
+</li>
+<li><strong>逐级路径解析与权限检查</strong>：打开 <code>/var/log/syslog</code> 时，VFS 必须从根目录 <code>/</code>（固定为 <code>inode 2</code>）出发，先在哈希表组织的 <code>dentry</code> 缓存中查找 <code>&quot;var&quot;</code>（未命中则读根目录数据块并填缓存），检查当前进程对该目录是否具有执行位（<code>x</code> 代表穿越目录权限），再依次查 <code>&quot;log&quot;</code> 和 <code>&quot;syslog&quot;</code>。注意：<strong>删除某个文件（<code>unlink</code>）检查的是其父目录的写权限（<code>w</code>），而非该文件自身的权限</strong>——因为删除动作修改的其实是父目录里的 <code>dirent</code> 数组！</li>
+<li><strong>块层 I/O 调度器演进</strong>：对机械盘，内核通过合并相邻请求和电梯算法（如 <strong><code>mq-deadline</code></strong> 设置读写最长饥饿截止时间、<strong><code>BFQ</code></strong> 面向桌面交互提供公平带宽）大幅压缩磁头来回折返；而对无机械寻道延迟的超高速 NVMe SSD，调度器通常直接切换为近乎直通的 <strong><code>none</code></strong> 模式，把珍贵的 CPU 周期留给业务线程。</li>
+<li><strong>缓冲 I/O vs 直接 I/O（<code>O_DIRECT</code>）与 <code>fsync</code> 语义</strong>：普通 <code>write()</code> 经由 Page Cache 合并延迟写，极大吞吐小块顺序追加；但 MySQL InnoDB 等自带缓冲池的数据库若走缓冲 I/O，就会造成<strong>双重缓存（Double Buffering）</strong>——同一张热数据页同时霸占数据库内存池与内核 Page Cache，既浪费一半物理 RAM 又增加一次 CPU 拷贝！因此数据库往往传 <code>O_DIRECT</code> 绕过 Page Cache 直接 DMA 落盘（要求用户缓冲区地址、长度与文件偏移严格按扇区/4 KB 对齐）。同时记住：<strong><code>fsync(fd)</code> 只保证文件内容与元数据落盘，若新建了文件，还必须对父目录调用 <code>fsync(dir_fd)</code></strong> 才能确保断电后文件名不消失！</li>
+<li><strong>inode 与数据块比例调优（<code>mkfs.ext4 -i</code>）</strong>：格式化分区时 ext4 默认大约每 <code>16 KB</code> 数据空间分配 1 个 inode。如果某块 <code>1 TB</code> 磁盘专门存放海量 <code>1 KB</code> 缩略图或邮件小文件，按默认参数会生成约 6,700 万个 inode——还没写满一半容量，inode 就提前告罄报 <code>No space left on device</code>；反之存放动辄 <code>10 GB</code> 视频大文件的归档盘，则应调大 <code>bytes-per-inode</code> 减少浪费在静态 inode 表上的空间。</li>
+</ol>
+<h2 id="完整可运行代码极简-inode-文件系统内存镜像模拟器"><a class="heading-anchor" href="#完整可运行代码极简-inode-文件系统内存镜像模拟器" aria-hidden="true">#</a>完整可运行代码：极简 inode 文件系统内存镜像模拟器</h2>
+<p>下面的 C 程序精准复现了参考教学内核（<code>os-tutorial</code> 第 12 章）的磁盘布局（<code>superblock</code> + <code>inode</code> 表 + 块位图 + <code>dirent</code> 目录项 + 读写接口）并演示“硬链接删除不立刻丢数据”的内核语义。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* mini_fs.c —— 在内存中模拟 ext2/教学内核极简 inode 文件系统 */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;string.h&gt;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> FS_MAGIC   0x6D6B6673U   <span class="hljs-comment">/* &quot;mkfs&quot; */</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> BLOCK_SIZE 512</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> NBLOCKS    128</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> NINODES    16</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> NDIRECT    12</span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> SB_BLOCK    1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> INODE_BLOCK 2</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> BMAP_BLOCK  3</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> DATA_START  4</span>
+
+<span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">superblock</span> {</span>
+    <span class="hljs-type">uint32_t</span> magic;
+    <span class="hljs-type">uint32_t</span> nblocks;
+    <span class="hljs-type">uint32_t</span> ninodes;
+};
+
+<span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">inode</span> {</span>
+    <span class="hljs-type">uint16_t</span> type;               <span class="hljs-comment">/* 0=空闲 1=文件 2=目录 */</span>
+    <span class="hljs-type">uint16_t</span> nlink;              <span class="hljs-comment">/* 硬链接计数 */</span>
+    <span class="hljs-type">uint32_t</span> size;
+    <span class="hljs-type">uint32_t</span> blocks[NDIRECT];
+};
+
+<span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">dirent</span> {</span>
+    <span class="hljs-type">uint16_t</span> inum;
+    <span class="hljs-type">char</span>     name[<span class="hljs-number">28</span>];
+    <span class="hljs-type">uint16_t</span> pad;
+};
+
+<span class="hljs-type">static</span> <span class="hljs-type">uint8_t</span> disk[NBLOCKS][BLOCK_SIZE];
+
+<span class="hljs-type">static</span> <span class="hljs-keyword">struct</span> inode *<span class="hljs-title function_">get_inode</span><span class="hljs-params">(<span class="hljs-type">int</span> inum)</span> {
+    <span class="hljs-keyword">return</span> ((<span class="hljs-keyword">struct</span> inode *)disk[INODE_BLOCK]) + inum;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">balloc</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> {
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> b = DATA_START; b &lt; NBLOCKS; b++) {
+        <span class="hljs-type">int</span> byte = b / <span class="hljs-number">8</span>, bit = b % <span class="hljs-number">8</span>;
+        <span class="hljs-keyword">if</span> ((disk[BMAP_BLOCK][byte] &amp; (<span class="hljs-number">1</span> &lt;&lt; bit)) == <span class="hljs-number">0</span>) {
+            disk[BMAP_BLOCK][byte] |= (<span class="hljs-type">uint8_t</span>)(<span class="hljs-number">1</span> &lt;&lt; bit);
+            <span class="hljs-built_in">memset</span>(disk[b], <span class="hljs-number">0</span>, BLOCK_SIZE);
+            <span class="hljs-keyword">return</span> b;
+        }
+    }
+    <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">bfree</span><span class="hljs-params">(<span class="hljs-type">int</span> b)</span> {
+    disk[BMAP_BLOCK][b / <span class="hljs-number">8</span>] &amp;= (<span class="hljs-type">uint8_t</span>)~(<span class="hljs-number">1</span> &lt;&lt; (b % <span class="hljs-number">8</span>));
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">fs_format</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> {
+    <span class="hljs-built_in">memset</span>(disk, <span class="hljs-number">0</span>, <span class="hljs-keyword">sizeof</span>(disk));
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">superblock</span> *<span class="hljs-title">sb</span> =</span> (<span class="hljs-keyword">struct</span> superblock *)disk[SB_BLOCK];
+    sb-&gt;magic = FS_MAGIC;
+    sb-&gt;nblocks = NBLOCKS;
+    sb-&gt;ninodes = NINODES;
+    <span class="hljs-comment">/* 初始化根目录 inode 1 */</span>
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">inode</span> *<span class="hljs-title">root</span> =</span> get_inode(<span class="hljs-number">1</span>);
+    root-&gt;type = <span class="hljs-number">2</span>;
+    root-&gt;nlink = <span class="hljs-number">1</span>;
+    root-&gt;blocks[<span class="hljs-number">0</span>] = (<span class="hljs-type">uint32_t</span>)balloc();
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">fs_link_root</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">char</span> *name, <span class="hljs-type">int</span> inum)</span> {
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">inode</span> *<span class="hljs-title">root</span> =</span> get_inode(<span class="hljs-number">1</span>);
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">dirent</span> *<span class="hljs-title">de</span> =</span> (<span class="hljs-keyword">struct</span> dirent *)disk[root-&gt;blocks[<span class="hljs-number">0</span>]];
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; BLOCK_SIZE / (<span class="hljs-type">int</span>)<span class="hljs-keyword">sizeof</span>(<span class="hljs-keyword">struct</span> dirent); i++) {
+        <span class="hljs-keyword">if</span> (de[i].inum == <span class="hljs-number">0</span>) {
+            de[i].inum = (<span class="hljs-type">uint16_t</span>)inum;
+            <span class="hljs-built_in">strncpy</span>(de[i].name, name, <span class="hljs-number">27</span>);
+            get_inode(inum)-&gt;nlink++;
+            root-&gt;size += (<span class="hljs-type">uint32_t</span>)<span class="hljs-keyword">sizeof</span>(<span class="hljs-keyword">struct</span> dirent);
+            <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+        }
+    }
+    <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">fs_create</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">char</span> *name, <span class="hljs-type">const</span> <span class="hljs-type">char</span> *content)</span> {
+    <span class="hljs-type">int</span> inum = <span class="hljs-number">-1</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">2</span>; i &lt; NINODES; i++) {
+        <span class="hljs-keyword">if</span> (get_inode(i)-&gt;type == <span class="hljs-number">0</span>) { inum = i; <span class="hljs-keyword">break</span>; }
+    }
+    <span class="hljs-keyword">if</span> (inum &lt; <span class="hljs-number">0</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">inode</span> *<span class="hljs-title">in</span> =</span> get_inode(inum);
+    in-&gt;type = <span class="hljs-number">1</span>;
+    in-&gt;nlink = <span class="hljs-number">0</span>;
+    in-&gt;size = (<span class="hljs-type">uint32_t</span>)<span class="hljs-built_in">strlen</span>(content);
+    <span class="hljs-type">int</span> b = balloc();
+    in-&gt;blocks[<span class="hljs-number">0</span>] = (<span class="hljs-type">uint32_t</span>)b;
+    <span class="hljs-built_in">memcpy</span>(disk[b], content, in-&gt;size);
+    fs_link_root(name, inum);
+    <span class="hljs-keyword">return</span> inum;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">fs_lookup</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">char</span> *name)</span> {
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">inode</span> *<span class="hljs-title">root</span> =</span> get_inode(<span class="hljs-number">1</span>);
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">dirent</span> *<span class="hljs-title">de</span> =</span> (<span class="hljs-keyword">struct</span> dirent *)disk[root-&gt;blocks[<span class="hljs-number">0</span>]];
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; BLOCK_SIZE / (<span class="hljs-type">int</span>)<span class="hljs-keyword">sizeof</span>(<span class="hljs-keyword">struct</span> dirent); i++) {
+        <span class="hljs-keyword">if</span> (de[i].inum != <span class="hljs-number">0</span> &amp;&amp; <span class="hljs-built_in">strcmp</span>(de[i].name, name) == <span class="hljs-number">0</span>)
+            <span class="hljs-keyword">return</span> de[i].inum;
+    }
+    <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">fs_unlink</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">char</span> *name)</span> {
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">inode</span> *<span class="hljs-title">root</span> =</span> get_inode(<span class="hljs-number">1</span>);
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">dirent</span> *<span class="hljs-title">de</span> =</span> (<span class="hljs-keyword">struct</span> dirent *)disk[root-&gt;blocks[<span class="hljs-number">0</span>]];
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; BLOCK_SIZE / (<span class="hljs-type">int</span>)<span class="hljs-keyword">sizeof</span>(<span class="hljs-keyword">struct</span> dirent); i++) {
+        <span class="hljs-keyword">if</span> (de[i].inum != <span class="hljs-number">0</span> &amp;&amp; <span class="hljs-built_in">strcmp</span>(de[i].name, name) == <span class="hljs-number">0</span>) {
+            <span class="hljs-type">int</span> inum = de[i].inum;
+            de[i].inum = <span class="hljs-number">0</span>;
+            <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">inode</span> *<span class="hljs-title">in</span> =</span> get_inode(inum);
+            <span class="hljs-keyword">if</span> (--in-&gt;nlink == <span class="hljs-number">0</span>) {
+                bfree((<span class="hljs-type">int</span>)in-&gt;blocks[<span class="hljs-number">0</span>]);
+                <span class="hljs-built_in">memset</span>(in, <span class="hljs-number">0</span>, <span class="hljs-keyword">sizeof</span>(*in));
+                <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;[unlink] &#x27;%s&#x27;: nlink=0 -&gt; freed inode %d &amp; data block\n&quot;</span>, name, inum);
+            } <span class="hljs-keyword">else</span> {
+                <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;[unlink] &#x27;%s&#x27;: nlink=%u -&gt; inode %d kept alive!\n&quot;</span>, name, in-&gt;nlink, inum);
+            }
+            <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+        }
+    }
+    <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> {
+    fs_format();
+    <span class="hljs-type">int</span> inum = fs_create(<span class="hljs-string">&quot;msg.txt&quot;</span>, <span class="hljs-string">&quot;hello from inode disk!&quot;</span>);
+    fs_link_root(<span class="hljs-string">&quot;msg_hard.txt&quot;</span>, inum);  <span class="hljs-comment">/* 创建硬链接指向同一个 inode */</span>
+
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;lookup msg.txt=%d  msg_hard.txt=%d\n&quot;</span>, fs_lookup(<span class="hljs-string">&quot;msg.txt&quot;</span>), fs_lookup(<span class="hljs-string">&quot;msg_hard.txt&quot;</span>));
+    fs_unlink(<span class="hljs-string">&quot;msg.txt&quot;</span>);
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">inode</span> *<span class="hljs-title">in</span> =</span> get_inode(fs_lookup(<span class="hljs-string">&quot;msg_hard.txt&quot;</span>));
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;read via msg_hard.txt: \&quot;%.*s\&quot;\n&quot;</span>, (<span class="hljs-type">int</span>)in-&gt;size, (<span class="hljs-type">char</span> *)disk[in-&gt;blocks[<span class="hljs-number">0</span>]]);
+    fs_unlink(<span class="hljs-string">&quot;msg_hard.txt&quot;</span>);
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}</code></pre></div>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">gcc -Wall -Wextra -O2 mini_fs.c -o mini_fs
+./mini_fs</code></pre></div>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">lookup msg.txt=2  msg_hard.txt=2
+[unlink] 'msg.txt': nlink=1 -&gt; inode 2 kept alive!
+read via msg_hard.txt: &quot;hello from inode disk!&quot;
+[unlink] 'msg_hard.txt': nlink=0 -&gt; freed inode 2 &amp; data block</code></pre></div>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根本原因</th>
+<th>排查与修复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>rm</code> 删掉了几十 GB 的日志文件，但 <code>df -h</code> 显示磁盘依然 100% 满</td>
+<td>进程仍持有打开的 <code>fd</code>（<code>i_count &gt; 0</code>），inode 和数据块暂不回收</td>
+<td>用 <code>lsof +L1</code> 找出现存 <code>(deleted)</code> 进程并重启或 <code>&gt; /proc/&lt;pid&gt;/fd/&lt;n&gt;</code> 截断</td>
+</tr>
+<tr>
+<td>磁盘明明还有 100 GB 空闲空间，却报错 <code>No space left on device</code></td>
+<td><strong>inode 耗尽</strong>（存在数百万个 0~100 B 小文件，而 <code>df -h</code> 只看数据块比例）</td>
+<td>用 <code>df -i</code> 排查 inode 使用率；合并小文件归档或重格式化调高 inode 密度</td>
+</tr>
+<tr>
+<td>断电重启后新写入的配置文件变成了 0 字节</td>
+<td>写文件时未先写临时文件并 <code>fsync()</code> + <code>rename()</code>，仅停留在易失的 Page Cache 里</td>
+<td>关键持久化遵循“写 tmp → <code>fsync(fd)</code> → <code>rename</code> 原子替换 → <code>fsync(dir_fd)</code>”</td>
+</tr>
+<tr>
+<td>裸机 ATA PIO 探测硬盘时无限死循环卡在 <code>ata_wait_not_busy()</code></td>
+<td>该通道无盘，浮空总线读回全 1 字节 <code>0xFF</code>（<code>BSY</code> 位永为 1）</td>
+<td>轮询前先判断 <code>if (status == 0xFF) return NO_DEVICE;</code></td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<p>本章走通了数据落盘与持久化的完整栈：机械硬盘受制于寻道与旋转延迟，逼迫操作系统演化出局部性极强的 ext2/ext4 块组、DMA 中断传输与 Page Cache；inode 通过“12 直接 + 多级间接块”（及 ext4 Extent）兼顾小文件快路径与 TB 级大文件上限；VFS 四大对象解耦了路径名、打开偏移量与物理文件实体；Journaling（尤其是 <code>ordered</code> 模式）守住了断电崩溃一致性，而 <code>sendfile</code> + SG-DMA 彻底省去了高吞吐文件服务中无意义的 CPU 拷贝。</p>
+<p>至此，我们已经把 <strong>Boot、进程线程、中断系统调用、CPU 调度、并发锁、虚拟内存分页、页面置换、文件系统与 I/O</strong> 全部底层积木造齐！最后的 <strong>第 9 章</strong>，我们将向上跃升到现代云原生的核心抽象——<strong>Linux Namespace / cgroup v2 / OverlayFS</strong>，并亲手把敲下 <code>ls</code> 到像素上屏的全链路串成一体，完成一个综合迷你 OS 模拟器！</p>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<ol>
+<li><strong>1 KB 块经典 inode 最大文件大小</strong>：若某早期 ext2 分区采用块大小 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mo>=</mo><mn>1</mn><mtext> KB</mtext></mrow><annotation encoding="application/x-tex">B = 1\text{ KB}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">1</span><span class="mord text"><span class="mord"> KB</span></span></span></span></span></span>（1024 B）、块号指针 <code>4 B</code>，inode 同样包含 <code>12</code> 个直接块以及 1/2/3 级间接块各一个，求最大单文件大小（精确到 GB）。</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>每个索引块容纳指针数 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo>=</mo><mn>1024</mn><mi mathvariant="normal">/</mi><mn>4</mn><mo>=</mo><mn>256</mn></mrow><annotation encoding="application/x-tex">P = 1024 / 4 = 256</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1024/4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">256</span></span></span></span></span>。因此：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mtable rowspacing="0.25em" columnalign="right left" columnspacing="0em"><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><msub><mi>S</mi><mi>max</mi><mo>⁡</mo></msub></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mo stretchy="false">(</mo><mn>12</mn><mo>+</mo><mn>256</mn><mo>+</mo><msup><mn>256</mn><mn>2</mn></msup><mo>+</mo><msup><mn>256</mn><mn>3</mn></msup><mo stretchy="false">)</mo><mo>×</mo><mn>1024</mn></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow></mrow></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mo stretchy="false">(</mo><mn>12</mn><mo>+</mo><mn>256</mn><mo>+</mo><mn>65,536</mn><mo>+</mo><mn>16,777,216</mn><mo stretchy="false">)</mo><mo>×</mo><mn>1024</mn></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow></mrow></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mo>=</mo><mn>17,247,252,480</mn><mtext> B</mtext><mo>≈</mo><mrow><mn mathvariant="bold">16.06</mn><mtext> GB</mtext></mrow></mrow></mstyle></mtd></mtr></mtable><annotation encoding="application/x-tex">\begin{aligned}
+S_{\max} &amp;= (12 + 256 + 256^2 + 256^3) \times 1024 \\
+&amp;= (12 + 256 + 65{,}536 + 16{,}777{,}216) \times 1024 \\
+&amp;= 17{,}247{,}252{,}480\text{ B} \approx \mathbf{16.06\text{ GB}}
+\end{aligned}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:4.2241em;vertical-align:-1.8621em;"></span><span class="mord"><span class="mtable"><span class="col-align-r"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:2.3621em;"><span style="top:-4.4979em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mop mtight"><span class="mtight">m</span><span class="mtight">a</span><span class="mtight">x</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-2.9979em;"><span class="pstrut" style="height:3em;"></span><span class="mord"></span></span><span style="top:-1.4979em;"><span class="pstrut" style="height:3em;"></span><span class="mord"></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.8621em;"><span></span></span></span></span></span><span class="col-align-l"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:2.3621em;"><span style="top:-4.4979em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mopen">(</span><span class="mord">12</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">256</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">25</span><span class="mord"><span class="mord">6</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8641em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">25</span><span class="mord"><span class="mord">6</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8641em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">1024</span></span></span><span style="top:-2.9979em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mopen">(</span><span class="mord">12</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">256</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">65</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">536</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">16</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">777</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">216</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">1024</span></span></span><span style="top:-1.4979em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord">17</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">247</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">252</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">480</span><span class="mord text"><span class="mord"> B</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord"><span class="mord mathbf">16.06</span><span class="mord text"><span class="mord"> GB</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.8621em;"><span></span></span></span></span></span></span></span></span></span></span></span></div>
+<p>对比正文 4 KB 块下的 <code>4.0039 TB</code>：块大小仅翻 4 倍，最大单文件容量却暴涨了约 <strong><code>256</code> 倍</strong>（因为主导项是 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>P</mi><mn>3</mn></msup><mi>B</mi><mo>∝</mo><msup><mi>B</mi><mn>4</mn></msup></mrow><annotation encoding="application/x-tex">P^3 B \propto B^4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∝</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">4</span></span></span></span></span></span></span></span></span></span></span></span>）！</p>
+</div></details>
+<ol start="2">
+<li><strong>机械盘 vs SSD 批处理效率</strong>：假设一台服务器要顺序读取 <code>10 MB</code> 文件，在 7200 RPM 机械盘（寻道 8 ms、旋转 4.17 ms、顺序带宽 150 MB/s）上，对比“一次性连续读取”与“随机拆成 2560 个不相邻 4 KB 块读取”的总耗时差距是多少倍？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ul>
+<li><strong>连续读取 10 MB</strong>：只需 1 次寻道+旋转 + 传输耗时 = <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>12.17</mn><mo>+</mo><mfrac><mn>10</mn><mn>150</mn></mfrac><mo>×</mo><mn>1000</mn><mo>≈</mo><mrow><mn mathvariant="bold">78.8</mn><mtext> ms</mtext></mrow></mrow><annotation encoding="application/x-tex">12.17 + \frac{10}{150}\times 1000 \approx \mathbf{78.8\text{ ms}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">12.17</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.1901em;vertical-align:-0.345em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">150</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">10</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1000</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord"><span class="mord mathbf">78.8</span><span class="mord text"><span class="mord"> ms</span></span></span></span></span></span></span>。</li>
+<li><strong>随机拆成 2560 块（4 KB）</strong>：每块约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>12.20</mn><mtext> ms</mtext></mrow><annotation encoding="application/x-tex">12.20\text{ ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">12.20</span><span class="mord text"><span class="mord"> ms</span></span></span></span></span></span>，总耗时 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2560</mn><mo>×</mo><mn>12.20</mn><mo>≈</mo><mrow><mn mathvariant="bold">31,232</mn><mtext> ms</mtext></mrow><mo>≈</mo><mn>31.2</mn><mtext> s</mtext></mrow><annotation encoding="application/x-tex">2560 \times 12.20 \approx \mathbf{31{,}232\text{ ms}} \approx 31.2\text{ s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2560</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">12.20</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathbf">31</span><span class="mord"><span class="mpunct">,</span></span><span class="mord mathbf">232</span><span class="mord text"><span class="mord"> ms</span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">31.2</span><span class="mord text"><span class="mord"> s</span></span></span></span></span></span>。</li>
+</ul>
+<p>性能相差接近 <strong><code>400</code> 倍</strong>！这就是为什么文件系统与数据库（如 LSM-Tree）宁可多做后台 Compaction 也要把随机写转为顺序写。</p>
+</div></details>
+<ol start="3">
+<li><strong>读取大文件偏移量需要几次磁盘 I/O？</strong> 在 <code>B = 4 KB</code>、<code>4 B</code> 指针的 ext2 系统中（假设 inode 已经在内存，但没有任何数据块或索引块在缓存里），读取文件偏移 <code>100 MB</code> 处的 1 个字节，需要额外发起多少次磁盘块读取？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
+<li>计算逻辑块号：<code>offset = 100 MB = 25,600</code> 块（4 KB/块）。</li>
+<li>直接块覆盖块号 <code>0..11</code>（前 <code>48 KB</code>）。</li>
+<li>一级间接覆盖 <code>12..1035</code>（共 1024 块，约 <code>4.047 MB</code>）。</li>
+<li>二级间接覆盖 <code>1036 .. (1035 + 1024²) = 1036 .. 1,049,611</code>。逻辑块号 <code>25,600</code> 恰好落在<strong>二级间接</strong>范围内！</li>
+</ol>
+<p>因此读取该字节共需 <strong><code>3</code> 次</strong>磁盘读 I/O：读 L1 二级索引块 → 读 L2 一级索引块 → 读目标数据块。</p>
+</div></details>
+<ol start="4">
+<li><strong>原子替换文件的 <code>rename</code> 设计</strong>：如果直接用 <code>open(&quot;config.json&quot;, O_WRONLY|O_TRUNC)</code> 覆盖写入配置文件时断电，原文件可能全丢变为 0 字节。为什么工程标准方案是“写 <code>config.json.tmp</code> → <code>fsync()</code> → <code>rename()</code>”？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p><code>rename()</code> 在同一文件系统内是<strong>原子更新目录项指向</strong>的操作：若在写 <code>tmp</code> 或 <code>fsync</code> 途中崩溃，旧的 <code>config.json</code> 目录项依然稳稳指向完好无损的旧 inode；只有新数据全部安全落盘后，<code>rename</code> 才在日志事务里一步切换名字指针。因此崩溃重启后要么看到完整旧文件，要么看到完整新文件，绝不会出现损坏半成品。</p>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="operating-systems-08-filesystem-io">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/operating-systems-07-page-replacement-mmap/"><span class="pager-label">← 上一章</span><span class="pager-title">操作系统 07 · 页面置换、工作集、mmap 与 OOM</span></a>
+  <a class="pager-card next" href="/posts/operating-systems-09-containers-mini-os/"><span class="pager-label">下一章 →</span><span class="pager-title">操作系统 09 · 现代 OS 隔离与全景串联：Namespace/Cgroup 与迷你内核实验</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#磁盘物理模型lba-与块-io-传输">磁盘物理模型、LBA 与块 I/O 传输</a></li>
+    <li class="toc-h3"><a href="#机械盘-io-延迟手算">机械盘 I/O 延迟手算</a></li>
+    <li class="toc-h3"><a href="#ata-pio-轮询-vs-dma-中断传输与-nvme-多队列">ATA PIO 轮询 vs DMA 中断传输与 NVMe 多队列</a></li>
+    <li class="toc-h2"><a href="#文件系统布局inode-多级索引与容量推导">文件系统布局、inode 多级索引与容量推导</a></li>
+    <li class="toc-h3"><a href="#最大单文件大小精确推导">最大单文件大小精确推导</a></li>
+    <li class="toc-h2"><a href="#vfs-四大对象硬软链接与零拷贝-sendfile">VFS 四大对象、硬/软链接与零拷贝 sendfile</a></li>
+    <li class="toc-h2"><a href="#崩溃一致性与-journaling-日志三模式">崩溃一致性与 Journaling 日志三模式</a></li>
+    <li class="toc-h3"><a href="#超越日志cow-文件系统btrfs-zfs-apfs与-extent-树">超越日志：CoW 文件系统（Btrfs / ZFS / APFS）与 Extent 树</a></li>
+    <li class="toc-h3"><a href="#page-cache-脏页回写路径解析与磁盘-io-调度">Page Cache 脏页回写、路径解析与磁盘 I/O 调度</a></li>
+    <li class="toc-h2"><a href="#完整可运行代码极简-inode-文件系统内存镜像模拟器">完整可运行代码：极简 inode 文件系统内存镜像模拟器</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

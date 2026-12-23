@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="拆解物理页帧 free-list、Buddy 伙伴系统与 Slab/Slub 分配器，精确推导 x86 两级与 x86-64 四级页表切分、PTE 标志位、TLB/PCID 与缺页异常全流程。">
+<title>操作系统 06 · 物理内存管理、多级页表与 TLB — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/operating-systems/">
+    <span class="course-badge" style="--course-color:#0284c7;width:28px;height:28px;font-size:0.7rem;border-radius:7px">OS</span>
+    <span>操作系统</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 9 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/operating-systems-01-boot-protected-mode/" data-slug="operating-systems-01-boot-protected-mode">
+      <span class="s-num">01</span>
+      <span>开机启动、Multiboot 契约与保护模式 GDT</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-02-process-threads/" data-slug="operating-systems-02-process-threads">
+      <span class="s-num">02</span>
+      <span>进程、线程、PCB 与上下文切换汇编</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-03-interrupt-syscall/" data-slug="operating-systems-03-interrupt-syscall">
+      <span class="s-num">03</span>
+      <span>中断、异常、IDT 与系统调用机制</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-04-cpu-scheduling/" data-slug="operating-systems-04-cpu-scheduling">
+      <span class="s-num">04</span>
+      <span>CPU 调度算法、MLFQ 与 Linux CFS</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-05-concurrency-locks/" data-slug="operating-systems-05-concurrency-locks">
+      <span class="s-num">05</span>
+      <span>并发同步、原子指令、锁与死锁</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-06-paging-vm/" data-slug="operating-systems-06-paging-vm" class="active">
+      <span class="s-num">06</span>
+      <span>物理内存管理、多级页表与 TLB</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-07-page-replacement-mmap/" data-slug="operating-systems-07-page-replacement-mmap">
+      <span class="s-num">07</span>
+      <span>页面置换、工作集、mmap 与 OOM</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-08-filesystem-io/" data-slug="operating-systems-08-filesystem-io">
+      <span class="s-num">08</span>
+      <span>文件系统、inode、日志崩溃一致性与块 I/O</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-09-containers-mini-os/" data-slug="operating-systems-09-containers-mini-os">
+      <span class="s-num">09</span>
+      <span>现代 OS 隔离与全景串联：Namespace/Cgroup 与迷你内核实验</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/operating-systems/">操作系统</a><span class="sep">/</span><span>第 06 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">操作系统 06 · 物理内存管理、多级页表与 TLB</h1>
+        <p class="post-summary">拆解物理页帧 free-list、Buddy 伙伴系统与 Slab/Slub 分配器，精确推导 x86 两级与 x86-64 四级页表切分、PTE 标志位、TLB/PCID 与缺页异常全流程。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>3,834 字</span>
+          <span>·</span>
+          <span>约 22 min</span>
+          <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+          <a href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" class="tag">操作系统</a><a href="/tags/%E8%99%9A%E6%8B%9F%E5%86%85%E5%AD%98/" class="tag">虚拟内存</a><a href="/tags/%E9%A1%B5%E8%A1%A8TLB/" class="tag">页表TLB</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>阅读并完成本章练习后，你应当能够：</p>
+<ul>
+<li>比较物理页帧管理三种范式（位图、空闲链表、Buddy 伙伴系统）的时间/空间复杂度与碎片控制，并解释内核为何还需在页分配器之上叠加 Slab/Slub 小对象分配器。</li>
+<li>对任意 32 位或 48 位（x86-64）虚拟地址手工切分各级页表索引与页内偏移，计算单级页表 vs 多级按需页表的内存占用。</li>
+<li>逐位解释 PTE 关键标志位（<code>P</code>, <code>R/W</code>, <code>U/S</code>, <code>A</code>, <code>D</code>, <code>NX/XD</code>）与 <code>CR0/CR2/CR3</code> 寄存器职责，推演恒等映射（Identity Map）在开启 <code>CR0.PG</code> 瞬间的必要性。</li>
+<li>利用 TLB 命中率计算有效内存访问时间（EMAT），说明进程切换刷 TLB 的高昂代价及 <code>PCID</code> / <code>ASID</code> 如何化解。</li>
+<li>完整走通 <code>#PF</code>（向量 14）缺页异常处理流程，区分非法访问 <code>SIGSEGV</code>、按需分配与写时复制。</li>
+</ul>
+<p><strong>前置知识</strong>：已掌握 <a href="operating-systems-01-boot-protected-mode.md">第 1 章</a> 的 Multiboot <code>mem_upper</code> 内存交接、<a href="operating-systems-02-process-threads.md">第 2 章</a> 的独立地址空间与 COW，以及 <a href="operating-systems-03-interrupt-syscall.md">第 3 章</a> 的 <code>#PF</code> 异常框架。</p>
+<h2 id="物理内存管理free-listbuddy-与-slab"><a class="heading-anchor" href="#物理内存管理free-listbuddy-与-slab" aria-hidden="true">#</a>物理内存管理：Free-list、Buddy 与 Slab</h2>
+<p>内核刚从 GRUB 的 <code>EBX</code>（<code>mem_upper</code>）或 BIOS <code>E820</code> 拿到可用物理 RAM 地图时，面对的只是一段从 <code>_end</code>（内核镜像末尾）一直延伸到内存顶部（如 <code>128 MB</code>）的裸字节区间。内核必须先把内存切分成 <strong>4 KB 页帧（Page Frame）</strong>，解决两个层次的分配问题：</p>
+<ol>
+<li><strong>大块/按页分配</strong>：给用户进程、页表、内核栈提供单页或物理连续的 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mi>k</mi></msup></mrow><annotation encoding="application/x-tex">2^k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8491em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8491em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span></span></span></span></span></span></span></span></span> 页。</li>
+<li><strong>小对象高频分配</strong>：内核本身频繁申请几十字节的 <code>struct proc</code>、<code>struct inode</code>、<code>sk_buff</code>，若每申请 64 字节都给一整页 4 KB，内部碎片浪费高达 <strong>98.4%</strong>！</li>
+</ol>
+<h3 id="对比free-list位图buddy-伙伴系统"><a class="heading-anchor" href="#对比free-list位图buddy-伙伴系统" aria-hidden="true">#</a>对比：Free-list、位图、Buddy 伙伴系统</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>单页分配/释放</th>
+<th>物理连续多页</th>
+<th>元数据开销</th>
+<th>外部碎片抗性</th>
+<th>代表系统</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>位图（Bitmap）</strong></td>
+<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>N</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(N)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mclose">)</span></span></span></span></span> 扫描</td>
+<td>连续 0 扫描</td>
+<td>每 32 页 1 B</td>
+<td>弱</td>
+<td>教学早期内核</td>
+</tr>
+<tr>
+<td><strong>空闲链表（Free-list）</strong></td>
+<td><strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span></strong> 头取/头插</td>
+<td>需升序扫描</td>
+<td><strong>0 B</strong>（指针藏空闲页首 4/8 B）</td>
+<td>弱</td>
+<td>xv6 / os-tutorial</td>
+</tr>
+<tr>
+<td><strong>Buddy 伙伴系统</strong></td>
+<td>均摊 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>log</mi><mo>⁡</mo><mi>N</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(\log N)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mclose">)</span></span></span></span></span></td>
+<td><strong>天然支持 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mi>k</mi></msup></mrow><annotation encoding="application/x-tex">2^k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8491em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8491em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span></span></span></span></span></span></span></span></span> 页</strong></td>
+<td>每阶链表 + 状态位</td>
+<td><strong>强（自动合并相邻伙伴）</strong></td>
+<td><strong>Linux 物理页分配器</strong></td>
+</tr>
+</tbody></table></div>
+<p><strong>Buddy 伙伴系统</strong>的精妙之处在于用“二分拆解 + 异或找伙伴”解决连续内存合并：把可用物理页按块大小 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>0</mn></msup><mo separator="true">,</mo><msup><mn>2</mn><mn>1</mn></msup><mo separator="true">,</mo><mo>…</mo><mo separator="true">,</mo><msup><mn>2</mn><mn>10</mn></msup></mrow><annotation encoding="application/x-tex">2^0, 2^1, \dots, 2^{10}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0085em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner">…</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">10</span></span></span></span></span></span></span></span></span></span></span></span></span> 页（4 KB 到 4 MB）挂入 11 条空闲链表 <code>free_area[order]</code>。若申请 1 页而阶 0 为空，则从阶 1 拆出一对互为“伙伴”的 2 页（返回前 1 页，后 1 页挂回阶 0）；释放时只需把页帧号 PFN 与块大小做一次异或：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>buddy_pfn</mtext><mo>=</mo><mtext>pfn</mtext><mo>⊕</mo><msup><mn>2</mn><mtext>order</mtext></msup></mrow><annotation encoding="application/x-tex">\text{buddy\_pfn} = \text{pfn} \oplus 2^{\text{order}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0044em;vertical-align:-0.31em;"></span><span class="mord text"><span class="mord">buddy_pfn</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">pfn</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⊕</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8991em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8991em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">order</span></span></span></span></span></span></span></span></span></span></span></span></span></span></div>
+<p>例如 <code>order = 2</code>（4 页块）的块起始 PFN 为 <code>8</code>（<code>1000_2</code>），它的唯一伙伴就是 <code>8 ^ 4 = 12</code>（<code>1100_2</code>）。如果伙伴也空闲，立刻合并成 <code>order = 3</code> 的 8 页块并继续向上递归合并！</p>
+<p>注意<strong>为什么只有“对齐且大小相等的伙伴”才能合并</strong>：假如 PFN <code>4..7</code> 和 <code>8..11</code> 虽然物理相邻，但 <code>4</code> 的 <code>order=2</code> 伙伴是 <code>4 ^ 4 = 0</code>（而不是 <code>8</code>！）。这个严格约束虽然偶尔带来轻微的合并滞后，却换来了极为关键的<strong>确定性 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span> 伙伴定位</strong>——内核无需扫描链表，单凭一条位异或指令就能精准命中合并候选人。</p>
+<h3 id="slab-slub-小对象分配器"><a class="heading-anchor" href="#slab-slub-小对象分配器" aria-hidden="true">#</a>Slab / Slub 小对象分配器</h3>
+<p>Linux 在 Buddy 之上叠加了 <strong>Slab / Slub 分配器</strong>（如图 6-1）：它一次性从 Buddy 批发几页（称为一个 Slab），把整块切成等长槽位（例如专门缓存 <code>task_struct</code>、<code>dentry</code>、<code>kmalloc-64</code>、<code>kmalloc-128</code>）。释放对象时不归还给 Buddy，而是挂回本地 CPU 缓存链，既消灭了内部碎片，又让高频内核对象保持<strong>预构造热缓存状态</strong>。</p>
+<p>从工程演化看，早期 Solaris 与 Linux 2.6 的 <strong>SLAB</strong> 维护了复杂的每 CPU 对象数组队列和着色偏置（Cache Coloring）元数据，在大规模内存机器上管理开销偏重；现代 Linux 默认的 <strong>SLUB</strong> 大幅精简了元数据，直接利用 <code>struct page</code> 中的空闲指针字段串联对象槽位，不仅内存占用更小，还提供了 <code>slabinfo</code> 调试与红区越界检测（<code>slub_debug=FZP</code>）能力，成为服务器与嵌入式领域的双料主力。</p>
+<figure class="diagram"><svg viewBox="0 0 760 248" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="ar6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="ar6g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-green)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="760" height="248" rx="10" fill="var(--svg-bg)"/>
+  <text x="195" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">Buddy 伙伴系统（阶 0..10，管理 4 KB – 4 MB）</text>
+  <text x="570" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">Slab / Slub 对象池（消灭内部碎片）</text>
+  <line x1="382" y1="18" x2="382" y2="232" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="4 4"/>
+
+  <!-- Buddy free lists -->
+  <text x="48" y="64" text-anchor="middle" font-size="11" font-weight="600" fill="var(--svg-muted)">order=2 (16K)</text>
+  <rect x="104" y="48" width="124" height="28" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="166" y="66" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">空闲块 PFN 0..3</text>
+  <rect x="242" y="48" width="118" height="28" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="3 2"/>
+  <text x="301" y="66" text-anchor="middle" font-size="10" fill="var(--svg-muted)">PFN 4..7 (拆分)</text>
+
+  <text x="48" y="114" text-anchor="middle" font-size="11" font-weight="600" fill="var(--svg-muted)">order=1 (8K)</text>
+  <rect x="104" y="98" width="60" height="28" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.2"/>
+  <text x="134" y="116" text-anchor="middle" font-size="10" fill="var(--svg-ink)">4..5</text>
+  <rect x="176" y="98" width="60" height="28" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="3 2"/>
+  <text x="206" y="116" text-anchor="middle" font-size="10" fill="var(--svg-muted)">6..7 拆</text>
+
+  <text x="48" y="164" text-anchor="middle" font-size="11" font-weight="600" fill="var(--svg-muted)">order=0 (4K)</text>
+  <rect x="104" y="148" width="60" height="28" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.5"/>
+  <text x="134" y="166" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-ink)">分配 6</text>
+  <rect x="176" y="148" width="60" height="28" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.2"/>
+  <text x="206" y="166" text-anchor="middle" font-size="10" fill="var(--svg-ink)">伙伴 7</text>
+
+  <!-- Split arrows -->
+  <path d="M 280 76 L 152 96" fill="none" stroke="var(--svg-accent)" stroke-width="1.3" marker-end="url(#ar6)"/>
+  <path d="M 206 126 L 146 146" fill="none" stroke="var(--svg-green)" stroke-width="1.3" marker-end="url(#ar6g)"/>
+  <text x="195" y="206" text-anchor="middle" font-size="11" fill="var(--svg-muted)">释放 PFN 6 时检查伙伴 6⊕1=7，空闲则逐级合并</text>
+  <text x="195" y="224" text-anchor="middle" font-size="10" fill="var(--svg-accent)">批量批发给上层 Slab / 进程页框</text>
+
+  <!-- Right: Slab caches -->
+  <path d="M 360 62 L 414 78" fill="none" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#ar6)"/>
+  <text x="410" y="54" font-size="10.5" font-weight="600" fill="var(--svg-ink)">kmalloc-64 缓存（1 页切 64 槽）</text>
+  <g transform="translate(414, 66)">
+    <rect x="0" y="0" width="52" height="32" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+    <text x="26" y="20" text-anchor="middle" font-size="10" fill="var(--svg-ink)">已用</text>
+    <rect x="52" y="0" width="52" height="32" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+    <text x="78" y="20" text-anchor="middle" font-size="10" fill="var(--svg-muted)">空闲→</text>
+    <rect x="104" y="0" width="52" height="32" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+    <text x="130" y="20" text-anchor="middle" font-size="10" fill="var(--svg-ink)">已用</text>
+    <rect x="156" y="0" width="52" height="32" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+    <text x="182" y="20" text-anchor="middle" font-size="10" fill="var(--svg-muted)">空闲→</text>
+    <rect x="208" y="0" width="52" height="32" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+    <text x="234" y="20" text-anchor="middle" font-size="10" fill="var(--svg-ink)">已用</text>
+    <rect x="260" y="0" width="56" height="32" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.2"/>
+    <text x="288" y="20" text-anchor="middle" font-size="10" fill="var(--svg-muted)">… 64</text>
+  </g>
+
+  <text x="410" y="132" font-size="10.5" font-weight="600" fill="var(--svg-ink)">inode_cache 专用池（等长对象免对齐浪费）</text>
+  <g transform="translate(414, 144)">
+    <rect x="0" y="0" width="78" height="32" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.2"/>
+    <text x="39" y="20" text-anchor="middle" font-size="10" fill="var(--svg-ink)">inode #1</text>
+    <rect x="78" y="0" width="78" height="32" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.2"/>
+    <text x="117" y="20" text-anchor="middle" font-size="10" fill="var(--svg-ink)">inode #2</text>
+    <rect x="156" y="0" width="78" height="32" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+    <text x="195" y="20" text-anchor="middle" font-size="10" fill="var(--svg-muted)">free slot</text>
+    <rect x="234" y="0" width="82" height="32" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.2"/>
+    <text x="275" y="20" text-anchor="middle" font-size="10" fill="var(--svg-ink)">inode #4</text>
+  </g>
+
+  <text x="570" y="206" text-anchor="middle" font-size="11" fill="var(--svg-muted)">Per-CPU freelist 指针无锁快路径分配</text>
+  <text x="570" y="224" text-anchor="middle" font-size="10" fill="var(--svg-teal)">kmalloc() / kmem_cache_alloc() 最终来源</text>
+</svg><figcaption>图 6-1：Linux 双层物理内存分配器架构：Buddy 伙伴系统（2^k 页拆分与合并）+ Slab/Slub 小对象缓存池</figcaption></figure>
+<h2 id="多级页表硬件翻译与地址切分计算"><a class="heading-anchor" href="#多级页表硬件翻译与地址切分计算" aria-hidden="true">#</a>多级页表硬件翻译与地址切分计算</h2>
+<h3 id="为什么不能只用一张扁平页表"><a class="heading-anchor" href="#为什么不能只用一张扁平页表" aria-hidden="true">#</a>为什么不能只用一张扁平页表？</h3>
+<p>在 32 位系统上，4 GB 地址空间按 4 KB（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>12</mn></msup></mrow><annotation encoding="application/x-tex">2^{12}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">12</span></span></span></span></span></span></span></span></span></span></span></span></span>）分页，共 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>20</mn></msup><mo>=</mo><mn>1,048,576</mn></mrow><annotation encoding="application/x-tex">2^{20} = 1{,}048{,}576</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">20</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">1</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">048</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">576</span></span></span></span></span> 个虚拟页。若采用单级扁平页表（每项 4 B），<strong>每个进程</strong>即使只运行一个 100 KB 的 <code>hello world</code>，也要白白烧掉 <code>4 MB</code> 页表内存；并发 1000 个进程就浪费 4 GB！</p>
+<p><strong>多级页表（本质是把稀疏数组变成基数树 Radix Tree）</strong>彻底解决了这个问题：只有真正被使用的 4 MB/2 MB 地址区间才需要动态分配下一级页表，未映射的巨大空洞在顶级表项里标为 <code>P=0</code> 即可，零内存开销！</p>
+<ul>
+<li><strong>x86-32 两级页表（<code>10 + 10 + 12</code>）</strong>：<code>CR3</code> 指向 4 KB 对齐的页目录（1024 项 × 4 B）。</li>
+<li><strong>x86-64 四级页表（<code>9 + 9 + 9 + 9 + 12</code>，共 48 位规范虚拟地址）</strong>：<code>CR3</code> 指向 PML4（512 项 × 8 B），每级 512 项占 1 页 4 KB。高 16 位 <code>[63:48]</code> 必须做符号扩展（<code>bit 47</code> 复制到高 16 位），形成用户空间 <code>0x0000_0000_0000_0000 ~ 0x0000_7FFF_FFFF_FFFF</code>（低 128 TB）与内核空间 <code>0xFFFF_8000_0000_0000 ~ 0xFFFF_FFFF_FFFF_FFFF</code>（高 128 TB）。</li>
+</ul>
+<p>让我们手算一个 <strong>x86-32 虚拟地址 <code>0x12345678</code></strong> 的硬件切分过程：</p>
+<ol>
+<li>转为二进制：<code>0001_0010_00 | 11_0100_0101 | 0110_0111_1000</code></li>
+<li>页目录索引 <code>PDX = (vaddr &gt;&gt; 22) &amp; 0x3FF = 0x048</code>（十进制 <code>72</code>）</li>
+<li>页表索引 <code>PTX = (vaddr &gt;&gt; 12) &amp; 0x3FF = 0x345</code>（十进制 <code>837</code>）</li>
+<li>页内偏移 <code>OFF = vaddr &amp; 0xFFF = 0x678</code>（十进制 <code>1656</code>）</li>
+</ol>
+<p>图 6-2 展示了 x86-64 四级页表走表与 TLB 快表的协同翻译过程。</p>
+<figure class="diagram"><svg viewBox="0 0 760 278" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="ar6b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="ar6gr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-green)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="760" height="278" rx="10" fill="var(--svg-bg)"/>
+  <text x="380" y="25" text-anchor="middle" font-size="14" font-weight="700" fill="var(--svg-ink)">x86-64 四级页表（48 位规范地址）与 TLB 快表硬件翻译流水线</text>
+
+  <!-- Virtual address bit fields -->
+  <rect x="30" y="42" width="120" height="36" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="90" y="64" text-anchor="middle" font-size="10.5" fill="var(--svg-muted)">符号扩展 (63..48)</text>
+
+  <rect x="150" y="42" width="108" height="36" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.2"/>
+  <text x="204" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">PML4 (9b)</text>
+  <text x="204" y="73" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">47..39</text>
+
+  <rect x="258" y="42" width="108" height="36" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.2"/>
+  <text x="312" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">PDPT (9b)</text>
+  <text x="312" y="73" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">38..30</text>
+
+  <rect x="366" y="42" width="108" height="36" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.2"/>
+  <text x="420" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">PD (9b)</text>
+  <text x="420" y="73" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">29..21</text>
+
+  <rect x="474" y="42" width="108" height="36" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.2"/>
+  <text x="528" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">PT (9b)</text>
+  <text x="528" y="73" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">20..12</text>
+
+  <rect x="582" y="42" width="148" height="36" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+  <text x="656" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">Offset (12b)</text>
+  <text x="656" y="73" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">11..0 (4 KB 页内)</text>
+
+  <!-- Fast Path: TLB -->
+  <rect x="150" y="102" width="380" height="40" rx="6" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.8"/>
+  <text x="340" y="121" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">TLB 快表查找 (VPN + PCID → PFN) — 命中仅 ~1 ns！</text>
+  <text x="340" y="135" text-anchor="middle" font-size="10" fill="var(--svg-muted)">99%+ 访问直接在此命中，免除下面 4 次内存访存</text>
+
+  <path d="M 530 122 L 606 122 L 606 178" fill="none" stroke="var(--svg-green)" stroke-width="2" marker-end="url(#ar6gr)"/>
+  <text x="572" y="114" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-green)">Hit</text>
+
+  <!-- Slow Path: 4-level walk -->
+  <text x="86" y="190" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-rose)">TLB Miss ↓</text>
+  <rect x="30" y="198" width="70" height="36" rx="4" fill="var(--svg-surface)" stroke="var(--svg-ink)" stroke-width="1.4"/>
+  <text x="65" y="220" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">CR3</text>
+
+  <line x1="100" y1="216" x2="122" y2="216" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#ar6b)"/>
+
+  <rect x="126" y="198" width="84" height="36" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.2"/>
+  <text x="168" y="220" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-ink)">PML4 (L4)</text>
+  <line x1="210" y1="216" x2="228" y2="216" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#ar6b)"/>
+
+  <rect x="232" y="198" width="84" height="36" rx="4" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.2"/>
+  <text x="274" y="220" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-ink)">PDPT (L3)</text>
+  <line x1="316" y1="216" x2="334" y2="216" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#ar6b)"/>
+
+  <rect x="338" y="198" width="76" height="36" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.2"/>
+  <text x="376" y="220" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-ink)">PD (L2)</text>
+  <line x1="414" y1="216" x2="432" y2="216" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#ar6b)"/>
+
+  <rect x="436" y="198" width="76" height="36" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.2"/>
+  <text x="474" y="220" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-ink)">PT (L1)</text>
+  <line x1="512" y1="216" x2="540" y2="216" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#ar6b)"/>
+
+  <!-- Output Physical Address -->
+  <rect x="544" y="182" width="186" height="52" rx="6" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.8"/>
+  <text x="637" y="204" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-ink)">物理地址 PA</text>
+  <text x="637" y="222" text-anchor="middle" font-size="10" fill="var(--svg-muted)">[PFN | Offset(11..0)]</text>
+
+  <!-- Offset line -->
+  <path d="M 678 78 L 678 178" fill="none" stroke="var(--svg-green)" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#ar6gr)"/>
+  <text x="380" y="262" text-anchor="middle" font-size="11" fill="var(--svg-muted)">任意层级若 P=0 或违反 R/W、U/S、NX 权限，CPU 立即将出错地址存入 CR2 并触发 #PF (向量 14)</text>
+</svg><figcaption>图 6-2：x86-64 四级页表（9+9+9+9+12）虚拟地址切分、TLB 命中快路径与缺页/慢路径硬件走表</figcaption></figure>
+<h3 id="pte-关键标志位与三大控制寄存器"><a class="heading-anchor" href="#pte-关键标志位与三大控制寄存器" aria-hidden="true">#</a>PTE 关键标志位与三大控制寄存器</h3>
+<p>每个页表项的高位保存对齐的物理页基址（低 12 位必为 0），刚好腾出 12 位存放硬件权限标志（x86-64 最高位 <code>bit 63</code> 还有 <code>NX</code> 不可执行位）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>标志位</th>
+<th>位置（x86-32）</th>
+<th>含义与 OS 核心用途</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong><code>P</code></strong> (Present)</td>
+<td><code>bit 0</code></td>
+<td><code>1</code> 有效；<code>0</code> 访问立即触发 <code>#PF</code>（按需分页、Swap 换出基石）</td>
+</tr>
+<tr>
+<td><strong><code>R/W</code></strong> (Read/Write)</td>
+<td><code>bit 1</code></td>
+<td><code>0</code> 只读、<code>1</code> 可写（保护 <code>.text</code> 代码段与实现 COW 写时复制）</td>
+</tr>
+<tr>
+<td><strong><code>U/S</code></strong> (User/Supervisor)</td>
+<td><code>bit 2</code></td>
+<td><code>0</code> 仅 Ring 0 内核可访问；<code>1</code> 用户态也可访问</td>
+</tr>
+<tr>
+<td><strong><code>A</code></strong> (Accessed)</td>
+<td><code>bit 5</code></td>
+<td>硬件每次读/写该页自动置 <code>1</code>（供第 7 章 Clock/LRU 置换算法读取）</td>
+</tr>
+<tr>
+<td><strong><code>D</code></strong> (Dirty)</td>
+<td><code>bit 6</code></td>
+<td>硬件每次写入该页自动置 <code>1</code>（换出磁盘前判断要不要回写）</td>
+</tr>
+<tr>
+<td><strong><code>NX/XD</code></strong></td>
+<td><code>bit 63</code> (PAE/64)</td>
+<td>禁止执行该页（防栈溢出 Shellcode 攻击）</td>
+</tr>
+</tbody></table></div>
+<p>三个核心控制寄存器共同掌管分页：<code>CR0.PG</code>（<code>bit 31</code>）开启分页总闸（<strong>开启瞬间前必须做好内核所在区域的恒等映射 Identity Map</strong>，否则写完 <code>CR0</code> 的下一条取指指令立刻崩毁）；<code>CR2</code> 保存最近一次 <code>#PF</code> 的虚拟地址；<code>CR3</code> 保存顶级页目录物理基址。</p>
+<h2 id="tlbpcid-优化与-pf-缺页异常全流程"><a class="heading-anchor" href="#tlbpcid-优化与-pf-缺页异常全流程" aria-hidden="true">#</a>TLB、PCID 优化与 <code>#PF</code> 缺页异常全流程</h2>
+<p>如果每次指令取指和内存读写都要串行跑 4 次 DRAM 访存（四级页表），内存性能会暴跌 <strong>5 倍</strong>！CPU 内置的高速相联缓存 <strong>TLB（Translation Lookaside Buffer）</strong> 直接记住最近用过的 <code>虚拟页号 → 物理页帧号</code> 映射。</p>
+<p>定量计算<strong>有效内存访问时间（EMAT）</strong>：设 TLB 命中耗时 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mtext>tlb</mtext></msub><mo>=</mo><mn>1</mn><mtext> ns</mtext></mrow><annotation encoding="application/x-tex">t_{\text{tlb}} = 1\text{ ns}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7651em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">tlb</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span><span class="mord text"><span class="mord"> ns</span></span></span></span></span></span>，一次 DRAM 访存 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mtext>mem</mtext></msub><mo>=</mo><mn>80</mn><mtext> ns</mtext></mrow><annotation encoding="application/x-tex">t_{\text{mem}} = 80\text{ ns}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7651em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">mem</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">80</span><span class="mord text"><span class="mord"> ns</span></span></span></span></span></span>，TLB 命中率 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi></mrow><annotation encoding="application/x-tex">h</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span></span></span></span></span>。在 x86-64 四级页表下（未命中需 4 次走表 + 1 次真正读写数据 = 5 次访存）：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>EMAT</mtext><mo>=</mo><mi>h</mi><mo stretchy="false">(</mo><msub><mi>t</mi><mtext>tlb</mtext></msub><mo>+</mo><msub><mi>t</mi><mtext>mem</mtext></msub><mo stretchy="false">)</mo><mo>+</mo><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>h</mi><mo stretchy="false">)</mo><mo stretchy="false">(</mo><msub><mi>t</mi><mtext>tlb</mtext></msub><mo>+</mo><mn>5</mn><msub><mi>t</mi><mtext>mem</mtext></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{EMAT} = h (t_{\text{tlb}} + t_{\text{mem}}) + (1 - h)(t_{\text{tlb}} + 5 t_{\text{mem}})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">EMAT</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">h</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">tlb</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">mem</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">h</span><span class="mclose">)</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">tlb</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">5</span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">mem</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span></div>
+<ul>
+<li>当 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><mn>99</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">h = 99\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">99%</span></span></span></span></span>：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>EMAT</mtext><mo>=</mo><mn>0.99</mn><mo>×</mo><mn>81</mn><mo>+</mo><mn>0.01</mn><mo>×</mo><mn>401</mn><mo>=</mo><mn>80.19</mn><mo>+</mo><mn>4.01</mn><mo>=</mo><mrow><mn mathvariant="bold">84.20</mn><mtext> ns</mtext></mrow></mrow><annotation encoding="application/x-tex">\text{EMAT} = 0.99 \times 81 + 0.01 \times 401 = 80.19 + 4.01 = \mathbf{84.20\text{ ns}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">EMAT</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.99</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">81</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.01</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">401</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">80.19</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4.01</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord"><span class="mord mathbf">84.20</span><span class="mord text"><span class="mord"> ns</span></span></span></span></span></span></span>（损耗仅 5%！）</li>
+<li>当进程频繁切换刷新 <code>CR3</code> 导致 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi></mrow><annotation encoding="application/x-tex">h</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span></span></span></span></span> 跌到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>80</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">80\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">80%</span></span></span></span></span>：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>EMAT</mtext><mo>=</mo><mn>0.8</mn><mo>×</mo><mn>81</mn><mo>+</mo><mn>0.2</mn><mo>×</mo><mn>401</mn><mo>=</mo><mn>64.8</mn><mo>+</mo><mn>80.2</mn><mo>=</mo><mrow><mn mathvariant="bold">145.0</mn><mtext> ns</mtext></mrow></mrow><annotation encoding="application/x-tex">\text{EMAT} = 0.8 \times 81 + 0.2 \times 401 = 64.8 + 80.2 = \mathbf{145.0\text{ ns}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">EMAT</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.8</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">81</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">401</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">64.8</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">80.2</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord"><span class="mord mathbf">145.0</span><span class="mord text"><span class="mord"> ns</span></span></span></span></span></span></span>（慢了接近一倍！）</li>
+</ul>
+<p>这正是为何每次切进程写 <code>CR3</code> 都很昂贵——<strong>默认写 <code>CR3</code> 会清空整个 TLB</strong>。现代 x86-64 引入了 <strong>PCID（Process-Context Identifier，12 位进程标签，放在 <code>CR3[11:0]</code>）</strong>（ARM 上叫 <code>ASID</code>），为每条 TLB 项打上进程 ID，切进程时只需令 <code>CR3</code> bit 63 = 1（不刷 TLB）就能让多个进程的映射安全共存！此外 <strong>HugePage（2 MB / 1 GB 大页）</strong>也能把 512 个 4 KB 映射压缩成一条 TLB 项，大幅提高数据库/JVM 的命中率。</p>
+<h3 id="pf-缺页异常向量-14处理全流程与错误码解码"><a class="heading-anchor" href="#pf-缺页异常向量-14处理全流程与错误码解码" aria-hidden="true">#</a><code>#PF</code> 缺页异常（向量 14）处理全流程与错误码解码</h3>
+<p>当硬件触发 <code>#PF</code> 时，CPU 将出错虚拟地址写入 <strong><code>CR2</code></strong>，并压入 32 位错误码 <code>err</code>。其最低 3 位 <code>U/S | W/R | P</code>（<code>bit2, bit1, bit0</code>）的组合精准揭示了异常起因：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>错误码 <code>bit[2:0]</code></th>
+<th><code>U</code> (来源)</th>
+<th><code>W</code> (读写)</th>
+<th><code>P</code> (存在)</th>
+<th>典型内核诊断与处理路径</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>000</code> (<code>0</code>)</td>
+<td>内核态</td>
+<td>读</td>
+<td>不存在</td>
+<td>内核解引用未映射地址（通常 Bug → Oops/Panic）</td>
+</tr>
+<tr>
+<td><code>010</code> (<code>2</code>)</td>
+<td>内核态</td>
+<td>写</td>
+<td>不存在</td>
+<td>内核写入未映射区域（如 <code>vmalloc</code> 同步缺项或空指针）</td>
+</tr>
+<tr>
+<td><code>011</code> (<code>3</code>)</td>
+<td>内核态</td>
+<td>写</td>
+<td>存在</td>
+<td>内核写只读页（受 <code>CR0.WP=1</code> 保护阻止覆盖只读代码段）</td>
+</tr>
+<tr>
+<td><code>100</code> (<code>4</code>)</td>
+<td>用户态</td>
+<td>读</td>
+<td>不存在</td>
+<td>合法<strong>按需分页/文件缺页</strong>，或越界非法读 → <code>SIGSEGV</code></td>
+</tr>
+<tr>
+<td><code>101</code> (<code>5</code>)</td>
+<td>用户态</td>
+<td>读</td>
+<td>存在</td>
+<td>越权访问内核专属页（<code>U/S=0</code>）→ 立刻 <strong><code>SIGSEGV</code></strong></td>
+</tr>
+<tr>
+<td><code>110</code> (<code>6</code>)</td>
+<td>用户态</td>
+<td>写</td>
+<td>不存在</td>
+<td>栈自动向下增长 / 匿名内存首次写入分配零页</td>
+</tr>
+<tr>
+<td><code>111</code> (<code>7</code>)</td>
+<td>用户态</td>
+<td>写</td>
+<td>存在</td>
+<td><strong>写时复制（COW）触发点</strong>，或非法改写 <code>.text</code> → <code>SIGSEGV</code></td>
+</tr>
+</tbody></table></div>
+<p>内核 <code>page_fault_handler</code> 依次分流：</p>
+<ol>
+<li><strong>查 VMA（虚拟内存区域）</strong>：如果 <code>CR2</code> 不落在进程任何合法 VMA（如解引用 <code>NULL</code> 或越界），直接发 <strong><code>SIGSEGV</code></strong> 杀死进程。</li>
+<li><strong><code>P=0</code>（页不在内存）</strong>：属于<strong>合法按需分页（Demand Paging）</strong>或文件/Swap 换出页。内核分配物理页帧、若为文件映射则从磁盘读入、填充 PTE 并置 <code>P=1</code>，然后 <strong><code>iret</code> 重试刚才那条出错指令</strong>（Fault 语义！）。</li>
+<li><strong><code>P=1 &amp;&amp; W=1</code>（写只读合法页）</strong>：检查是否 <strong>COW 写时复制页</strong>——若是，分配新页拷贝并改 <code>R/W=1</code>、执行 <code>invlpg</code> 刷新单条 TLB 后重试指令；否则（如试图改写 <code>.text</code> 代码段）仍发 <code>SIGSEGV</code>。</li>
+</ol>
+<h3 id="工程进阶高半核映射kmalloc-vs-vmalloc大页与五级页表"><a class="heading-anchor" href="#工程进阶高半核映射kmalloc-vs-vmalloc大页与五级页表" aria-hidden="true">#</a>工程进阶：高半核映射、<code>kmalloc</code> vs <code>vmalloc</code>、大页与五级页表</h3>
+<p>在真实的 Linux 与 64 位内核中，分页设计还有四项极其重要的工程演化：</p>
+<ol>
+<li><strong>高半核（Higher-Half Kernel）</strong>：教学内核第 1–3 章为了简单直接把内核放在虚拟地址 <code>0x00100000</code> 恒等映射；但真实 Linux/Windows 会把内核统一映射到高地址（x86-32 从 <code>0xC0000000</code> 起，x86-64 从 <code>0xFFFF800000000000</code> 起）。这样所有用户进程都能从干净的 <code>0x00400000</code> 开始排布，不用跟内核抢低地址，且所有进程共享同一批顶级内核页表项。</li>
+<li><strong><code>kmalloc</code> vs <code>vmalloc</code></strong>：<code>kmalloc</code>（源自 Buddy + Slab）保证返回的内存<strong>物理地址与虚拟地址双连续</strong>，适用于 DMA 硬件传输与高频小对象；而 <code>vmalloc</code> 申请的巨型缓冲（如加载 50 MB 内核模块）只保证<strong>虚拟地址连续</strong>、物理页帧可以零散分布，通过动态改写内核页表拼接而成，避免了碎片化下大块物理连续申请失败。</li>
+<li><strong>2 MB / 1 GB 大页（HugePage / <code>PS</code> 位）</strong>：在页目录项 <code>PD</code> 中置位 <code>PS (bit 7)</code> 可直接跳过最底层 <code>PT</code>，将 2 MB 连续物理内存映射成<strong>单一页表项</strong>！算一笔账：一个 64 GB 的内存数据库（如 Redis/PostgreSQL）若用 4 KB 小页，需占用 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>16,777,216</mn></mrow><annotation encoding="application/x-tex">16{,}777{,}216</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">16</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">777</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">216</span></span></span></span></span> 个 PTE（光页表就占 <strong>128 MB</strong>！）且远超普通 CPU ~1536 条的 TLB 容量；改用 2 MB 大页后仅需 <code>32,768</code> 项，TLB 覆盖容量瞬间放大 <strong>512 倍</strong>！</li>
+<li><strong>五级页表与多核 TLB Shootdown</strong>：当服务器内存突破 <code>64 TB</code>、48 位规范地址（256 TB 虚拟空间）捉襟见肘时，x86-64 引入了 <strong>5 级页表（LA57，新增 <code>P4D</code> 级）</strong>把虚拟地址扩展到 57 位（128 PB）。而在多核机器上，当线程 A 执行 <code>munmap</code> 解除某共享页映射时，仅在本核执行 <code>invlpg</code> 远远不够——其他核心的 TLB 里可能还缓存着旧映射！内核必须向其他相关核发送 <strong>TLB Shootdown IPI</strong> 核间中断并等待全部应答完成，才敢把该物理页放回空闲池，否则会造成极其恐怖的跨核 Use-After-Free！</li>
+</ol>
+<h3 id="深入本质如何不关闭分页动态修改任意进程页表"><a class="heading-anchor" href="#深入本质如何不关闭分页动态修改任意进程页表" aria-hidden="true">#</a>深入本质：如何不关闭分页动态修改任意进程页表？</h3>
+<p>初学者在编写第 2 章的 <code>fork</code> 或本章的 <code>map_page</code> 时常遇到一个“先有鸡还是先有蛋”的问题：开启分页后，<strong>CPU 发出的每一条访存指令都要走虚拟地址翻译</strong>，可是新分配的物理页表地址 <code>pa</code> 本身是<strong>物理地址</strong>，C 语言指针没法直接解引用它来填 <code>pt[ptx]</code>！真实操作系统通常采用三种经典手法化解：</p>
+<ul>
+<li><strong>线性直映区（Direct Map / Identity Map）</strong>：像 Linux x86-64 一样，启动时就把所有物理内存线性映射到一段固定内核虚拟偏移区（如 <code>phys_to_virt(pa) = pa + PAGE_OFFSET</code>）；教学内核直接用 <code>0–128 MB</code> 恒等映射，使虚拟地址数值等于物理地址数值，拿到 <code>pa</code> 直接强转指针读写。</li>
+<li><strong>递归页表（Recursive Page Table）</strong>：把页目录最后一个槽位 <code>PD[1023]</code> 指向页目录<strong>自己</strong>！这样访问特定高地址区间就能绕一圈自动把任何级别的页表本身当成普通内存页来读写，省掉全部额外映射开销（32 位 Windows 与早期 Rust/教学内核最爱此技巧）。</li>
+<li><strong>临时映射（<code>kmap_atomic</code>）</strong>：在 32 位机器物理内存大于 1 GB（高端内存 ZONE_HIGHMEM）放不下直映区时，Linux 预留少量固定槽位，随用随映射单个页帧，读写完立刻解除。</li>
+</ul>
+<h2 id="完整可运行代码32-位内核-memoryc-与-pagingc-核心实现"><a class="heading-anchor" href="#完整可运行代码32-位内核-memoryc-与-pagingc-核心实现" aria-hidden="true">#</a>完整可运行代码：32 位内核 <code>memory.c</code> 与 <code>paging.c</code> 核心实现</h2>
+<p>下面的代码源自真实教学内核骨架，展示如何按地址升序组织物理页空闲链表 <code>kalloc</code>/<code>kfree</code>、支持连续多页的 <code>kmalloc</code>，以及为每个进程建立独立页目录并开启 <code>CR0.PG</code>。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* kernel/memory_paging.c —— 物理页 free-list、连续 kmalloc 与两级页表管理 */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;types.h&quot;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;x86.h&quot;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> PAGE_SIZE 4096U</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> PGROUNDUP(a)   (((a) + PAGE_SIZE - 1) &amp; ~(PAGE_SIZE - 1))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> PGROUNDDOWN(a) ((a) &amp; ~(PAGE_SIZE - 1))</span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> PTE_P  0x001U   <span class="hljs-comment">/* Present */</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> PTE_RW 0x002U   <span class="hljs-comment">/* Read/Write */</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> PTE_US 0x004U   <span class="hljs-comment">/* User accessible */</span></span>
+
+<span class="hljs-comment">/* 链表节点直接嵌入空闲物理页的首 4 字节，零额外元数据开销 */</span>
+<span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">run</span> {</span>
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">run</span> *<span class="hljs-title">next</span>;</span>
+};
+
+<span class="hljs-type">static</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">run</span> *<span class="hljs-title">free_list</span> =</span> <span class="hljs-number">0</span>;
+<span class="hljs-keyword">extern</span> <span class="hljs-type">uint8_t</span> _end[];              <span class="hljs-comment">/* 链接脚本导出的内核镜像末尾 */</span>
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">kfree_page_sorted</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> pa)</span> {
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">run</span> *<span class="hljs-title">node</span> =</span> (<span class="hljs-keyword">struct</span> run *)pa;
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">run</span> **<span class="hljs-title">pp</span> =</span> &amp;free_list;
+    <span class="hljs-comment">/* 保持地址升序插入，便于 kmalloc 扫描物理连续页 */</span>
+    <span class="hljs-keyword">while</span> (*pp &amp;&amp; (<span class="hljs-type">uint32_t</span>)(*pp) &lt; pa)
+        pp = &amp;(*pp)-&gt;next;
+    node-&gt;next = *pp;
+    *pp = node;
+}
+
+<span class="hljs-type">void</span> <span class="hljs-title function_">mem_init</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> mem_upper_kb)</span> {
+    <span class="hljs-type">uint32_t</span> start = PGROUNDUP((<span class="hljs-type">uint32_t</span>)_end);
+    <span class="hljs-type">uint32_t</span> end   = PGROUNDDOWN(<span class="hljs-number">0x00100000U</span> + mem_upper_kb * <span class="hljs-number">1024U</span>);
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> pa = start; pa &lt; end; pa += PAGE_SIZE)
+        kfree_page_sorted(pa);
+}
+
+<span class="hljs-comment">/* O(1) 分配一页 4 KB 对齐物理内存并清零（防信息泄露给新进程） */</span>
+<span class="hljs-type">void</span> *<span class="hljs-title function_">kalloc</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> {
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">run</span> *<span class="hljs-title">r</span> =</span> free_list;
+    <span class="hljs-keyword">if</span> (!r) <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+    free_list = r-&gt;next;
+    <span class="hljs-type">uint32_t</span> *p = (<span class="hljs-type">uint32_t</span> *)r;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">1024</span>; i++) p[i] = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">return</span> (<span class="hljs-type">void</span> *)r;
+}
+
+<span class="hljs-type">void</span> <span class="hljs-title function_">kfree</span><span class="hljs-params">(<span class="hljs-type">void</span> *va)</span> {
+    <span class="hljs-type">uint32_t</span> pa = (<span class="hljs-type">uint32_t</span>)va;
+    <span class="hljs-keyword">if</span> ((pa &amp; <span class="hljs-number">0xFFFU</span>) != <span class="hljs-number">0</span>) <span class="hljs-keyword">return</span>;
+    kfree_page_sorted(pa);
+}
+
+<span class="hljs-comment">/* 连续多页分配（头页记录总页数，返回次页保证 4 KB 对齐） */</span>
+<span class="hljs-type">void</span> *<span class="hljs-title function_">kmalloc_pages</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> bytes)</span> {
+    <span class="hljs-type">uint32_t</span> data_pages = (bytes + PAGE_SIZE - <span class="hljs-number">1</span>) / PAGE_SIZE;
+    <span class="hljs-type">uint32_t</span> need = data_pages + <span class="hljs-number">1</span>;
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">run</span> **<span class="hljs-title">prev_ptr</span> =</span> &amp;free_list;
+
+    <span class="hljs-keyword">while</span> (*prev_ptr) {
+        <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">run</span> *<span class="hljs-title">head</span> =</span> *prev_ptr;
+        <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">run</span> *<span class="hljs-title">cur</span> =</span> head;
+        <span class="hljs-type">uint32_t</span> count = <span class="hljs-number">1</span>;
+        <span class="hljs-keyword">while</span> (count &lt; need &amp;&amp; cur-&gt;next &amp;&amp;
+               (<span class="hljs-type">uint32_t</span>)cur-&gt;next == (<span class="hljs-type">uint32_t</span>)cur + PAGE_SIZE) {
+            cur = cur-&gt;next;
+            count++;
+        }
+        <span class="hljs-keyword">if</span> (count == need) {
+            *prev_ptr = cur-&gt;next;            <span class="hljs-comment">/* 整段摘除 */</span>
+            *(<span class="hljs-type">uint32_t</span> *)head = need;         <span class="hljs-comment">/* 首字记录总页数供 kfree_pages 归还 */</span>
+            <span class="hljs-keyword">return</span> (<span class="hljs-type">void</span> *)((<span class="hljs-type">uint32_t</span>)head + PAGE_SIZE);
+        }
+        prev_ptr = &amp;head-&gt;next;
+    }
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}
+
+<span class="hljs-comment">/* ---- 两级页表建立与开启 CR0.PG ---- */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">uint32_t</span> k_pgdir[<span class="hljs-number">1024</span>]  __attribute__((aligned(<span class="hljs-number">4096</span>)));
+<span class="hljs-type">static</span> <span class="hljs-type">uint32_t</span> k_pt[<span class="hljs-number">32</span>][<span class="hljs-number">1024</span>] __attribute__((aligned(<span class="hljs-number">4096</span>))); <span class="hljs-comment">/* 覆盖 128 MB */</span>
+
+<span class="hljs-type">void</span> <span class="hljs-title function_">paging_init</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> mem_upper_kb)</span> {
+    <span class="hljs-type">uint32_t</span> total_mb = (<span class="hljs-number">1024U</span> + mem_upper_kb) / <span class="hljs-number">1024U</span>;
+    <span class="hljs-type">uint32_t</span> ntables = (total_mb + <span class="hljs-number">3U</span>) / <span class="hljs-number">4U</span>;
+    <span class="hljs-keyword">if</span> (ntables &gt; <span class="hljs-number">32</span>) ntables = <span class="hljs-number">32</span>;
+
+    <span class="hljs-comment">/* 恒等映射：虚拟地址 == 物理地址，确保开 PG 瞬间内核代码不断流 */</span>
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> t = <span class="hljs-number">0</span>; t &lt; ntables; t++) {
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">1024</span>; i++) {
+            <span class="hljs-type">uint32_t</span> pa = (t * <span class="hljs-number">1024U</span> + i) &lt;&lt; <span class="hljs-number">12</span>;
+            k_pt[t][i] = pa | PTE_P | PTE_RW;
+        }
+        k_pgdir[t] = ((<span class="hljs-type">uint32_t</span>)k_pt[t]) | PTE_P | PTE_RW;
+    }
+
+    <span class="hljs-keyword">asm</span> <span class="hljs-title function_">volatile</span><span class="hljs-params">(<span class="hljs-string">&quot;mov %0, %%cr3&quot;</span> : : <span class="hljs-string">&quot;r&quot;</span>((<span class="hljs-type">uint32_t</span>)k_pgdir) : <span class="hljs-string">&quot;memory&quot;</span>)</span>;
+    <span class="hljs-type">uint32_t</span> cr0;
+    <span class="hljs-keyword">asm</span> <span class="hljs-title function_">volatile</span><span class="hljs-params">(<span class="hljs-string">&quot;mov %%cr0, %0&quot;</span> : <span class="hljs-string">&quot;=r&quot;</span>(cr0))</span>;
+    cr0 |= <span class="hljs-number">0x80000000U</span>;                       <span class="hljs-comment">/* 置位 PG，从下条指令起全走 MMU */</span>
+    <span class="hljs-keyword">asm</span> <span class="hljs-title function_">volatile</span><span class="hljs-params">(<span class="hljs-string">&quot;mov %0, %%cr0&quot;</span> : : <span class="hljs-string">&quot;r&quot;</span>(cr0) : <span class="hljs-string">&quot;memory&quot;</span>)</span>;
+}
+
+<span class="hljs-comment">/* 在指定页目录中将虚拟页 va 映射到物理页 pa，并按需分配二级页表 */</span>
+<span class="hljs-type">int</span> <span class="hljs-title function_">map_page</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> *pgdir, <span class="hljs-type">uint32_t</span> va, <span class="hljs-type">uint32_t</span> pa, <span class="hljs-type">uint32_t</span> flags)</span> {
+    <span class="hljs-type">uint32_t</span> pdx = (va &gt;&gt; <span class="hljs-number">22</span>) &amp; <span class="hljs-number">0x3FFU</span>;
+    <span class="hljs-type">uint32_t</span> ptx = (va &gt;&gt; <span class="hljs-number">12</span>) &amp; <span class="hljs-number">0x3FFU</span>;
+    <span class="hljs-type">uint32_t</span> *pt;
+
+    <span class="hljs-keyword">if</span> (pgdir[pdx] &amp; PTE_P) {
+        pt = (<span class="hljs-type">uint32_t</span> *)(pgdir[pdx] &amp; ~<span class="hljs-number">0xFFFU</span>);
+    } <span class="hljs-keyword">else</span> {
+        pt = (<span class="hljs-type">uint32_t</span> *)kalloc();
+        <span class="hljs-keyword">if</span> (!pt) <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+        pgdir[pdx] = ((<span class="hljs-type">uint32_t</span>)pt) | PTE_P | PTE_RW | (flags &amp; PTE_US);
+    }
+    pt[ptx] = (pa &amp; ~<span class="hljs-number">0xFFFU</span>) | (flags &amp; <span class="hljs-number">0xFFFU</span>) | PTE_P;
+    <span class="hljs-keyword">asm</span> <span class="hljs-title function_">volatile</span><span class="hljs-params">(<span class="hljs-string">&quot;invlpg (%0)&quot;</span> : : <span class="hljs-string">&quot;r&quot;</span>(va) : <span class="hljs-string">&quot;memory&quot;</span>)</span>; <span class="hljs-comment">/* 仅刷新单条 TLB */</span>
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}</code></pre></div>
+<p>在 QEMU 128 MB 虚拟机启动初始化并执行 <code>paging_init</code> 与 <code>map_page</code> 后，串口预期日志：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">[ch06] paging enabled: identity-mapped 32 page tables (128 MB), CR0.PG=1
+[ch06] kalloc free pool: 0x00130000 .. 0x07fe0000 (32432 pages = 126.7 MB)
+[ch06] map_page va=0x01000000 -&gt; pa=0x00130000 (P|RW|US) OK</code></pre></div>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根本原因</th>
+<th>排查与修复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>执行 <code>write_cr0(cr0 \| 0x80000000)</code> 瞬间三重故障重启</td>
+<td>开启分页前未对当前内核指令所在地址（及显存/栈）做好恒等映射</td>
+<td>先建好覆盖内核代码与数据的恒等页表，再加载 <code>CR3</code> 并置位 <code>CR0.PG</code></td>
+</tr>
+<tr>
+<td>页目录或页表地址未按 4 KB 对齐，映射完全错乱</td>
+<td>CPU 默认 <code>CR3</code>/PDE 高 20 位才是页表基址，低 12 位被硬件当成标志位丢弃</td>
+<td>静态表必须加 <code>__attribute__((aligned(4096)))</code>；动态分配严格使用 <code>kalloc()</code></td>
+</tr>
+<tr>
+<td>用户态访问自己已映射的页仍报 <code>#PF</code></td>
+<td><code>PTE</code> 置了 <code>U/S=1</code>，但上层 <strong><code>PDE</code>（目录项）忘了置 <code>U/S=1</code></strong>！</td>
+<td>x86 要求从顶级到叶级的<strong>每一级表项</strong>同时允许 <code>U/S=1</code> 与 <code>R/W=1</code></td>
+</tr>
+<tr>
+<td>修改了某个 PTE 的权限或物理地址，程序却还读写旧物理页</td>
+<td>修改后忘记执行 <code>invlpg</code> 刷新陈旧 TLB 缓存项</td>
+<td>任何映射变更/撤销后执行 <code>invlpg (va)</code>（多核场景还需发 IPI 做 TLB Shootdown）</td>
+</tr>
+<tr>
+<td>先 <code>mem_init()</code> 挂入 128 MB 空闲页再开分页，写首 4 字节崩溃</td>
+<td>若早期只恒等映射了前 4 MB，写入 <code>0x00400000</code> 以上空闲页会触发 <code>#PF</code></td>
+<td>按 <code>mem_upper</code> 探测容量把实际存在的物理内存全数恒等映射后再串链表</td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<p>本章贯通了操作系统管理物理与虚拟内存的两大核心引擎：在物理侧，Buddy 伙伴系统用异或合并消除连续页外部碎片，Slab/Slub 以按需对象池消除小对象内部碎片；在虚拟侧，x86 两级与 x86-64 四级页表把稀疏地址空间压缩为按需基数树，配合 <code>P</code>/<code>R/W</code>/<code>U/S</code>/<code>A</code>/<code>D</code> 标志位、高速 TLB/PCID 与 <code>#PF</code> 异常，赋予每个进程安全隔离且看似无限的私有空间。</p>
+<p>既然物理内存总有耗尽的一天，当所有物理帧都被占满、又来了新的缺页异常时该请谁出去？这正是 <strong>第 7 章（页面置换、工作集、<code>mmap</code> 与 OOM）</strong> 的核心内容。</p>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<ol>
+<li><strong>x86-64 四级页表手工切分</strong>：请将规范虚拟地址 <code>0x0000_7FFF_1234_5678</code> 切分为 <code>PML4</code>、<code>PDPT</code>、<code>PD</code>、<code>PT</code> 四级索引（十进制与十六进制）以及页内偏移 <code>Offset</code>。</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>按位宽 <code>9 + 9 + 9 + 9 + 12</code> 从低位向右取：</p>
+<ul>
+<li><code>Offset</code> (<code>[11:0]</code>): <code>0x678</code>（<code>1656</code>）</li>
+<li><code>PT</code> (<code>[20:12]</code>): <code>(0x7FFF12345678 &gt;&gt; 12) &amp; 0x1FF</code> = <code>0x145</code>（<code>325</code>）</li>
+<li><code>PD</code> (<code>[29:21]</code>): <code>(0x7FFF12345678 &gt;&gt; 21) &amp; 0x1FF</code> = <code>0x091</code>（<code>145</code>）</li>
+<li><code>PDPT</code> (<code>[38:30]</code>): <code>(0x7FFF12345678 &gt;&gt; 30) &amp; 0x1FF</code> = <code>0x1FC</code>（<code>508</code>）</li>
+<li><code>PML4</code> (<code>[47:39]</code>): <code>(0x7FFF12345678 &gt;&gt; 39) &amp; 0x1FF</code> = <code>0x0FF</code>（<code>255</code>）</li>
+</ul>
+<p>验证：高 16 位为 <code>0x0000</code>，与 <code>bit 47 = 0</code> 一致，属于合法的用户空间规范地址。</p>
+</div></details>
+<ol start="2">
+<li><strong>TLB 有效访问时间（EMAT）计算</strong>：假设某系统采用 3 级页表，TLB 查找耗时 <code>2 ns</code>，主存单次访问耗时 <code>100 ns</code>。若要求 EMAT 不超过 <code>120 ns</code>，TLB 命中率 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi></mrow><annotation encoding="application/x-tex">h</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span></span></span></span></span> 至少需要达到多少？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>3 级页表下未命中需访问 3 次页表 + 1 次目标数据 = 4 次主存。列式：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>EMAT</mtext><mo>=</mo><mi>h</mi><mo stretchy="false">(</mo><mn>2</mn><mo>+</mo><mn>100</mn><mo stretchy="false">)</mo><mo>+</mo><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>h</mi><mo stretchy="false">)</mo><mo stretchy="false">(</mo><mn>2</mn><mo>+</mo><mn>400</mn><mo stretchy="false">)</mo><mo>=</mo><mn>402</mn><mo>−</mo><mn>300</mn><mi>h</mi><mo>≤</mo><mn>120</mn></mrow><annotation encoding="application/x-tex">\text{EMAT} = h(2 + 100) + (1 - h)(2 + 400) = 402 - 300h \le 120</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">EMAT</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">h</span><span class="mopen">(</span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">100</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">h</span><span class="mclose">)</span><span class="mopen">(</span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">400</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">402</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8304em;vertical-align:-0.136em;"></span><span class="mord">300</span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">120</span></span></span></span></span></div>
+<p>解得：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mn>300</mn><mi>h</mi><mo>≥</mo><mn>282</mn><mtext>  </mtext><mo>⟹</mo><mtext>  </mtext><mi>h</mi><mo>≥</mo><mrow><mn mathvariant="bold">94.0</mn><mi mathvariant="bold">%</mi></mrow></mrow><annotation encoding="application/x-tex">300h \ge 282 \implies h \ge \mathbf{94.0\%}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8304em;vertical-align:-0.136em;"></span><span class="mord">300</span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6684em;vertical-align:-0.024em;"></span><span class="mord">282</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⟹</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8304em;vertical-align:-0.136em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord"><span class="mord mathbf">94.0%</span></span></span></span></span></span></div>
+</div></details>
+<ol start="3">
+<li><strong>Buddy 伙伴合并计算</strong>：某 Buddy 系统当前有一块起始 PFN 为 <code>24</code>、大小为 <code>8</code> 页（<code>order = 3</code>）的块被释放。请问它的唯一伙伴块的起始 PFN 是多少？如果该伙伴也空闲，合并后的大块起始 PFN 与 <code>order</code> 各是多少？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p><code>order = 3</code> 对应 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>3</mn></msup><mo>=</mo><mn>8</mn></mrow><annotation encoding="application/x-tex">2^3 = 8</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span></span></span></span></span> 页。利用异或公式：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>buddy_pfn</mtext><mo>=</mo><mn>24</mn><mo>⊕</mo><mn>8</mn><mo>=</mo><msub><mtext>11000</mtext><mn>2</mn></msub><mo>⊕</mo><msub><mtext>01000</mtext><mn>2</mn></msub><mo>=</mo><msub><mtext>10000</mtext><mn>2</mn></msub><mo>=</mo><mn mathvariant="bold">16</mn></mrow><annotation encoding="application/x-tex">\text{buddy\_pfn} = 24 \oplus 8 = \text{11000}_2 \oplus \text{01000}_2 = \text{10000}_2 = \mathbf{16}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0044em;vertical-align:-0.31em;"></span><span class="mord text"><span class="mord">buddy_pfn</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">24</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⊕</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7944em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord text"><span class="mord">11000</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⊕</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7944em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord text"><span class="mord">01000</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7944em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord text"><span class="mord">10000</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord"><span class="mord mathbf">16</span></span></span></span></span></span></div>
+<p>因此伙伴块是 PFN <code>16..23</code>。合并后的大块起始 PFN 取两者较小值 <strong><code>16</code></strong>，阶升级为 <strong><code>order = 4</code></strong>（16 页，覆盖 <code>16..31</code>）。</p>
+</div></details>
+<ol start="4">
+<li><strong>多级页表省内存算例</strong>：在 x86-32（4 KB 页）下，某小进程仅使用最低 1 MB 代码/数据以及顶部 <code>0xBFFFF000</code> 处的 4 KB 栈。比较“单级扁平页表”与“两级页表”各自需要消耗多少字节的页表内存？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ul>
+<li><strong>单级扁平页表</strong>：无论进程用几字节，都要分配完整 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>20</mn></msup></mrow><annotation encoding="application/x-tex">2^{20}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">20</span></span></span></span></span></span></span></span></span></span></span></span></span> 项 × 4 B = <strong><code>4 MB</code></strong>。</li>
+<li><strong>两级页表</strong>：仅需 1 张页目录（<code>4 KB</code>）+ 映射 0–4 MB 的 1 张页表（覆盖 1 MB 代码/数据，<code>4 KB</code>）+ 映射 <code>0xBFC00000–0xBFFFFFFF</code> 的 1 张页表（覆盖栈顶，<code>4 KB</code>）= 共 <strong><code>12 KB</code></strong>，节省了 <strong>99.7%</strong>！</li>
+</ul>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="operating-systems-06-paging-vm">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/operating-systems-05-concurrency-locks/"><span class="pager-label">← 上一章</span><span class="pager-title">操作系统 05 · 并发同步、原子指令、锁与死锁</span></a>
+  <a class="pager-card next" href="/posts/operating-systems-07-page-replacement-mmap/"><span class="pager-label">下一章 →</span><span class="pager-title">操作系统 07 · 页面置换、工作集、mmap 与 OOM</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#物理内存管理free-listbuddy-与-slab">物理内存管理：Free-list、Buddy 与 Slab</a></li>
+    <li class="toc-h3"><a href="#对比free-list位图buddy-伙伴系统">对比：Free-list、位图、Buddy 伙伴系统</a></li>
+    <li class="toc-h3"><a href="#slab-slub-小对象分配器">Slab / Slub 小对象分配器</a></li>
+    <li class="toc-h2"><a href="#多级页表硬件翻译与地址切分计算">多级页表硬件翻译与地址切分计算</a></li>
+    <li class="toc-h3"><a href="#为什么不能只用一张扁平页表">为什么不能只用一张扁平页表？</a></li>
+    <li class="toc-h3"><a href="#pte-关键标志位与三大控制寄存器">PTE 关键标志位与三大控制寄存器</a></li>
+    <li class="toc-h2"><a href="#tlbpcid-优化与-pf-缺页异常全流程">TLB、PCID 优化与 #PF 缺页异常全流程</a></li>
+    <li class="toc-h3"><a href="#pf-缺页异常向量-14处理全流程与错误码解码">#PF 缺页异常（向量 14）处理全流程与错误码解码</a></li>
+    <li class="toc-h3"><a href="#工程进阶高半核映射kmalloc-vs-vmalloc大页与五级页表">工程进阶：高半核映射、kmalloc vs vmalloc、大页与五级页表</a></li>
+    <li class="toc-h3"><a href="#深入本质如何不关闭分页动态修改任意进程页表">深入本质：如何不关闭分页动态修改任意进程页表？</a></li>
+    <li class="toc-h2"><a href="#完整可运行代码32-位内核-memoryc-与-pagingc-核心实现">完整可运行代码：32 位内核 memory.c 与 paging.c 核心实现</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

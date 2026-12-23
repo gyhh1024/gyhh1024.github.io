@@ -3,866 +3,287 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="A blog by gyhh1024">
-<title>gyhh1024.github.io</title>
+<meta name="description" content="面向工程师与自学者：从数学基础、计算机核心课到图形视觉、音视频、现代 C++、嵌入式与大模型的深度图文教程，公式离线预渲染，代码可复现。">
+<title>CS &amp; AI 从 0 到 1 系统教程 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
 <link rel="stylesheet" href="/assets/style.css">
-<link rel="stylesheet" href="/assets/highlight.css">
 <link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
-<style>
-/* Inline KaTeX essential styles */
-.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
-.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
-.katex .katex-html>.newline{display:block}
-.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
-.katex .strut{display:inline-block}
-.katex .mathrm{font-style:normal}
-.katex .textit{font-style:italic}
-.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
-.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
-.katex .amsrm{font-family:'KaTeX_AMS'}
-.katex .mathbb{font-family:'KaTeX_AMS'}
-.katex .mathcal{font-family:'KaTeX_Caligraphic'}
-.katex .mathfrak{font-family:'KaTeX_Fraktur'}
-.katex .mathtt{font-family:'KaTeX_Typewriter'}
-.katex .mathscr{font-family:'KaTeX_Script'}
-.katex .mathsf{font-family:'KaTeX_SansSerif'}
-.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
-.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
-.math-inline{display:inline-block;white-space:nowrap}
-</style>
-<script>
-(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
-(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
-var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
-t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
-d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
-try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
-katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
-document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
-</script>
 </head>
-<body>
+<body class="">
 <div class="progress-bar" id="progressBar"></div>
-<div class="wrapper">
-  <header class="site-header" id="siteHeader">
-    <div class="container">
-      <a href="/" class="site-title">gyhh1024.github.io</a>
-      <nav>
-        <a href="/">Home</a>
-        <a href="/tutorials/">教程</a>
-        <a href="/categories/">Categories</a>
-        <a href="/tags/">Tags</a>
-        <a href="/feed.xml">RSS</a>
-      </nav>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
     </div>
-  </header>
-  <main class="container">
-<section class="hero">
-<h1>gyhh1024.github.io</h1>
-<p>A blog by gyhh1024</p>
+    <nav class="header-nav"><a href="/" class="active">首页</a><a href="/tutorials/">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<main class="container">
+  <section class="hero">
+    <div class="hero-badge">100% 离线 KaTeX 预渲染 · 18,592 个公式 · 247 张矢量图解</div>
+    <h1>从 <span class="grad">0 到 1</span> 剖析计算机与数学</h1>
+    <p class="lead">面向工程师与自学者：从数学基础、计算机核心课到图形视觉、音视频、现代 C++、嵌入式与大模型的深度图文教程，公式离线预渲染，代码可复现。</p>
+    <div class="hero-cta">
+      <a class="btn-primary" href="/tutorials/">浏览全部 14 门课程 →</a>
+      <button type="button" class="btn-secondary search-trigger">搜索知识点 (Ctrl+K)</button>
+    </div>
+    <div class="stats-strip">
+      <div class="stat-card"><div class="stat-val">14</div><div class="stat-label">系统课程</div></div>
+      <div class="stat-card"><div class="stat-val">114</div><div class="stat-label">深度章节</div></div>
+      <div class="stat-card"><div class="stat-val">52.1万</div><div class="stat-label">总中文字数</div></div>
+      <div class="stat-card"><div class="stat-val">18,592</div><div class="stat-label">预渲染公式</div></div>
+    </div>
+  </section>
+  <section class="domain-section">
+  <div class="domain-head"><h2>计算机核心课程</h2><p>从晶体管到分布式数据库：打穿计算机科学的底层地基。</p></div>
+  <div class="courses-grid"><a class="course-card" href="/tutorials/computer-organization/" style="--course-color:#4f46e5" data-chapters="computer-organization-01-data-logic,computer-organization-02-circuits-alu,computer-organization-03-isa-assembly,computer-organization-04-single-multi-cycle,computer-organization-05-pipeline-hazards,computer-organization-06-superscalar-ooo-simd,computer-organization-07-memory-cache,computer-organization-08-bus-io-simulator">
+  <div class="course-top">
+    <div class="course-badge">CO</div>
+    <div>
+      <div class="course-title">计算机组成原理</div>
+      <div class="course-meta-row">8 章 · 3.1 万字 · 约 190 min · 19 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">从二进制补码、IEEE 754 与逻辑门出发，亲手拆解 RISC-V/x86 指令集、五段流水线冒险转发、超标量乱序与 Cache 层次结构，末尾用 Python 搭出流水线模拟器。</p>
+  <div class="course-foot">
+    <span class="pill">基础 → 进阶</span>
+    <span>前置：C 语言基础</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a>
+<a class="course-card" href="/tutorials/computer-systems/" style="--course-color:#2563eb" data-chapters="computer-systems-01-bits-encoding,computer-systems-02-machine-code,computer-systems-03-linking-elf,computer-systems-04-cpu-performance,computer-systems-05-cache-roofline,computer-systems-06-ecf-signals,computer-systems-07-vm-malloc,computer-systems-08-io-network-concurrency">
+  <div class="course-top">
+    <div class="course-badge">CS</div>
+    <div>
+      <div class="course-title">计算机系统原理</div>
+      <div class="course-meta-row">8 章 · 3.2 万字 · 约 184 min · 16 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">以 CSAPP 为主线，穿透机器级栈帧、ELF 链接与重定位、Roofline 与 Cache 分块优化、异常控制流、手写动态内存分配器 malloc 与高并发 epoll 网络编程。</p>
+  <div class="course-foot">
+    <span class="pill">进阶</span>
+    <span>前置：C 语言、计组基础</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a>
+<a class="course-card" href="/tutorials/operating-systems/" style="--course-color:#0284c7" data-chapters="operating-systems-01-boot-protected-mode,operating-systems-02-process-threads,operating-systems-03-interrupt-syscall,operating-systems-04-cpu-scheduling,operating-systems-05-concurrency-locks,operating-systems-06-paging-vm,operating-systems-07-page-replacement-mmap,operating-systems-08-filesystem-io,operating-systems-09-containers-mini-os">
+  <div class="course-top">
+    <div class="course-badge">OS</div>
+    <div>
+      <div class="course-title">操作系统</div>
+      <div class="course-meta-row">9 章 · 3.5 万字 · 约 197 min · 18 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">结合 xv6 与真实 32 位 x86 内核实现思路，讲透保护模式启动、上下文切换汇编、中断系统调用、CFS 调度、同步锁与内存序、多级页表、ext4 日志文件系统与容器隔离。</p>
+  <div class="course-foot">
+    <span class="pill">基础 → 硬核</span>
+    <span>前置：C 语言、计组基础</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a>
+<a class="course-card" href="/tutorials/computer-networks/" style="--course-color:#0d9488" data-chapters="computer-networks-01-architecture-delay,computer-networks-02-physical-link,computer-networks-03-ip-subnetting,computer-networks-04-routing-as,computer-networks-05-udp-tcp-handshake,computer-networks-06-tcp-reliability-cc,computer-networks-07-dns-http-quic,computer-networks-08-tls-diagnostics">
+  <div class="course-top">
+    <div class="course-badge">NET</div>
+    <div>
+      <div class="course-title">计算机网络</div>
+      <div class="course-meta-row">8 章 · 3.2 万字 · 约 178 min · 16 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">从网线电压与 CRC 校验一直剖析到 HTTP/3 与 TLS 1.3：手推子网划分、Dijkstra/OSPF/BGP 路由、TCP 状态机与 Cubic/BBR 拥塞控制，配合 Wireshark 抓包排障。</p>
+  <div class="course-foot">
+    <span class="pill">基础 → 进阶</span>
+    <span>前置：基本命令行</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a>
+<a class="course-card" href="/tutorials/databases/" style="--course-color:#059669" data-chapters="databases-01-relational-sql,databases-02-storage-bufferpool,databases-03-bplustree-index,databases-04-optimizer-explain,databases-05-transactions-wal,databases-06-mvcc-isolation,databases-07-locks-concurrency,databases-08-distributed-raft">
+  <div class="course-top">
+    <div class="course-badge">DB</div>
+    <div>
+      <div class="course-title">数据库</div>
+      <div class="course-meta-row">8 章 · 3.2 万字 · 约 172 min · 16 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">不止于 SQL 语法：深入 InnoDB 数据页结构、B+ 树分裂与代价估算、CBO 查询优化器与 JOIN 算法、Undo/Redo WAL 崩溃恢复、MVCC ReadView、临键锁与分布式 Raft。</p>
+  <div class="course-foot">
+    <span class="pill">基础 → 进阶</span>
+    <span>前置：SQL 入门</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a></div>
 </section>
-<div class="cat-nav">
-  <a href="/tutorials/">📚 课程总览</a>
-  <a href="/" class="active">All <small>(85)</small></a>
-  <a href="/categories/core-courses/">计算机核心课程 <small>(36)</small></a>
-  <a href="/categories/dev-practice/">编程开发实战 <small>(30)</small></a>
-  <a href="/categories/ai/">人工智能 <small>(6)</small></a>
-  <a href="/categories/math/">数学基础 <small>(12)</small></a>
-  <a href="/categories/uncategorized/">Uncategorized <small>(1)</small></a>
-</div>
-<div class="posts-grid">
-<article class="post-card">
-  <h2><a href="/posts/embedded-06-project/">嵌入式 06 · 传感器、低功耗与综合项目</a></h2>
-  <div class="meta">
-    <time datetime="2026-12-06">2026-12-06</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">13 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E5%B5%8C%E5%85%A5%E5%BC%8F/" class="tag">嵌入式</a><a href="/tags/%E5%8D%95%E7%89%87%E6%9C%BA/" class="tag">单片机</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/embedded-05-rtos/">嵌入式 05 · RTOS 实时系统</a></h2>
-  <div class="meta">
-    <time datetime="2026-12-05">2026-12-05</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">11 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E5%B5%8C%E5%85%A5%E5%BC%8F/" class="tag">嵌入式</a><a href="/tags/%E5%8D%95%E7%89%87%E6%9C%BA/" class="tag">单片机</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/embedded-04-uart-i2c-spi/">嵌入式 04 · 串行通信外设</a></h2>
-  <div class="meta">
-    <time datetime="2026-12-04">2026-12-04</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">11 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E5%B5%8C%E5%85%A5%E5%BC%8F/" class="tag">嵌入式</a><a href="/tags/%E5%8D%95%E7%89%87%E6%9C%BA/" class="tag">单片机</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/embedded-03-timers/">嵌入式 03 · 中断与定时器</a></h2>
-  <div class="meta">
-    <time datetime="2026-12-03">2026-12-03</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">11 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E5%B5%8C%E5%85%A5%E5%BC%8F/" class="tag">嵌入式</a><a href="/tags/%E5%8D%95%E7%89%87%E6%9C%BA/" class="tag">单片机</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/embedded-02-gpio/">嵌入式 02 · GPIO 与时钟树</a></h2>
-  <div class="meta">
-    <time datetime="2026-12-02">2026-12-02</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">10 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E5%B5%8C%E5%85%A5%E5%BC%8F/" class="tag">嵌入式</a><a href="/tags/%E5%8D%95%E7%89%87%E6%9C%BA/" class="tag">单片机</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/embedded-01-toolchain/">嵌入式 01 · 概览与开发环境</a></h2>
-  <div class="meta">
-    <time datetime="2026-12-01">2026-12-01</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">10 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E5%B5%8C%E5%85%A5%E5%BC%8F/" class="tag">嵌入式</a><a href="/tags/%E5%8D%95%E7%89%87%E6%9C%BA/" class="tag">单片机</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/linear-algebra-06-svd/">线性代数 06 · SVD 与数据降维</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-29">2026-11-29</time>
-    <a href="/categories/math/" class="cat">数学基础</a>
-    <span class="reading-time">10 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E7%BA%BF%E6%80%A7%E4%BB%A3%E6%95%B0/" class="tag">线性代数</a><a href="/tags/%E6%95%B0%E5%AD%A6%E5%9F%BA%E7%A1%80/" class="tag">数学基础</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/linear-algebra-05-orthogonal/">线性代数 05 · 正交性与最小二乘</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-28">2026-11-28</time>
-    <a href="/categories/math/" class="cat">数学基础</a>
-    <span class="reading-time">10 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E7%BA%BF%E6%80%A7%E4%BB%A3%E6%95%B0/" class="tag">线性代数</a><a href="/tags/%E6%95%B0%E5%AD%A6%E5%9F%BA%E7%A1%80/" class="tag">数学基础</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/linear-algebra-04-eigen/">线性代数 04 · 特征值与对角化</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-27">2026-11-27</time>
-    <a href="/categories/math/" class="cat">数学基础</a>
-    <span class="reading-time">9 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E7%BA%BF%E6%80%A7%E4%BB%A3%E6%95%B0/" class="tag">线性代数</a><a href="/tags/%E6%95%B0%E5%AD%A6%E5%9F%BA%E7%A1%80/" class="tag">数学基础</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/linear-algebra-03-determinant/">线性代数 03 · 行列式与逆矩阵</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-26">2026-11-26</time>
-    <a href="/categories/math/" class="cat">数学基础</a>
-    <span class="reading-time">9 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E7%BA%BF%E6%80%A7%E4%BB%A3%E6%95%B0/" class="tag">线性代数</a><a href="/tags/%E6%95%B0%E5%AD%A6%E5%9F%BA%E7%A1%80/" class="tag">数学基础</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/linear-algebra-02-matrices/">线性代数 02 · 矩阵与线性变换</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-25">2026-11-25</time>
-    <a href="/categories/math/" class="cat">数学基础</a>
-    <span class="reading-time">9 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E7%BA%BF%E6%80%A7%E4%BB%A3%E6%95%B0/" class="tag">线性代数</a><a href="/tags/%E6%95%B0%E5%AD%A6%E5%9F%BA%E7%A1%80/" class="tag">数学基础</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/linear-algebra-01-vectors/">线性代数 01 · 向量与线性组合</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-24">2026-11-24</time>
-    <a href="/categories/math/" class="cat">数学基础</a>
-    <span class="reading-time">9 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E7%BA%BF%E6%80%A7%E4%BB%A3%E6%95%B0/" class="tag">线性代数</a><a href="/tags/%E6%95%B0%E5%AD%A6%E5%9F%BA%E7%A1%80/" class="tag">数学基础</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/calculus-06-ml/">微积分 06 · 在机器学习中的应用</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-22">2026-11-22</time>
-    <a href="/categories/math/" class="cat">数学基础</a>
-    <span class="reading-time">10 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E5%BE%AE%E7%A7%AF%E5%88%86/" class="tag">微积分</a><a href="/tags/%E6%95%B0%E5%AD%A6%E5%9F%BA%E7%A1%80/" class="tag">数学基础</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/calculus-05-multivariable/">微积分 05 · 多元微积分</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-21">2026-11-21</time>
-    <a href="/categories/math/" class="cat">数学基础</a>
-    <span class="reading-time">10 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E5%BE%AE%E7%A7%AF%E5%88%86/" class="tag">微积分</a><a href="/tags/%E6%95%B0%E5%AD%A6%E5%9F%BA%E7%A1%80/" class="tag">数学基础</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/calculus-04-series/">微积分 04 · 级数与泰勒展开</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-20">2026-11-20</time>
-    <a href="/categories/math/" class="cat">数学基础</a>
-    <span class="reading-time">9 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E5%BE%AE%E7%A7%AF%E5%88%86/" class="tag">微积分</a><a href="/tags/%E6%95%B0%E5%AD%A6%E5%9F%BA%E7%A1%80/" class="tag">数学基础</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/calculus-03-integral/">微积分 03 · 积分</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-19">2026-11-19</time>
-    <a href="/categories/math/" class="cat">数学基础</a>
-    <span class="reading-time">9 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E5%BE%AE%E7%A7%AF%E5%88%86/" class="tag">微积分</a><a href="/tags/%E6%95%B0%E5%AD%A6%E5%9F%BA%E7%A1%80/" class="tag">数学基础</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/calculus-02-derivative/">微积分 02 · 导数与微分</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-18">2026-11-18</time>
-    <a href="/categories/math/" class="cat">数学基础</a>
-    <span class="reading-time">9 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E5%BE%AE%E7%A7%AF%E5%88%86/" class="tag">微积分</a><a href="/tags/%E6%95%B0%E5%AD%A6%E5%9F%BA%E7%A1%80/" class="tag">数学基础</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/calculus-01-limits/">微积分 01 · 极限与连续</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-17">2026-11-17</time>
-    <a href="/categories/math/" class="cat">数学基础</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E5%BE%AE%E7%A7%AF%E5%88%86/" class="tag">微积分</a><a href="/tags/%E6%95%B0%E5%AD%A6%E5%9F%BA%E7%A1%80/" class="tag">数学基础</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/llm-06-rag-agents/">大模型 06 · RAG 与 Agent 应用开发</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-15">2026-11-15</time>
-    <a href="/categories/ai/" class="cat">人工智能</a>
-    <span class="reading-time">9 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E5%A4%A7%E6%A8%A1%E5%9E%8B/" class="tag">大模型</a><a href="/tags/LLM/" class="tag">LLM</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/llm-05-inference/">大模型 05 · 推理优化与部署</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-14">2026-11-14</time>
-    <a href="/categories/ai/" class="cat">人工智能</a>
-    <span class="reading-time">9 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E5%A4%A7%E6%A8%A1%E5%9E%8B/" class="tag">大模型</a><a href="/tags/LLM/" class="tag">LLM</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/llm-04-alignment/">大模型 04 · 对齐：RLHF 与 DPO</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-13">2026-11-13</time>
-    <a href="/categories/ai/" class="cat">人工智能</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E5%A4%A7%E6%A8%A1%E5%9E%8B/" class="tag">大模型</a><a href="/tags/LLM/" class="tag">LLM</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/llm-03-pretraining/">大模型 03 · 预训练与微调</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-12">2026-11-12</time>
-    <a href="/categories/ai/" class="cat">人工智能</a>
-    <span class="reading-time">9 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E5%A4%A7%E6%A8%A1%E5%9E%8B/" class="tag">大模型</a><a href="/tags/LLM/" class="tag">LLM</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/llm-02-transformer/">大模型 02 · Transformer 与注意力机制</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-11">2026-11-11</time>
-    <a href="/categories/ai/" class="cat">人工智能</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E5%A4%A7%E6%A8%A1%E5%9E%8B/" class="tag">大模型</a><a href="/tags/LLM/" class="tag">LLM</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/llm-01-overview/">大模型 01 · 大模型概述</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-10">2026-11-10</time>
-    <a href="/categories/ai/" class="cat">人工智能</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E5%A4%A7%E6%A8%A1%E5%9E%8B/" class="tag">大模型</a><a href="/tags/LLM/" class="tag">LLM</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/cpp-06-tooling/">C++ 06 · 工程实践与工具链</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-08">2026-11-08</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/C%2B%2B/" class="tag">C++</a><a href="/tags/%E7%8E%B0%E4%BB%A3C%2B%2B/" class="tag">现代C++</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/cpp-05-concurrency/">C++ 05 · 并发编程</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-07">2026-11-07</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">10 min</span>
-  </div>
-  <div class="tags"><a href="/tags/C%2B%2B/" class="tag">C++</a><a href="/tags/%E7%8E%B0%E4%BB%A3C%2B%2B/" class="tag">现代C++</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/cpp-04-stl/">C++ 04 · 模板与 STL 泛型编程</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-06">2026-11-06</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">9 min</span>
-  </div>
-  <div class="tags"><a href="/tags/C%2B%2B/" class="tag">C++</a><a href="/tags/%E7%8E%B0%E4%BB%A3C%2B%2B/" class="tag">现代C++</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/cpp-03-move/">C++ 03 · 类设计、移动语义与值类别</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-05">2026-11-05</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">10 min</span>
-  </div>
-  <div class="tags"><a href="/tags/C%2B%2B/" class="tag">C++</a><a href="/tags/%E7%8E%B0%E4%BB%A3C%2B%2B/" class="tag">现代C++</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/cpp-02-raii/">C++ 02 · RAII 与智能指针</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-04">2026-11-04</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/C%2B%2B/" class="tag">C++</a><a href="/tags/%E7%8E%B0%E4%BB%A3C%2B%2B/" class="tag">现代C++</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/cpp-01-basics/">C++ 01 · 现代 C++ 起步</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-03">2026-11-03</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/C%2B%2B/" class="tag">C++</a><a href="/tags/%E7%8E%B0%E4%BB%A3C%2B%2B/" class="tag">现代C++</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/ffmpeg-06-audio-sync/">FFmpeg 06 · 音频处理与音画同步</a></h2>
-  <div class="meta">
-    <time datetime="2026-11-01">2026-11-01</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">6 min</span>
-  </div>
-  <div class="tags"><a href="/tags/FFmpeg/" class="tag">FFmpeg</a><a href="/tags/%E9%9F%B3%E8%A7%86%E9%A2%91/" class="tag">音视频</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/ffmpeg-05-encode-stream/">FFmpeg 05 · API 实战：编码与推流</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-31">2026-10-31</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">6 min</span>
-  </div>
-  <div class="tags"><a href="/tags/FFmpeg/" class="tag">FFmpeg</a><a href="/tags/%E9%9F%B3%E8%A7%86%E9%A2%91/" class="tag">音视频</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/ffmpeg-04-decode-api/">FFmpeg 04 · API 实战：解码并播放视频</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-30">2026-10-30</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/FFmpeg/" class="tag">FFmpeg</a><a href="/tags/%E9%9F%B3%E8%A7%86%E9%A2%91/" class="tag">音视频</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/ffmpeg-03-codecs/">FFmpeg 03 · 封装与编解码原理</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-29">2026-10-29</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">6 min</span>
-  </div>
-  <div class="tags"><a href="/tags/FFmpeg/" class="tag">FFmpeg</a><a href="/tags/%E9%9F%B3%E8%A7%86%E9%A2%91/" class="tag">音视频</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/ffmpeg-02-cli/">FFmpeg 02 · 命令行实战</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-28">2026-10-28</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">5 min</span>
-  </div>
-  <div class="tags"><a href="/tags/FFmpeg/" class="tag">FFmpeg</a><a href="/tags/%E9%9F%B3%E8%A7%86%E9%A2%91/" class="tag">音视频</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/ffmpeg-01-basics/">FFmpeg 01 · 音视频基础概念</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-27">2026-10-27</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/FFmpeg/" class="tag">FFmpeg</a><a href="/tags/%E9%9F%B3%E8%A7%86%E9%A2%91/" class="tag">音视频</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/opengl-06-advanced/">OpenGL 06 · 进阶：模型、帧缓冲与实例化</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-25">2026-10-25</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/OpenGL/" class="tag">OpenGL</a><a href="/tags/%E5%9B%BE%E5%BD%A2API/" class="tag">图形API</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/opengl-05-camera-light/">OpenGL 05 · 相机与光照</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-24">2026-10-24</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/OpenGL/" class="tag">OpenGL</a><a href="/tags/%E5%9B%BE%E5%BD%A2API/" class="tag">图形API</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/opengl-04-texture/">OpenGL 04 · 纹理与空间变换</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-23">2026-10-23</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/OpenGL/" class="tag">OpenGL</a><a href="/tags/%E5%9B%BE%E5%BD%A2API/" class="tag">图形API</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/opengl-03-shaders/">OpenGL 03 · GLSL 着色器</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-22">2026-10-22</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/OpenGL/" class="tag">OpenGL</a><a href="/tags/%E5%9B%BE%E5%BD%A2API/" class="tag">图形API</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/opengl-02-triangle/">OpenGL 02 · 管线与第一个三角形</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-21">2026-10-21</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/OpenGL/" class="tag">OpenGL</a><a href="/tags/%E5%9B%BE%E5%BD%A2API/" class="tag">图形API</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/opengl-01-window/">OpenGL 01 · 窗口与渲染上下文</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-20">2026-10-20</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/OpenGL/" class="tag">OpenGL</a><a href="/tags/%E5%9B%BE%E5%BD%A2API/" class="tag">图形API</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/opencv-06-video-dnn/">OpenCV 06 · 视频处理与 DNN 实战</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-18">2026-10-18</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/OpenCV/" class="tag">OpenCV</a><a href="/tags/%E5%9B%BE%E5%83%8F%E5%A4%84%E7%90%86/" class="tag">图像处理</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/opencv-05-calibration/">OpenCV 05 · 相机标定与三维视觉入门</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-17">2026-10-17</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">6 min</span>
-  </div>
-  <div class="tags"><a href="/tags/OpenCV/" class="tag">OpenCV</a><a href="/tags/%E5%9B%BE%E5%83%8F%E5%A4%84%E7%90%86/" class="tag">图像处理</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/opencv-04-features/">OpenCV 04 · 特征点与图像匹配</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-16">2026-10-16</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/OpenCV/" class="tag">OpenCV</a><a href="/tags/%E5%9B%BE%E5%83%8F%E5%A4%84%E7%90%86/" class="tag">图像处理</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/opencv-03-filters-contours/">OpenCV 03 · 滤波、边缘与轮廓分析</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-15">2026-10-15</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/OpenCV/" class="tag">OpenCV</a><a href="/tags/%E5%9B%BE%E5%83%8F%E5%A4%84%E7%90%86/" class="tag">图像处理</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/opencv-02-pixels-color/">OpenCV 02 · 像素操作、色彩空间与绘图</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-14">2026-10-14</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">6 min</span>
-  </div>
-  <div class="tags"><a href="/tags/OpenCV/" class="tag">OpenCV</a><a href="/tags/%E5%9B%BE%E5%83%8F%E5%A4%84%E7%90%86/" class="tag">图像处理</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/opencv-01-setup/">OpenCV 01 · 环境搭建与图像基础</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-13">2026-10-13</time>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/OpenCV/" class="tag">OpenCV</a><a href="/tags/%E5%9B%BE%E5%83%8F%E5%A4%84%E7%90%86/" class="tag">图像处理</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-graphics-06-pbr/">计算机图形学 06 · PBR 与现代渲染管线</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-11">2026-10-11</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E5%9B%BE%E5%BD%A2%E5%AD%A6/" class="tag">计算机图形学</a><a href="/tags/%E6%B8%B2%E6%9F%93/" class="tag">渲染</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-graphics-05-raytracing/">计算机图形学 05 · 光线追踪入门</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-10">2026-10-10</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E5%9B%BE%E5%BD%A2%E5%AD%A6/" class="tag">计算机图形学</a><a href="/tags/%E6%B8%B2%E6%9F%93/" class="tag">渲染</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-graphics-04-shading/">计算机图形学 04 · 着色与纹理</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-09">2026-10-09</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E5%9B%BE%E5%BD%A2%E5%AD%A6/" class="tag">计算机图形学</a><a href="/tags/%E6%B8%B2%E6%9F%93/" class="tag">渲染</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-graphics-03-rasterization/">计算机图形学 03 · 光栅化</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-08">2026-10-08</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E5%9B%BE%E5%BD%A2%E5%AD%A6/" class="tag">计算机图形学</a><a href="/tags/%E6%B8%B2%E6%9F%93/" class="tag">渲染</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-graphics-02-transform/">计算机图形学 02 · 三维变换与相机</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-07">2026-10-07</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E5%9B%BE%E5%BD%A2%E5%AD%A6/" class="tag">计算机图形学</a><a href="/tags/%E6%B8%B2%E6%9F%93/" class="tag">渲染</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-graphics-01-math/">计算机图形学 01 · 概述与数学基础</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-06">2026-10-06</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E5%9B%BE%E5%BD%A2%E5%AD%A6/" class="tag">计算机图形学</a><a href="/tags/%E6%B8%B2%E6%9F%93/" class="tag">渲染</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-systems-06-sio-sockets/">计算机系统原理 06 · 系统级 I/O 与网络编程</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-04">2026-10-04</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%B3%BB%E7%BB%9F/" class="tag">计算机系统</a><a href="/tags/CSAPP/" class="tag">CSAPP</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-systems-05-vm/">计算机系统原理 05 · 虚拟内存与动态分配</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-03">2026-10-03</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%B3%BB%E7%BB%9F/" class="tag">计算机系统</a><a href="/tags/CSAPP/" class="tag">CSAPP</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-systems-04-ecf/">计算机系统原理 04 · 异常控制流与信号</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-02">2026-10-02</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%B3%BB%E7%BB%9F/" class="tag">计算机系统</a><a href="/tags/CSAPP/" class="tag">CSAPP</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-systems-03-cache/">计算机系统原理 03 · 编写缓存友好的代码</a></h2>
-  <div class="meta">
-    <time datetime="2026-10-01">2026-10-01</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%B3%BB%E7%BB%9F/" class="tag">计算机系统</a><a href="/tags/CSAPP/" class="tag">CSAPP</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-systems-02-linking/">计算机系统原理 02 · 链接与装载</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-30">2026-09-30</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%B3%BB%E7%BB%9F/" class="tag">计算机系统</a><a href="/tags/CSAPP/" class="tag">CSAPP</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-systems-01-lifecycle/">计算机系统原理 01 · 程序的一生</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-29">2026-09-29</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%B3%BB%E7%BB%9F/" class="tag">计算机系统</a><a href="/tags/CSAPP/" class="tag">CSAPP</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/operating-systems-06-fs-io/">操作系统 06 · 文件系统与 I/O</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-27">2026-09-27</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">9 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" class="tag">操作系统</a><a href="/tags/%E5%86%85%E6%A0%B8/" class="tag">内核</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/operating-systems-05-concurrency/">操作系统 05 · 并发与同步</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-26">2026-09-26</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" class="tag">操作系统</a><a href="/tags/%E5%86%85%E6%A0%B8/" class="tag">内核</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/operating-systems-04-memory/">操作系统 04 · 内存管理</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-25">2026-09-25</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" class="tag">操作系统</a><a href="/tags/%E5%86%85%E6%A0%B8/" class="tag">内核</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/operating-systems-03-scheduling/">操作系统 03 · 处理器调度</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-24">2026-09-24</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" class="tag">操作系统</a><a href="/tags/%E5%86%85%E6%A0%B8/" class="tag">内核</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/operating-systems-02-process/">操作系统 02 · 进程与线程</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-23">2026-09-23</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" class="tag">操作系统</a><a href="/tags/%E5%86%85%E6%A0%B8/" class="tag">内核</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/operating-systems-01-boot/">操作系统 01 · 概览与启动过程</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-22">2026-09-22</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" class="tag">操作系统</a><a href="/tags/%E5%86%85%E6%A0%B8/" class="tag">内核</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/databases-06-distributed/">数据库 06 · 分布式数据库与 NoSQL 概览</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-20">2026-09-20</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E6%95%B0%E6%8D%AE%E5%BA%93/" class="tag">数据库</a><a href="/tags/SQL/" class="tag">SQL</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/databases-05-locks/">数据库 05 · 锁、并发控制与恢复</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-19">2026-09-19</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E6%95%B0%E6%8D%AE%E5%BA%93/" class="tag">数据库</a><a href="/tags/SQL/" class="tag">SQL</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/databases-04-transactions/">数据库 04 · 事务与 MVCC</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-18">2026-09-18</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">6 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E6%95%B0%E6%8D%AE%E5%BA%93/" class="tag">数据库</a><a href="/tags/SQL/" class="tag">SQL</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/databases-03-index/">数据库 03 · 索引与查询优化</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-17">2026-09-17</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E6%95%B0%E6%8D%AE%E5%BA%93/" class="tag">数据库</a><a href="/tags/SQL/" class="tag">SQL</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/databases-02-sql-advanced/">数据库 02 · SQL 进阶：JOIN、窗口函数与 CTE</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-16">2026-09-16</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E6%95%B0%E6%8D%AE%E5%BA%93/" class="tag">数据库</a><a href="/tags/SQL/" class="tag">SQL</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/databases-01-relational-sql/">数据库 01 · 关系模型与 SQL 入门</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-15">2026-09-15</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E6%95%B0%E6%8D%AE%E5%BA%93/" class="tag">数据库</a><a href="/tags/SQL/" class="tag">SQL</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-networks-06-security-tools/">计算机网络 06 · 网络安全与排障工具</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-13">2026-09-13</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">6 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BD%91%E7%BB%9C/" class="tag">计算机网络</a><a href="/tags/%E7%BD%91%E7%BB%9C%E5%8D%8F%E8%AE%AE/" class="tag">网络协议</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-networks-05-application/">计算机网络 05 · 应用层协议</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-12">2026-09-12</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BD%91%E7%BB%9C/" class="tag">计算机网络</a><a href="/tags/%E7%BD%91%E7%BB%9C%E5%8D%8F%E8%AE%AE/" class="tag">网络协议</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-networks-04-tcp/">计算机网络 04 · 传输层：TCP 与 UDP</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-11">2026-09-11</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BD%91%E7%BB%9C/" class="tag">计算机网络</a><a href="/tags/%E7%BD%91%E7%BB%9C%E5%8D%8F%E8%AE%AE/" class="tag">网络协议</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-networks-03-ip-routing/">计算机网络 03 · IP 协议与路由</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-10">2026-09-10</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BD%91%E7%BB%9C/" class="tag">计算机网络</a><a href="/tags/%E7%BD%91%E7%BB%9C%E5%8D%8F%E8%AE%AE/" class="tag">网络协议</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-networks-02-physical-link/">计算机网络 02 · 物理层与数据链路层</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-09">2026-09-09</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BD%91%E7%BB%9C/" class="tag">计算机网络</a><a href="/tags/%E7%BD%91%E7%BB%9C%E5%8D%8F%E8%AE%AE/" class="tag">网络协议</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-networks-01-layers/">计算机网络 01 · 概述与分层模型</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-08">2026-09-08</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BD%91%E7%BB%9C/" class="tag">计算机网络</a><a href="/tags/%E7%BD%91%E7%BB%9C%E5%8D%8F%E8%AE%AE/" class="tag">网络协议</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-organization-06-bus-io/">计算机组成原理 06 · 总线、I/O 与中断</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-06">2026-09-06</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BB%84%E6%88%90%E5%8E%9F%E7%90%86/" class="tag">计算机组成原理</a><a href="/tags/%E4%BD%93%E7%B3%BB%E7%BB%93%E6%9E%84/" class="tag">体系结构</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-organization-05-memory/">计算机组成原理 05 · 存储层次与 Cache</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-05">2026-09-05</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BB%84%E6%88%90%E5%8E%9F%E7%90%86/" class="tag">计算机组成原理</a><a href="/tags/%E4%BD%93%E7%B3%BB%E7%BB%93%E6%9E%84/" class="tag">体系结构</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-organization-04-pipeline/">计算机组成原理 04 · 处理器与流水线</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-04">2026-09-04</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">6 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BB%84%E6%88%90%E5%8E%9F%E7%90%86/" class="tag">计算机组成原理</a><a href="/tags/%E4%BD%93%E7%B3%BB%E7%BB%93%E6%9E%84/" class="tag">体系结构</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-organization-03-isa-assembly/">计算机组成原理 03 · 指令集与汇编入门</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-03">2026-09-03</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">6 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BB%84%E6%88%90%E5%8E%9F%E7%90%86/" class="tag">计算机组成原理</a><a href="/tags/%E4%BD%93%E7%B3%BB%E7%BB%93%E6%9E%84/" class="tag">体系结构</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-organization-02-data/">计算机组成原理 02 · 数据的表示与运算</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-02">2026-09-02</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">8 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BB%84%E6%88%90%E5%8E%9F%E7%90%86/" class="tag">计算机组成原理</a><a href="/tags/%E4%BD%93%E7%B3%BB%E7%BB%93%E6%9E%84/" class="tag">体系结构</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/computer-organization-01-overview/">计算机组成原理 01 · 计算机系统概览</a></h2>
-  <div class="meta">
-    <time datetime="2026-09-01">2026-09-01</time>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-    <span class="reading-time">7 min</span>
-  </div>
-  <div class="tags"><a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BB%84%E6%88%90%E5%8E%9F%E7%90%86/" class="tag">计算机组成原理</a><a href="/tags/%E4%BD%93%E7%B3%BB%E7%BB%93%E6%9E%84/" class="tag">体系结构</a></div>
-</article>
-<article class="post-card">
-  <h2><a href="/posts/new-post-2026528-85c59da2/">Hello world</a></h2>
-  <div class="meta">
-    <time datetime="2026-05-28">2026-05-28</time>
-    <span class="reading-time">1 min</span>
-  </div>
-  <div class="tags"></div>
-</article>
-
-</div>
-  </main>
-  <footer class="site-footer">
-    <div class="footer-links">
-      <a href="/">Home</a>
-      <a href="/tutorials/">教程</a>
-      <a href="/categories/">Categories</a>
-      <a href="/tags/">Tags</a>
-      <a href="/feed.xml">RSS</a>
+<section class="domain-section">
+  <div class="domain-head"><h2>数学基础</h2><p>几何直观与严格推导并行，直通图形学与机器学习。</p></div>
+  <div class="courses-grid"><a class="course-card" href="/tutorials/calculus/" style="--course-color:#7c3aed" data-chapters="calculus-01-limits-epsilon-delta,calculus-02-continuity-completeness,calculus-03-derivatives-rules,calculus-04-mvt-lhopital,calculus-05-taylor-error,calculus-06-integrals-ftc,calculus-07-series-fourier,calculus-08-multivariable-lagrange,calculus-09-calculus-in-cs-ml">
+  <div class="course-top">
+    <div class="course-badge">∫dx</div>
+    <div>
+      <div class="course-title">微积分</div>
+      <div class="course-meta-row">9 章 · 3.7 万字 · 约 215 min · 18 张矢量图</div>
     </div>
-    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
-  </footer>
+  </div>
+  <p class="course-desc">为计算机学习者打造的严谨微积分：ε-δ 定义与几何证明、中值定理、泰勒余项误差分析、微积分基本定理、无穷级数、多元偏导与拉格朗日乘子，直通反向传播与梯度下降。</p>
+  <div class="course-foot">
+    <span class="pill">0 → 1</span>
+    <span>前置：高中数学</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a>
+<a class="course-card" href="/tutorials/linear-algebra/" style="--course-color:#9333ea" data-chapters="linear-algebra-01-vectors-spaces,linear-algebra-02-matrices-lu,linear-algebra-03-four-subspaces,linear-algebra-04-determinant,linear-algebra-05-eigen-spectral,linear-algebra-06-orthogonal-least-squares,linear-algebra-07-svd,linear-algebra-08-pca-transformer">
+  <div class="course-top">
+    <div class="course-badge">Ax</div>
+    <div>
+      <div class="course-title">线性代数</div>
+      <div class="course-meta-row">8 章 · 4.0 万字 · 约 237 min · 16 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">几何直观与矩阵推导并重：四大基本子空间、LU 分解、行列式有向体积、特征值与谱定理、Gram-Schmidt 正交化、SVD 奇异值分解推导，直通图像压缩、PCA 与 Transformer。</p>
+  <div class="course-foot">
+    <span class="pill">0 → 1</span>
+    <span>前置：高中代数与几何</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a></div>
+</section>
+<section class="domain-section">
+  <div class="domain-head"><h2>图形视觉与音视频</h2><p>从光栅化、着色器、计算机视觉到音视频编解码与同步播放。</p></div>
+  <div class="courses-grid"><a class="course-card" href="/tutorials/computer-graphics/" style="--course-color:#db2777" data-chapters="computer-graphics-01-math-spaces,computer-graphics-02-transforms-projection,computer-graphics-03-rasterization-interp,computer-graphics-04-zbuffer-textures,computer-graphics-05-shading-normal,computer-graphics-06-radiometry-rendering,computer-graphics-07-raytracing-bvh,computer-graphics-08-pbr-gi">
+  <div class="course-top">
+    <div class="course-badge">CG</div>
+    <div>
+      <div class="course-title">计算机图形学</div>
+      <div class="course-meta-row">8 章 · 4.0 万字 · 约 231 min · 22 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">从向量叉积与齐次投影矩阵推导开始，讲透光栅化与透视矫正插值、Z-Buffer 与 Mipmap、TBN 法线贴图、渲染方程、光线追踪 BVH/SAH 与 PBR Cook-Torrance 微表面模型。</p>
+  <div class="course-foot">
+    <span class="pill">进阶</span>
+    <span>前置：线性代数、微积分、C++</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a>
+<a class="course-card" href="/tutorials/opengl/" style="--course-color:#e11d48" data-chapters="opengl-01-pipeline-window,opengl-02-vao-vbo-triangle,opengl-03-glsl-shaders,opengl-04-textures-gamma,opengl-05-camera-coords,opengl-06-lighting-materials,opengl-07-fbo-hdr-shadows,opengl-08-instancing-normal-pbr">
+  <div class="course-top">
+    <div class="course-badge">GL</div>
+    <div>
+      <div class="course-title">OpenGL</div>
+      <div class="course-meta-row">8 章 · 3.8 万字 · 约 230 min · 16 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">对标现代 OpenGL Core Profile：拆解 GPU 状态机、VAO/VBO/EBO 内存布局、GLSL 着色器、sRGB 线性工作流、LookAt 推导、FBO HDR Bloom、PCF 阴影映射与 PBR 着色器实战。</p>
+  <div class="course-foot">
+    <span class="pill">基础 → 进阶</span>
+    <span>前置：C++、线性代数基础</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a>
+<a class="course-card" href="/tutorials/opencv/" style="--course-color:#ea580c" data-chapters="opencv-01-image-memory-model,opencv-02-color-threshold,opencv-03-geometry-homography,opencv-04-filtering-frequency,opencv-05-edges-morphology,opencv-06-contours-hough-features,opencv-07-calibration-stereo,opencv-08-capstone-projects">
+  <div class="course-top">
+    <div class="course-badge">CV</div>
+    <div>
+      <div class="course-title">OpenCV</div>
+      <div class="course-meta-row">8 章 · 3.6 万字 · 约 218 min · 19 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">数学原理 + API 契约 + 静默坑预警：从图像内存布局、HSV/Otsu 推导、仿射与单应性变换、卷积/高斯/双边滤波、Taylor 边缘差分与 Canny、霍夫投票与标定，到扫描仪与车牌综合项目。</p>
+  <div class="course-foot">
+    <span class="pill">基础 → 实战</span>
+    <span>前置：Python、NumPy</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a>
+<a class="course-card" href="/tutorials/ffmpeg/" style="--course-color:#d97706" data-chapters="ffmpeg-01-media-math-containers,ffmpeg-02-cli-filtergraph,ffmpeg-03-video-codecs-h264,ffmpeg-04-audio-timebase,ffmpeg-05-libavformat-demux,ffmpeg-06-decode-sws-swr,ffmpeg-07-encode-nalu-streaming,ffmpeg-08-avsync-player">
+  <div class="course-top">
+    <div class="course-badge">AV</div>
+    <div>
+      <div class="course-title">FFmpeg</div>
+      <div class="course-meta-row">8 章 · 3.6 万字 · 约 229 min · 23 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">从采样定理、YUV420p 与 RGB-YUV 矩阵出发，贯穿复杂滤镜图、H.264/H.265 GOP 与量化、PTS/DTS 时间基精确换算、libav 解封装/编解码 C API、RTMP/HLS 推流与音视频同步。</p>
+  <div class="course-foot">
+    <span class="pill">基础 → 实战</span>
+    <span>前置：C 语言基础、命令行</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a></div>
+</section>
+<section class="domain-section">
+  <div class="domain-head"><h2>系统开发与人工智能</h2><p>现代 C++、STM32 嵌入式实战与大模型原理及工程落地。</p></div>
+  <div class="courses-grid"><a class="course-card" href="/tutorials/cpp/" style="--course-color:#0891b2" data-chapters="cpp-01-translation-unit-odr,cpp-02-raii-smart-pointers,cpp-03-value-categories-move,cpp-04-classes-vtable-oop,cpp-05-templates-concepts,cpp-06-stl-internals,cpp-07-concurrency-memory-model,cpp-08-toolchain-sanitizers">
+  <div class="course-top">
+    <div class="course-badge">C++</div>
+    <div>
+      <div class="course-title">C++</div>
+      <div class="course-meta-row">8 章 · 4.5 万字 · 约 235 min · 16 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">现代 C++20/23 深度剖析：翻译单元与 ODR、RAII 与智能指针控制块、值类别与引用折叠、vtable 内存布局、模板元编程与 Concepts、STL 内部结构、原子内存序与工程化 Sanitizer。</p>
+  <div class="course-foot">
+    <span class="pill">0 → 硬核</span>
+    <span>前置：任意编程语言基础</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a>
+<a class="course-card" href="/tutorials/embedded/" style="--course-color:#16a34a" data-chapters="embedded-01-startup-linker,embedded-02-gpio-clock-tree,embedded-03-nvic-timers-pwm,embedded-04-adc-dma,embedded-05-uart-protocol,embedded-06-i2c-spi,embedded-07-freertos,embedded-08-capstone-engineering">
+  <div class="course-top">
+    <div class="course-badge">MCU</div>
+    <div>
+      <div class="course-title">嵌入式</div>
+      <div class="course-meta-row">8 章 · 4.3 万字 · 约 257 min · 16 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">以 ARM Cortex-M / STM32 为主线：穿透启动文件与链接脚本、寄存器级 GPIO、时钟树与 NVIC、PWM/输入捕获、ADC+DMA 乒乓缓冲、UART/I2C/SPI 时序解剖、FreeRTOS 调度与综合工程。</p>
+  <div class="course-foot">
+    <span class="pill">0 → 实战</span>
+    <span>前置：C 语言基础</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a>
+<a class="course-card" href="/tutorials/llm/" style="--course-color:#4338ca" data-chapters="llm-01-tokenization-bpe,llm-02-attention-rope,llm-03-architectures-gqa-moe,llm-04-pretraining-scaling,llm-05-finetuning-alignment,llm-06-inference-kv-cache,llm-07-rag-agents,llm-08-capstone-eval">
+  <div class="course-top">
+    <div class="course-badge">LLM</div>
+    <div>
+      <div class="course-title">大模型</div>
+      <div class="course-meta-row">8 章 · 4.3 万字 · 约 229 min · 16 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">拒绝调包黑盒：手推 BPE 分词、缩放点积注意力方差、RoPE 复数旋转、GQA/MLA/MoE、Chinchilla 缩放律与显存账本、ZeRO/FlashAttention、LoRA/DPO/GRPO 推导、KV Cache 与 RAG/Agent。</p>
+  <div class="course-foot">
+    <span class="pill">进阶 → 前沿</span>
+    <span>前置：微积分、线性代数、Python</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a></div>
+</section>
+</main>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
 </div>
-<script>
-(function(){
-  // Reading progress bar
-  var bar=document.getElementById('progressBar');
-  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
-
-  // Sticky header shadow
-  var hdr=document.getElementById('siteHeader');
-  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
-
-  // Scroll reveal animation
-  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
-  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
-})();
-</script>
+<script src="/assets/app.js" defer></script>
 </body>
 </html>

@@ -1,0 +1,1006 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="对比裸机大循环与 RTOS，深入任务状态机、抢占/时间片调度，掌握队列、信号量、互斥量与事件组，并能处理优先级翻转与栈溢出。">
+<title>嵌入式 07 · FreeRTOS 任务调度与同步机制 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/embedded/">
+    <span class="course-badge" style="--course-color:#16a34a;width:28px;height:28px;font-size:0.7rem;border-radius:7px">MCU</span>
+    <span>嵌入式</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/embedded-01-startup-linker/" data-slug="embedded-01-startup-linker">
+      <span class="s-num">01</span>
+      <span>ARM Cortex-M 启动文件、链接脚本与内存布局</span>
+    </a></li>
+    <li><a href="/posts/embedded-02-gpio-clock-tree/" data-slug="embedded-02-gpio-clock-tree">
+      <span class="s-num">02</span>
+      <span>寄存器级 GPIO 与时钟树配置</span>
+    </a></li>
+    <li><a href="/posts/embedded-03-nvic-timers-pwm/" data-slug="embedded-03-nvic-timers-pwm">
+      <span class="s-num">03</span>
+      <span>NVIC 中断系统与定时器/PWM</span>
+    </a></li>
+    <li><a href="/posts/embedded-04-adc-dma/" data-slug="embedded-04-adc-dma">
+      <span class="s-num">04</span>
+      <span>ADC 采样、DMA 搬运与乒乓缓冲</span>
+    </a></li>
+    <li><a href="/posts/embedded-05-uart-protocol/" data-slug="embedded-05-uart-protocol">
+      <span class="s-num">05</span>
+      <span>UART 串口通信与自定义协议帧</span>
+    </a></li>
+    <li><a href="/posts/embedded-06-i2c-spi/" data-slug="embedded-06-i2c-spi">
+      <span class="s-num">06</span>
+      <span>I2C 与 SPI 总线时序解剖</span>
+    </a></li>
+    <li><a href="/posts/embedded-07-freertos/" data-slug="embedded-07-freertos" class="active">
+      <span class="s-num">07</span>
+      <span>FreeRTOS 任务调度与同步机制</span>
+    </a></li>
+    <li><a href="/posts/embedded-08-capstone-engineering/" data-slug="embedded-08-capstone-engineering">
+      <span class="s-num">08</span>
+      <span>综合项目：环境监测站与低功耗工程</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/embedded/">嵌入式</a><span class="sep">/</span><span>第 07 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">嵌入式 07 · FreeRTOS 任务调度与同步机制</h1>
+        <p class="post-summary">对比裸机大循环与 RTOS，深入任务状态机、抢占/时间片调度，掌握队列、信号量、互斥量与事件组，并能处理优先级翻转与栈溢出。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>5,510 字</span>
+          <span>·</span>
+          <span>约 33 min</span>
+          <a href="/categories/dev-ai/" class="cat">系统开发与人工智能</a>
+          <a href="/tags/%E5%B5%8C%E5%85%A5%E5%BC%8F/" class="tag">嵌入式</a><a href="/tags/STM32/" class="tag">STM32</a><a href="/tags/FreeRTOS/" class="tag">FreeRTOS</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>裸机程序通常是“一个大循环 + 几个中断”：主循环轮询按键、刷屏、算滤波，中断里采数据。任务一多，问题就来了：刷屏会拖慢采样，等 I2C 会错过按键，偶发卡死更无从定位。RTOS 把“谁先跑、等什么、共享资源怎么保护”交给内核：每个任务有自己的栈与优先级，阻塞时让出 CPU，事件到来再唤醒；代价是 RAM、栈与一份必须想清楚的优先级设计。本章以 FreeRTOS 为例，把调度、同步与中断安全讲透。</p>
+<p>阅读并完成本章练习后，你应当能够：</p>
+<ul>
+<li>区分硬/软实时，判断何时用裸机、何时上 RTOS，并估算 RAM 与 CPU 开销。</li>
+<li>说明四态迁移条件，解释优先级抢占、时间片轮转与 <code>vTaskDelayUntil</code> 的周期精度。</li>
+<li>使用队列、二值/计数信号量、互斥量、递归互斥量、事件组与任务通知，并说清各自的语义与适用边界。</li>
+<li>解释优先级翻转的成因、继承如何缓解，以及为何“用二值信号量当锁”是典型错误。</li>
+<li>正确使用 <code>FromISR</code> API、<code>pxHigherPriorityTaskWoken</code> 与中断优先级上限。</li>
+<li>配置 <code>FreeRTOSConfig.h</code>，检测栈溢出与堆耗尽，读懂 heap_1..5 并做 RAM 预算。</li>
+</ul>
+<p><strong>前置知识</strong>：第 2 章的 SysTick 与 GPIO；第 3 章的 NVIC 优先级分组与中断响应；第 5 章的 UART；第 6 章的 I2C/SPI；C 语言的函数指针、结构体与 <code>volatile</code>；了解任务、阻塞与上下文切换的概念。示例以 STM32F103C8（F1，72 MHz，20 KB RAM，64 KB Flash）与 FreeRTOS V10.x（ARM_CM3 移植）为主；F4 用 ARM_CM4F（168 MHz、128 KB RAM），优先级位同样为 4 位。</p>
+<h2 id="裸机大循环rtos-与实时性"><a class="heading-anchor" href="#裸机大循环rtos-与实时性" aria-hidden="true">#</a>裸机大循环、RTOS 与实时性</h2>
+<p>裸机大循环的经典结构是“初始化 → <code>while (1) { 采样; 处理; 显示; 通信; }</code>”，中断只负责把数据放进缓冲、置标志。任务少、周期整齐时它很高效：没有内核开销、行为完全可预测。但它有<strong>时间耦合</strong>与<strong>阻塞传染</strong>两个弱点：主循环里一次 30 ms 的 OLED 整屏刷新会把采样周期拉到 30 ms 以上；传感器初始化忙等 100 ms，按键、串口收发全部停摆。靠状态机与非阻塞写法能缓解，但代码会变成一堆标志位与 <code>if</code> 嵌套。</p>
+<p>RTOS 把每个功能拆成独立任务，各有栈与优先级：任务调用 <code>vTaskDelay</code>、<code>xQueueReceive</code>、<code>xSemaphoreTake</code> 等 API 时会<strong>主动阻塞</strong>，调度器立刻切到其他就绪任务；高优先级任务一旦就绪就抢占；共享数据用队列传递、共享外设用互斥量保护，耦合被显式化。</p>
+<p>实时性分两类：<strong>硬实时</strong>错过截止时间就是系统失效（电机电流环、安全联锁）；<strong>软实时</strong>只是体验变差（刷屏、日志）。RTOS 提供“确定性的调度规则”，不自动保证实时：高优先级任务若阻塞在 I2C 上、中断关得太久、低优先级持锁不放，仍会错过截止时间；还要靠 WCET、合理的优先级与“高优先级任务短、少阻塞”的设计。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>裸机大循环</th>
+<th>FreeRTOS</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>响应确定性</td>
+<td>取决于主循环最坏路径，易受阻塞函数影响</td>
+<td>按优先级抢占，阻塞即让出 CPU</td>
+</tr>
+<tr>
+<td>代码组织</td>
+<td>状态机 + 标志位，任务多时耦合重</td>
+<td>任务、队列、信号量，边界清晰</td>
+</tr>
+<tr>
+<td>RAM 开销</td>
+<td>仅全局变量与主栈</td>
+<td>每任务栈 + TCB + 内核堆，F1 上约 6–10 KB</td>
+</tr>
+<tr>
+<td>时间开销</td>
+<td>无 tick、无切换</td>
+<td>1 ms tick 约 0.1–0.2% CPU，切换约 1–2 µs</td>
+</tr>
+<tr>
+<td>适用场景</td>
+<td>单一功能、强时序、极低 RAM</td>
+<td>多事件、多周期、有阻塞等待的复合系统</td>
+</tr>
+</tbody></table></div>
+<p>F1 的 20 KB RAM 上，FreeRTOS 内核只占几 KB，跑 4–6 个任务现实可行；但任务栈按“字”计，256 字就是 1 KB，开任务前先做预算。小项目硬上 RTOS 反而增加复杂度；要同时处理传感器、屏、通信、按键与低功耗时，RTOS 能把时序问题变成可分析的优先级问题。</p>
+<h2 id="任务状态优先级与抢占调度"><a class="heading-anchor" href="#任务状态优先级与抢占调度" aria-hidden="true">#</a>任务状态、优先级与抢占调度</h2>
+<h3 id="四态与迁移"><a class="heading-anchor" href="#四态与迁移" aria-hidden="true">#</a>四态与迁移</h3>
+<p>FreeRTOS 的任务有四种基本状态：</p>
+<ul>
+<li><strong>运行（Running）</strong>：正在占用 CPU，单核上同一时刻只有一个。</li>
+<li><strong>就绪（Ready）</strong>：条件已满足、只等 CPU；被更高优先级抢占或时间片用完时回到就绪。</li>
+<li><strong>阻塞（Blocked）</strong>：在等事件或超时，如 <code>vTaskDelay</code>、等队列/信号量/通知；不占 CPU，可带超时，超时回就绪。</li>
+<li><strong>挂起（Suspended）</strong>：被 <code>vTaskSuspend</code> 显式挂起，不参与调度，<strong>没有超时</strong>，只能由 <code>vTaskResume</code> 或 <code>xTaskResumeFromISR</code> 恢复为就绪。</li>
+</ul>
+<p>任务被 <code>vTaskDelete</code> 后进入删除态：TCB 与栈不会立刻释放，要等空闲任务（Idle Task）回收，因此删除后不能再用该句柄，且要保证空闲任务有机会运行。<code>xTaskCreate</code> 的栈深度在 Cortex-M 上以<strong>字（4 字节）</strong>为单位，传 256 就是 1 KB；优先级数值越大越高，<code>0</code> 是空闲任务优先级（<code>tskIDLE_PRIORITY</code>），必须小于 <code>configMAX_PRIORITIES</code>；<code>vTaskStartScheduler()</code> 启动后不再返回，<code>main</code> 的后续代码不会执行。</p>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <defs>
+    <marker id="ch7-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="400" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">任务状态与抢占：阻塞让出 CPU，就绪即抢占，同优先级靠时间片轮转</text>
+
+  <!-- 状态图 -->
+  <rect x="24" y="38" width="350" height="262" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="40" y="58" font-size="11" font-weight="700" fill="var(--svg-ink)">任务状态（FreeRTOS 四态）</text>
+
+  <rect x="116" y="70" width="140" height="38" rx="8" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.5"/>
+  <text x="186" y="87" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">运行 Running</text>
+  <text x="186" y="101" text-anchor="middle" font-size="10" fill="var(--svg-muted)">占用 CPU</text>
+
+  <rect x="40" y="150" width="114" height="38" rx="8" fill="var(--svg-surface-alt)" stroke="var(--svg-teal)" stroke-width="1.5"/>
+  <text x="97" y="167" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">就绪 Ready</text>
+  <text x="97" y="181" text-anchor="middle" font-size="10" fill="var(--svg-muted)">等 CPU</text>
+
+  <rect x="240" y="150" width="114" height="38" rx="8" fill="var(--svg-surface-alt)" stroke="var(--svg-amber)" stroke-width="1.5"/>
+  <text x="297" y="167" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">阻塞 Blocked</text>
+  <text x="297" y="181" text-anchor="middle" font-size="10" fill="var(--svg-muted)">等事件/超时</text>
+
+  <rect x="106" y="230" width="160" height="46" rx="8" fill="var(--svg-surface-alt)" stroke="var(--svg-rose)" stroke-width="1.5"/>
+  <text x="186" y="248" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">挂起 Suspended</text>
+  <text x="186" y="264" text-anchor="middle" font-size="10" fill="var(--svg-muted)">vTaskSuspend / vTaskResume</text>
+
+  <g stroke="var(--svg-accent)" stroke-width="1.5" fill="none">
+    <path d="M 120 150 L 146 110" marker-end="url(#ch7-arrow)"/>
+    <path d="M 160 110 L 134 150" marker-end="url(#ch7-arrow)"/>
+    <path d="M 250 106 L 290 150" marker-end="url(#ch7-arrow)"/>
+    <path d="M 238 170 L 158 170" marker-end="url(#ch7-arrow)"/>
+  </g>
+  <text x="104" y="132" text-anchor="end" font-size="10" fill="var(--svg-ink)">调度</text>
+  <text x="166" y="132" font-size="10" fill="var(--svg-ink)">抢占/时间片</text>
+  <text x="302" y="128" font-size="10" fill="var(--svg-ink)">阻塞</text>
+  <text x="198" y="162" text-anchor="middle" font-size="10" fill="var(--svg-ink)">事件/超时</text>
+  <text x="40" y="294" font-size="10" fill="var(--svg-muted)">挂起无超时，只能显式恢复；阻塞可带超时，超时回就绪</text>
+
+  <!-- 抢占时序 -->
+  <rect x="390" y="38" width="386" height="262" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="406" y="58" font-size="11" font-weight="700" fill="var(--svg-ink)">抢占式调度时序（H &gt; M &gt; L，单位 ms）</text>
+
+  <text x="432" y="106" text-anchor="end" font-size="10" fill="var(--svg-muted)">H (3)</text>
+  <text x="432" y="154" text-anchor="end" font-size="10" fill="var(--svg-muted)">M (2)</text>
+  <text x="432" y="202" text-anchor="end" font-size="10" fill="var(--svg-muted)">L (1)</text>
+
+  <rect x="482" y="92" width="63" height="22" rx="3" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="513" y="107" text-anchor="middle" font-size="10" fill="var(--svg-ink)">H</text>
+  <rect x="587" y="140" width="84" height="22" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+  <text x="629" y="155" text-anchor="middle" font-size="10" fill="var(--svg-ink)">M</text>
+  <rect x="440" y="188" width="42" height="22" rx="3" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="461" y="203" text-anchor="middle" font-size="10" fill="var(--svg-ink)">L</text>
+  <rect x="545" y="188" width="42" height="22" rx="3" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="566" y="203" text-anchor="middle" font-size="10" fill="var(--svg-ink)">L</text>
+  <rect x="671" y="188" width="84" height="22" rx="3" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="713" y="203" text-anchor="middle" font-size="10" fill="var(--svg-ink)">L</text>
+
+  <g stroke="var(--svg-accent)" stroke-width="1" stroke-dasharray="3 3">
+    <line x1="482" y1="84" x2="482" y2="224"/>
+    <line x1="545" y1="84" x2="545" y2="224"/>
+    <line x1="587" y1="84" x2="587" y2="224"/>
+    <line x1="671" y1="84" x2="671" y2="224"/>
+  </g>
+  <g font-size="10" text-anchor="middle">
+    <circle cx="482" cy="76" r="7" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="482" y="80" fill="var(--svg-ink)">1</text>
+    <circle cx="545" cy="76" r="7" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="545" y="80" fill="var(--svg-ink)">2</text>
+    <circle cx="587" cy="76" r="7" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="587" y="80" fill="var(--svg-ink)">3</text>
+    <circle cx="671" cy="76" r="7" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="671" y="80" fill="var(--svg-ink)">4</text>
+  </g>
+  <line x1="440" y1="230" x2="755" y2="230" stroke="var(--svg-border)" stroke-width="1"/>
+  <g font-size="10" fill="var(--svg-muted)" text-anchor="middle">
+    <text x="440" y="246">0</text><text x="482" y="246">2</text><text x="545" y="246">5</text>
+    <text x="587" y="246">7</text><text x="671" y="246">11</text><text x="755" y="246">15</text>
+  </g>
+  <text x="406" y="268" font-size="10" fill="var(--svg-ink)">H 阻塞时让出 CPU，L 恢复；M 就绪后抢走 L；高优先级就绪立即抢占</text>
+  <text x="406" y="286" font-size="10" fill="var(--svg-muted)">同优先级任务每个 tick 轮转一次（时间片）</text>
+
+  <!-- 底部规则 -->
+  <rect x="40" y="310" width="720" height="38" rx="6" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="54" y="326" font-size="10" fill="var(--svg-ink)">①H 就绪并抢占 L　②H 等空队列阻塞，L 恢复　③M 就绪并抢占 L　④M 结束，L 恢复</text>
+  <text x="54" y="341" font-size="10" fill="var(--svg-muted)">阻塞态不占 CPU；同优先级任务按时间片轮转；挂起态不参与调度且无超时。</text>
+</svg><figcaption>图 7-1：FreeRTOS 任务四态与迁移条件，以及抢占、阻塞让出与时间片轮转的调度时序</figcaption></figure>
+<h3 id="时钟节拍与周期任务"><a class="heading-anchor" href="#时钟节拍与周期任务" aria-hidden="true">#</a>时钟节拍与周期任务</h3>
+<p>FreeRTOS 用 SysTick 产生周期节拍（tick），<code>configTICK_RATE_HZ=1000</code> 即 1 ms 一个 tick；F1 在 72 MHz 下移植层自动把每 1 ms 的重装值写入 SysTick。节拍中断里递增 tick、检查延时任务是否到期、必要时触发任务切换。<code>vTaskDelay(n)</code> 是<strong>相对延时</strong>：从调用时刻起等 n 个 tick；<code>vTaskDelayUntil(&amp;last, period)</code> 是<strong>绝对周期</strong>：以 <code>last</code> 为基准每 period 唤醒一次并推进 <code>last</code>。</p>
+<p>这个区别在周期任务里很关键。假设任务每周期实际工作 3 ms，目标周期 10 ms：</p>
+<ul>
+<li>用 <code>vTaskDelay(pdMS_TO_TICKS(10))</code>：实际周期 = 3 + 10 = 13 ms，长期累积漂移；</li>
+<li>用 <code>vTaskDelayUntil(&amp;last, pdMS_TO_TICKS(10))</code>：唤醒时刻固定在 10、20、30 ms，工作耗时被吸收进周期里，只要单次工作不超过 10 ms 就不漂移。</li>
+</ul>
+<p><code>vTaskDelay(0)</code> 不阻塞，只是让出 CPU 给同优先级就绪任务，等价于 <code>taskYIELD()</code>。不要把 <code>vTaskDelay(pdMS_TO_TICKS(1))</code> 当成精确 1 ms 忙等：它至少睡 1 个 tick，实际可能 1–2 ms，还会被更高优先级任务延后。</p>
+<p>调度策略由两个配置决定：<code>configUSE_PREEMPTION=1</code> 高优先级就绪立即抢占；<code>configUSE_TIME_SLICING=1</code> 同优先级每个 tick 轮转。Cortex-M 上任务切换由最低优先级的 PendSV 异常完成：异常入口自动压入 R0–R3、R12、LR、PC、xPSR，PendSV 再保存 R4–R11 并切换 PSP；一次切换约几十个周期，72 MHz 下约 1–2 µs（含 Flash 等待）。优先级别设得过碎：硬实时控制/中断下半部最高，通信与处理居中，显示/日志最低；控制在 4–6 级便于分析。</p>
+<h2 id="队列信号量互斥量与事件组"><a class="heading-anchor" href="#队列信号量互斥量与事件组" aria-hidden="true">#</a>队列、信号量、互斥量与事件组</h2>
+<h3 id="队列任务间传数据"><a class="heading-anchor" href="#队列任务间传数据" aria-hidden="true">#</a>队列：任务间传数据</h3>
+<p>队列在创建时指定长度与元素大小，发送时把数据<strong>复制</strong>进缓冲、接收时再复制出来；复制语义让发送方可立刻复用局部变量，大块数据应传指针并由协议保证生命周期。常用 API：<code>xQueueCreate(length, itemSize)</code>、<code>xQueueSend</code>/<code>xQueueSendToBack</code>、<code>xQueueReceive</code>、<code>xQueuePeek</code>；超时 <code>0</code> 表示不等、<code>portMAX_DELAY</code> 表示一直等；中断里用 <code>xQueueSendFromISR</code> 并通过 <code>pxHigherPriorityTaskWoken</code> 通知调度器。队列适合生产者—消费者解耦：采集按周期送样本，处理按节奏取，队列满时按策略阻塞或丢旧数据；图像、长日志等大数据不要复制多份，改用双缓冲/环形缓冲加“就绪队列”传指针。</p>
+<h3 id="信号量互斥量与事件组"><a class="heading-anchor" href="#信号量互斥量与事件组" aria-hidden="true">#</a>信号量、互斥量与事件组</h3>
+<p><strong>二值信号量</strong>（<code>xSemaphoreCreateBinary</code>）只有 0/1，用于事件通知：中断或任务 Give、等待任务 Take。它<strong>没有所有者</strong>，谁都能 Give，因此不能保护共享资源——没有所有者就没有优先级继承。<strong>计数信号量</strong>（<code>xSemaphoreCreateCounting(max, init)</code>）用于资源或事件计数，如 DMA 缓冲池、按键连击。<strong>互斥量</strong>（<code>xSemaphoreCreateMutex</code>）是带所有权的锁：Take 后只有该任务能 Give，持有者阻塞时内核可做优先级继承，适合保护 I2C/UART 总线与共享结构体。<strong>递归互斥量</strong>（<code>xSemaphoreCreateRecursiveMutex</code>）允许同一任务多次 Take、同次数 Give，适合上层函数加锁后再调用也会加锁的库函数；互斥量不能在中断里 Give/Take。</p>
+<p><strong>事件组</strong>（<code>xEventGroupCreate</code>）用 32 位变量表示事件位（实际可用 24 位），任务可等“任意位”或“所有位”，并可选择退出时清除：<code>xEventGroupWaitBits(group, bits, clearOnExit, waitAllBits, timeout)</code>；<code>xEventGroupSetBits</code> 置位，<code>xEventGroupSync</code> 用于会合。它适合“等三个传感器都就绪再采集”“WiFi 连上且 GPS 定位再上报”等组合条件。中断里置位要用 <code>xEventGroupSetBitsFromISR</code>，依赖定时器守护任务（<code>configUSE_TIMERS=1</code>），所以更常见的是 ISR Give 信号量/通知，由任务置位。</p>
+<p><strong>任务通知</strong>更轻量：每个任务自带 32 位通知值，发送方直接写目标任务的计数或值，接收方用 <code>ulTaskNotifyTake</code>/<code>xTaskNotifyWait</code> 等待。它比队列/信号量省 RAM、速度快（官方量级约快 45%），适合“ISR → 单个任务”的通知，如按键唤醒命令任务。限制是只有一个接收者，不能让多个任务等同一组事件，也不适合广播；复杂同步仍用队列或事件组。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>机制</th>
+<th>语义</th>
+<th>能保护资源？</th>
+<th align="center">优先级继承</th>
+<th>中断用法</th>
+<th>典型场景</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>队列</td>
+<td>复制传数据，可阻塞</td>
+<td>否</td>
+<td align="center">无</td>
+<td><code>xQueueSendFromISR</code></td>
+<td>采样、命令、日志指针</td>
+</tr>
+<tr>
+<td>二值信号量</td>
+<td>事件/同步，0 或 1</td>
+<td>否</td>
+<td align="center">无</td>
+<td><code>xSemaphoreGiveFromISR</code></td>
+<td>ISR 唤醒任务、开始信号</td>
+</tr>
+<tr>
+<td>计数信号量</td>
+<td>资源/事件计数</td>
+<td>否</td>
+<td align="center">无</td>
+<td><code>xSemaphoreGiveFromISR</code></td>
+<td>多缓冲、事件累计</td>
+</tr>
+<tr>
+<td>互斥量</td>
+<td>所有权锁</td>
+<td>是</td>
+<td align="center">有</td>
+<td>不可在 ISR 用</td>
+<td>I2C/UART/共享结构体</td>
+</tr>
+<tr>
+<td>递归互斥量</td>
+<td>可重入的锁</td>
+<td>是</td>
+<td align="center">有</td>
+<td>不可在 ISR 用</td>
+<td>分层库函数</td>
+</tr>
+<tr>
+<td>事件组</td>
+<td>多事件位组合</td>
+<td>否</td>
+<td align="center">无</td>
+<td>需定时器任务</td>
+<td>多条件就绪</td>
+</tr>
+<tr>
+<td>任务通知</td>
+<td>直达单任务的 32 位值/计数</td>
+<td>否</td>
+<td align="center">无</td>
+<td><code>vTaskNotifyGiveFromISR</code></td>
+<td>ISR→任务、轻量同步</td>
+</tr>
+</tbody></table></div>
+<p>临界区 <code>taskENTER_CRITICAL()</code>/<code>taskEXIT_CRITICAL()</code> 通过 <code>BASEPRI</code> 屏蔽部分中断，只适合几条指令；不可在里面延时、等队列或打印，必须成对调用；中断里用 <code>taskENTER_CRITICAL_FROM_ISR</code> 系列。</p>
+<h2 id="优先级翻转与优先级继承"><a class="heading-anchor" href="#优先级翻转与优先级继承" aria-hidden="true">#</a>优先级翻转与优先级继承</h2>
+<p>优先级翻转（priority inversion）是实时系统最经典的陷阱：低优先级任务 L 持有锁，高优先级任务 H 需要这把锁而阻塞；此时中优先级任务 M 就绪并抢占 L，L 无法运行也就无法释放锁，H 只能一直等。若 M 是长循环或不断有新 M 到来，H 的等待时间就没有上界，即<strong>无界优先级翻转</strong>。</p>
+<p>取一组具体数字：L（优先级 1）在 t=0 取得互斥量，临界区共 4 ms；H（优先级 3）在 t=1 就绪并尝试取锁；M（优先级 2）在 t=2 就绪并忙 10 ms：</p>
+<ul>
+<li><strong>无继承</strong>：L 在 0–2 ms 运行 2 ms；H 在 t=1 阻塞，M 在 t=2 抢占 L 并运行到 t=12；L 在 12–14 ms 补完 2 ms 并释放；H 从 t=1 等到 t=14，等待 13 ms；若 M 不断重复，H 可能永远拿不到锁。</li>
+<li><strong>有继承</strong>：H 在 t=1 阻塞时 L 临时继承优先级 3；M 在 t=2 无法抢占；L 在 0–4 ms 补完，t=4 释放并恢复；H 在 t=4 运行，等待仅 3 ms。</li>
+</ul>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="400" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">优先级翻转与优先级继承：中优先级任务把持锁的低优先级任务拖住，H 被拖多久？</text>
+
+  <!-- 上：无继承 -->
+  <rect x="24" y="38" width="752" height="144" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="40" y="56" font-size="10" font-weight="700" fill="var(--svg-ink)">无优先级继承（用二值信号量当锁）：H 在 t=1 等锁，直到 t=14 才拿到，等待约 13 ms</text>
+  <text x="90" y="98" text-anchor="end" font-size="10" fill="var(--svg-muted)">H (3)</text>
+  <text x="90" y="124" text-anchor="end" font-size="10" fill="var(--svg-muted)">M (2)</text>
+  <text x="90" y="150" text-anchor="end" font-size="10" fill="var(--svg-muted)">L (1)</text>
+
+  <rect x="136" y="84" width="468" height="18" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-rose)" stroke-width="1" stroke-dasharray="4 3"/>
+  <text x="370" y="97" text-anchor="middle" font-size="10" fill="var(--svg-rose)">H 阻塞等锁</text>
+  <rect x="604" y="84" width="72" height="18" rx="3" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="640" y="97" text-anchor="middle" font-size="10" fill="var(--svg-ink)">H</text>
+  <rect x="172" y="110" width="360" height="18" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+  <text x="352" y="123" text-anchor="middle" font-size="10" fill="var(--svg-ink)">M 运行 10 ms</text>
+  <rect x="100" y="136" width="72" height="18" rx="3" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="136" y="149" text-anchor="middle" font-size="10" fill="var(--svg-ink)">L</text>
+  <rect x="172" y="136" width="360" height="18" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-amber)" stroke-width="1" stroke-dasharray="4 3"/>
+  <text x="352" y="149" text-anchor="middle" font-size="10" fill="var(--svg-amber)">L 就绪但被 M 抢占</text>
+  <rect x="532" y="136" width="72" height="18" rx="3" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="568" y="149" text-anchor="middle" font-size="10" fill="var(--svg-ink)">L 续跑 2 ms</text>
+
+  <g stroke="var(--svg-accent)" stroke-width="1" stroke-dasharray="3 3">
+    <line x1="136" y1="70" x2="136" y2="158"/>
+    <line x1="172" y1="70" x2="172" y2="158"/>
+    <line x1="532" y1="70" x2="532" y2="158"/>
+    <line x1="604" y1="70" x2="604" y2="158"/>
+  </g>
+  <g font-size="10" text-anchor="middle">
+    <circle cx="136" cy="64" r="7" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="136" y="68" fill="var(--svg-ink)">1</text>
+    <circle cx="172" cy="64" r="7" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="172" y="68" fill="var(--svg-ink)">2</text>
+    <circle cx="532" cy="64" r="7" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="532" y="68" fill="var(--svg-ink)">3</text>
+    <circle cx="604" cy="64" r="7" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="604" y="68" fill="var(--svg-ink)">4</text>
+  </g>
+  <text x="40" y="174" font-size="10" fill="var(--svg-muted)">L 持有锁的时间被 M 撑长到 14 ms，H 的等待时间由“中优先级任务跑了多久”决定，这就是优先级翻转。</text>
+
+  <!-- 下：有继承 -->
+  <rect x="24" y="190" width="752" height="116" rx="8" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="40" y="208" font-size="10" font-weight="700" fill="var(--svg-ink)">有优先级继承（互斥量）：L 在 t=1 继承 H 的优先级 3，M 无法抢占；L 于 t=4 释放，H 等待约 3 ms</text>
+  <text x="90" y="238" text-anchor="end" font-size="10" fill="var(--svg-muted)">H (3)</text>
+  <text x="90" y="262" text-anchor="end" font-size="10" fill="var(--svg-muted)">M (2)</text>
+  <text x="90" y="286" text-anchor="end" font-size="10" fill="var(--svg-muted)">L (1)</text>
+
+  <rect x="136" y="226" width="108" height="16" rx="3" fill="var(--svg-surface)" stroke="var(--svg-rose)" stroke-width="1" stroke-dasharray="4 3"/>
+  <text x="190" y="238" text-anchor="middle" font-size="10" fill="var(--svg-rose)">H 等锁</text>
+  <rect x="244" y="226" width="72" height="16" rx="3" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="280" y="238" text-anchor="middle" font-size="10" fill="var(--svg-ink)">H</text>
+  <rect x="172" y="250" width="144" height="16" rx="3" fill="var(--svg-surface)" stroke="var(--svg-teal)" stroke-width="1" stroke-dasharray="4 3"/>
+  <text x="244" y="262" text-anchor="middle" font-size="10" fill="var(--svg-teal)">M 就绪但不能抢占</text>
+  <rect x="316" y="250" width="360" height="16" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+  <text x="496" y="262" text-anchor="middle" font-size="10" fill="var(--svg-ink)">M 运行 10 ms</text>
+  <rect x="100" y="274" width="144" height="16" rx="3" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="172" y="286" text-anchor="middle" font-size="10" fill="var(--svg-ink)">L 持锁（继承优先级 3）</text>
+
+  <g stroke="var(--svg-accent)" stroke-width="1" stroke-dasharray="3 3">
+    <line x1="136" y1="220" x2="136" y2="296"/>
+    <line x1="172" y1="220" x2="172" y2="296"/>
+    <line x1="244" y1="220" x2="244" y2="296"/>
+    <line x1="316" y1="220" x2="316" y2="296"/>
+  </g>
+  <g font-size="10" text-anchor="middle">
+    <circle cx="136" cy="214" r="7" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="136" y="218" fill="var(--svg-ink)">1</text>
+    <circle cx="172" cy="214" r="7" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="172" y="218" fill="var(--svg-ink)">2</text>
+    <circle cx="244" cy="214" r="7" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="244" y="218" fill="var(--svg-ink)">3</text>
+    <circle cx="316" cy="214" r="7" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="316" y="218" fill="var(--svg-ink)">4</text>
+  </g>
+
+  <!-- 底部 -->
+  <rect x="40" y="316" width="720" height="32" rx="6" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="54" y="330" font-size="10" fill="var(--svg-ink)">上：①H 就绪等锁 ②M 就绪抢占 L ③M 结束 ④L 释放，H 才运行，等待 13 ms。下：①H 就绪，L 继承优先级 3 ②M 就绪但无法抢占 ③L 释放 ④M 才开始，H 等待 3 ms。</text>
+  <text x="54" y="343" font-size="10" fill="var(--svg-muted)">互斥量带继承；二值信号量无所有者、不继承。继承只能缓解翻转，不能消除阻塞与死锁。</text>
+</svg><figcaption>图 7-2：无优先级继承与有优先级继承两种情况下，高优先级任务 H 的等待时间对比</figcaption></figure>
+<p>互斥量的优先级继承是 FreeRTOS 内建的（需 <code>configUSE_MUTEXES=1</code>）：高优先级任务因取互斥量阻塞时，持有者临时提升到等待者中的最高优先级；若持有者又阻塞在另一个互斥量上，继承可传递；释放后恢复原优先级。它解决“中优先级插队”，不能让持锁者跑得更快，也不能解决死锁。因此仍要：不在持锁时做长操作（整屏刷新、Flash 擦写、<code>printf</code>、等网络），嵌套加锁保持全局固定顺序，能用消息传递就不共享状态。</p>
+<p>最著名的案例是 1997 年火星探路者（Mars Pathfinder）：高优先级的数据总线任务等待低优先级任务持有的锁，中优先级任务频繁抢占，导致看门狗复位，最终靠远程启用优先级继承解决。另一种思路是<strong>优先级天花板</strong>：取锁时直接提升到所有可能持锁任务的最高优先级，从根源上消除翻转；FreeRTOS 没有内置天花板协议。更实际的选择是：共享 I2C/UART 一定用互斥量，二值信号量只做事件同步，持锁区间尽量短。</p>
+<h2 id="中断安全栈溢出与内存管理"><a class="heading-anchor" href="#中断安全栈溢出与内存管理" aria-hidden="true">#</a>中断安全、栈溢出与内存管理</h2>
+<h3 id="中断里的-freertos-api"><a class="heading-anchor" href="#中断里的-freertos-api" aria-hidden="true">#</a>中断里的 FreeRTOS API</h3>
+<p>ISR 运行在中断上下文，调度器尚未切换，不能调用会阻塞的普通 API，必须用 <code>FromISR</code> 版本，并遵守两步：① 定义 <code>BaseType_t xHigherPriorityTaskWoken = pdFALSE;</code>，传给 <code>xQueueSendFromISR</code>、<code>xSemaphoreGiveFromISR</code>、<code>vTaskNotifyGiveFromISR</code> 等；若唤醒更高优先级任务则将其置为 <code>pdTRUE</code>。② 在 ISR 末尾调用 <code>portYIELD_FROM_ISR(xHigherPriorityTaskWoken);</code>，让 PendSV 在中断退出时立即切换；否则要等到下一个 tick。</p>
+<p>中断优先级还有一条硬约束：NVIC 数值越小优先级越高，FreeRTOS 用 <code>BASEPRI</code> 屏蔽“数值不小于 <code>configMAX_SYSCALL_INTERRUPT_PRIORITY</code>”的中断，以保护内核临界区。因此数值 5–15（本配置 <code>configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY=5</code>）的中断<strong>可以</strong>调用 <code>FromISR</code> API；数值 0–4 的中断不会被内核临界区屏蔽，<strong>绝不能</strong>调用任何 FreeRTOS API，只能置标志或直接操作硬件。</p>
+<p>F1 上 <code>configPRIO_BITS=4</code>，阈值 <code>5</code> 对应写入 NVIC 的 <code>0x50</code>，内核异常优先级为 <code>15 &lt;&lt; 4 = 0xF0</code>；NVIC 分组必须是 <code>NVIC_PRIORITYGROUP_4</code>（4 位全用于抢占）。最常见的“启动就 HardFault”是：中断用了默认优先级 0，却在里面调用 <code>xSemaphoreGiveFromISR</code>；打开 <code>configASSERT</code> 后 <code>vPortValidateInterruptPriority</code> 会直接拦下。确有 0–4 级紧急中断（过流保护）时，让 ISR 只做硬件动作，后续交给 5 级以上中断或任务。</p>
+<h3 id="栈溢出与堆"><a class="heading-anchor" href="#栈溢出与堆" aria-hidden="true">#</a>栈溢出与堆</h3>
+<p>FreeRTOS 为每个任务分配独立栈（Cortex-M 上从内核堆分配），大小以字为单位。栈要装下：异常/切换保存的寄存器（自动压栈 8 字 + PendSV 保存 8 字）、调用链、局部变量、<code>printf</code>/<code>vsnprintf</code> 缓冲及浮点临时空间。经验值：几行运算的任务 128–192 字；调用 <code>printf</code> 的日志任务 384–512 字；带浮点或深调用链再加。<strong>大数组不要放局部变量</strong>，改为 <code>static</code> 或全局；递归与 <code>malloc</code> 也吃栈。</p>
+<p>检测有三层：<code>configCHECK_FOR_STACK_OVERFLOW=1</code> 在切换时检查栈顶填充值；设为 2 还会在函数入口检查（更灵敏但更慢）；溢出时进入 <code>vApplicationStackOverflowHook(xTask, pcTaskName)</code>。配合 <code>uxTaskGetStackHighWaterMark(handle)</code>（历史最小剩余栈，单位字），开发期可打印各任务高水位。剩余低于 20–30 字就应加栈；高水位只反映跑过的路径，极端分支仍可能更深，生产前要压测。</p>
+<p>堆由 <code>heap_x.c</code> 管理，<code>configTOTAL_HEAP_SIZE</code> 决定大小（本配置 8 KB）。五种方案：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>分配策略</th>
+<th>释放/合并</th>
+<th>适用场景</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>heap_1</code></td>
+<td>只分配、不释放</td>
+<td>不支持</td>
+<td>任务/队列创建后永不删除，最简单、最确定</td>
+</tr>
+<tr>
+<td><code>heap_2</code></td>
+<td>最佳适配</td>
+<td>支持释放，不合并</td>
+<td>旧项目兼容；块大小固定时可用，长期运行易碎片化</td>
+</tr>
+<tr>
+<td><code>heap_3</code></td>
+<td>包装 <code>malloc/free</code></td>
+<td>由 C 库管理</td>
+<td>需要与 C 库共享堆；依赖库的线程安全与 <code>_sbrk</code></td>
+</tr>
+<tr>
+<td><code>heap_4</code></td>
+<td>首次适配 + 相邻块合并</td>
+<td>支持</td>
+<td>通用首选：任务、队列动态创建/删除</td>
+</tr>
+<tr>
+<td><code>heap_5</code></td>
+<td><code>heap_4</code> + 多段内存</td>
+<td>支持</td>
+<td>有外部 SRAM、多块不连续 RAM 的 F4 等</td>
+</tr>
+</tbody></table></div>
+<p>动态创建失败时 <code>xTaskCreate</code> 返回 <code>errCOULD_NOT_ALLOCATE_REQUIRED_MEMORY</code>、<code>xQueueCreate</code> 返回 <code>NULL</code>，应检查返回值；<code>configUSE_MALLOC_FAILED_HOOK=1</code> 让失败进入 <code>vApplicationMallocFailedHook</code>；用 <code>xPortGetFreeHeapSize()</code>/<code>xPortGetMinimumEverFreeHeapSize()</code> 观测堆。要求高可靠时可用 <code>configSUPPORT_STATIC_ALLOCATION=1</code> 与 <code>xTaskCreateStatic</code>/<code>xQueueCreateStatic</code> 静态分配（还需 <code>vApplicationGetIdleTaskMemory</code>），消除碎片与分配失败。</p>
+<p>F1 的 RAM 预算可这样排：FreeRTOS 堆 8 KB（6 个任务的栈 + TCB + 队列等），主栈（MSP，供中断与启动代码）1 KB，全局与静态缓冲 2 KB，UART 环形缓冲 0.5 KB，启动文件与向量表约 0.5 KB，合计约 12 KB，还剩约 8 KB 给应用。注意任务用 PSP、中断用 MSP，启动文件的 <code>Stack_Size</code> 不能因为“任务有栈”就缩小；中断嵌套深时 MSP 同样会溢出。空闲任务默认自旋；省电可在 <code>vApplicationIdleHook</code> 里执行 <code>__WFI()</code>（需 <code>configUSE_IDLE_HOOK=1</code>），低功耗细节见第 8 章。</p>
+<h2 id="完整多任务示例与预期结果"><a class="heading-anchor" href="#完整多任务示例与预期结果" aria-hidden="true">#</a>完整多任务示例与预期结果</h2>
+<h3 id="配置freertosconfigh"><a class="heading-anchor" href="#配置freertosconfigh" aria-hidden="true">#</a>配置：FreeRTOSConfig.h</h3>
+<p>配置适用于 STM32F103C8（F1，72 MHz，20 KB RAM）与 FreeRTOS V10.x ARM_CM3 移植；F4 用 ARM_CM4F，改 <code>configCPU_CLOCK_HZ</code> 为 168 MHz、堆可放到 32 KB。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* FreeRTOSConfig.h —— STM32F103C8（F1，72 MHz，20 KB RAM）最小可用配置 */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">ifndef</span> FREERTOS_CONFIG_H</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> FREERTOS_CONFIG_H</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configUSE_PREEMPTION                    1   <span class="hljs-comment">/* 高优先级就绪立即抢占 */</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configUSE_TIME_SLICING                  1   <span class="hljs-comment">/* 同优先级按 tick 轮转 */</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configUSE_PORT_OPTIMISED_TASK_SELECTION 1   <span class="hljs-comment">/* Cortex-M3 用 CLZ 选下一任务 */</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configUSE_TICKLESS_IDLE                 0   <span class="hljs-comment">/* 第 8 章再讨论低功耗节拍 */</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configCPU_CLOCK_HZ                      (72000000UL)</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configTICK_RATE_HZ                      (1000)   <span class="hljs-comment">/* 1 ms 一个 tick */</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configMAX_PRIORITIES                    (5)</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configMINIMAL_STACK_SIZE                (128)    <span class="hljs-comment">/* 单位：字（4 字节） */</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configMAX_TASK_NAME_LEN                 (12)</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configUSE_16_BIT_TICKS                  0</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configIDLE_SHOULD_YIELD                 1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configUSE_TASK_NOTIFICATIONS            1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configUSE_MUTEXES                       1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configUSE_RECURSIVE_MUTEXES             1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configUSE_COUNTING_SEMAPHORES           1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configQUEUE_REGISTRY_SIZE               0</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configUSE_QUEUE_SETS                    0</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configUSE_TIMERS                        0   <span class="hljs-comment">/* 不用软件定时器/事件组 ISR 置位 */</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configSUPPORT_DYNAMIC_ALLOCATION        1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configSUPPORT_STATIC_ALLOCATION         0</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configUSE_MALLOC_FAILED_HOOK            1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configCHECK_FOR_STACK_OVERFLOW          2</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configTOTAL_HEAP_SIZE                   (8 * 1024)</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configUSE_NEWLIB_REENTRANT              0   <span class="hljs-comment">/* printf 由互斥量保护，省掉每任务 _reent */</span></span>
+
+<span class="hljs-comment">/* F1/F4 均有 4 位优先级；NVIC 分组必须为 4（全抢占） */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configPRIO_BITS                         4</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configLIBRARY_LOWEST_INTERRUPT_PRIORITY        15</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY   5</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configKERNEL_INTERRUPT_PRIORITY \
+    (configLIBRARY_LOWEST_INTERRUPT_PRIORITY &lt;&lt; (8 - configPRIO_BITS))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configMAX_SYSCALL_INTERRUPT_PRIORITY \
+    (configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY &lt;&lt; (8 - configPRIO_BITS))</span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> configASSERT(x) \
+    do { <span class="hljs-keyword">if</span> ((x) == 0) { vAssertCalled(__FILE__, __LINE__); } } while (0)</span>
+<span class="hljs-keyword">extern</span> <span class="hljs-type">void</span> <span class="hljs-title function_">vAssertCalled</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">char</span> *file, <span class="hljs-type">unsigned</span> <span class="hljs-type">long</span> line)</span>;
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> INCLUDE_vTaskPrioritySet            1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> INCLUDE_uxTaskPriorityGet           1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> INCLUDE_vTaskDelete                 1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> INCLUDE_vTaskSuspend                1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> INCLUDE_vTaskDelay                  1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> INCLUDE_vTaskDelayUntil             1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> INCLUDE_xTaskDelayUntil             1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> INCLUDE_xTaskGetSchedulerState      1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> INCLUDE_xTaskGetCurrentTaskHandle   1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> INCLUDE_uxTaskGetStackHighWaterMark 1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> INCLUDE_xTaskGetIdleTaskHandle      1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> INCLUDE_xQueueGetMutexHolder        1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> INCLUDE_xTaskGetHandle              1</span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">endif</span> <span class="hljs-comment">/* FREERTOS_CONFIG_H */</span></span></code></pre></div>
+<p>编译后若 <code>configASSERT</code> 触发，先查是否有中断优先级 0–4 却调用 <code>FromISR</code> API；若调度器返回或卡在 <code>vApplicationMallocFailedHook</code>，先看 8 KB 堆是否够 6 个任务。</p>
+<h3 id="程序一采集滤波上报-按键通知-事件组"><a class="heading-anchor" href="#程序一采集滤波上报-按键通知-事件组" aria-hidden="true">#</a>程序一：采集—滤波—上报 + 按键通知 + 事件组</h3>
+<p>任务划分：<code>sensor</code>（优先级 3，每 100 ms 产生带噪声模拟采样）、<code>process</code>（优先级 2，8 点滑动平均）、<code>uplink</code>（优先级 2，互斥量保护 <code>printf</code>）、<code>cmd</code>（优先级 2，等按键通知并置事件位）、<code>led</code>（优先级 1，等事件位或 500 ms 超时）。PA0 按键用 EXTI0 下降沿中断，ISR 只做 <code>vTaskNotifyGiveFromISR</code>；<code>cmd</code> 任务启动后才使能 EXTI，避免调度器启动前触发 <code>FromISR</code> API。PA9 为 115200 日志，PC13 接 LED。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* main.c —— STM32F103C8（F1）：FreeRTOS 队列/互斥量/任务通知/事件组综合示例
+ * 依赖 FreeRTOS V10.x（ARM_CM3）、上面的 FreeRTOSConfig.h；
+ * 接线：PA9=TX，PC13=LED（低电平亮），PA0=按键（按下接地）。 */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;stm32f10x.h&quot;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;FreeRTOS.h&quot;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;task.h&quot;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;queue.h&quot;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;semphr.h&quot;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;event_groups.h&quot;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> EVT_BUTTON  (1u &lt;&lt; 0)</span>
+
+<span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> {</span> <span class="hljs-type">int16_t</span> raw; <span class="hljs-type">int16_t</span> filt; } <span class="hljs-type">sample_t</span>;
+
+<span class="hljs-type">static</span> QueueHandle_t      xQueueRaw, xQueueFiltered;
+<span class="hljs-type">static</span> SemaphoreHandle_t  xUartMutex;
+<span class="hljs-type">static</span> EventGroupHandle_t xEvents;
+<span class="hljs-type">static</span> TaskHandle_t       xCmdTask, xSensorTask, xProcessTask;
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">uart_tx_init</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    RCC-&gt;APB2ENR |= RCC_APB2ENR_USART1EN | RCC_APB2ENR_IOPAEN;
+    (<span class="hljs-type">void</span>)RCC-&gt;APB2ENR;
+    GPIOA-&gt;CRH = (GPIOA-&gt;CRH &amp; ~<span class="hljs-number">0x000000F0u</span>) | <span class="hljs-number">0x000000B0u</span>;  <span class="hljs-comment">/* PA9 复用推挽 */</span>
+    USART1-&gt;BRR = <span class="hljs-number">0x271u</span>;                                     <span class="hljs-comment">/* 72 MHz / 115200 */</span>
+    USART1-&gt;CR1 = USART_CR1_UE | USART_CR1_TE;
+}
+<span class="hljs-type">int</span> _write(<span class="hljs-type">int</span> fd, <span class="hljs-type">char</span> *p, <span class="hljs-type">int</span> n)
+{
+    (<span class="hljs-type">void</span>)fd;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n; i++) {
+        <span class="hljs-keyword">while</span> (!(USART1-&gt;SR &amp; USART_SR_TXE)) { }
+        USART1-&gt;DR = (<span class="hljs-type">uint8_t</span>)p[i];
+    }
+    <span class="hljs-keyword">return</span> n;
+}
+
+<span class="hljs-type">void</span> <span class="hljs-title function_">vAssertCalled</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">char</span> *file, <span class="hljs-type">unsigned</span> <span class="hljs-type">long</span> line)</span>
+{
+    __disable_irq();
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;ASSERT %s:%lu\r\n&quot;</span>, file, line);
+    <span class="hljs-keyword">for</span> (;;) { }
+}
+<span class="hljs-type">void</span> <span class="hljs-title function_">vApplicationStackOverflowHook</span><span class="hljs-params">(TaskHandle_t xTask, <span class="hljs-type">char</span> *pcTaskName)</span>
+{
+    (<span class="hljs-type">void</span>)xTask;
+    __disable_irq();
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;STACK OVERFLOW: %s\r\n&quot;</span>, pcTaskName);
+    <span class="hljs-keyword">for</span> (;;) { }
+}
+<span class="hljs-type">void</span> <span class="hljs-title function_">vApplicationMallocFailedHook</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    __disable_irq();
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;MALLOC FAILED\r\n&quot;</span>);
+    <span class="hljs-keyword">for</span> (;;) { }
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">button_exti_init</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    RCC-&gt;APB2ENR |= RCC_APB2ENR_AFIOEN | RCC_APB2ENR_IOPAEN;
+    (<span class="hljs-type">void</span>)RCC-&gt;APB2ENR;
+    GPIOA-&gt;CRL = (GPIOA-&gt;CRL &amp; ~<span class="hljs-number">0x0000000Fu</span>) | <span class="hljs-number">0x00000008u</span>;  <span class="hljs-comment">/* PA0 上拉输入 */</span>
+    GPIOA-&gt;BSRR = <span class="hljs-number">0x00000001u</span>;
+    AFIO-&gt;EXTICR[<span class="hljs-number">0</span>] = (AFIO-&gt;EXTICR[<span class="hljs-number">0</span>] &amp; ~<span class="hljs-number">0x0000000Fu</span>);      <span class="hljs-comment">/* EXTI0 ← PA0 */</span>
+    EXTI-&gt;IMR  |= <span class="hljs-number">0x00000001u</span>;
+    EXTI-&gt;FTSR |= <span class="hljs-number">0x00000001u</span>;                               <span class="hljs-comment">/* 下降沿触发 */</span>
+    EXTI-&gt;PR    = <span class="hljs-number">0x00000001u</span>;                               <span class="hljs-comment">/* 清历史挂起 */</span>
+    NVIC_SetPriority(EXTI0_IRQn, <span class="hljs-number">6</span>);                         <span class="hljs-comment">/* ≥5，才可调用 FromISR API */</span>
+    NVIC_EnableIRQ(EXTI0_IRQn);
+}
+
+<span class="hljs-type">void</span> <span class="hljs-title function_">EXTI0_IRQHandler</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    <span class="hljs-keyword">if</span> (EXTI-&gt;PR &amp; <span class="hljs-number">0x00000001u</span>) {
+        EXTI-&gt;PR = <span class="hljs-number">0x00000001u</span>;                              <span class="hljs-comment">/* 写 1 清挂起 */</span>
+        BaseType_t woken = pdFALSE;
+        vTaskNotifyGiveFromISR(xCmdTask, &amp;woken);            <span class="hljs-comment">/* 只通知，不打印 */</span>
+        portYIELD_FROM_ISR(woken);
+    }
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">const</span> <span class="hljs-type">int16_t</span> s_wave[<span class="hljs-number">16</span>] = {
+    <span class="hljs-number">2048</span>, <span class="hljs-number">2447</span>, <span class="hljs-number">2831</span>, <span class="hljs-number">3185</span>, <span class="hljs-number">3495</span>, <span class="hljs-number">3750</span>, <span class="hljs-number">3939</span>, <span class="hljs-number">4056</span>,
+    <span class="hljs-number">4095</span>, <span class="hljs-number">4056</span>, <span class="hljs-number">3939</span>, <span class="hljs-number">3750</span>, <span class="hljs-number">3495</span>, <span class="hljs-number">3185</span>, <span class="hljs-number">2831</span>, <span class="hljs-number">2447</span>
+};
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">vSensorTask</span><span class="hljs-params">(<span class="hljs-type">void</span> *arg)</span>                 <span class="hljs-comment">/* 优先级 3：每 100 ms 采样 */</span>
+{
+    (<span class="hljs-type">void</span>)arg;
+    TickType_t last = xTaskGetTickCount();
+    <span class="hljs-type">uint32_t</span> i = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (;;) {
+        <span class="hljs-type">int16_t</span> raw = (<span class="hljs-type">int16_t</span>)(s_wave[i &amp; <span class="hljs-number">15u</span>] + (<span class="hljs-type">int16_t</span>)((i * <span class="hljs-number">7u</span>) % <span class="hljs-number">9u</span>) - <span class="hljs-number">4</span>);
+        i++;
+        (<span class="hljs-type">void</span>)xQueueSend(xQueueRaw, &amp;raw, <span class="hljs-number">0</span>);      <span class="hljs-comment">/* 队列满则丢；演示中不会满 */</span>
+        vTaskDelayUntil(&amp;last, pdMS_TO_TICKS(<span class="hljs-number">100</span>)); <span class="hljs-comment">/* 绝对周期，不累积漂移 */</span>
+    }
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">vProcessTask</span><span class="hljs-params">(<span class="hljs-type">void</span> *arg)</span>                <span class="hljs-comment">/* 优先级 2：8 点滑动平均 */</span>
+{
+    (<span class="hljs-type">void</span>)arg;
+    <span class="hljs-type">int16_t</span> raw, hist[<span class="hljs-number">8</span>];
+    <span class="hljs-type">uint32_t</span> count = <span class="hljs-number">0</span>, pos = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (;;) {
+        <span class="hljs-keyword">if</span> (xQueueReceive(xQueueRaw, &amp;raw, portMAX_DELAY) != pdPASS) <span class="hljs-keyword">continue</span>;
+        <span class="hljs-keyword">if</span> (count == <span class="hljs-number">0u</span>) { <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">8</span>; i++) hist[i] = raw; }
+        hist[pos] = raw;
+        pos = (pos + <span class="hljs-number">1u</span>) &amp; <span class="hljs-number">7u</span>;
+        <span class="hljs-keyword">if</span> (count &lt; <span class="hljs-number">8u</span>) count++;
+        <span class="hljs-type">int32_t</span> sum = <span class="hljs-number">0</span>;
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">8</span>; i++) sum += hist[i];
+        <span class="hljs-type">sample_t</span> s = { raw, (<span class="hljs-type">int16_t</span>)(sum / <span class="hljs-number">8</span>) };
+        (<span class="hljs-type">void</span>)xQueueSend(xQueueFiltered, &amp;s, portMAX_DELAY);
+    }
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">vUplinkTask</span><span class="hljs-params">(<span class="hljs-type">void</span> *arg)</span>                 <span class="hljs-comment">/* 优先级 2：互斥量保护 printf */</span>
+{
+    (<span class="hljs-type">void</span>)arg;
+    <span class="hljs-type">sample_t</span> s;
+    <span class="hljs-type">uint32_t</span> n = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (;;) {
+        <span class="hljs-keyword">if</span> (xQueueReceive(xQueueFiltered, &amp;s, portMAX_DELAY) != pdPASS) <span class="hljs-keyword">continue</span>;
+        n++;
+        <span class="hljs-keyword">if</span> (xSemaphoreTake(xUartMutex, portMAX_DELAY) == pdTRUE) {
+            <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;[uplink] t=%lums raw=%d filt=%d\r\n&quot;</span>,
+                   (<span class="hljs-type">unsigned</span> <span class="hljs-type">long</span>)xTaskGetTickCount(), (<span class="hljs-type">int</span>)s.raw, (<span class="hljs-type">int</span>)s.filt);
+            <span class="hljs-keyword">if</span> ((n % <span class="hljs-number">50u</span>) == <span class="hljs-number">0u</span>) {                 <span class="hljs-comment">/* 每 5 s 打印一次栈高水位（字） */</span>
+                <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;[stack] sensor=%u process=%u uplink=%u\r\n&quot;</span>,
+                       (<span class="hljs-type">unsigned</span>)uxTaskGetStackHighWaterMark(xSensorTask),
+                       (<span class="hljs-type">unsigned</span>)uxTaskGetStackHighWaterMark(xProcessTask),
+                       (<span class="hljs-type">unsigned</span>)uxTaskGetStackHighWaterMark(<span class="hljs-literal">NULL</span>));
+            }
+            xSemaphoreGive(xUartMutex);
+        }
+    }
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">vCommandTask</span><span class="hljs-params">(<span class="hljs-type">void</span> *arg)</span>                <span class="hljs-comment">/* 优先级 2：等按键通知，置事件位 */</span>
+{
+    (<span class="hljs-type">void</span>)arg;
+    button_exti_init();                            <span class="hljs-comment">/* 调度器已启动，再开 EXTI */</span>
+    <span class="hljs-keyword">for</span> (;;) {
+        <span class="hljs-keyword">if</span> (ulTaskNotifyTake(pdTRUE, portMAX_DELAY) &gt; <span class="hljs-number">0u</span>) {
+            <span class="hljs-keyword">if</span> (xSemaphoreTake(xUartMutex, portMAX_DELAY) == pdTRUE) {
+                <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;[cmd] button -&gt; EVT_BUTTON\r\n&quot;</span>);
+                xSemaphoreGive(xUartMutex);
+            }
+            xEventGroupSetBits(xEvents, EVT_BUTTON);
+        }
+    }
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">vLedTask</span><span class="hljs-params">(<span class="hljs-type">void</span> *arg)</span>                    <span class="hljs-comment">/* 优先级 1：等事件或 500 ms 超时 */</span>
+{
+    (<span class="hljs-type">void</span>)arg;
+    <span class="hljs-keyword">for</span> (;;) {
+        EventBits_t bits = xEventGroupWaitBits(xEvents, EVT_BUTTON, pdTRUE, pdFALSE,
+                                               pdMS_TO_TICKS(<span class="hljs-number">500</span>));
+        GPIOB-&gt;ODR ^= (<span class="hljs-number">1u</span> &lt;&lt; <span class="hljs-number">13</span>);
+        <span class="hljs-keyword">if</span> (bits &amp; EVT_BUTTON) {
+            <span class="hljs-keyword">if</span> (xSemaphoreTake(xUartMutex, portMAX_DELAY) == pdTRUE) {
+                <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;[led] button event\r\n&quot;</span>);
+                xSemaphoreGive(xUartMutex);
+            }
+        }
+    }
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    uart_tx_init();
+    setvbuf(<span class="hljs-built_in">stdout</span>, <span class="hljs-literal">NULL</span>, _IONBF, <span class="hljs-number">0</span>);
+    SCB-&gt;AIRCR = <span class="hljs-number">0x05FA0000u</span> | (<span class="hljs-number">3u</span> &lt;&lt; <span class="hljs-number">8</span>);             <span class="hljs-comment">/* PRIGROUP=011：4 位抢占、0 位子优先级 */</span>
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;embedded-07 FreeRTOS demo\r\n&quot;</span>);
+
+    RCC-&gt;APB2ENR |= RCC_APB2ENR_IOPBEN;
+    (<span class="hljs-type">void</span>)RCC-&gt;APB2ENR;
+    GPIOB-&gt;CRH = (GPIOB-&gt;CRH &amp; ~(<span class="hljs-number">0xFu</span> &lt;&lt; <span class="hljs-number">20</span>)) | (<span class="hljs-number">0x3u</span> &lt;&lt; <span class="hljs-number">20</span>); <span class="hljs-comment">/* PB13 推挽 */</span>
+    GPIOB-&gt;BSRR = (<span class="hljs-number">1u</span> &lt;&lt; <span class="hljs-number">13</span>);                                <span class="hljs-comment">/* LED 灭 */</span>
+
+    xQueueRaw      = xQueueCreate(<span class="hljs-number">8</span>, <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">int16_t</span>));
+    xQueueFiltered = xQueueCreate(<span class="hljs-number">4</span>, <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">sample_t</span>));
+    xUartMutex     = xSemaphoreCreateMutex();
+    xEvents        = xEventGroupCreate();
+    <span class="hljs-keyword">if</span> (!xQueueRaw || !xQueueFiltered || !xUartMutex || !xEvents) {
+        <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;create failed\r\n&quot;</span>);
+        <span class="hljs-keyword">for</span> (;;) { }
+    }
+
+    xTaskCreate(vSensorTask,  <span class="hljs-string">&quot;sensor&quot;</span>,  <span class="hljs-number">256</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-number">3</span>, &amp;xSensorTask);
+    xTaskCreate(vProcessTask, <span class="hljs-string">&quot;process&quot;</span>, <span class="hljs-number">256</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-number">2</span>, &amp;xProcessTask);
+    xTaskCreate(vUplinkTask,  <span class="hljs-string">&quot;uplink&quot;</span>,  <span class="hljs-number">512</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-number">2</span>, <span class="hljs-literal">NULL</span>);
+    xTaskCreate(vCommandTask, <span class="hljs-string">&quot;cmd&quot;</span>,     <span class="hljs-number">256</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-number">2</span>, &amp;xCmdTask);
+    xTaskCreate(vLedTask,     <span class="hljs-string">&quot;led&quot;</span>,     <span class="hljs-number">128</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-number">1</span>, <span class="hljs-literal">NULL</span>);
+
+    vTaskStartScheduler();
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;scheduler returned!\r\n&quot;</span>);
+    <span class="hljs-keyword">for</span> (;;) { }
+}</code></pre></div>
+<p>预期输出（上电后，<code>t</code> 与数值随 tick 对齐略有出入）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">embedded-07 FreeRTOS demo
+[uplink] t=0ms raw=2044 filt=2044
+[uplink] t=100ms raw=2450 filt=2094
+[uplink] t=200ms raw=2832 filt=2193
+[uplink] t=300ms raw=3184 filt=2335
+[uplink] t=400ms raw=3492 filt=2516
+...
+[uplink] t=5000ms raw=3754 filt=2730
+[stack] sensor=183 process=186 uplink=341</code></pre></div>
+<p>按下按键后串口应出现（顺序取决于调度，但两行都会出现）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">[cmd] button -&gt; EVT_BUTTON
+[led] button event</code></pre></div>
+<p><code>t</code> 每次递增 100 ms 说明 <code>vTaskDelayUntil</code> 在起作用，<code>raw</code> 与 <code>filt</code> 的差体现滑动平均滞后；<code>[stack]</code> 行是剩余栈字数，低于 20 就应加栈。按键时 LED 提前翻转，说明事件组把 <code>led</code> 从 500 ms 超时等待中唤醒。</p>
+<h3 id="程序二优先级继承对比实验"><a class="heading-anchor" href="#程序二优先级继承对比实验" aria-hidden="true">#</a>程序二：优先级继承对比实验</h3>
+<p>最小三任务实验：L（优先级 1）取锁后忙 4 ms，H（优先级 3）1 ms 后等锁，M（优先级 2）2 ms 后忙 10 ms；用 DWT 周期计数器忙等（72 MHz 下 1 ms = 72000 周期），比较 <code>USE_MUTEX=1/0</code> 下 H 的等待时间；<code>printf</code> 只输出几行且未加锁。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* inversion_demo.c —— STM32F103C8（F1）：互斥量 vs 二值信号量的优先级翻转实验
+ * 编译：-DUSE_MUTEX=1 用互斥量；-DUSE_MUTEX=0 用二值信号量。PA9=TX。 */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;stm32f10x.h&quot;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;FreeRTOS.h&quot;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;task.h&quot;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;semphr.h&quot;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">ifndef</span> USE_MUTEX</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> USE_MUTEX 1</span>
+<span class="hljs-meta">#<span class="hljs-keyword">endif</span></span>
+
+<span class="hljs-type">static</span> SemaphoreHandle_t xLock;
+<span class="hljs-type">static</span> <span class="hljs-keyword">volatile</span> <span class="hljs-type">uint32_t</span> g_h_ready, g_h_got;
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">uart_tx_init</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    RCC-&gt;APB2ENR |= RCC_APB2ENR_USART1EN | RCC_APB2ENR_IOPAEN;
+    (<span class="hljs-type">void</span>)RCC-&gt;APB2ENR;
+    GPIOA-&gt;CRH = (GPIOA-&gt;CRH &amp; ~<span class="hljs-number">0x000000F0u</span>) | <span class="hljs-number">0x000000B0u</span>;
+    USART1-&gt;BRR = <span class="hljs-number">0x271u</span>;
+    USART1-&gt;CR1 = USART_CR1_UE | USART_CR1_TE;
+}
+<span class="hljs-type">int</span> _write(<span class="hljs-type">int</span> fd, <span class="hljs-type">char</span> *p, <span class="hljs-type">int</span> n)
+{
+    (<span class="hljs-type">void</span>)fd;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n; i++) {
+        <span class="hljs-keyword">while</span> (!(USART1-&gt;SR &amp; USART_SR_TXE)) { }
+        USART1-&gt;DR = (<span class="hljs-type">uint8_t</span>)p[i];
+    }
+    <span class="hljs-keyword">return</span> n;
+}
+
+<span class="hljs-type">void</span> <span class="hljs-title function_">vAssertCalled</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">char</span> *file, <span class="hljs-type">unsigned</span> <span class="hljs-type">long</span> line)</span>
+{
+    __disable_irq();
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;ASSERT %s:%lu\r\n&quot;</span>, file, line);
+    <span class="hljs-keyword">for</span> (;;) { }
+}
+<span class="hljs-type">void</span> <span class="hljs-title function_">vApplicationStackOverflowHook</span><span class="hljs-params">(TaskHandle_t xTask, <span class="hljs-type">char</span> *name)</span>
+{
+    (<span class="hljs-type">void</span>)xTask;
+    __disable_irq();
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;STACK OVERFLOW: %s\r\n&quot;</span>, name);
+    <span class="hljs-keyword">for</span> (;;) { }
+}
+<span class="hljs-type">void</span> <span class="hljs-title function_">vApplicationMallocFailedHook</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    __disable_irq();
+    <span class="hljs-keyword">for</span> (;;) { }
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">busy_ms</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> ms)</span>          <span class="hljs-comment">/* DWT 周期计数忙等，不主动让出 CPU */</span>
+{
+    <span class="hljs-type">uint32_t</span> start = DWT-&gt;CYCCNT;
+    <span class="hljs-type">uint32_t</span> ticks = ms * <span class="hljs-number">72000u</span>;         <span class="hljs-comment">/* F1：72 MHz；F4 改为 168000 */</span>
+    <span class="hljs-keyword">while</span> ((DWT-&gt;CYCCNT - start) &lt; ticks) { }
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">vLow</span><span class="hljs-params">(<span class="hljs-type">void</span> *arg)</span>
+{
+    (<span class="hljs-type">void</span>)arg;
+    xSemaphoreTake(xLock, portMAX_DELAY);
+    busy_ms(<span class="hljs-number">4</span>);
+    xSemaphoreGive(xLock);
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;[L] released (prio1)\r\n&quot;</span>);
+    vTaskDelete(<span class="hljs-literal">NULL</span>);
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">vMed</span><span class="hljs-params">(<span class="hljs-type">void</span> *arg)</span>
+{
+    (<span class="hljs-type">void</span>)arg;
+    vTaskDelay(pdMS_TO_TICKS(<span class="hljs-number">2</span>));
+    busy_ms(<span class="hljs-number">10</span>);
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;[M] done (prio2)\r\n&quot;</span>);
+    vTaskDelete(<span class="hljs-literal">NULL</span>);
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">vHigh</span><span class="hljs-params">(<span class="hljs-type">void</span> *arg)</span>
+{
+    (<span class="hljs-type">void</span>)arg;
+    vTaskDelay(pdMS_TO_TICKS(<span class="hljs-number">1</span>));
+    g_h_ready = xTaskGetTickCount();
+    xSemaphoreTake(xLock, portMAX_DELAY);
+    g_h_got = xTaskGetTickCount();
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;[H] got lock, wait=%lums\r\n&quot;</span>, (<span class="hljs-type">unsigned</span> <span class="hljs-type">long</span>)(g_h_got - g_h_ready));
+    xSemaphoreGive(xLock);
+    vTaskDelete(<span class="hljs-literal">NULL</span>);
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    uart_tx_init();
+    setvbuf(<span class="hljs-built_in">stdout</span>, <span class="hljs-literal">NULL</span>, _IONBF, <span class="hljs-number">0</span>);
+    SCB-&gt;AIRCR = <span class="hljs-number">0x05FA0000u</span> | (<span class="hljs-number">3u</span> &lt;&lt; <span class="hljs-number">8</span>);   <span class="hljs-comment">/* PRIGROUP=011：全抢占，与 FreeRTOS 配置一致 */</span>
+    CoreDebug-&gt;DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    DWT-&gt;CYCCNT = <span class="hljs-number">0u</span>;
+    DWT-&gt;CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+
+<span class="hljs-meta">#<span class="hljs-keyword">if</span> USE_MUTEX</span>
+    xLock = xSemaphoreCreateMutex();
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;lock = mutex (priority inheritance)\r\n&quot;</span>);
+<span class="hljs-meta">#<span class="hljs-keyword">else</span></span>
+    xLock = xSemaphoreCreateBinary();
+    xSemaphoreGive(xLock);
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;lock = binary semaphore (no inheritance)\r\n&quot;</span>);
+<span class="hljs-meta">#<span class="hljs-keyword">endif</span></span>
+
+    xTaskCreate(vLow,  <span class="hljs-string">&quot;L&quot;</span>, <span class="hljs-number">256</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-number">1</span>, <span class="hljs-literal">NULL</span>);
+    xTaskCreate(vMed,  <span class="hljs-string">&quot;M&quot;</span>, <span class="hljs-number">256</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-number">2</span>, <span class="hljs-literal">NULL</span>);
+    xTaskCreate(vHigh, <span class="hljs-string">&quot;H&quot;</span>, <span class="hljs-number">256</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-number">3</span>, <span class="hljs-literal">NULL</span>);
+    vTaskStartScheduler();
+    <span class="hljs-keyword">for</span> (;;) { }
+}</code></pre></div>
+<p>预期输出（测量值受 tick 对齐影响，可能在 3–4 ms 与 13–14 ms 之间）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text"># USE_MUTEX=1（互斥量，优先级继承）
+lock = mutex (priority inheritance)
+[H] got lock, wait=3ms
+[M] done (prio2)
+[L] released (prio1)
+
+# USE_MUTEX=0（二值信号量，无继承）
+lock = binary semaphore (no inheritance)
+[M] done (prio2)
+[H] got lock, wait=13ms
+[L] released (prio1)</code></pre></div>
+<p>同样的任务与忙等时间，只把锁从互斥量换成二值信号量，H 的等待就从 3 ms 变成 14 ms；若 M 周期性出现，H 可能被无限期推迟。建议在 L 取锁后拉高一个 GPIO、H 拿到锁后拉低，用示波器量脉冲宽度交叉验证。</p>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根因</th>
+<th>修复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>任务一个都不跑</td>
+<td>忘了 <code>vTaskStartScheduler()</code>；<code>xTaskCreate</code> 失败未检查；栈参数按字节传导致堆耗尽</td>
+<td>检查 <code>xTaskCreate</code> 返回值与堆余量；栈深度按<strong>字</strong>传（256 = 1 KB）</td>
+</tr>
+<tr>
+<td>启动即 HardFault</td>
+<td>中断优先级为 0–4 却调用 <code>FromISR</code> API；NVIC 分组不是 4；栈太小或溢出</td>
+<td>把调用 API 的中断设为 ≥5；<code>NVIC_PriorityGroupConfig(NVIC_PriorityGroup_4)</code>；开 <code>configASSERT</code> 与溢出检测</td>
+</tr>
+<tr>
+<td><code>configASSERT</code> 触发</td>
+<td>中断优先级非法；<code>configMAX_SYSCALL_INTERRUPT_PRIORITY</code> 写错；堆初始化失败</td>
+<td>核对 <code>configPRIO_BITS</code>、<code>configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY</code> 与 ISR 的 NVIC 值</td>
+</tr>
+<tr>
+<td>周期任务周期变长/漂移</td>
+<td>用 <code>vTaskDelay</code> 做周期；日志阻塞；被高优先级挤占</td>
+<td>改用 <code>vTaskDelayUntil</code>；把慢日志移出控制任务；核算 CPU 利用率</td>
+</tr>
+<tr>
+<td>队列满丢数据或发送阻塞</td>
+<td>消费慢于生产；队列长度太小；发送超时设为 <code>portMAX_DELAY</code> 卡死生产者</td>
+<td>按峰值速率设队列长度；使用“满则丢最旧”策略；监控 <code>uxQueueMessagesWaiting</code></td>
+</tr>
+<tr>
+<td>串口日志错乱</td>
+<td>多任务同时 <code>printf</code>；ISR 里打印；newlib 非重入</td>
+<td>用互斥量包 <code>printf</code>，或 <code>vsnprintf</code> 后整段发送；ISR 只入队/通知；必要时开 <code>configUSE_NEWLIB_REENTRANT</code></td>
+</tr>
+<tr>
+<td>随机 HardFault、跑一阵就崩</td>
+<td>任务栈溢出破坏相邻 TCB/堆；局部大数组；<code>printf</code>/浮点吃栈</td>
+<td>开 <code>configCHECK_FOR_STACK_OVERFLOW=2</code>；看 <code>uxTaskGetStackHighWaterMark</code>；加大栈/改静态缓冲</td>
+</tr>
+<tr>
+<td>事件/通知收不到</td>
+<td>中断里用了非 <code>FromISR</code> 版本；忘记 <code>portYIELD_FROM_ISR</code>；位被提前清除；通知只有一个接收者</td>
+<td>检查 <code>FromISR</code> 与 <code>xHigherPriorityTaskWoken</code>；核对清除位逻辑；多接收者改用事件组/队列</td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<ul>
+<li>裸机适合任务少、时序固定的场景；多事件、多周期与阻塞并存时，RTOS 用抢占和阻塞让出 CPU 解耦，代价是栈、TCB 与内核堆。</li>
+<li>任务分运行/就绪/阻塞/挂起四态；阻塞可超时、挂起只能显式恢复；周期任务用 <code>vTaskDelayUntil</code> 以免累积漂移。</li>
+<li>队列复制传数据，二值/计数信号量做事件与计数，互斥量带优先级继承，递归互斥量支持嵌套，事件组等组合条件，任务通知是 ISR→单任务的轻量直达。</li>
+<li>优先级翻转源于中优先级任务拖住持锁的低优先级任务；互斥量的继承可把等待从 14 ms 压到 3 ms 量级，二值信号量没有继承、不能当锁，继承也不解决死锁。</li>
+<li>ISR 只能用 <code>FromISR</code> API，用 <code>pxHigherPriorityTaskWoken</code> + <code>portYIELD_FROM_ISR</code> 触发切换；调用 API 的中断优先级数值必须 ≥ <code>configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY</code>，NVIC 分组为 4。</li>
+<li>栈按字分配，溢出检测与高水位是开发期必备；堆有 heap_1..5，F1 上 8 KB 堆 + 1 KB MSP 可支撑 5–6 个任务，动态创建要检查返回值并监控最低余量。</li>
+</ul>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<ol>
+<li><strong>CPU 利用率与周期</strong>：三个周期任务 A（周期 10 ms、执行 2 ms）、B（20 ms、3 ms）、C（50 ms、8 ms），均用 <code>vTaskDelayUntil</code>，优先级 A &gt; B &gt; C。求 CPU 利用率；若三者在 t=0 同时就绪，C 的最坏响应时间是多少？若 C 改用 <code>vTaskDelay(20)</code>（执行仍 8 ms），周期变成多少，一分钟后少跑多少次？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>利用率 51%。t=0 同时就绪：A 0–2 ms，B 2–5 ms，C 5–13 ms；A 在 10 ms 再次就绪并抢占 C，A 10–12 ms，C 12–15 ms 完成，最坏响应约 15 ms（8 + A 的 4 + B 的 3）。若 C 用 <code>vTaskDelay(20)</code>（执行 8 ms），周期 28 ms，一分钟约 2143 次；若本意是 50 ms，<code>vTaskDelay(50)</code> 得 58 ms，约 1034 次，比 1200 次少约 166 次。<code>vTaskDelay</code> 实际周期 = 执行 + 延时，执行越久漂移越大。</p>
+</div></details>
+<ol start="2">
+<li><strong>原语选择</strong>：为下列场景选择最合适的 FreeRTOS 机制并说明理由：① 按键 EXTI 中断通知一个处理任务；② 三个任务共享同一路 I2C 读传感器；③ 采集任务把 10 Hz 样本交给日志任务，日志任务偶尔会慢；④ 等“WiFi 已连接且 GPS 已定位”两个条件同时满足后开始上报；⑤ 任务 A 调用库函数 <code>foo()</code>，<code>foo()</code> 内部又会对同一把锁加锁。写出关键 API。</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>① 任务通知：<code>vTaskNotifyGiveFromISR</code> + <code>ulTaskNotifyTake</code>（或二值信号量）。② 互斥量：<code>xSemaphoreCreateMutex</code> + <code>Take/Give</code>，有所有权与优先级继承；不能拿二值信号量当锁。③ 队列：<code>xQueueCreate(长度, sizeof(sample_t))</code> + <code>Send/Receive</code>，长度按峰值积压设，满时丢最旧或阻塞。④ 事件组：<code>xEventGroupCreate</code>，两个任务分别 <code>SetBits</code>，上报任务 <code>xEventGroupWaitBits(..., pdTRUE, pdTRUE, timeout)</code> 等所有位；中断里置位需 <code>configUSE_TIMERS=1</code> 与 <code>xEventGroupSetBitsFromISR</code>，可改由任务转发。⑤ 递归互斥量：<code>xSemaphoreCreateRecursiveMutex</code>，外层与库函数都用 <code>TakeRecursive/GiveRecursive</code>；普通互斥量嵌套会自我死锁。</p>
+</div></details>
+<ol start="3">
+<li><strong>优先级翻转计算</strong>：L（优先级 1）在 t=0 取锁，临界区需 6 ms；H（优先级 3）在 t=1 就绪并等锁；M（优先级 2）在 t=2 就绪并忙 20 ms。分别求无继承和有继承时 H 的等待时间，以及 M 何时结束。若 L 在持锁期间又去取另一把被 H 持有的锁，会发生什么？如何避免？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>无继承：L 0–2 ms 运行 2 ms（剩 4 ms）；M 2–22 ms 运行 20 ms；L 22–26 ms 补完并释放；H 从 t=1 等到 t=26，等待 25 ms。有继承：H 在 t=1 阻塞时 L 继承优先级 3，M 在 t=2 无法抢占；L 1–6 ms 补完，t=6 释放；H 在 t=6 运行，等待 5 ms；M 随后运行 20 ms，约 t=26 结束。继承把等待从 25 ms 压到 5 ms，但 M 的耗时只是被推后。</p>
+<p>若 L 持锁期间又取 H 持有的锁：双方互等形成死锁，继承无法打破循环。避免：固定加锁顺序、不嵌套不同锁、持锁时不调用可能取锁的回调、必要时带超时 Take；更好的架构是每个共享资源只由一个任务负责，其他任务用队列请求。</p>
+</div></details>
+<ol start="4">
+<li><strong>栈与 RAM 预算</strong>：F1（20 KB RAM）上跑 5 个任务：sensor 256 字、process 256 字、uplink 512 字、cmd 256 字、led 128 字，另有两个队列（8×2 B、4×4 B）、一个互斥量、一个事件组；<code>configMINIMAL_STACK_SIZE=128</code>，<code>configTOTAL_HEAP_SIZE=8 KB</code>。估算 FreeRTOS 堆是否够用；若 uplink 的高水位只剩 12 字，怎么办？为什么启动文件的 <code>Stack_Size</code> 不能改小到 256 字节？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>任务栈 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>256</mn><mo>+</mo><mn>256</mn><mo>+</mo><mn>512</mn><mo>+</mo><mn>256</mn><mo>+</mo><mn>128</mn><mo stretchy="false">)</mo><mo>×</mo><mn>4</mn><mo>=</mo><mn>5632</mn></mrow><annotation encoding="application/x-tex">(256+256+512+256+128) \times 4 = 5632</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">256</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">256</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">512</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">256</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">128</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">5632</span></span></span></span></span> 字节；空闲任务 512 字节；6 个 TCB 约 600 字节；两个队列约 200 字节；互斥量与事件组约 150 字节；合计约 7100 字节，8 KB 基本够用但只剩约 1 KB，需用 <code>xPortGetMinimumEverFreeHeapSize</code> 实测，加栈或加队列就要提到 10 KB 或改静态分配。</p>
+<p>uplink 高水位 12 字（48 字节）已接近耗尽：把其栈从 512 字加到 640 字，或改用更省栈的输出；堆不够时优先静态分配或把大缓冲移出内核堆。</p>
+<p>启动文件的 <code>Stack_Size</code> 是主栈 MSP，中断、启动代码与 PendSV/SysTick 都用它；任务用 PSP，任务栈再大也替代不了 MSP。缩到 256 字节遇多层中断嵌套极易压穿，表现为随机 HardFault；F1 上保持 1 KB 或更大，按最坏中断嵌套核算。</p>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="embedded-07-freertos">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/embedded-06-i2c-spi/"><span class="pager-label">← 上一章</span><span class="pager-title">嵌入式 06 · I2C 与 SPI 总线时序解剖</span></a>
+  <a class="pager-card next" href="/posts/embedded-08-capstone-engineering/"><span class="pager-label">下一章 →</span><span class="pager-title">嵌入式 08 · 综合项目：环境监测站与低功耗工程</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#裸机大循环rtos-与实时性">裸机大循环、RTOS 与实时性</a></li>
+    <li class="toc-h2"><a href="#任务状态优先级与抢占调度">任务状态、优先级与抢占调度</a></li>
+    <li class="toc-h3"><a href="#四态与迁移">四态与迁移</a></li>
+    <li class="toc-h3"><a href="#时钟节拍与周期任务">时钟节拍与周期任务</a></li>
+    <li class="toc-h2"><a href="#队列信号量互斥量与事件组">队列、信号量、互斥量与事件组</a></li>
+    <li class="toc-h3"><a href="#队列任务间传数据">队列：任务间传数据</a></li>
+    <li class="toc-h3"><a href="#信号量互斥量与事件组">信号量、互斥量与事件组</a></li>
+    <li class="toc-h2"><a href="#优先级翻转与优先级继承">优先级翻转与优先级继承</a></li>
+    <li class="toc-h2"><a href="#中断安全栈溢出与内存管理">中断安全、栈溢出与内存管理</a></li>
+    <li class="toc-h3"><a href="#中断里的-freertos-api">中断里的 FreeRTOS API</a></li>
+    <li class="toc-h3"><a href="#栈溢出与堆">栈溢出与堆</a></li>
+    <li class="toc-h2"><a href="#完整多任务示例与预期结果">完整多任务示例与预期结果</a></li>
+    <li class="toc-h3"><a href="#配置freertosconfigh">配置：FreeRTOSConfig.h</a></li>
+    <li class="toc-h3"><a href="#程序一采集滤波上报-按键通知-事件组">程序一：采集—滤波—上报 + 按键通知 + 事件组</a></li>
+    <li class="toc-h3"><a href="#程序二优先级继承对比实验">程序二：优先级继承对比实验</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

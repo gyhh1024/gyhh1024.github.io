@@ -1,0 +1,1145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="厘清 CRF/CBR/VBR/ABR 码控与 preset/tune 调参本质，对比 Annex-B 起始码与 MP4 AVCC 长度前缀，给出 H.264+MP4 编码程序及 RTMP/HLS 推流切片要点。">
+<title>FFmpeg 07 · 编码、x264 参数调优、NALU 结构与推流切片 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/ffmpeg/">
+    <span class="course-badge" style="--course-color:#d97706;width:28px;height:28px;font-size:0.7rem;border-radius:7px">AV</span>
+    <span>FFmpeg</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/ffmpeg-01-media-math-containers/" data-slug="ffmpeg-01-media-math-containers">
+      <span class="s-num">01</span>
+      <span>音视频基础、采样定理与 YUV 色彩空间</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-02-cli-filtergraph/" data-slug="ffmpeg-02-cli-filtergraph">
+      <span class="s-num">02</span>
+      <span>命令行架构、流选择与复杂滤镜图</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-03-video-codecs-h264/" data-slug="ffmpeg-03-video-codecs-h264">
+      <span class="s-num">03</span>
+      <span>视频编码核心原理：H.264/HEVC 帧内帧间与量化</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-04-audio-timebase/" data-slug="ffmpeg-04-audio-timebase">
+      <span class="s-num">04</span>
+      <span>音频编码、声道重采样与时间基 PTS/DTS 数学</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-05-libavformat-demux/" data-slug="ffmpeg-05-libavformat-demux">
+      <span class="s-num">05</span>
+      <span>libavformat 解封装 C API 与引用计数纪律</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-06-decode-sws-swr/" data-slug="ffmpeg-06-decode-sws-swr">
+      <span class="s-num">06</span>
+      <span>解码、图像缩放与音频重采样实战</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-07-encode-nalu-streaming/" data-slug="ffmpeg-07-encode-nalu-streaming" class="active">
+      <span class="s-num">07</span>
+      <span>编码、x264 参数调优、NALU 结构与推流切片</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-08-avsync-player/" data-slug="ffmpeg-08-avsync-player">
+      <span class="s-num">08</span>
+      <span>音视频同步原理与多线程迷你播放器架构</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/ffmpeg/">FFmpeg</a><span class="sep">/</span><span>第 07 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">FFmpeg 07 · 编码、x264 参数调优、NALU 结构与推流切片</h1>
+        <p class="post-summary">厘清 CRF/CBR/VBR/ABR 码控与 preset/tune 调参本质，对比 Annex-B 起始码与 MP4 AVCC 长度前缀，给出 H.264+MP4 编码程序及 RTMP/HLS 推流切片要点。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>5,510 字</span>
+          <span>·</span>
+          <span>约 37 min</span>
+          <a href="/categories/media-graphics/" class="cat">图形视觉与音视频</a>
+          <a href="/tags/FFmpeg/" class="tag">FFmpeg</a><a href="/tags/%E9%9F%B3%E8%A7%86%E9%A2%91/" class="tag">音视频</a><a href="/tags/C%2FC%2B%2B/" class="tag">C/C++</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>第 6 章把压缩包还原成原始帧；本章反向把 YUV420p 帧交给 <code>libx264</code>，压缩成 H.264 码流，再装进 MP4、RTMP 实时流或 HLS 切片。工程里最烧脑的往往是“<strong>码率为什么压不住、HLS 为什么每片开头黑屏、推流为什么越播越卡</strong>”。读完本章后，你应当能够：</p>
+<ul>
+<li>从量化步长与 QP 的指数关系出发，解释 <strong>CRF、CBR、VBR、ABR</strong> 四种码控的本质差异，并手算目标码率对应的文件体积与 CRF 档位带来的码率变化。</li>
+<li>量化 <strong>preset / tune / profile / level / bf / g</strong> 对编码速度、压缩率、兼容性、延迟与随机访问点的影响，能根据 HLS、RTMP、点播等场景反推参数。</li>
+<li>区分 H.264 的 <strong>Annex-B 起始码</strong> 与 MP4 的 <strong>AVCC 长度前缀</strong>，看懂 <code>avcC</code> 中 SPS/PPS 的装箱与 <code>lengthSizeMinusOne</code> 字段。</li>
+<li>说清 <strong>SPS/PPS 参数集</strong>为解码器提供了哪些“开机配置”，解释为什么参数集必须随每个 IDR 可达，并能手算 1920×1080 的宏块数、裁剪偏移与所需 Level。</li>
+<li>编写、编译并运行完整的 C 程序 <code>encode_h264_mp4.c</code>，用 <code>ffprobe</code> 验证码流，并用 <code>h264_mp4toannexb</code> 观察 Annex-B 字节流。</li>
+<li>设计 RTMP/FLV 低延迟推流与 HLS（TS/fMP4）切片的参数组合，掌握<strong>关键帧对齐切片边界</strong>的定量关系与端到端延迟估算。</li>
+</ul>
+<p><strong>前置知识</strong>：第 3 章的 DCT、QP、I/P/B 帧与 GOP、第 4 章的 <code>time_base</code>/负 DTS、第 6 章的 <code>AVFrame</code> 与 <code>linesize</code>、第 5 章的封装流程，以及 C 语言与 <code>pkg-config</code> 构建常识。</p>
+<h2 id="码控四兄弟crfcbrvbrabr-的本质"><a class="heading-anchor" href="#码控四兄弟crfcbrvbrabr-的本质" aria-hidden="true">#</a>码控四兄弟：CRF、CBR、VBR、ABR 的本质</h2>
+<p>视频编码器每编一个块都要在“花多少比特”与“保留多少细节”之间做交易，交易价格由量化参数 QP 决定。第 3 章已经给出结论：H.264 的量化步长随 QP 指数增长，</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>Q</mi><mtext>step</mtext></msub><mo>∝</mo><msup><mn>2</mn><mrow><mo stretchy="false">(</mo><mtext>QP</mtext><mo>−</mo><mn>4</mn><mo stretchy="false">)</mo><mi mathvariant="normal">/</mi><mn>6</mn></mrow></msup></mrow><annotation encoding="application/x-tex">Q_{\text{step}} \propto 2^{(\text{QP}-4)/6}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">step</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∝</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.938em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.938em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">(</span><span class="mord text mtight"><span class="mord mtight">QP</span></span><span class="mbin mtight">−</span><span class="mord mtight">4</span><span class="mclose mtight">)</span><span class="mord mtight">/6</span></span></span></span></span></span></span></span></span></span></span></span></span></div>
+<p>因此 <strong>QP 每增加 6，量化步长翻倍，同样画面所需的残差比特数大致减半</strong>；反过来，QP 减 6，码率约翻倍。码控的任务是根据复杂度、缓冲约束与目标决定每帧乃至每个宏块的 QP；CRF、CBR、VBR、ABR 不是四种算法，而是<strong>四种约束目标</strong>：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>模式</th>
+<th>约束对象</th>
+<th>码率行为</th>
+<th>画质行为</th>
+<th>典型用途</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>CRF</strong>（Constant Rate Factor）</td>
+<td>主观质量目标（rate factor）</td>
+<td>随内容剧烈波动，简单场景很低、复杂场景冲高</td>
+<td>主观画质尽量恒定，Qp 随复杂度自适应</td>
+<td>点播、下载、归档、HLS 点播</td>
+</tr>
+<tr>
+<td><strong>CBR</strong>（Constant Bitrate）</td>
+<td>瞬时码率</td>
+<td>恒定（靠 VBV 与 filler 填满）</td>
+<td>复杂场景画质下降，简单场景浪费比特</td>
+<td>广电、卫星、严格带宽的直播</td>
+</tr>
+<tr>
+<td><strong>VBR</strong>（Variable Bitrate）</td>
+<td>平均码率 + 最大码率</td>
+<td>在 <code>maxrate</code>/<code>bufsize</code> 约束下波动</td>
+<td>复杂场景多给比特，画质更稳</td>
+<td>点播、HLS 直播、CDN 分发</td>
+</tr>
+<tr>
+<td><strong>ABR</strong>（Average Bitrate）</td>
+<td>整段平均码率</td>
+<td>以目标 <code>b:v</code> 为平均锚点</td>
+<td>1-pass 难以预测，2-pass 更接近目标</td>
+<td>需要控制文件大小的点播</td>
+</tr>
+</tbody></table></div>
+<h3 id="crf不是固定-qp而是固定质量目标"><a class="heading-anchor" href="#crf不是固定-qp而是固定质量目标" aria-hidden="true">#</a>CRF：不是“固定 QP”，而是“固定质量目标”</h3>
+<p><code>-crf</code> 取 0～51，越小画质越好、码率越高；x264 默认 23，18～23 是高画质甜点区；<code>-crf 0</code> 为无损，体积没有实用价值。<strong>CRF 的关键在于“自适应”</strong>：编码器先用 rate factor 推导基础 QP，再按帧内复杂度、参考帧质量与 AQ 微调每个宏块，使主观失真尽量均匀；同样的 CRF 下，新闻播报可能只有 1.5 Mbps，运动大片却可能飙到 8 Mbps。经验上：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>R</mi><mo stretchy="false">(</mo><mtext>CRF</mtext><mo>+</mo><mn>6</mn><mo stretchy="false">)</mo><mo>≈</mo><mn>0.5</mn><mo>⋅</mo><mi>R</mi><mo stretchy="false">(</mo><mtext>CRF</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">R(\text{CRF} + 6) \approx 0.5 \cdot R(\text{CRF})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mopen">(</span><span class="mord text"><span class="mord">CRF</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">6</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.5</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mopen">(</span><span class="mord text"><span class="mord">CRF</span></span><span class="mclose">)</span></span></span></span></span></div>
+<p>但这只是同一内容、同一 preset 下的粗略估计，复杂纹理与场景切换都会让实际落点偏离。另一个常被忽略的点是：<strong>CRF 与固定码率参数在语义上互斥</strong>，用它时不必再设 <code>-b:v</code>。</p>
+<h3 id="cbrvbr-与-abr三种码率锚"><a class="heading-anchor" href="#cbrvbr-与-abr三种码率锚" aria-hidden="true">#</a>CBR、VBR 与 ABR：三种“码率锚”</h3>
+<ul>
+<li><strong>CBR</strong>：<code>-b:v 4M -minrate 4M -maxrate 4M -bufsize 8M</code>，再配合 <code>-x264-params &quot;nal-hrd=cbr:force-cfr=1&quot;</code> 声明严格 CBR 的 HRD 模型。若要让每个时间窗口的比特数真的填满，还需要 x264 的 filler（<code>filler=1</code>）插入无意义填充数据。代价是：简单画面被 filler 填满，复杂场景却只能硬压，画质被迫起伏。</li>
+<li><strong>VBR</strong>：<code>-b:v 4M -maxrate 6M -bufsize 12M</code>。<code>bufsize</code> 是 VBV 缓冲大小（单位 bit），通常取 <code>maxrate</code> 的 1～2 倍；它允许瞬时码率冲高，但不得让解码端缓冲溢出或欠载。直播里最常见的组合就是“平均 4M、峰值 6M”。</li>
+<li><strong>ABR</strong>：只给 <code>-b:v 4M</code>，编码器按平均目标分配。1-pass ABR 无法预知后面的剧情，遇到高潮可能先超支、后面再省；<strong>2-pass</strong> 先跑一遍收集复杂度统计，再在第二遍精准分配，文件大小与目标最接近：</li>
+</ul>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">ffmpeg -y -i input.mp4 -c:v libx264 -preset slow -b:v 4M \
+       -pass 1 -passlogfile x264_2pass -an -f null /dev/null
+ffmpeg -y -i input.mp4 -c:v libx264 -preset slow -b:v 4M \
+       -pass 2 -passlogfile x264_2pass -c:a aac -b:a 128k out.mp4</code></pre></div>
+<p>码率与体积的换算永远遵守：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>S</mi><mo>=</mo><mfrac><mrow><mi>R</mi><mo>⋅</mo><mi>T</mi></mrow><mn>8</mn></mfrac><mo separator="true">,</mo><mspace width="2em"/><mi>R</mi><mo>=</mo><mfrac><mrow><mn>8</mn><mi>S</mi></mrow><mi>T</mi></mfrac></mrow><annotation encoding="application/x-tex">S = \frac{R \cdot T}{8}, \qquad R = \frac{8S}{T}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0463em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">8</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0463em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">8</span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+<p>其中 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi></mrow><annotation encoding="application/x-tex">S</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span></span></span></span></span> 为字节数、<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi></mrow><annotation encoding="application/x-tex">R</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span></span></span></span></span> 为比特率、<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi></mrow><annotation encoding="application/x-tex">T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span></span></span></span></span> 为秒数。几个必须能脱口而出的数：10 秒、4 Mbps 的纯视频约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>×</mo><msup><mn>10</mn><mn>6</mn></msup><mo>×</mo><mn>10</mn><mi mathvariant="normal">/</mi><mn>8</mn><mo>=</mo><mn>5,000,000</mn></mrow><annotation encoding="application/x-tex">4 \times 10^6 \times 10 / 8 = 5{,}000{,}000</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8974em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">6</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">10/8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">5</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">000</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">000</span></span></span></span></span> 字节（约 4.77 MiB）；1 小时、8 Mbps 约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3.6</mn></mrow><annotation encoding="application/x-tex">3.6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3.6</span></span></span></span></span> GB；若把 CRF 从 23 调到 29，码率约减半，10 秒文件从 5 MB 变成 2.5 MB。</p>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="a71" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-muted)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)"/>
+
+  <!-- plot frame -->
+  <rect x="70" y="36" width="690" height="200" rx="7" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <line x1="70" y1="236" x2="760" y2="236" stroke="var(--svg-muted)" stroke-width="1.3" marker-end="url(#a71)"/>
+  <line x1="70" y1="236" x2="70" y2="36" stroke="var(--svg-muted)" stroke-width="1.3"/>
+  <text x="34" y="140" fill="var(--svg-ink)" font-size="11.5" font-weight="bold" text-anchor="middle" transform="rotate(-90 34 140)">瞬时码率 (Mbps)</text>
+  <text x="415" y="264" fill="var(--svg-ink)" font-size="11.5" font-weight="bold" text-anchor="middle">时间 (s)</text>
+
+  <!-- y ticks -->
+  <text x="62" y="240" fill="var(--svg-muted)" font-size="10" text-anchor="end">0</text>
+  <text x="62" y="190" fill="var(--svg-muted)" font-size="10" text-anchor="end">2</text>
+  <text x="62" y="140" fill="var(--svg-muted)" font-size="10" text-anchor="end">4</text>
+  <text x="62" y="90" fill="var(--svg-muted)" font-size="10" text-anchor="end">6</text>
+  <text x="62" y="40" fill="var(--svg-muted)" font-size="10" text-anchor="end">8</text>
+  <g stroke="var(--svg-border)" stroke-dasharray="3,3">
+    <line x1="70" y1="190" x2="760" y2="190"/>
+    <line x1="70" y1="140" x2="760" y2="140"/>
+    <line x1="70" y1="90" x2="760" y2="90"/>
+  </g>
+
+  <!-- x ticks -->
+  <text x="70" y="252" fill="var(--svg-muted)" font-size="10" text-anchor="middle">0</text>
+  <text x="208" y="252" fill="var(--svg-muted)" font-size="10" text-anchor="middle">2</text>
+  <text x="346" y="252" fill="var(--svg-muted)" font-size="10" text-anchor="middle">4</text>
+  <text x="484" y="252" fill="var(--svg-muted)" font-size="10" text-anchor="middle">6</text>
+  <text x="622" y="252" fill="var(--svg-muted)" font-size="10" text-anchor="middle">8</text>
+  <text x="752" y="252" fill="var(--svg-muted)" font-size="10" text-anchor="middle">10</text>
+
+  <!-- scene cut -->
+  <line x1="346" y1="44" x2="346" y2="236" stroke="var(--svg-rose)" stroke-width="1.2" stroke-dasharray="5,4"/>
+  <text x="352" y="54" fill="var(--svg-rose)" font-size="10" font-weight="bold">4 s 场景切换（高复杂度）</text>
+
+  <!-- CBR 4Mbps flat -->
+  <line x1="70" y1="140" x2="752" y2="140" stroke="var(--svg-green)" stroke-width="2.4"/>
+  <text x="712" y="132" fill="var(--svg-green)" font-size="10.5" font-weight="bold" text-anchor="end">CBR：4.0 Mbps 钉死 + filler</text>
+
+  <!-- ABR irregular -->
+  <polyline points="70,160 140,142 208,122 276,132 346,112 380,100 414,160 482,142 550,132 622,118 660,108 690,170 752,158" fill="none" stroke="var(--svg-amber)" stroke-width="2.2" stroke-dasharray="6,3"/>
+  <text x="132" y="112" fill="var(--svg-amber)" font-size="10.5" font-weight="bold">ABR / VBR（1-pass，目标平均 4 Mbps）</text>
+
+  <!-- CRF spikes -->
+  <polyline points="70,178 140,166 208,158 276,162 330,150 346,64 366,84 400,150 482,166 550,172 610,160 626,74 660,88 700,166 752,172" fill="none" stroke="var(--svg-accent)" stroke-width="2.4"/>
+  <text x="640" y="104" fill="var(--svg-accent)" font-size="10.5" font-weight="bold" text-anchor="end">CRF：质量恒定，码率随内容冲高</text>
+
+  <!-- bottom notes -->
+  <rect x="24" y="278" width="360" height="62" rx="8" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.3"/>
+  <text x="40" y="300" fill="var(--svg-accent)" font-size="11" font-weight="bold">CRF 23 → 29：经验码率约减半</text>
+  <text x="40" y="319" fill="var(--svg-ink)" font-size="10.5">同一内容下 QP 上调约 6 档，量化步长翻倍</text>
+  <text x="40" y="334" fill="var(--svg-muted)" font-size="10">高复杂度片段若想稳码率，应改用 capped VBR</text>
+
+  <rect x="412" y="278" width="364" height="62" rx="8" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.3"/>
+  <text x="428" y="300" fill="var(--svg-green)" font-size="11" font-weight="bold">CBR 的隐性成本：简单画面被 filler 填满</text>
+  <text x="428" y="319" fill="var(--svg-ink)" font-size="10.5">省下的比特无法挪给 4 s 处的高复杂度片段</text>
+  <text x="428" y="334" fill="var(--svg-muted)" font-size="10">因此直播常用 capped VBR：平均受控、峰值受限</text>
+</svg><figcaption>图 7-1：同一段 10 秒素材上 CRF、ABR/VBR 与 CBR 的瞬时码率行为对比</figcaption></figure>
+<aside class="callout callout-note"><div class="callout-title">说明</div><p><code>-qp</code> 固定 QP、不做主观质量自适应，通常只用于码流分析、质量评测或特殊硬件管线；不要把 <code>-qp 23</code> 与 <code>-crf 23</code> 当成同义词。</p>
+</aside>
+<h2 id="presettuneprofilelevelbfg参数如何量化影响"><a class="heading-anchor" href="#presettuneprofilelevelbfg参数如何量化影响" aria-hidden="true">#</a>preset、tune、profile、level、bf、g：参数如何量化影响</h2>
+<p>码控决定“花多少”，编码器工具链决定“同样比特花得值不值”。x264 把工具集打包成 <strong>preset</strong>（速度—压缩率档位）与 <strong>tune</strong>（内容/场景导向），再加上 <strong>profile/level</strong>（兼容性天花板）与 <strong>bf/g</strong>（延迟与随机访问）这四类开关。</p>
+<h3 id="preset-与-tune时间换码率"><a class="heading-anchor" href="#preset-与-tune时间换码率" aria-hidden="true">#</a>preset 与 tune：时间换码率</h3>
+<p><code>-preset</code> 从快到慢依次为 <code>ultrafast</code>、<code>superfast</code>、<code>veryfast</code>、<code>faster</code>、<code>fast</code>、<code>medium</code>、<code>slow</code>、<code>slower</code>、<code>veryslow</code>、<code>placebo</code>。它同时调整运动搜索、亚像素精度、参考帧、B 帧策略、AQ、去块滤波与 trellis 等工具，因此<strong>“越慢”往往意味着“同画质码率越低”</strong>，但收益递减极快：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>preset</th>
+<th>相对编码速度</th>
+<th>同主观画质码率</th>
+<th>典型场景</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>ultrafast</code></td>
+<td>约 8～10×</td>
+<td>约 2.0～2.5×</td>
+<td>只求能出流的极端实时 / 调试</td>
+</tr>
+<tr>
+<td><code>veryfast</code></td>
+<td>约 3×</td>
+<td>约 1.3～1.4×</td>
+<td>直播推流、低算力服务器</td>
+</tr>
+<tr>
+<td><code>faster</code></td>
+<td>约 1.8×</td>
+<td>约 1.2×</td>
+<td>直播、快速转码</td>
+</tr>
+<tr>
+<td><code>medium</code></td>
+<td>1×（默认）</td>
+<td>1×</td>
+<td>通用点播、离线转码</td>
+</tr>
+<tr>
+<td><code>slow</code></td>
+<td>约 0.5×</td>
+<td>约 0.9×</td>
+<td>高质量点播、冷 archive</td>
+</tr>
+<tr>
+<td><code>veryslow</code></td>
+<td>约 0.2×</td>
+<td>约 0.75×</td>
+<td>片源母版、离线压制</td>
+</tr>
+<tr>
+<td><code>placebo</code></td>
+<td>极慢</td>
+<td>收益极小</td>
+<td>不推荐</td>
+</tr>
+</tbody></table></div>
+<p>（速度与码率为同内容、同 CRF 下的近似值；<code>placebo</code> 的时间可能再慢数倍，压缩率提升却不到 1%。）</p>
+<p><code>-tune</code> 则是“内容与目标的偏置”：</p>
+<ul>
+<li><strong><code>film</code></strong>：保留胶片颗粒、适度提高 psy-rd，码率略高；</li>
+<li><strong><code>animation</code></strong>：针对平涂色块与线条提高去块/参考帧策略，动画番剧常用；</li>
+<li><strong><code>grain</code></strong>：显式保留颗粒，码率显著上升，适合高保真归档；</li>
+<li><strong><code>zerolatency</code></strong>：关闭 B 帧、RC lookahead 与同步 lookahead，采用切片线程，<strong>牺牲一点压缩率换取最低编码延迟</strong>，RTMP/WebRTC 推流标配；</li>
+<li><strong><code>fastdecode</code></strong>：关闭 CABAC、去块滤波与加权预测，方便低端解码设备，码率通常上升。</li>
+</ul>
+<h3 id="profile-与-level兼容性天花板"><a class="heading-anchor" href="#profile-与-level兼容性天花板" aria-hidden="true">#</a>profile 与 level：兼容性天花板</h3>
+<ul>
+<li><strong>profile</strong> 约束工具集：<code>baseline</code> 不支持 B 帧与 CABAC；<code>main</code> 支持 B 帧与 CABAC；<code>high</code> 增加 8×8 变换、自定义量化矩阵等（现代设备默认）；再往上是 <code>high10</code>、<code>high422</code>、<code>high444</code>。只认 <code>baseline</code> 的硬解盒子必须用 <code>-profile:v baseline</code>，B 帧与 CABAC 都会被禁用，码率上升。</li>
+<li><strong>level</strong> 约束分辨率、帧率、码率与 DPB 大小。以 H.264 的 Level 4.0 为例：最大帧尺寸 <code>MaxFS = 8192</code> 宏块，最大宏块速率 <code>MaxMBPS = 245,760</code>。1080p30 一帧有 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>120</mn><mo>×</mo><mn>68</mn><mo>=</mo><mn>8160</mn></mrow><annotation encoding="application/x-tex">120 \times 68 = 8160</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">120</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">68</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8160</span></span></span></span></span> 个宏块，宏块速率为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8160</mn><mo>×</mo><mn>30</mn><mo>=</mo><mn>244,800</mn></mrow><annotation encoding="application/x-tex">8160 \times 30 = 244{,}800</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">8160</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">30</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">244</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">800</span></span></span></span></span>，<strong>恰好卡在 4.0 的上限内</strong>（8160 &lt; 8192，244800 &lt; 245760）；而 1080p60 需要 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8160</mn><mo>×</mo><mn>60</mn><mo>=</mo><mn>489,600</mn></mrow><annotation encoding="application/x-tex">8160 \times 60 = 489{,}600</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">8160</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">60</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">489</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">600</span></span></span></span></span>，超过 4.0/4.1 的 245,760，必须升到 <strong>Level 4.2</strong>（<code>MaxMBPS = 522,240</code>）。可见 level 不是随便填的“档次”，而是硬约束。</li>
+</ul>
+<h3 id="bf-与-g延迟和切片的调节旋钮"><a class="heading-anchor" href="#bf-与-g延迟和切片的调节旋钮" aria-hidden="true">#</a>bf 与 g：延迟和切片的调节旋钮</h3>
+<ul>
+<li><strong><code>-bf N</code></strong>：B 帧数量，x264 默认 3。B 帧越多压缩率越好，但再排序延迟越大，<code>has_b_frames</code> 与 DTS 负偏移也越大；直播常用 <code>-bf 0</code>，点播可用 <code>-bf 3</code>，第 6 章 Flush 与第 8 章同步都受它影响。</li>
+<li><strong><code>-g N</code></strong>：最大关键帧间隔（GOP）。默认 250；HLS 2 秒切片在 30 fps 下要 <code>-g 60</code>；RTMP 低延迟常用 <code>-g 30</code> 或 <code>-g 60</code>。<strong><code>-g</code> 只是上限</strong>，x264 仍会在场景切换处插关键帧；要严格对齐切片，应同时设 <code>-keyint_min</code> 与 <code>-sc_threshold 0</code>，或用 <code>-force_key_frames</code> 强制每 2 秒一个 IDR。</li>
+<li><strong>GOP 开销手算</strong>：设 I 帧 40 KB、P 帧 5 KB、B 帧 2 KB，B 帧按 2:1 的 P/B 比例分布。GOP 60 时每 2 秒有 1 个 I、约 20 个 P、39 个 B，合计 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>40</mn><mo>+</mo><mn>20</mn><mo>×</mo><mn>5</mn><mo>+</mo><mn>39</mn><mo>×</mo><mn>2</mn><mo>=</mo><mn>218</mn></mrow><annotation encoding="application/x-tex">40 + 20 \times 5 + 39 \times 2 = 218</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">40</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">5</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">39</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">218</span></span></span></span></span> KB，折合 872 kbps；GOP 250 时每 8.33 秒 1 个 I、约 83 个 P、166 个 B，合计 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>40</mn><mo>+</mo><mn>83</mn><mo>×</mo><mn>5</mn><mo>+</mo><mn>166</mn><mo>×</mo><mn>2</mn><mo>=</mo><mn>787</mn></mrow><annotation encoding="application/x-tex">40 + 83 \times 5 + 166 \times 2 = 787</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">40</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">83</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">5</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">166</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">787</span></span></span></span></span> KB，折合 756 kbps。GOP 从 250 缩到 60，码率约增 15%，换来更快的起播与切片能力。</li>
+</ul>
+<h2 id="h264-码流结构naluannex-b-与-avcc"><a class="heading-anchor" href="#h264-码流结构naluannex-b-与-avcc" aria-hidden="true">#</a>H.264 码流结构：NALU、Annex-B 与 AVCC</h2>
+<p>H.264 的压缩结果不是一整块裸字节，而是由一个个 <strong>NALU（Network Abstraction Layer Unit）</strong> 组成。每个 NALU 以 1 字节头开始：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text"> bit 7    bits 6-5       bits 4-0
++------+--------------+----------------+
+| 0    | nal_ref_idc  | nal_unit_type  |
++------+--------------+----------------+
+  禁止位    参考优先级       单元类型</code></pre></div>
+<ul>
+<li><code>forbidden_zero_bit</code> 必须为 0；<code>nal_ref_idc</code> 为 0 表示不作参考（如可丢弃 B 帧、SEI），非 0 表示参考帧；<code>nal_unit_type</code> 常见值：<strong>1</strong> 非 IDR、<strong>5</strong> IDR、<strong>6</strong> SEI、<strong>7</strong> SPS、<strong>8</strong> PPS、<strong>9</strong> AUD、<strong>12</strong> filler。按 <code>(nal_ref_idc &lt;&lt; 5) | type</code> 组合：SPS <code>0x67</code>、PPS <code>0x68</code>、IDR <code>0x65</code>、普通 P 切片 <code>0x41</code>、非参考 B 可为 <code>0x01</code>。</li>
+<li>SPS/PPS 是参数集，切片 NALU 里才是宏块/运动矢量/残差的熵编码数据。</li>
+</ul>
+<p>问题在于：<strong>网络和文件系统不会自动告诉你一个 NALU 到哪里结束</strong>。于是出现了两种装箱方式：</p>
+<ol>
+<li><strong>Annex-B（字节流格式）</strong>：每个 NALU 前放一个起始码 <code>00 00 00 01</code>（或 3 字节 <code>00 00 01</code>），解码器靠扫描起始码切分 NALU。MPEG-TS、FLV 中的 H.264 与 <code>.h264</code> 裸流都采用这种形式。由于载荷内部可能出现 <code>00 00 01</code>，编码器会插入<strong>防竞争字节</strong>：出现 <code>00 00</code> 且下一字节为 <code>00</code>～<code>03</code> 时，在中间插入 <code>03</code>；例如 <code>00 00 00 01</code> 写成 <code>00 00 03 00 01</code>，解码端再删去。</li>
+<li><strong>AVCC（长度前缀格式）</strong>：每个 NALU 前放 <code>lengthSize</code> 字节的大端长度（通常 4 字节），MP4/MOV 的 <code>avc1</code> 样本就是这种形式。长度字段只数 NALU 自身，不含长度字段；一个样本可以由多个 <code>[长度][NALU]</code> 拼接而成。此时 SPS/PPS 通常不放在样本里，而是<strong>带外</strong>存进 <code>avcC</code> 配置盒。</li>
+</ol>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)"/>
+
+  <!-- Annex-B row -->
+  <text x="20" y="27" fill="var(--svg-ink)" font-size="12.5" font-weight="bold">Annex-B：每个 NAL 前加起始码（TS / FLV / .h264）</text>
+  <g font-size="10.8" text-anchor="middle">
+    <rect x="20" y="38" width="80" height="42" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+    <text x="60" y="63" fill="var(--svg-accent)" font-weight="bold">00 00 00 01</text>
+    <rect x="100" y="38" width="40" height="42" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/>
+    <text x="120" y="63" fill="var(--svg-green)" font-weight="bold">67</text>
+    <rect x="140" y="38" width="120" height="42" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+    <text x="200" y="63" fill="var(--svg-ink)">SPS 载荷</text>
+
+    <rect x="280" y="38" width="80" height="42" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+    <text x="320" y="63" fill="var(--svg-accent)" font-weight="bold">00 00 00 01</text>
+    <rect x="360" y="38" width="40" height="42" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+    <text x="380" y="63" fill="var(--svg-amber)" font-weight="bold">68</text>
+    <rect x="400" y="38" width="70" height="42" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+    <text x="435" y="63" fill="var(--svg-ink)">PPS</text>
+
+    <rect x="490" y="38" width="80" height="42" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+    <text x="530" y="63" fill="var(--svg-accent)" font-weight="bold">00 00 00 01</text>
+    <rect x="570" y="38" width="40" height="42" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)"/>
+    <text x="590" y="63" fill="var(--svg-rose)" font-weight="bold">65</text>
+    <rect x="610" y="38" width="170" height="42" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+    <text x="695" y="63" fill="var(--svg-ink)">IDR 切片载荷</text>
+  </g>
+  <text x="20" y="101" fill="var(--svg-muted)" font-size="10.4">起始码 3 或 4 字节；参数集随流重复，每个 IDR 前都应可见 SPS/PPS；解码端靠扫描 00 00 01 切分</text>
+
+  <!-- AVCC sample row -->
+  <text x="20" y="137" fill="var(--svg-ink)" font-size="12.5" font-weight="bold">AVCC：每个 NAL 前放 4 字节大端长度（MP4 样本）</text>
+  <g font-size="10.8" text-anchor="middle">
+    <rect x="20" y="148" width="66" height="42" rx="4" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+    <text x="53" y="173" fill="var(--svg-teal)" font-weight="bold">00 00 00 7C</text>
+    <rect x="86" y="148" width="40" height="42" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)"/>
+    <text x="106" y="173" fill="var(--svg-rose)" font-weight="bold">65</text>
+    <rect x="126" y="148" width="160" height="42" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+    <text x="206" y="173" fill="var(--svg-ink)">IDR 切片（不含长度）</text>
+
+    <rect x="306" y="148" width="66" height="42" rx="4" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+    <text x="339" y="173" fill="var(--svg-teal)" font-weight="bold">00 00 00 2A</text>
+    <rect x="372" y="148" width="40" height="42" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+    <text x="392" y="173" fill="var(--svg-accent)" font-weight="bold">41</text>
+    <rect x="412" y="148" width="120" height="42" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+    <text x="472" y="173" fill="var(--svg-ink)">P 切片</text>
+
+    <rect x="552" y="148" width="66" height="42" rx="4" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+    <text x="585" y="173" fill="var(--svg-teal)" font-weight="bold">00 00 00 1E</text>
+    <rect x="618" y="148" width="40" height="42" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+    <text x="638" y="173" fill="var(--svg-accent)" font-weight="bold">41</text>
+    <rect x="658" y="148" width="122" height="42" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+    <text x="719" y="173" fill="var(--svg-ink)">P 切片</text>
+  </g>
+  <text x="20" y="211" fill="var(--svg-muted)" font-size="10.4">长度字段只数 NAL 自身字节；样本中通常只有 slice / SEI / AUD，SPS/PPS 不在样本内</text>
+
+  <!-- avcC box -->
+  <rect x="20" y="228" width="470" height="112" rx="8" fill="var(--svg-surface)" stroke="var(--svg-ink)" stroke-width="1.3"/>
+  <text x="36" y="250" fill="var(--svg-ink)" font-size="11.5" font-weight="bold">avcC（stsd → avc1 → avcC，位于 extradata，带外参数集）</text>
+  <text x="36" y="275" fill="var(--svg-accent)" font-size="12" font-weight="bold" font-family="monospace">01 64 00 1F FF E1 00 1A 67 … 01 00 05 68 …</text>
+  <text x="36" y="297" fill="var(--svg-ink)" font-size="10.4">01=version · 64=High · 00=compat · 1F=Level 3.1 · FF→lengthSize=4 · E1→1 个 SPS</text>
+  <text x="36" y="315" fill="var(--svg-muted)" font-size="10.4">随后是 2 字节 SPS 长度 + SPS、1 字节 PPS 数量、2 字节 PPS 长度 + PPS</text>
+  <text x="36" y="332" fill="var(--svg-muted)" font-size="10.4">High 档还会追加 4 字节扩展（chroma_format / bit_depth 等）</text>
+
+  <!-- note box -->
+  <rect x="508" y="228" width="272" height="112" rx="8" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.3"/>
+  <text x="522" y="250" fill="var(--svg-amber)" font-size="11.2" font-weight="bold">两种装箱如何互换</text>
+  <text x="522" y="271" fill="var(--svg-ink)" font-size="10.4">MP4 → TS：h264_mp4toannexb</text>
+  <text x="522" y="288" fill="var(--svg-ink)" font-size="10.4">把 4 字节长度改成 00 00 00 01</text>
+  <text x="522" y="305" fill="var(--svg-muted)" font-size="10.4">并把 avcC 里的 SPS/PPS</text>
+  <text x="522" y="321" fill="var(--svg-muted)" font-size="10.4">插到每个 IDR 之前</text>
+  <text x="522" y="336" fill="var(--svg-muted)" font-size="10.4">反过来由 MP4 muxer 完成</text>
+</svg><figcaption>图 7-2：同一组 SPS/PPS/IDR 在 Annex-B（起始码）与 MP4 AVCC（长度前缀 + avcC）中的两种装箱</figcaption></figure>
+<p><code>avcC</code> 的字节结构值得逐字段拆解（以上图 <code>01 64 00 1F FF E1</code> 为例）：</p>
+<ul>
+<li>字节 0～3：<code>configurationVersion = 1</code>、<code>AVCProfileIndication = 0x64</code>（High）、<code>profile_compatibility = 0x00</code>、<code>AVCLevelIndication = 0x1F</code>（Level 3.1）；</li>
+<li>字节 4：高 6 位保留为 1，低 2 位 <code>lengthSizeMinusOne</code>，<code>0xFF</code> 表示低两位为 <code>11</code>，即长度前缀占 4 字节；</li>
+<li>字节 5：高 3 位保留为 1，低 5 位 <code>numOfSequenceParameterSets</code>，<code>0xE1</code> 表示 1 个 SPS；</li>
+<li>之后是 <code>[2 字节 SPS 长度][SPS NAL]</code>、<code>[1 字节 PPS 数量]</code>、<code>[2 字节 PPS 长度][PPS NAL]</code>；High 档末尾还有 4 字节扩展。</li>
+</ul>
+<p>解析代码能帮你排查“MP4 在浏览器里不播、硬件盒子不认”的参数集问题：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavutil/intreadwrite.h&gt;</span></span>
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">dump_avcc</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">uint8_t</span> *d, <span class="hljs-type">int</span> size)</span>
+{
+    <span class="hljs-keyword">if</span> (size &lt; <span class="hljs-number">7</span> || d[<span class="hljs-number">0</span>] != <span class="hljs-number">1</span>)          <span class="hljs-comment">/* 不是 avcC，可能是 Annex-B extradata */</span>
+        <span class="hljs-keyword">return</span>;
+
+    <span class="hljs-type">int</span> length_size = (d[<span class="hljs-number">4</span>] &amp; <span class="hljs-number">0x03</span>) + <span class="hljs-number">1</span>;
+    <span class="hljs-type">int</span> nsps        = d[<span class="hljs-number">5</span>] &amp; <span class="hljs-number">0x1F</span>;
+    <span class="hljs-type">int</span> off         = <span class="hljs-number">6</span>;
+
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;avcC: profile=%d compat=0x%02X level=%d lengthSize=%d SPS=%d\n&quot;</span>,
+           d[<span class="hljs-number">1</span>], d[<span class="hljs-number">2</span>], d[<span class="hljs-number">3</span>], length_size, nsps);
+
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; nsps &amp;&amp; off + <span class="hljs-number">2</span> &lt;= size; i++) {
+        <span class="hljs-type">int</span> n = AV_RB16(d + off);       <span class="hljs-comment">/* 2 字节大端 SPS 长度 */</span>
+        off += <span class="hljs-number">2</span>;
+        <span class="hljs-keyword">if</span> (off + n &gt; size) <span class="hljs-keyword">break</span>;
+        <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;  SPS[%d]: %d B, 首字节=0x%02X\n&quot;</span>, i, n, d[off]);
+        off += n;
+    }
+    <span class="hljs-keyword">if</span> (off &lt; size) {
+        <span class="hljs-type">int</span> npps = d[off++];
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; npps &amp;&amp; off + <span class="hljs-number">2</span> &lt;= size; i++) {
+            <span class="hljs-type">int</span> n = AV_RB16(d + off);
+            off += <span class="hljs-number">2</span>;
+            <span class="hljs-keyword">if</span> (off + n &gt; size) <span class="hljs-keyword">break</span>;
+            <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;  PPS[%d]: %d B, 首字节=0x%02X\n&quot;</span>, i, n, d[off]);
+            off += n;
+        }
+    }
+}</code></pre></div>
+<p>若要把一个 AVCC 样本改写成 Annex-B，只需把每个 4 字节长度换成 <code>00 00 00 01</code>：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* 把一个 AVCC 样本（lengthSize=4）写入 Annex-B 文件 */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">avcc_to_annexb</span><span class="hljs-params">(FILE *fp, <span class="hljs-type">const</span> <span class="hljs-type">uint8_t</span> *data, <span class="hljs-type">int</span> size)</span>
+{
+    <span class="hljs-type">int</span> off = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">while</span> (off + <span class="hljs-number">4</span> &lt;= size) {
+        <span class="hljs-type">uint32_t</span> n = AV_RB32(data + off);
+        off += <span class="hljs-number">4</span>;
+        <span class="hljs-keyword">if</span> (n == <span class="hljs-number">0</span> || off + (<span class="hljs-type">int</span>)n &gt; size)
+            <span class="hljs-keyword">return</span> AVERROR_INVALIDDATA;
+        <span class="hljs-type">static</span> <span class="hljs-type">const</span> <span class="hljs-type">uint8_t</span> start_code[<span class="hljs-number">4</span>] = { <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">1</span> };
+        fwrite(start_code, <span class="hljs-number">1</span>, <span class="hljs-number">4</span>, fp);
+        fwrite(data + off, <span class="hljs-number">1</span>, n, fp);
+        off += (<span class="hljs-type">int</span>)n;
+    }
+    <span class="hljs-keyword">return</span> off == size ? <span class="hljs-number">0</span> : AVERROR_INVALIDDATA;
+}</code></pre></div>
+<p>命令行里不必手写这段逻辑，FFmpeg 提供了标准位流过滤器（BSF）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># 把 MP4 中的 H.264 转成 Annex-B 裸流，便于观察起始码或用 TS 封装</span>
+ffmpeg -i out_h264.mp4 -c copy -bsf:v h264_mp4toannexb -f h264 out.h264
+xxd -l 48 out.h264          <span class="hljs-comment"># 开头可能是 SEI(06)，也可能是 SPS(67)</span>
+xxd -p out.h264 | <span class="hljs-built_in">tr</span> -d <span class="hljs-string">&#x27;\n&#x27;</span> | grep -o <span class="hljs-string">&quot;0000016764001f&quot;</span>   <span class="hljs-comment"># 确认 SPS 存在</span></code></pre></div>
+<p>注意 <code>h264_mp4toannexb</code> 是<strong>单向</strong>的：它把长度前缀改成起始码，并在每个 IDR 前插入 SPS/PPS；TS→MP4 不需要再用它，MP4 muxer 会反向转换。</p>
+<h2 id="spspps-参数集解码器的开机配置"><a class="heading-anchor" href="#spspps-参数集解码器的开机配置" aria-hidden="true">#</a>SPS/PPS 参数集：解码器的“开机配置”</h2>
+<p><strong>SPS（Sequence Parameter Set）</strong> 描述整段序列的全局参数，<strong>PPS（Picture Parameter Set）</strong> 描述单幅图像/切片的默认语法配置。解码任何 slice 之前必须先拿到对应的 SPS 与 PPS，否则连宏块尺寸、参考帧数量、熵编码方式都不知道。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>参数集</th>
+<th>关键字段</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>SPS</strong></td>
+<td><code>profile_idc</code>、<code>constraint_set*_flag</code>、<code>level_idc</code></td>
+<td>声明工具集与 Level 天花板</td>
+</tr>
+<tr>
+<td></td>
+<td><code>seq_parameter_set_id</code></td>
+<td>参数集编号，供 PPS 引用</td>
+</tr>
+<tr>
+<td></td>
+<td><code>chroma_format_idc</code>、<code>bit_depth_luma/chroma_minus8</code></td>
+<td>色度格式（4:2:0/4:2:2/4:4:4）与位深</td>
+</tr>
+<tr>
+<td></td>
+<td><code>log2_max_frame_num_minus4</code>、<code>pic_order_cnt_type</code></td>
+<td>帧号与 POC 计算方式，影响 B 帧排序</td>
+</tr>
+<tr>
+<td></td>
+<td><code>max_num_ref_frames</code></td>
+<td>DPB 中最多保留多少参考帧</td>
+</tr>
+<tr>
+<td></td>
+<td><code>pic_width_in_mbs_minus1</code>、<code>pic_height_in_map_units_minus1</code></td>
+<td>以宏块为单位的分辨率</td>
+</tr>
+<tr>
+<td></td>
+<td><code>frame_mbs_only_flag</code>、<code>frame_cropping_flag</code> 及偏移</td>
+<td>逐行/隔行、裁剪到真实宽高</td>
+</tr>
+<tr>
+<td></td>
+<td><code>vui_parameters_present_flag</code> 及 VUI</td>
+<td>宽高比、色彩空间、帧率/时序、HRD 等</td>
+</tr>
+<tr>
+<td><strong>PPS</strong></td>
+<td><code>pic_parameter_set_id</code>、<code>seq_parameter_set_id</code></td>
+<td>自身编号与所引用的 SPS</td>
+</tr>
+<tr>
+<td></td>
+<td><code>entropy_coding_mode_flag</code></td>
+<td>0=CAVLC，1=CABAC</td>
+</tr>
+<tr>
+<td></td>
+<td><code>num_ref_idx_l0/l1_default_active_minus1</code></td>
+<td>默认参考帧数</td>
+</tr>
+<tr>
+<td></td>
+<td><code>pic_init_qp_minus26</code>、<code>chroma_qp_index_offset</code></td>
+<td>初始 QP 与色度 QP 偏移</td>
+</tr>
+<tr>
+<td></td>
+<td><code>deblocking_filter_control_present_flag</code></td>
+<td>切片级去块滤波控制</td>
+</tr>
+</tbody></table></div>
+<h3 id="手算-19201080-的分辨率与裁剪"><a class="heading-anchor" href="#手算-19201080-的分辨率与裁剪" aria-hidden="true">#</a>手算 1920×1080 的分辨率与裁剪</h3>
+<p>SPS 里的宽高不是直接写 <code>1920</code> 和 <code>1080</code>，而是以 16×16 宏块为单位：</p>
+<ul>
+<li>宽度：<code>pic_width_in_mbs_minus1 = 119</code>，故宽度为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>119</mn><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo><mo>×</mo><mn>16</mn><mo>=</mo><mn>1920</mn></mrow><annotation encoding="application/x-tex">(119 + 1) \times 16 = 1920</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">119</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">16</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1920</span></span></span></span></span>；</li>
+<li>高度：<code>pic_height_in_map_units_minus1 = 67</code>，先得到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>68</mn><mo>×</mo><mn>16</mn><mo>=</mo><mn>1088</mn></mrow><annotation encoding="application/x-tex">68 \times 16 = 1088</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">68</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">16</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1088</span></span></span></span></span>；但真实高度是 1080，因此还要设置 <code>frame_cropping_flag = 1</code> 与 <code>frame_crop_bottom_offset = 4</code>。在逐行 4:2:0 下，裁剪单位是 2 个亮度采样，底部裁掉 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>×</mo><mn>2</mn><mo>=</mo><mn>8</mn></mrow><annotation encoding="application/x-tex">4 \times 2 = 8</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span></span></span></span></span> 行，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1088</mn><mo>−</mo><mn>8</mn><mo>=</mo><mn>1080</mn></mrow><annotation encoding="application/x-tex">1088 - 8 = 1080</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1088</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1080</span></span></span></span></span>。</li>
+</ul>
+<p>所以 1080p 实际编码高度是 1088，再由 SPS 裁剪到 1080；若手写 SPS 忘了裁剪，播放器会多出 8 行边缘。</p>
+<h3 id="为什么参数集必须可达"><a class="heading-anchor" href="#为什么参数集必须可达" aria-hidden="true">#</a>为什么参数集必须可达</h3>
+<ul>
+<li><strong>MP4/MOV</strong>：SPS/PPS 放在 <code>avcC</code>（<code>extradata</code>）里，样本只带 slice；<code>extradata</code> 丢失则整个文件无法解码。<code>AV_CODEC_FLAG_GLOBAL_HEADER</code> 正是让编码器把参数集写进 <code>extradata</code>。</li>
+<li><strong>MPEG-TS / HLS</strong>：TS 没有 <code>avcC</code> 这种全局配置盒，SPS/PPS 必须<strong>带内</strong>出现在每个 IDR 之前，否则中途加入或切档的播放器无法解码。TS muxer 与 <code>h264_mp4toannexb</code> 会自动插入，但 <code>-c copy</code> 搬运损坏流时仍可能缺失。</li>
+<li><strong>RTMP/FLV</strong>：FLV 用 <code>AVCPacketType = 0</code> 的序列头承载 <code>avcC</code>，之后的关键帧（<code>AVCPacketType = 1</code>）才带 slice；若第一帧不是关键帧或序列头丢失，观众端会黑屏到下一个 IDR。</li>
+<li><strong>IDR 与普通 I 帧的区别</strong>：IDR 会清空参考帧缓冲，HLS 切片与 RTMP 新观众都必须从 IDR 开始；普通 I 帧可能仍被后续帧跨过它参考，不保证干净边界。</li>
+</ul>
+<aside class="callout callout-important"><div class="callout-title">重点</div><p><strong>不要用 <code>-c copy</code> 把「切了一半的 GOP」直接切成 HLS 分片，也不要在关键帧之前启动新分片。</strong> 枚举“关键帧对齐”比“平均码率”更能决定直播首屏时间和拖动体验。</p>
+</aside>
+<h2 id="用-c-api-编码-h264-并封装-mp4"><a class="heading-anchor" href="#用-c-api-编码-h264-并封装-mp4" aria-hidden="true">#</a>用 C API 编码 H.264 并封装 MP4</h2>
+<p>下面的 <code>encode_h264_mp4.c</code> 合成 90 帧（3 秒、30 fps、640×360）渐变加移动亮块的 YUV420p 画面，以 CRF 23、<code>preset=medium</code>、<a href="mailto:High@3.1">High@3.1</a>、GOP 60、B 帧 2、<code>+faststart</code> 封装为 <code>out_h264.mp4</code>，并打印 <code>avcC</code> 头部与上一节字段对照。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* encode_h264_mp4.c —— FFmpeg 5.x/6.x/7.x + libx264
+ * 构建：gcc -O2 -Wall -Wextra -std=c11 encode_h264_mp4.c \
+ *       $(pkg-config --cflags --libs libavformat libavcodec libavutil) -o encode_h264_mp4
+ */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdlib.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;string.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavformat/avformat.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavcodec/avcodec.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavutil/avutil.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavutil/opt.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavutil/imgutils.h&gt;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> WIDTH   640</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> HEIGHT  360</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> FPS     30</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> FRAMES  90</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> OUT_MP4 <span class="hljs-string">&quot;out_h264.mp4&quot;</span></span>
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">print_err</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">char</span> *what, <span class="hljs-type">int</span> err)</span>
+{
+    <span class="hljs-type">char</span> buf[AV_ERROR_MAX_STRING_SIZE];
+    av_strerror(err, buf, <span class="hljs-keyword">sizeof</span>(buf));
+    <span class="hljs-built_in">fprintf</span>(<span class="hljs-built_in">stderr</span>, <span class="hljs-string">&quot;[ERROR] %s: %s\n&quot;</span>, what, buf);
+}
+
+<span class="hljs-comment">/* 生成一帧 YUV420p：渐变背景 + 60×60 移动亮块 */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">fill_frame</span><span class="hljs-params">(AVFrame *f, <span class="hljs-type">int</span> idx)</span>
+{
+    <span class="hljs-type">int</span> shift = idx * <span class="hljs-number">4</span>;
+    <span class="hljs-type">int</span> w = f-&gt;width, h = f-&gt;height;
+
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> y = <span class="hljs-number">0</span>; y &lt; h; y++) {
+        <span class="hljs-type">uint8_t</span> *row = f-&gt;data[<span class="hljs-number">0</span>] + (<span class="hljs-type">size_t</span>)y * f-&gt;linesize[<span class="hljs-number">0</span>];
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> x = <span class="hljs-number">0</span>; x &lt; w; x++) {
+            <span class="hljs-type">int</span> v = (x + y + shift) &amp; <span class="hljs-number">0xFF</span>;          <span class="hljs-comment">/* 0..255 的斜向渐变 */</span>
+            row[x] = (<span class="hljs-type">uint8_t</span>)(<span class="hljs-number">40</span> + (v * <span class="hljs-number">170</span>) / <span class="hljs-number">255</span>); <span class="hljs-comment">/* 落在 TV Range 内 */</span>
+        }
+    }
+
+    <span class="hljs-type">int</span> bx = (idx * <span class="hljs-number">6</span>) % (w - <span class="hljs-number">64</span>);
+    <span class="hljs-type">int</span> by = h / <span class="hljs-number">2</span> - <span class="hljs-number">32</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> y = by; y &lt; by + <span class="hljs-number">64</span>; y++)
+        <span class="hljs-built_in">memset</span>(f-&gt;data[<span class="hljs-number">0</span>] + (<span class="hljs-type">size_t</span>)y * f-&gt;linesize[<span class="hljs-number">0</span>] + bx, <span class="hljs-number">235</span>, <span class="hljs-number">64</span>);
+
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> y = <span class="hljs-number">0</span>; y &lt; h / <span class="hljs-number">2</span>; y++) {
+        <span class="hljs-type">uint8_t</span> *u = f-&gt;data[<span class="hljs-number">1</span>] + (<span class="hljs-type">size_t</span>)y * f-&gt;linesize[<span class="hljs-number">1</span>];
+        <span class="hljs-type">uint8_t</span> *v = f-&gt;data[<span class="hljs-number">2</span>] + (<span class="hljs-type">size_t</span>)y * f-&gt;linesize[<span class="hljs-number">2</span>];
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> x = <span class="hljs-number">0</span>; x &lt; w / <span class="hljs-number">2</span>; x++) {
+            u[x] = (<span class="hljs-type">uint8_t</span>)(<span class="hljs-number">96</span> + ((x + shift) % <span class="hljs-number">64</span>));
+            v[x] = (<span class="hljs-type">uint8_t</span>)(<span class="hljs-number">160</span> + ((y + shift) % <span class="hljs-number">48</span>));
+        }
+    }
+}
+
+<span class="hljs-comment">/* 打印 avcC 头部关键字段（完整解析见上一节） */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">dump_avcc</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">uint8_t</span> *d, <span class="hljs-type">int</span> size)</span>
+{
+    <span class="hljs-keyword">if</span> (size &lt; <span class="hljs-number">7</span> || d[<span class="hljs-number">0</span>] != <span class="hljs-number">1</span>)
+        <span class="hljs-keyword">return</span>;
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;[封装] avcC: profile=%d, compat=0x%02X, level=%d, &quot;</span>
+           <span class="hljs-string">&quot;lengthSize=%d, SPS=%d\n&quot;</span>,
+           d[<span class="hljs-number">1</span>], d[<span class="hljs-number">2</span>], d[<span class="hljs-number">3</span>], (d[<span class="hljs-number">4</span>] &amp; <span class="hljs-number">0x03</span>) + <span class="hljs-number">1</span>, d[<span class="hljs-number">5</span>] &amp; <span class="hljs-number">0x1F</span>);
+}
+
+<span class="hljs-comment">/* 把编码器输出的包从 enc 时间基换算到 muxer 时间基并写出 */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">write_packet</span><span class="hljs-params">(AVFormatContext *out, AVStream *st,
+                        AVCodecContext *enc, AVPacket *pkt, <span class="hljs-type">int64_t</span> *npkts)</span>
+{
+    pkt-&gt;stream_index = st-&gt;index;
+    <span class="hljs-keyword">if</span> (pkt-&gt;duration &lt;= <span class="hljs-number">0</span>)
+        pkt-&gt;duration = <span class="hljs-number">1</span>;               <span class="hljs-comment">/* 编码器时间基下 1 帧 */</span>
+    av_packet_rescale_ts(pkt, enc-&gt;time_base, st-&gt;time_base);
+
+    <span class="hljs-type">int</span> ret = av_interleaved_write_frame(out, pkt);
+    <span class="hljs-keyword">if</span> (ret &lt; <span class="hljs-number">0</span>)
+        <span class="hljs-keyword">return</span> ret;
+    (*npkts)++;
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}
+
+<span class="hljs-comment">/* 收空编码器输出；返回 0 表示当前没有更多包（或已到 EOF），负值为错误 */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">drain_encoder</span><span class="hljs-params">(AVCodecContext *enc, AVFormatContext *out,
+                         AVStream *st, AVPacket *pkt, <span class="hljs-type">int64_t</span> *npkts)</span>
+{
+    <span class="hljs-keyword">for</span> (;;) {
+        <span class="hljs-type">int</span> ret = avcodec_receive_packet(enc, pkt);
+        <span class="hljs-keyword">if</span> (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF)
+            <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+        <span class="hljs-keyword">if</span> (ret &lt; <span class="hljs-number">0</span>)
+            <span class="hljs-keyword">return</span> ret;
+
+        ret = write_packet(out, st, enc, pkt, npkts);
+        av_packet_unref(pkt);
+        <span class="hljs-keyword">if</span> (ret &lt; <span class="hljs-number">0</span>)
+            <span class="hljs-keyword">return</span> ret;
+    }
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">encode_one</span><span class="hljs-params">(AVCodecContext *enc, AVFrame *frame,
+                      AVFormatContext *out, AVStream *st,
+                      AVPacket *pkt, <span class="hljs-type">int64_t</span> *npkts)</span>
+{
+    <span class="hljs-type">int</span> ret;
+    <span class="hljs-comment">/* send 返回 EAGAIN 表示输出未排空：先收包，再重发同一帧 */</span>
+    <span class="hljs-keyword">while</span> ((ret = avcodec_send_frame(enc, frame)) == AVERROR(EAGAIN)) {
+        <span class="hljs-keyword">if</span> ((ret = drain_encoder(enc, out, st, pkt, npkts)) &lt; <span class="hljs-number">0</span>)
+            <span class="hljs-keyword">return</span> ret;
+    }
+    <span class="hljs-keyword">if</span> (ret &lt; <span class="hljs-number">0</span>)
+        <span class="hljs-keyword">return</span> ret;
+    <span class="hljs-keyword">return</span> drain_encoder(enc, out, st, pkt, npkts);
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    <span class="hljs-type">int</span> ret = <span class="hljs-number">0</span>;
+    <span class="hljs-type">int</span> header_written = <span class="hljs-number">0</span>;
+    <span class="hljs-type">int64_t</span> npkts = <span class="hljs-number">0</span>;
+    AVCodecContext *enc = <span class="hljs-literal">NULL</span>;
+    AVFormatContext *out = <span class="hljs-literal">NULL</span>;
+    AVStream *st = <span class="hljs-literal">NULL</span>;
+    AVFrame *frame = <span class="hljs-literal">NULL</span>;
+    AVPacket *pkt = <span class="hljs-literal">NULL</span>;
+    AVDictionary *opts = <span class="hljs-literal">NULL</span>;
+
+    <span class="hljs-type">const</span> AVCodec *codec = avcodec_find_encoder_by_name(<span class="hljs-string">&quot;libx264&quot;</span>);
+    <span class="hljs-keyword">if</span> (!codec) {
+        <span class="hljs-built_in">fprintf</span>(<span class="hljs-built_in">stderr</span>, <span class="hljs-string">&quot;[ERROR] 当前 FFmpeg 未启用 libx264，请安装带 x264 的构建\n&quot;</span>);
+        <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+    }
+
+    enc = avcodec_alloc_context3(codec);
+    <span class="hljs-keyword">if</span> (!enc) { ret = AVERROR(ENOMEM); <span class="hljs-keyword">goto</span> done; }
+
+    enc-&gt;width           = WIDTH;
+    enc-&gt;height          = HEIGHT;
+    enc-&gt;pix_fmt         = AV_PIX_FMT_YUV420P;
+    enc-&gt;time_base       = (AVRational){ <span class="hljs-number">1</span>, FPS };
+    enc-&gt;framerate       = (AVRational){ FPS, <span class="hljs-number">1</span> };
+    enc-&gt;gop_size        = FPS * <span class="hljs-number">2</span>;      <span class="hljs-comment">/* 2 秒一个 GOP，对齐 HLS 2s 分片 */</span>
+    enc-&gt;max_b_frames    = <span class="hljs-number">2</span>;
+    enc-&gt;bit_rate        = <span class="hljs-number">0</span>;            <span class="hljs-comment">/* CRF 模式不需要固定码率 */</span>
+    enc-&gt;flags          |= AV_CODEC_FLAG_GLOBAL_HEADER; <span class="hljs-comment">/* SPS/PPS 进 extradata */</span>
+
+    <span class="hljs-keyword">if</span> ((ret = av_opt_set(enc-&gt;priv_data, <span class="hljs-string">&quot;preset&quot;</span>, <span class="hljs-string">&quot;medium&quot;</span>, <span class="hljs-number">0</span>)) &lt; <span class="hljs-number">0</span> ||
+        (ret = av_opt_set(enc-&gt;priv_data, <span class="hljs-string">&quot;crf&quot;</span>, <span class="hljs-string">&quot;23&quot;</span>, <span class="hljs-number">0</span>)) &lt; <span class="hljs-number">0</span> ||
+        (ret = av_opt_set(enc-&gt;priv_data, <span class="hljs-string">&quot;profile&quot;</span>, <span class="hljs-string">&quot;high&quot;</span>, <span class="hljs-number">0</span>)) &lt; <span class="hljs-number">0</span> ||
+        (ret = av_opt_set(enc-&gt;priv_data, <span class="hljs-string">&quot;level&quot;</span>, <span class="hljs-string">&quot;3.1&quot;</span>, <span class="hljs-number">0</span>)) &lt; <span class="hljs-number">0</span>) {
+        print_err(<span class="hljs-string">&quot;av_opt_set&quot;</span>, ret);
+        <span class="hljs-keyword">goto</span> done;
+    }
+
+    <span class="hljs-keyword">if</span> ((ret = avcodec_open2(enc, codec, <span class="hljs-literal">NULL</span>)) &lt; <span class="hljs-number">0</span>) {
+        print_err(<span class="hljs-string">&quot;avcodec_open2&quot;</span>, ret);
+        <span class="hljs-keyword">goto</span> done;
+    }
+
+    <span class="hljs-keyword">if</span> ((ret = avformat_alloc_output_context2(&amp;out, <span class="hljs-literal">NULL</span>, <span class="hljs-string">&quot;mp4&quot;</span>, OUT_MP4)) &lt; <span class="hljs-number">0</span>) {
+        print_err(<span class="hljs-string">&quot;avformat_alloc_output_context2&quot;</span>, ret);
+        <span class="hljs-keyword">goto</span> done;
+    }
+
+    st = avformat_new_stream(out, <span class="hljs-literal">NULL</span>);
+    <span class="hljs-keyword">if</span> (!st) { ret = AVERROR(ENOMEM); <span class="hljs-keyword">goto</span> done; }
+
+    st-&gt;time_base = enc-&gt;time_base;      <span class="hljs-comment">/* 期望值；write_header 后可能被 muxer 改写 */</span>
+    <span class="hljs-keyword">if</span> ((ret = avcodec_parameters_from_context(st-&gt;codecpar, enc)) &lt; <span class="hljs-number">0</span>) {
+        print_err(<span class="hljs-string">&quot;avcodec_parameters_from_context&quot;</span>, ret);
+        <span class="hljs-keyword">goto</span> done;
+    }
+
+    <span class="hljs-keyword">if</span> ((ret = avio_open(&amp;out-&gt;pb, OUT_MP4, AVIO_FLAG_WRITE)) &lt; <span class="hljs-number">0</span>) {
+        print_err(<span class="hljs-string">&quot;avio_open&quot;</span>, ret);
+        <span class="hljs-keyword">goto</span> done;
+    }
+
+    av_dict_set(&amp;opts, <span class="hljs-string">&quot;movflags&quot;</span>, <span class="hljs-string">&quot;+faststart&quot;</span>, <span class="hljs-number">0</span>);
+    <span class="hljs-keyword">if</span> ((ret = avformat_write_header(out, &amp;opts)) &lt; <span class="hljs-number">0</span>) {
+        print_err(<span class="hljs-string">&quot;avformat_write_header&quot;</span>, ret);
+        <span class="hljs-keyword">goto</span> done;
+    }
+    header_written = <span class="hljs-number">1</span>;
+
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;[编码] libx264 %dx%d@%d, preset=medium, crf=23, gop=%d, bf=%d\n&quot;</span>,
+           WIDTH, HEIGHT, FPS, enc-&gt;gop_size, enc-&gt;max_b_frames);
+    dump_avcc(enc-&gt;extradata, enc-&gt;extradata_size);
+
+    frame = av_frame_alloc();
+    pkt = av_packet_alloc();
+    <span class="hljs-keyword">if</span> (!frame || !pkt) { ret = AVERROR(ENOMEM); <span class="hljs-keyword">goto</span> done; }
+
+    frame-&gt;format = enc-&gt;pix_fmt;
+    frame-&gt;width  = WIDTH;
+    frame-&gt;height = HEIGHT;
+    <span class="hljs-keyword">if</span> ((ret = av_frame_get_buffer(frame, <span class="hljs-number">32</span>)) &lt; <span class="hljs-number">0</span>) {
+        print_err(<span class="hljs-string">&quot;av_frame_get_buffer&quot;</span>, ret);
+        <span class="hljs-keyword">goto</span> done;
+    }
+
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; FRAMES; i++) {
+        <span class="hljs-keyword">if</span> ((ret = av_frame_make_writable(frame)) &lt; <span class="hljs-number">0</span>) {
+            print_err(<span class="hljs-string">&quot;av_frame_make_writable&quot;</span>, ret);
+            <span class="hljs-keyword">goto</span> done;
+        }
+        fill_frame(frame, i);
+        frame-&gt;pts = i;                  <span class="hljs-comment">/* 单位：enc-&gt;time_base = 1/30 s */</span>
+
+        <span class="hljs-keyword">if</span> ((ret = encode_one(enc, frame, out, st, pkt, &amp;npkts)) &lt; <span class="hljs-number">0</span>) {
+            print_err(<span class="hljs-string">&quot;encode_one&quot;</span>, ret);
+            <span class="hljs-keyword">goto</span> done;
+        }
+    }
+
+    <span class="hljs-comment">/* 送入 NULL 触发编码器排空，把 B 帧延迟持有的包全部取出 */</span>
+    <span class="hljs-keyword">if</span> ((ret = encode_one(enc, <span class="hljs-literal">NULL</span>, out, st, pkt, &amp;npkts)) &lt; <span class="hljs-number">0</span>) {
+        print_err(<span class="hljs-string">&quot;encode flush&quot;</span>, ret);
+        <span class="hljs-keyword">goto</span> done;
+    }
+    <span class="hljs-keyword">if</span> ((ret = av_write_trailer(out)) &lt; <span class="hljs-number">0</span>) {
+        print_err(<span class="hljs-string">&quot;av_write_trailer&quot;</span>, ret);
+        <span class="hljs-keyword">goto</span> done;
+    }
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;[完成] 输入 %d 帧 → 写出 %lld 个 AVPacket\n&quot;</span>,
+           FRAMES, (<span class="hljs-type">long</span> <span class="hljs-type">long</span>)npkts);
+
+done:
+    av_dict_free(&amp;opts);
+    av_packet_free(&amp;pkt);
+    av_frame_free(&amp;frame);
+    <span class="hljs-keyword">if</span> (out) {
+        <span class="hljs-keyword">if</span> (out-&gt;pb)
+            avio_closep(&amp;out-&gt;pb);
+        avformat_free_context(out);
+    }
+    avcodec_free_context(&amp;enc);
+    (<span class="hljs-type">void</span>)header_written;
+    <span class="hljs-keyword">return</span> ret &lt; <span class="hljs-number">0</span> ? <span class="hljs-number">1</span> : <span class="hljs-number">0</span>;
+}</code></pre></div>
+<p>编译并运行：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">gcc -O2 -Wall -Wextra -std=c11 encode_h264_mp4.c \
+    $(pkg-config --cflags --libs libavformat libavcodec libavutil) \
+    -o encode_h264_mp4
+./encode_h264_mp4</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">[编码] libx264 640x360@30, preset=medium, crf=23, gop=60, bf=2
+[封装] avcC: profile=100, compat=0x00, level=31, lengthSize=4, SPS=1
+[完成] 输入 90 帧 → 写出 90 个 AVPacket</code></pre></div>
+<p>用 <code>ffprobe</code> 验证关键事实：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">ffprobe -v error -select_streams v:0 \
+  -show_entries stream=codec_name,profile,level,width,height,pix_fmt,r_frame_rate,avg_frame_rate,nb_frames \
+  -of default=nw=1 out_h264.mp4</code></pre></div>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">codec_name=h264
+profile=High
+level=31
+width=640
+height=360
+pix_fmt=yuv420p
+r_frame_rate=30/1
+avg_frame_rate=30/1
+nb_frames=90</code></pre></div>
+<p>再验证两种装箱：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># MP4 内部：用 avcC 的 4 字节长度前缀；抽 Annex-B 后可看到起始码</span>
+ffmpeg -i out_h264.mp4 -c copy -bsf:v h264_mp4toannexb -f h264 out.h264
+xxd -l 48 out.h264
+<span class="hljs-comment"># 开头可能是 00 00 00 01 06 05 ...（x264 的 SEI）或 00 00 00 01 67 64 00 1F（SPS）</span>
+xxd -p out.h264 | <span class="hljs-built_in">tr</span> -d <span class="hljs-string">&#x27;\n&#x27;</span> | grep -o <span class="hljs-string">&quot;0000016764001f&quot;</span>   <span class="hljs-comment"># 确认 SPS 存在</span>
+ffprobe -v error -show_entries format=duration,size,bit_rate -of default=nw=1 out_h264.mp4</code></pre></div>
+<p>这里有四个容易踩的实现细节：</p>
+<ol>
+<li><strong><code>AV_CODEC_FLAG_GLOBAL_HEADER</code></strong>：不设则 SPS/PPS 可能被写进每个关键帧，<code>avcC</code> 缺失或为空；写 MP4/HLS fMP4 时务必打开。</li>
+<li><strong><code>av_packet_rescale_ts</code> 必须在 <code>avformat_write_header</code> 之后</strong>：muxer 可能在写头部时改写 <code>st-&gt;time_base</code>；本程序在写包时读取<strong>当时的</strong> <code>st-&gt;time_base</code>，PTS/DTS 依然正确。</li>
+<li><strong>收包循环不能漏</strong>：<code>avcodec_send_frame</code> 返回 0 只表示帧被接收，真正的包要由 <code>avcodec_receive_packet</code> 取出；B 帧会让前几帧“只进不出”，必须持续 <code>drain_encoder</code>，最后再用 <code>NULL</code> 排空。只发不收会让 <code>send_frame</code> 返回 <code>EAGAIN</code>，处理不当就死循环或丢帧。</li>
+<li><strong><code>av_interleaved_write_frame</code> 接管包的所有权</strong>：写出后 <code>pkt</code> 会被重置为空包；不要把同一个 <code>AVPacket</code> 同时交给两个 muxer，否则会 Double Free 或数据损坏。</li>
+</ol>
+<h2 id="推流与切片rtmpflv-的低延迟-vs-hls-的确定性延迟"><a class="heading-anchor" href="#推流与切片rtmpflv-的低延迟-vs-hls-的确定性延迟" aria-hidden="true">#</a>推流与切片：RTMP/FLV 的低延迟 vs HLS 的确定性延迟</h2>
+<p>编码完成后，<strong>RTMP/FLV</strong> 追求“来一帧发一帧”的实时性，<strong>HLS</strong> 则以分片与 CDN 缓存换取可靠性与确定性延迟。</p>
+<h3 id="rtmpflv单连接连续流"><a class="heading-anchor" href="#rtmpflv单连接连续流" aria-hidden="true">#</a>RTMP/FLV：单连接、连续流</h3>
+<p>RTMP 基于 TCP 1935，握手后用 AMF 命令建连、发布（publish），媒体打成 FLV tag 连续传输。视频 tag 可简化为：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">[11 字节 Tag Header] + [VideoTagHeader] + [AVCPacketType + CompositionTime] + [AVCC NALU...]</code></pre></div>
+<ul>
+<li>第一个视频 tag 必须是 <strong>AVC sequence header</strong>（<code>AVCPacketType = 0</code>），载荷是 <code>avcC</code>，用来传 SPS/PPS；</li>
+<li>后续帧为 <code>AVCPacketType = 1</code>，带 3 字节 <code>CompositionTime</code>（即 PTS 与 DTS 之差，B 帧时非零），后面是长度前缀的 NALU；</li>
+<li>第一个音频 tag 是 AAC sequence header（AudioSpecificConfig），之后是裸 AAC 帧。FLV 传统以 H.264/AAC 为主，H.265/AV1 依赖 Enhanced RTMP 等扩展。</li>
+</ul>
+<p>RTMP 延迟来自：<strong>编码器缓冲 + TCP 拥塞/重传 + 播放器抖动缓冲 + GOP 首帧等待</strong>；常规约 1～3 秒，GOP 压到 1 秒并关 B 帧/lookahead 可逼近 0.5～1.5 秒。常用参数：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">ffmpeg -re -i out_h264.mp4 \
+  -c:v libx264 -preset veryfast -tune zerolatency \
+  -profile:v high -level 4.0 \
+  -bf 0 -g 30 -keyint_min 30 -sc_threshold 0 \
+  -b:v 2500k -maxrate 2500k -bufsize 5000k \
+  -c:a aac -b:a 128k -ar 44100 -ac 2 \
+  -flvflags no_duration_filesize \
+  -f flv rtmp://127.0.0.1:1935/live/stream</code></pre></div>
+<ul>
+<li><code>-re</code> 让 ffmpeg 按原始帧率“实时”读输入；不加它会把 3 秒文件瞬间灌完，直播服务器会判为异常突发。</li>
+<li><code>-tune zerolatency</code> 关闭 B 帧、lookahead 与同步 lookahead，并切到切片线程，<strong>编码延迟最低</strong>；代价是压缩率略降。</li>
+<li><code>-g 30</code>（30 fps 下 1 秒一个关键帧）让新观众最多等 1 秒就能从 IDR 开始解码；<code>-sc_threshold 0</code> 避免场景切换把 GOP 切碎，便于稳定的切片/缓冲规划。</li>
+<li>带宽严格受限时用 CBR（四个码率参数一致）并加 <code>nal-hrd=cbr</code>；普通直播用 capped VBR 更划算。</li>
+<li><code>-flvflags no_duration_filesize</code> 让 FLV 元数据不写总时长/文件大小，避免服务器等待元数据。</li>
+</ul>
+<h3 id="hlsm3u8-分片-cdn"><a class="heading-anchor" href="#hlsm3u8-分片-cdn" aria-hidden="true">#</a>HLS：m3u8 + 分片 + CDN</h3>
+<p>HLS 用 <code>m3u8</code> 描述独立分片。传统分片是 <strong>MPEG-TS</strong>：188 字节包，复用 PAT/PMT/PES，音频为 ADTS AAC，SPS/PPS 随每个 IDR 重复；较新的 <strong>fMP4</strong> 用 <code>init.mp4</code>（含 <code>avcC</code>）加 <code>seg_xxx.m4s</code>（<code>moof</code>+<code>mdat</code>），播放列表以 <code>#EXT-X-MAP</code> 指向 init。fMP4 更贴近 CMAF/DASH，初始化只发一次；TS 兼容性更广。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># TS 分片（兼容性优先），2 秒一片、保留最近 6 片、删除旧片</span>
+ffmpeg -i out_h264.mp4 -c:v libx264 -preset veryfast -crf 23 \
+  -profile:v high -level 4.0 \
+  -g 60 -keyint_min 60 -sc_threshold 0 \
+  -c:a aac -b:a 128k -ar 48000 -ac 2 \
+  -f hls -hls_time 2 -hls_list_size 6 \
+  -hls_flags delete_segments+independent_segments \
+  -hls_segment_filename <span class="hljs-string">&quot;ts_%03d.ts&quot;</span> live_ts.m3u8
+
+<span class="hljs-comment"># fMP4 分片（CMAF 风格）：init.mp4 + m4s_xxx.m4s，均在当前目录</span>
+ffmpeg -i out_h264.mp4 -c:v libx264 -preset veryfast -crf 23 \
+  -g 60 -keyint_min 60 -sc_threshold 0 \
+  -c:a aac -b:a 128k -ar 48000 -ac 2 \
+  -f hls -hls_time 2 -hls_list_size 6 \
+  -hls_segment_type fmp4 -hls_fmp4_init_filename init.mp4 \
+  -hls_flags delete_segments+independent_segments \
+  -hls_segment_filename <span class="hljs-string">&quot;m4s_%03d.m4s&quot;</span> live_fmp4.m3u8</code></pre></div>
+<p>HLS 的延迟确定性来自分片长度：播放器至少拿到一个<strong>完整</strong>分片才能起播；直播还要预留 2～3 个分片的安全距离与播放列表刷新。设分片时长 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mtext>seg</mtext></msub></mrow><annotation encoding="application/x-tex">T_{\text{seg}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">seg</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span></span>、缓存分片数 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>N</mi><mtext>seg</mtext></msub></mrow><annotation encoding="application/x-tex">N_{\text{seg}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">seg</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span></span>，粗略有：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>L</mi><mtext>HLS</mtext></msub><mo>≈</mo><msub><mi>N</mi><mtext>seg</mtext></msub><mo>⋅</mo><msub><mi>T</mi><mtext>seg</mtext></msub><mo>+</mo><msub><mi>T</mi><mtext>encode</mtext></msub><mo>+</mo><msub><mi>T</mi><mtext>net</mtext></msub><mo>+</mo><msub><mi>T</mi><mtext>buf</mtext></msub></mrow><annotation encoding="application/x-tex">L_{\text{HLS}} \approx N_{\text{seg}} \cdot T_{\text{seg}} + T_{\text{encode}} + T_{\text{net}} + T_{\text{buf}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">HLS</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">seg</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">seg</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">encode</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">net</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">buf</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span></div>
+<p>取 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mtext>seg</mtext></msub><mo>=</mo><mn>2</mn><mtext> s</mtext></mrow><annotation encoding="application/x-tex">T_{\text{seg}} = 2\text{ s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">seg</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span><span class="mord text"><span class="mord"> s</span></span></span></span></span></span>、<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>N</mi><mtext>seg</mtext></msub><mo>=</mo><mn>3</mn></mrow><annotation encoding="application/x-tex">N_{\text{seg}} = 3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">seg</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3</span></span></span></span></span>、其余开销约 1 s，端到端约 7 s；这就是“HLS 延迟 6～9 秒”的来源。把 <code>hls_time</code> 减到 1 秒并保持 <code>-g 30</code>，延迟可压到 3～5 秒，但分片数、请求数与码率切换开销都会上升。标准 LL-HLS 通过 0.2～0.5 秒的 part、阻塞式播放列表刷新把延迟压到 1～3 秒；FFmpeg 的 HLS muxer 以完整分片为主，若需要严格的 LL-HLS，通常要配合专门的打包器或服务器。</p>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="a73" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="a73r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)"/>
+
+  <!-- timeline axis -->
+  <line x1="70" y1="300" x2="760" y2="300" stroke="var(--svg-muted)" stroke-width="1.3" marker-end="url(#a73)"/>
+  <g font-size="10" fill="var(--svg-muted)" text-anchor="middle">
+    <text x="70" y="318">0 s</text>
+    <text x="208" y="318">2 s</text>
+    <text x="346" y="318">4 s</text>
+    <text x="484" y="318">6 s</text>
+    <text x="622" y="318">8 s</text>
+    <text x="752" y="318">10 s</text>
+  </g>
+  <g stroke="var(--svg-border)" stroke-dasharray="3,4">
+    <line x1="208" y1="60" x2="208" y2="300"/>
+    <line x1="346" y1="60" x2="346" y2="300"/>
+    <line x1="484" y1="60" x2="484" y2="300"/>
+    <line x1="622" y1="60" x2="622" y2="300"/>
+  </g>
+
+  <!-- RTMP row -->
+  <text x="20" y="86" fill="var(--svg-ink)" font-size="11.5" font-weight="bold">RTMP / FLV</text>
+  <text x="20" y="102" fill="var(--svg-muted)" font-size="10">逐帧发送</text>
+  <rect x="70" y="68" width="345" height="34" rx="6" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.4"/>
+  <text x="242" y="90" fill="var(--svg-green)" font-size="10.6" font-weight="bold" text-anchor="middle">编码 → 立即推流 → 播放（无分片边界）</text>
+  <line x1="70" y1="58" x2="70" y2="64" stroke="var(--svg-green)" stroke-width="2"/>
+  <line x1="70" y1="52" x2="132" y2="52" stroke="var(--svg-green)" stroke-width="1.4" marker-end="url(#a73)"/>
+  <text x="140" y="56" fill="var(--svg-green)" font-size="10" font-weight="bold">端到端约 0.8～2 s</text>
+
+  <!-- HLS row -->
+  <text x="20" y="160" fill="var(--svg-ink)" font-size="11.5" font-weight="bold">HLS（TS / fMP4）</text>
+  <text x="20" y="176" fill="var(--svg-muted)" font-size="10">2 s 分片</text>
+  <g font-size="10.2" text-anchor="middle">
+    <rect x="70" y="132" width="136" height="34" rx="5" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+    <text x="138" y="153" fill="var(--svg-ink)">S0 0–2 s</text>
+    <rect x="208" y="132" width="136" height="34" rx="5" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+    <text x="276" y="153" fill="var(--svg-ink)">S1 2–4 s</text>
+    <rect x="346" y="132" width="136" height="34" rx="5" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+    <text x="414" y="153" fill="var(--svg-amber)" font-weight="bold">S2 4–6 s</text>
+    <rect x="484" y="132" width="136" height="34" rx="5" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+    <text x="552" y="153" fill="var(--svg-ink)">S3 6–8 s</text>
+    <rect x="622" y="132" width="138" height="34" rx="5" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+    <text x="691" y="153" fill="var(--svg-ink)">S4 8–10 s</text>
+  </g>
+  <line x1="414" y1="106" x2="414" y2="126" stroke="var(--svg-rose)" stroke-width="1.4" marker-end="url(#a73r)"/>
+  <text x="500" y="120" fill="var(--svg-rose)" font-size="10" font-weight="bold" text-anchor="middle">S2 完整后才可稳定起播 / 切档</text>
+  <line x1="346" y1="178" x2="484" y2="178" stroke="var(--svg-rose)" stroke-width="1.4" marker-end="url(#a73r)"/>
+  <text x="414" y="192" fill="var(--svg-rose)" font-size="10" text-anchor="middle">稳态落后约 2～3 个分片 → 端到端 6～9 s</text>
+
+  <!-- LL-HLS row -->
+  <text x="20" y="244" fill="var(--svg-ink)" font-size="11.5" font-weight="bold">LL-HLS</text>
+  <text x="20" y="260" fill="var(--svg-muted)" font-size="10">0.5 s part</text>
+  <g text-anchor="middle" font-size="10">
+    <rect x="70" y="222" width="32" height="30" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+    <rect x="104" y="222" width="32" height="30" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+    <rect x="138" y="222" width="32" height="30" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+    <rect x="172" y="222" width="32" height="30" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+    <rect x="206" y="222" width="32" height="30" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+    <rect x="240" y="222" width="32" height="30" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+  </g>
+  <text x="290" y="242" fill="var(--svg-teal)" font-size="10.2" font-weight="bold">part 级别发布 + 阻塞式刷新</text>
+  <text x="70" y="276" fill="var(--svg-teal)" font-size="10" font-weight="bold">端到端约 1.5～3 s；需要专用打包器 / 服务器支持</text>
+
+  <!-- bottom notes -->
+  <rect x="24" y="324" width="752" height="32" rx="6" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="400" y="339" fill="var(--svg-ink)" font-size="10" text-anchor="middle">关键帧边界决定分片边界：30 fps × 2 s = 60 帧；GOP=90 → 3 s 分片；</text>
+  <text x="400" y="352" fill="var(--svg-ink)" font-size="10" text-anchor="middle">场景切换插帧会打乱对齐，需 scenecut=0 或 force_key_frames</text>
+</svg><figcaption>图 7-3：RTMP/FLV、HLS（2 s 分片）与 LL-HLS 的端到端延迟结构对比</figcaption></figure>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>传输</th>
+<th>分片/边界</th>
+<th>典型端到端延迟</th>
+<th>关键帧要求</th>
+<th>适用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>RTMP/FLV</strong></td>
+<td>TCP 长连接</td>
+<td>无分片，逐帧</td>
+<td>0.8～2 s（低延迟配置）</td>
+<td>新观众从最近 IDR 开始</td>
+<td>直播互动、OBS 推流、低延迟监控</td>
+</tr>
+<tr>
+<td><strong>HLS + TS</strong></td>
+<td>HTTP/CDN</td>
+<td>2～6 s 分片</td>
+<td>6～9 s（2 s × 3）</td>
+<td>每个分片以 IDR 开头，SPS/PPS 随 IDR 重复</td>
+<td>通用直播、点播、电视端</td>
+</tr>
+<tr>
+<td><strong>HLS + fMP4</strong></td>
+<td>HTTP/CDN</td>
+<td>2～6 s 分片</td>
+<td>6～9 s</td>
+<td>每个分片以 IDR 开头，init 带 avcC</td>
+<td>CMAF/DASH 共用、现代浏览器</td>
+</tr>
+<tr>
+<td><strong>LL-HLS</strong></td>
+<td>HTTP/CDN</td>
+<td>0.2～0.5 s part</td>
+<td>1.5～3 s</td>
+<td>part 边界无需 IDR，但分片需可独立解码</td>
+<td>低延迟直播、体育赛事</td>
+</tr>
+</tbody></table></div>
+<p>关键帧对齐的算例很直接：30 fps 配 <code>-hls_time 2</code> 需要 <code>-g 60</code>；若误写 <code>-g 90</code>，每 3 秒才有一个 IDR，实际分片变成 3 秒，延迟同比例增加；<code>-g 250</code> 更会被拖到约 8.3 秒。若保留场景切换检测，激烈片段可能在 1.2 秒处插入 IDR，导致分片抖动；因此直播切片常设 <code>scenecut=0</code>，或改用 <code>-force_key_frames</code> 精确控制。</p>
+<aside class="callout callout-caution"><div class="callout-title">警告</div><p>推流与切片场景一律不要用 <code>-c copy</code> 直接把任意输入转成 HLS/RTMP：输入的关键帧间隔、SPS/PPS 位置、时间戳连续性未必满足目标协议；轻则首屏黑屏、切片时长抖动，重则连不上或花屏。必须重编码时，确保 <code>-g</code>/<code>-keyint_min</code>/<code>-sc_threshold</code>、SPS/PPS 与音频编码参数成套配置。</p>
+</aside>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根本原因</th>
+<th>排查与修复方案</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>指定 <code>-b:v 4M</code> 后文件大小仍与目标差很多</td>
+<td>用了 CRF 却同时给了码率，或 ABR 只跑 1-pass，遇到复杂内容超支</td>
+<td>明确目标：要体积用 2-pass ABR 或 capped VBR；要画质用 CRF 并接受码率波动</td>
+</tr>
+<tr>
+<td>直播网络稍抖就卡顿、码率峰值打满上行</td>
+<td>只设了平均码率，没有 <code>-maxrate</code>/<code>-bufsize</code> 约束</td>
+<td>用 capped VBR：<code>-b:v 4M -maxrate 6M -bufsize 12M</code>；CBR 则四参数一致 + <code>nal-hrd=cbr</code></td>
+</tr>
+<tr>
+<td>1080p60 在 4.0 播放器上报错或不播</td>
+<td>Level 4.0 的 <code>MaxMBPS=245,760</code> 容不下 489,600</td>
+<td>设 <code>-level 4.2</code>（或让编码器自动选），并用 <code>ffprobe</code> 检查 <code>level</code></td>
+</tr>
+<tr>
+<td>硬件盒子播不了编码结果</td>
+<td>用了 <code>high</code> 的 8×8 变换/CABAC，或 B 帧，而设备只支持 baseline/main</td>
+<td>目标设备优先：<code>-profile:v baseline -level 3.1</code>（禁 B 帧/CABAC）；确认 H.264 而非 HEVC</td>
+</tr>
+<tr>
+<td>HLS 分片时长忽长忽短、起播慢</td>
+<td>GOP 与 <code>-hls_time</code> 不匹配，或场景切换/关键帧间隔引入了额外 IDR</td>
+<td><code>-g</code> 与 <code>hls_time × fps</code> 对齐；<code>-keyint_min</code> 固定；<code>scenecut=0</code> 或 <code>force_key_frames</code>；用 <code>ffprobe -show_packets</code> 检查关键帧位置</td>
+</tr>
+<tr>
+<td>从 MP4 抽 Annex-B 后开头缺 SPS/PPS</td>
+<td><code>extradata</code> 丢失（如错误转封装），或 <code>h264_mp4toannexb</code> 未插入参数集</td>
+<td>检查 <code>-bsf:v h264_mp4toannexb</code>；确认 MP4 的 <code>extradata</code> 以 <code>01</code> 开头且含 <code>67</code>/<code>68</code></td>
+</tr>
+<tr>
+<td>MP4 生成后网页端不能边下边播</td>
+<td><code>moov</code> 在文件末尾，需下载完整文件才能起播</td>
+<td>加 <code>-movflags +faststart</code>（二次写入把 <code>moov</code> 前移）；本程序已设置</td>
+</tr>
+<tr>
+<td>推流延迟始终 2 秒以上，设 <code>-tune zerolatency</code> 也没用</td>
+<td>只改了编码器，但没关 B 帧/lookahead，或 GOP 过大；播放器缓冲也在拖后腿</td>
+<td>同时设 <code>-tune zerolatency -bf 0 -g 30 -keyint_min 30</code>；检查播放器缓冲与服务器 GOP 缓存</td>
+</tr>
+<tr>
+<td>视频用 <code>-c copy</code> 转 TS 后花屏</td>
+<td>MP4 的 AVCC 样本被直接 TS 封装，缺少起始码与参数集</td>
+<td>使用 <code>-bsf:v h264_mp4toannexb</code>；或重编码</td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<ul>
+<li>码控是“约束目标”的选择：<strong>CRF</strong> 盯主观质量、码率随内容波动；<strong>CBR</strong> 钉死瞬时码率并用 filler 填充；<strong>VBR</strong> 在平均与峰值之间分配；<strong>ABR</strong> 以 2-pass 统计逼近平均目标。体积换算始终是 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mi>R</mi><mi>T</mi><mi mathvariant="normal">/</mi><mn>8</mn></mrow><annotation encoding="application/x-tex">S = RT/8</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="mord">/8</span></span></span></span></span>。</li>
+<li><strong>preset</strong> 用时间换压缩率、<strong>tune</strong> 针对内容/延迟做偏置；<strong>profile/level</strong> 是兼容性硬约束（1080p30 恰好卡在 Level 4.0，1080p60 需 4.2）；<strong>bf</strong> 影响压缩率与重排延迟，<strong>g</strong> 决定关键帧间隔与切片能力。</li>
+<li>H.264 的 NALU 由 1 字节头（<code>nal_ref_idc</code> + <code>nal_unit_type</code>）标识；Annex-B 用 <code>00 00 00 01</code> 起始码与 <code>03</code> 防竞争；AVCC 用 4 字节长度前缀，参数集放在 <code>avcC</code>，<code>lengthSizeMinusOne</code> 决定解析方式。</li>
+<li><strong>SPS/PPS</strong> 是解码器的开机配置；MP4 带外存放、TS 随 IDR 重复、RTMP 用 FLV 序列头。任何随机访问点都必须有可达的 SPS/PPS，且 IDR 才能提供干净的解码边界。</li>
+<li>编码程序的关键纪律：<code>AV_CODEC_FLAG_GLOBAL_HEADER</code> 写 <code>avcC</code>；<code>send_frame</code> 后持续 <code>receive_packet</code>，最后用 <code>NULL</code> 排空；<code>av_packet_rescale_ts</code> 使用写头后的实际流时间基。</li>
+<li>推流与切片是延迟与确定性的权衡：RTMP/FLV 逐帧低延迟（0.8～2 s），HLS 以分片换可靠（2 s × 3 片约 6～9 s）；<code>-g</code> 必须与分片时长对齐（30 fps × 2 s = 60 帧），并用 <code>scenecut=0</code> 或 <code>force_key_frames</code> 消除边界抖动。</li>
+</ul>
+<p>下一章我们把编码后的包、解码后的帧与音频采样全部接入时间轴：为什么各自播放必然失步？Audio/Video/External 三种主时钟如何选择？解码线程、渲染线程与音频回调如何用有界安全队列协作？我们将在迷你播放器核心代码中把同步公式与队列一一兑现。</p>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<p><strong>练习 1（CRF 与文件体积）</strong>：1080p30 的一段 10 秒素材在 CRF 23、preset medium 下测得视频码率 4.0 Mbps。若改为 CRF 29，估算视频码率与 10 秒文件大小；若要压到 2.5 MB 以内且画质尽量稳定，应优先考虑 CRF 还是 2-pass ABR？说明理由。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ul>
+<li>经验规则：CRF 每增加 6，码率约减半。CRF 23 → 29 正好 +6，故码率约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4.0</mn><mi mathvariant="normal">/</mi><mn>2</mn><mo>=</mo><mn>2.0</mn><mtext> Mbps</mtext></mrow><annotation encoding="application/x-tex">4.0 / 2 = 2.0\text{ Mbps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">4.0/2</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord">2.0</span><span class="mord text"><span class="mord"> Mbps</span></span></span></span></span></span>。</li>
+<li>10 秒体积：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mo stretchy="false">(</mo><mn>2.0</mn><mo>×</mo><msup><mn>10</mn><mn>6</mn></msup><mo>×</mo><mn>10</mn><mo stretchy="false">)</mo><mi mathvariant="normal">/</mi><mn>8</mn><mo>=</mo><mn>2,500,000</mn></mrow><annotation encoding="application/x-tex">S = (2.0 \times 10^6 \times 10) / 8 = 2{,}500{,}000</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">2.0</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8974em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">6</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">10</span><span class="mclose">)</span><span class="mord">/8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">2</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">500</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">000</span></span></span></span></span> 字节，约 2.38 MiB（按 4 Mbps 算则是 5 MB）。</li>
+<li>若目标是“2.5 MB 以内且画质尽量稳定”，<strong>优先 2-pass ABR</strong>（配合 capped VBR，例如 <code>-b:v 2M -maxrate 2.8M -bufsize 4M</code>）。原因：CRF 只能预测“大概减半”，遇到复杂片段仍可能超出 2.5 MB；2-pass 通过第一遍统计复杂度，在第二遍把总比特精确分配到各帧，体积可控。若允许体积浮动、只追求主观质量，CRF 29 更省事；10 秒样本太短，CRF 半规则误差大，应以实测为准。</li>
+</ul>
+</div></details>
+<p><strong>练习 2（Annex-B 与 AVCC 转换）</strong>：某 MP4 视频样本的十六进制为 <code>00 00 00 1A 65 88 84 00 33 FF ...</code>。写出它对应的 Annex-B 字节序列；如果该样本长度为 38 字节，说明 <code>1A</code> 的含义与边界如何校验。再把 <code>00 00 00 01 67 ...</code> 与 AVCC 头部 <code>01 64 00 1F FF E1</code> 对应起来。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ul>
+<li>第 1～4 字节 <code>00 00 00 1A</code> 是大端长度，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mi>x</mi><mn>1</mn><mi>A</mi><mo>=</mo><mn>26</mn></mrow><annotation encoding="application/x-tex">0x1A = 26</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord">1</span><span class="mord mathnormal">A</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">26</span></span></span></span></span>，表示其后的 NALU 长 26 字节；整个样本长度应为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>+</mo><mn>26</mn><mo>=</mo><mn>30</mn></mrow><annotation encoding="application/x-tex">4 + 26 = 30</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">26</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">30</span></span></span></span></span> 字节。若样本总长 38 字节，则后面还应有更多 <code>[长度][NALU]</code>；所有长度字段与载荷之和必须恰好等于 38，否则样本损坏或 <code>lengthSize</code> 不是 4。</li>
+<li>转换为 Annex-B：把 4 字节长度换成起始码 <code>00 00 00 01</code>，得到 <code>00 00 00 01 65 88 84 00 33 FF ...</code>（后续为 26 字节 NALU）。若 NALU 载荷里出现 <code>00 00 00/01/02/03</code>，Annex-B 写入端会插入 <code>03</code> 防竞争；从 AVCC 转 Annex-B 时通常是由编码端已做好防竞争的 EBSP 直接搬运（<code>h264_mp4toannexb</code> 处理参数集并转换长度）。</li>
+<li><code>00 00 00 01 67 ...</code> 是 Annex-B 下的 SPS 起始码 + NAL 头 <code>0x67</code>；在 MP4 中对应 <code>avcC</code> 内 <code>[2 字节 SPS 长度][67 ...]</code> 的条目。<code>01 64 00 1F FF E1</code>：version=1、profile=0x64（High）、compat=0、level=0x1F（3.1）、<code>FF</code> 表示 lengthSize=4、<code>E1</code> 表示 1 个 SPS。二者描述同一套 SPS/PPS，只是“带内起始码”与“带外 avcC + 样本长度前缀”的装箱不同。</li>
+</ul>
+</div></details>
+<p><strong>练习 3（GOP、切片与延迟）</strong>：30 fps 直播，HLS 目标分片 2 秒，<code>-hls_list_size 6</code>。若编码器实际 <code>-g 90</code>，且未关闭场景切换关键帧，请分析分片时长、端到端延迟与切档行为；应如何修改参数使分片稳定在 2 秒？如果改用 LL-HLS 0.5 秒 part，延迟大致降到多少？</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ul>
+<li><code>-g 90</code> 表示最长 3 秒才出现一个关键帧（30 fps）。HLS muxer 只能在关键帧处切分片，因此即使 <code>hls_time=2</code>，实际分片也会被拖到约 3 秒；场景切换在 1.2 秒处插 IDR 时，分片还会在 1.2/1.8 秒间抖动。</li>
+<li>延迟：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mo>≈</mo><msub><mi>N</mi><mtext>seg</mtext></msub><mo>⋅</mo><msub><mi>T</mi><mtext>seg</mtext></msub><mo>+</mo><msub><mi>T</mi><mtext>encode</mtext></msub><mo>+</mo><msub><mi>T</mi><mtext>net</mtext></msub><mo>+</mo><msub><mi>T</mi><mtext>buf</mtext></msub></mrow><annotation encoding="application/x-tex">L \approx N_{\text{seg}} \cdot T_{\text{seg}} + T_{\text{encode}} + T_{\text{net}} + T_{\text{buf}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">L</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">seg</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">seg</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">encode</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">net</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">buf</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>。分片 3 秒、落后 2～3 片，即约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>6</mn><mo>∼</mo><mn>9</mn></mrow><annotation encoding="application/x-tex">6 \sim 9</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">6</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∼</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">9</span></span></span></span></span> 秒再加开销，且 <code>-hls_list_size 6</code> 只是保留窗口，不代表起播要等 6 片。</li>
+<li>修正：<code>-g 60 -keyint_min 60 -sc_threshold 0</code>（或 <code>-x264-params &quot;keyint=60:min-keyint=60:scenecut=0&quot;</code>）使每 2 秒一个 IDR；也可用 <code>-force_key_frames &quot;expr:gte(t,n_forced*2)&quot;</code> 强制。音频保持 AAC、<code>-ar 48000</code>，避免音视频时长漂移。</li>
+<li>LL-HLS 用 0.2～0.5 秒 part 并阻塞式刷新播放列表，延迟可降到约 1.5～3 秒；但需要播放器与服务器支持部分分片，FFmpeg 的默认 HLS muxer 并非完整 LL-HLS 实现。</li>
+</ul>
+</div></details>
+<p><strong>练习 4（Level 与宏块算例）</strong>：一台设备最高只支持 H.264 Level 4.1，另一台支持 Level 4.2。现要输出 1920×1080@60 fps，帧结构为逐行 4:2:0、GOP 60。请用 <code>MaxFS</code> 与 <code>MaxMBPS</code> 判断哪台设备能承载，并说明 1080p 为什么要编码 1088 行再裁剪。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ul>
+<li>1080p 的宏块数：宽 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1920</mn><mi mathvariant="normal">/</mi><mn>16</mn><mo>=</mo><mn>120</mn></mrow><annotation encoding="application/x-tex">1920/16 = 120</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1920/16</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">120</span></span></span></span></span>，高按宏块对齐为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>68</mn></mrow><annotation encoding="application/x-tex">68</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">68</span></span></span></span></span>，共 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>120</mn><mo>×</mo><mn>68</mn><mo>=</mo><mn>8160</mn></mrow><annotation encoding="application/x-tex">120 \times 68 = 8160</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">120</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">68</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8160</span></span></span></span></span> 个宏块。Level 4.0/4.1 的 <code>MaxFS = 8192</code>，8160 可以放下；但 60 fps 的宏块速率为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8160</mn><mo>×</mo><mn>60</mn><mo>=</mo><mn>489,600</mn></mrow><annotation encoding="application/x-tex">8160 \times 60 = 489{,}600</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">8160</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">60</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">489</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">600</span></span></span></span></span>。</li>
+<li>Level 4.0/4.1 的 <code>MaxMBPS = 245{,}760</code>，489,600 超出约一倍，<strong>不支持</strong>；Level 4.2 的 <code>MaxMBPS = 522{,}240</code>，489,600 可以容纳，且 <code>MaxFS = 8704</code> 也满足，因此<strong>只有 Level 4.2 的设备能承载</strong>。</li>
+<li>1080 不能被 16 整除（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1080</mn><mi mathvariant="normal">/</mi><mn>16</mn><mo>=</mo><mn>67.5</mn></mrow><annotation encoding="application/x-tex">1080 / 16 = 67.5</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1080/16</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">67.5</span></span></span></span></span>），而宏块必须整块编码，所以高度向上取整到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>68</mn><mo>×</mo><mn>16</mn><mo>=</mo><mn>1088</mn></mrow><annotation encoding="application/x-tex">68 \times 16 = 1088</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">68</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">16</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1088</span></span></span></span></span> 行；SPS 中设置 <code>frame_cropping_flag=1</code>、<code>frame_crop_bottom_offset=4</code>（4:2:0 逐行下每单位 2 行），解码显示时裁掉底部 8 行得到 1080。若不裁剪，播放器会多显示 8 行边缘。</li>
+</ul>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="ffmpeg-07-encode-nalu-streaming">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/ffmpeg-06-decode-sws-swr/"><span class="pager-label">← 上一章</span><span class="pager-title">FFmpeg 06 · 解码、图像缩放与音频重采样实战</span></a>
+  <a class="pager-card next" href="/posts/ffmpeg-08-avsync-player/"><span class="pager-label">下一章 →</span><span class="pager-title">FFmpeg 08 · 音视频同步原理与多线程迷你播放器架构</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#码控四兄弟crfcbrvbrabr-的本质">码控四兄弟：CRF、CBR、VBR、ABR 的本质</a></li>
+    <li class="toc-h3"><a href="#crf不是固定-qp而是固定质量目标">CRF：不是“固定 QP”，而是“固定质量目标”</a></li>
+    <li class="toc-h3"><a href="#cbrvbr-与-abr三种码率锚">CBR、VBR 与 ABR：三种“码率锚”</a></li>
+    <li class="toc-h2"><a href="#presettuneprofilelevelbfg参数如何量化影响">preset、tune、profile、level、bf、g：参数如何量化影响</a></li>
+    <li class="toc-h3"><a href="#preset-与-tune时间换码率">preset 与 tune：时间换码率</a></li>
+    <li class="toc-h3"><a href="#profile-与-level兼容性天花板">profile 与 level：兼容性天花板</a></li>
+    <li class="toc-h3"><a href="#bf-与-g延迟和切片的调节旋钮">bf 与 g：延迟和切片的调节旋钮</a></li>
+    <li class="toc-h2"><a href="#h264-码流结构naluannex-b-与-avcc">H.264 码流结构：NALU、Annex-B 与 AVCC</a></li>
+    <li class="toc-h2"><a href="#spspps-参数集解码器的开机配置">SPS/PPS 参数集：解码器的“开机配置”</a></li>
+    <li class="toc-h3"><a href="#手算-19201080-的分辨率与裁剪">手算 1920×1080 的分辨率与裁剪</a></li>
+    <li class="toc-h3"><a href="#为什么参数集必须可达">为什么参数集必须可达</a></li>
+    <li class="toc-h2"><a href="#用-c-api-编码-h264-并封装-mp4">用 C API 编码 H.264 并封装 MP4</a></li>
+    <li class="toc-h2"><a href="#推流与切片rtmpflv-的低延迟-vs-hls-的确定性延迟">推流与切片：RTMP/FLV 的低延迟 vs HLS 的确定性延迟</a></li>
+    <li class="toc-h3"><a href="#rtmpflv单连接连续流">RTMP/FLV：单连接、连续流</a></li>
+    <li class="toc-h3"><a href="#hlsm3u8-分片-cdn">HLS：m3u8 + 分片 + CDN</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

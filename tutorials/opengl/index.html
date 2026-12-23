@@ -3,102 +3,157 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="OpenGL 图形编程 系列教程目录">
-<title>OpenGL 图形编程 — gyhh1024.github.io</title>
+<meta name="description" content="对标现代 OpenGL Core Profile：拆解 GPU 状态机、VAO/VBO/EBO 内存布局、GLSL 着色器、sRGB 线性工作流、LookAt 推导、FBO HDR Bloom、PCF 阴影映射与 PBR 着色器实战。">
+<title>OpenGL — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
 <link rel="stylesheet" href="/assets/style.css">
-<link rel="stylesheet" href="/assets/highlight.css">
 <link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
-<style>
-/* Inline KaTeX essential styles */
-.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
-.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
-.katex .katex-html>.newline{display:block}
-.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
-.katex .strut{display:inline-block}
-.katex .mathrm{font-style:normal}
-.katex .textit{font-style:italic}
-.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
-.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
-.katex .amsrm{font-family:'KaTeX_AMS'}
-.katex .mathbb{font-family:'KaTeX_AMS'}
-.katex .mathcal{font-family:'KaTeX_Caligraphic'}
-.katex .mathfrak{font-family:'KaTeX_Fraktur'}
-.katex .mathtt{font-family:'KaTeX_Typewriter'}
-.katex .mathscr{font-family:'KaTeX_Script'}
-.katex .mathsf{font-family:'KaTeX_SansSerif'}
-.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
-.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
-.math-inline{display:inline-block;white-space:nowrap}
-</style>
-<script>
-(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
-(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
-var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
-t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
-d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
-try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
-katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
-document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
-</script>
 </head>
-<body>
+<body class="">
 <div class="progress-bar" id="progressBar"></div>
-<div class="wrapper">
-  <header class="site-header" id="siteHeader">
-    <div class="container">
-      <a href="/" class="site-title">gyhh1024.github.io</a>
-      <nav>
-        <a href="/">Home</a>
-        <a href="/tutorials/">教程</a>
-        <a href="/categories/">Categories</a>
-        <a href="/tags/">Tags</a>
-        <a href="/feed.xml">RSS</a>
-      </nav>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
     </div>
-  </header>
-  <main class="container">
-<section class="tag-page">
-<h1 class="page-title">📚 OpenGL 图形编程</h1>
-<p style="color:var(--text-light);font-size:1rem;max-width:720px;margin:0 auto 8px">对标 LearnOpenGL 的 OpenGL 现代入门：从窗口到阴影的六步。</p>
-<p style="text-align:center;color:var(--text-muted);font-size:.85rem;margin-bottom:8px">6 章 · 分类：<a href="/categories/dev-practice/" style="color:var(--accent);text-decoration:none">编程开发实战</a></p>
-<div class="post-content" style="margin:28px auto 0;max-width:760px">
-<ol>
-<li><a href="/posts/opengl-01-window/">OpenGL 01 · 窗口与渲染上下文</a> <span class="post-date">2026-10-20 · 7 min</span></li>
-<li><a href="/posts/opengl-02-triangle/">OpenGL 02 · 管线与第一个三角形</a> <span class="post-date">2026-10-21 · 8 min</span></li>
-<li><a href="/posts/opengl-03-shaders/">OpenGL 03 · GLSL 着色器</a> <span class="post-date">2026-10-22 · 8 min</span></li>
-<li><a href="/posts/opengl-04-texture/">OpenGL 04 · 纹理与空间变换</a> <span class="post-date">2026-10-23 · 7 min</span></li>
-<li><a href="/posts/opengl-05-camera-light/">OpenGL 05 · 相机与光照</a> <span class="post-date">2026-10-24 · 8 min</span></li>
-<li><a href="/posts/opengl-06-advanced/">OpenGL 06 · 进阶：模型、帧缓冲与实例化</a> <span class="post-date">2026-10-25 · 8 min</span></li>
-</ol>
-</div>
-<p class="back-link"><a href="/tutorials/">← 返回课程总览</a></p>
-</section>
-  </main>
-  <footer class="site-footer">
-    <div class="footer-links">
-      <a href="/">Home</a>
-      <a href="/tutorials/">教程</a>
-      <a href="/categories/">Categories</a>
-      <a href="/tags/">Tags</a>
-      <a href="/feed.xml">RSS</a>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
     </div>
-    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
-  </footer>
+  </div>
+</header>
+<main class="container-narrow">
+  <section class="syllabus-hero">
+    <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><span>OpenGL</span></div>
+    <div class="syllabus-top">
+      <div class="course-badge" style="--course-color:#e11d48;width:52px;height:52px;font-size:1rem">GL</div>
+      <h1>OpenGL</h1>
+    </div>
+    <p class="desc">对标现代 OpenGL Core Profile：拆解 GPU 状态机、VAO/VBO/EBO 内存布局、GLSL 着色器、sRGB 线性工作流、LookAt 推导、FBO HDR Bloom、PCF 阴影映射与 PBR 着色器实战。</p>
+    <div class="syllabus-meta">
+      <span class="pill">基础 → 进阶</span>
+      <span>前置知识：C++、线性代数基础</span>
+      <span>·</span>
+      <span>8 章</span>
+      <span>·</span>
+      <span>3.8 万字</span>
+      <span>·</span>
+      <span>约 230 分钟</span>
+    </div>
+    <a class="btn-primary" href="/posts/opengl-01-pipeline-window/">从第 01 章开始学习 →</a>
+  </section>
+  <div class="chapter-list"><a class="chapter-item" href="/posts/opengl-01-pipeline-window/" data-slug="opengl-01-pipeline-window">
+  <div class="chapter-num">01</div>
+  <div class="chapter-body">
+    <h3>OpenGL 01 · 现代图形管线、状态机与 Core Profile 环境</h3>
+    <p>拆解固定管线向可编程 6 阶段管线的演进，剖析 OpenGL 全局状态机与函数指针加载机制，用 CMake 搭建 GLFW+GLAD+调试回调的完整现代窗口程序。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>4,931 字</span>
+    <span>约 28 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/opengl-02-vao-vbo-triangle/" data-slug="opengl-02-vao-vbo-triangle">
+  <div class="chapter-num">02</div>
+  <div class="chapter-body">
+    <h3>OpenGL 02 · GPU 缓冲内存布局：VAO/VBO/EBO 与首个三角形</h3>
+    <p>追踪顶点数据经 PCIe 上传显存的全路径，图解 VAO/VBO/EBO 绑定陷阱，手算交错数组 stride/offset 与视口变换，并用 EBO 绘制索引复用矩形。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>4,109 字</span>
+    <span>约 26 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/opengl-03-glsl-shaders/" data-slug="opengl-03-glsl-shaders">
+  <div class="chapter-num">03</div>
+  <div class="chapter-body">
+    <h3>OpenGL 03 · GLSL 着色器语言、数据传递与热重载</h3>
+    <p>剖析 GLSL 编译链接与透视校正重心插值推导，图解 UBO std140 字节对齐规则与 SSBO 对比，封装支持文件变更热重载的 RAII Shader C++ 类。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>3,742 字</span>
+    <span>约 25 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/opengl-04-textures-gamma/" data-slug="opengl-04-textures-gamma">
+  <div class="chapter-num">04</div>
+  <div class="chapter-body">
+    <h3>OpenGL 04 · 纹理系统、Mipmap 与 sRGB 线性工作流</h3>
+    <p>手算双线性插值与 Mipmap 显存开销，拆解纹理单元槽位绑定机制，用数值证明 Gamma 2.2 失真根源并构建 sRGB 线性渲染管线与多纹理示例。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>3,692 字</span>
+    <span>约 22 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/opengl-05-camera-coords/" data-slug="opengl-05-camera-coords">
+  <div class="chapter-num">05</div>
+  <div class="chapter-body">
+    <h3>OpenGL 05 · 3D 坐标系、MVP 变换与自由摄像机</h3>
+    <p>打通局部→世界→观察→裁剪→NDC→屏幕六空间变换，由 Right/Up/Forward 推导 LookAt 矩阵，实现帧率无关的自由 Camera 类并解决 pitch/yaw 万向锁问题。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,360 字</span>
+    <span>约 35 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/opengl-06-lighting-materials/" data-slug="opengl-06-lighting-materials">
+  <div class="chapter-num">06</div>
+  <div class="chapter-body">
+    <h3>OpenGL 06 · 光照模型、法线矩阵与多光源架构</h3>
+    <p>对比 Phong 与 Blinn-Phong 半程向量高光，严格推导法线逆转置矩阵，构建材质结构体、平行光/点光源二次衰减/聚光灯平滑圆锥与 GLSL 多光源架构。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,480 字</span>
+    <span>约 32 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/opengl-07-fbo-hdr-shadows/" data-slug="opengl-07-fbo-hdr-shadows">
+  <div class="chapter-num">07</div>
+  <div class="chapter-body">
+    <h3>OpenGL 07 · 帧缓冲 FBO、HDR Bloom 与阴影映射</h3>
+    <p>拆解离屏 FBO 附件与后处理链，推导 Reinhard/ACES 色调映射与高斯模糊乒乓 Bloom，深入阴影映射两遍渲染、Shadow Acne/Peter Panning 成因及 PCF 软阴影实现。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,491 字</span>
+    <span>约 30 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/opengl-08-instancing-normal-pbr/" data-slug="opengl-08-instancing-normal-pbr">
+  <div class="chapter-num">08</div>
+  <div class="chapter-body">
+    <h3>OpenGL 08 · 实例化渲染、切线空间法线贴图与 PBR 实战</h3>
+    <p>剖析 DrawCall 瓶颈与实例化渲染 API，推导 TBN 切线空间与法线贴图朝向，给出金属度-粗糙度 PBR Cook-Torrance 完整 GLSL 核心代码与 IBL 集成路线。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,486 字</span>
+    <span>约 32 min</span>
+  </div>
+</a></div>
+</main>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
 </div>
-<script>
-(function(){
-  // Reading progress bar
-  var bar=document.getElementById('progressBar');
-  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
-
-  // Sticky header shadow
-  var hdr=document.getElementById('siteHeader');
-  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
-
-  // Scroll reveal animation
-  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
-  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
-})();
-</script>
+<script src="/assets/app.js" defer></script>
 </body>
 </html>

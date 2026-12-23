@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="辨析转发表 FIB 与路由表 RIB，完整手推 Dijkstra 与 Bellman-Ford（含无穷计数与毒性逆转），剖析 OSPF 分区洪泛、BGP 策略选路、路由反射器与 Anycast。">
+<title>计算机网络 04 · 路由算法与自治系统：OSPF 与 BGP — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/computer-networks/">
+    <span class="course-badge" style="--course-color:#0d9488;width:28px;height:28px;font-size:0.7rem;border-radius:7px">NET</span>
+    <span>计算机网络</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/computer-networks-01-architecture-delay/" data-slug="computer-networks-01-architecture-delay">
+      <span class="s-num">01</span>
+      <span>网络分层、封装解封装与时延带宽数学</span>
+    </a></li>
+    <li><a href="/posts/computer-networks-02-physical-link/" data-slug="computer-networks-02-physical-link">
+      <span class="s-num">02</span>
+      <span>物理层与数据链路层：编码、CRC 与以太网</span>
+    </a></li>
+    <li><a href="/posts/computer-networks-03-ip-subnetting/" data-slug="computer-networks-03-ip-subnetting">
+      <span class="s-num">03</span>
+      <span>网络层核心：IPv4/IPv6、CIDR 子网划分与 NAT</span>
+    </a></li>
+    <li><a href="/posts/computer-networks-04-routing-as/" data-slug="computer-networks-04-routing-as" class="active">
+      <span class="s-num">04</span>
+      <span>路由算法与自治系统：OSPF 与 BGP</span>
+    </a></li>
+    <li><a href="/posts/computer-networks-05-udp-tcp-handshake/" data-slug="computer-networks-05-udp-tcp-handshake">
+      <span class="s-num">05</span>
+      <span>传输层：UDP 与 TCP 状态机/建连断连</span>
+    </a></li>
+    <li><a href="/posts/computer-networks-06-tcp-reliability-cc/" data-slug="computer-networks-06-tcp-reliability-cc">
+      <span class="s-num">06</span>
+      <span>TCP 可靠传输、流量控制与拥塞控制</span>
+    </a></li>
+    <li><a href="/posts/computer-networks-07-dns-http-quic/" data-slug="computer-networks-07-dns-http-quic">
+      <span class="s-num">07</span>
+      <span>应用层核心：DNS、HTTP/1.1→2→3 与 QUIC</span>
+    </a></li>
+    <li><a href="/posts/computer-networks-08-tls-diagnostics/" data-slug="computer-networks-08-tls-diagnostics">
+      <span class="s-num">08</span>
+      <span>网络安全、TLS 1.3 推导与抓包排障实战</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/computer-networks/">计算机网络</a><span class="sep">/</span><span>第 04 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">计算机网络 04 · 路由算法与自治系统：OSPF 与 BGP</h1>
+        <p class="post-summary">辨析转发表 FIB 与路由表 RIB，完整手推 Dijkstra 与 Bellman-Ford（含无穷计数与毒性逆转），剖析 OSPF 分区洪泛、BGP 策略选路、路由反射器与 Anycast。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>3,836 字</span>
+          <span>·</span>
+          <span>约 22 min</span>
+          <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+          <a href="/tags/%E8%B7%AF%E7%94%B1%E7%AE%97%E6%B3%95/" class="tag">路由算法</a><a href="/tags/Dijkstra/" class="tag">Dijkstra</a><a href="/tags/OSPF/" class="tag">OSPF</a><a href="/tags/BGP/" class="tag">BGP</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>第 3 章解决了“IP 地址长什么样、路由器怎么查表”，但回避了一个最关键的问题：<strong>转发表里的每一条下一跳到底是谁算出来的？</strong>现代互联网由超过七万个各自独立运营的网络（自治系统 AS）拼接而成，既有追求最短路径的域内协议（OSPF），也有权衡商业利益与防环的域间协议（BGP）。读完本章后你应当能够：</p>
+<ul>
+<li>清晰区分<strong>控制平面路由表（RIB）</strong>与<strong>数据平面转发表（FIB）</strong>的职责与硬件实现差异。</li>
+<li>在给定带权图上完整手推 <strong>Dijkstra 链路状态算法</strong>的迭代状态表，还原最短路径树并生成本地转发表。</li>
+<li>推演 <strong>Bellman-Ford 距离矢量方程</strong>，解释“好消息传得快、坏消息传得慢”的<strong>无穷计数</strong>机制及<strong>毒性逆转</strong>的失效边界。</li>
+<li>理解 <strong>OSPF</strong> 的 LSA 洪泛、DR/BDR 选举与 Area 分层设计思想。</li>
+<li>掌握 <strong>BGP-4</strong> 的路径矢量防环、iBGP 路由反射器（RR）、完整选路优先级链与 Gao-Rexford 商业原则，并了解 Anycast 与 SD-WAN 的工程定位。</li>
+</ul>
+<p><strong>前置知识</strong>：第 3 章的 CIDR 与最长前缀匹配（LPM）、基础图论（加权无向图、优先队列）。</p>
+<h2 id="控制平面与数据平面rib-vs-fib"><a class="heading-anchor" href="#控制平面与数据平面rib-vs-fib" aria-hidden="true">#</a>控制平面与数据平面：RIB vs FIB</h2>
+<p>每台现代路由器内部都严格划分为两个层面，这正是理解一切路由协议的钥匙：</p>
+<ul>
+<li><strong>控制平面（Control Plane）→ 路由表（RIB, Routing Information Base）</strong>：运行在路由器通用 CPU 上的软件进程（如 OSPF、BGP、IS-IS 守护进程）。它和邻居交换拓扑或前缀信息，算出<strong>最优路由</strong>并连同多种备选路径、管理距离（AD）、度量值（Metric）一起存入内存中的 RIB（可能同时存在去往同一前缀的直连、OSPF 和 BGP 多条候选）。</li>
+<li><strong>数据平面（Data Plane）→ 转发表（FIB, Forwarding Information Base）</strong>：控制平面把各前缀唯一的<strong>最佳下一跳与出接口</strong>精简后“下发”到转发芯片（ASIC/NP/TCAM 或内核快速表项）中形成 FIB。当 100 Gbps 流量涌入时，数据平面以纳秒级完成 LPM 查表转发，<strong>绝不惊动控制平面 CPU</strong>。</li>
+</ul>
+<h2 id="链路状态路由dijkstra-算法完整手推"><a class="heading-anchor" href="#链路状态路由dijkstra-算法完整手推" aria-hidden="true">#</a>链路状态路由：Dijkstra 算法完整手推</h2>
+<p><strong>链路状态（Link-State, LS）</strong>思想很简单：“每台路由器先探测自己直连邻居和链路代价，然后向全网广播（洪泛）这份信息，使每台路由器都拥有一张一模一样的全局拓扑图，最后各自独立跑 <strong>Dijkstra 最短路径算法</strong>。”</p>
+<figure class="diagram"><svg viewBox="0 0 760 278" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="760" height="278" rx="10" fill="var(--svg-bg)"/>
+
+  <text x="195" y="28" fill="var(--svg-ink)" font-size="13" font-weight="bold" text-anchor="middle">全局加权拓扑图 G = (V, E)</text>
+  <text x="565" y="28" fill="var(--svg-teal)" font-size="13" font-weight="bold" text-anchor="middle">源节点 A 的最短路径树 (SPT)</text>
+  <line x1="380" y1="18" x2="380" y2="262" stroke="var(--svg-border)" stroke-dasharray="4 4"/>
+
+  <!-- Left graph coordinates: A(70,140), B(160,66), C(260,66), D(160,214), E(260,214), F(340,140) -->
+  <!-- Edges Left -->
+  <g stroke="var(--svg-border)" stroke-width="2.2">
+    <line x1="70" y1="140" x2="160" y2="66"/>
+    <line x1="70" y1="140" x2="260" y2="66"/>
+    <line x1="70" y1="140" x2="160" y2="214"/>
+    <line x1="160" y1="66" x2="260" y2="66"/>
+    <line x1="160" y1="66" x2="160" y2="214"/>
+    <line x1="160" y1="214" x2="260" y2="66"/>
+    <line x1="160" y1="214" x2="260" y2="214"/>
+    <line x1="260" y1="66" x2="260" y2="214"/>
+    <line x1="260" y1="66" x2="340" y2="140"/>
+    <line x1="260" y1="214" x2="340" y2="140"/>
+  </g>
+  <!-- Edge weights Left -->
+  <g font-size="11.5" font-weight="bold" text-anchor="middle">
+    <rect x="98" y="84" width="18" height="18" rx="4" fill="var(--svg-bg)"/><text x="107" y="97" fill="var(--svg-ink)">2</text>
+    <rect x="176" y="90" width="18" height="18" rx="4" fill="var(--svg-bg)"/><text x="185" y="103" fill="var(--svg-muted)">5</text>
+    <rect x="98" y="175" width="18" height="18" rx="4" fill="var(--svg-bg)"/><text x="107" y="188" fill="var(--svg-ink)">1</text>
+    <rect x="202" y="54" width="18" height="18" rx="4" fill="var(--svg-bg)"/><text x="211" y="67" fill="var(--svg-ink)">3</text>
+    <rect x="142" y="132" width="18" height="18" rx="4" fill="var(--svg-bg)"/><text x="151" y="145" fill="var(--svg-muted)">2</text>
+    <rect x="208" y="144" width="18" height="18" rx="4" fill="var(--svg-bg)"/><text x="217" y="157" fill="var(--svg-muted)">3</text>
+    <rect x="202" y="210" width="18" height="18" rx="4" fill="var(--svg-bg)"/><text x="211" y="223" fill="var(--svg-ink)">1</text>
+    <rect x="263" y="132" width="18" height="18" rx="4" fill="var(--svg-bg)"/><text x="272" y="145" fill="var(--svg-ink)">1</text>
+    <rect x="298" y="88" width="18" height="18" rx="4" fill="var(--svg-bg)"/><text x="307" y="101" fill="var(--svg-muted)">5</text>
+    <rect x="298" y="175" width="18" height="18" rx="4" fill="var(--svg-bg)"/><text x="307" y="188" fill="var(--svg-ink)">2</text>
+  </g>
+  <!-- Nodes Left -->
+  <g font-size="13" font-weight="bold" text-anchor="middle">
+    <circle cx="70" cy="140" r="20" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="2"/><text x="70" y="145" fill="var(--svg-accent)">A</text>
+    <circle cx="160" cy="66" r="18" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.6"/><text x="160" y="71" fill="var(--svg-ink)">B</text>
+    <circle cx="260" cy="66" r="18" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.6"/><text x="260" y="71" fill="var(--svg-ink)">C</text>
+    <circle cx="160" cy="214" r="18" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.6"/><text x="160" y="219" fill="var(--svg-ink)">D</text>
+    <circle cx="260" cy="214" r="18" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.6"/><text x="260" y="219" fill="var(--svg-ink)">E</text>
+    <circle cx="340" cy="140" r="18" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.6"/><text x="340" y="145" fill="var(--svg-ink)">F</text>
+  </g>
+
+  <!-- Right: SPT shifted +370 -->
+  <!-- Non-tree edges faded -->
+  <g stroke="var(--svg-border)" stroke-width="1.1" stroke-dasharray="3 3" opacity="0.55">
+    <line x1="440" y1="140" x2="630" y2="66"/>
+    <line x1="530" y1="66" x2="630" y2="66"/>
+    <line x1="530" y1="66" x2="530" y2="214"/>
+    <line x1="530" y1="214" x2="630" y2="66"/>
+    <line x1="630" y1="66" x2="710" y2="140"/>
+  </g>
+  <!-- Tree edges highlighted: A-B(2), A-D(1), D-E(1), E-C(1), E-F(2) -->
+  <g stroke="var(--svg-teal)" stroke-width="3.2">
+    <line x1="440" y1="140" x2="530" y2="66"/>
+    <line x1="440" y1="140" x2="530" y2="214"/>
+    <line x1="530" y1="214" x2="630" y2="214"/>
+    <line x1="630" y1="214" x2="630" y2="66"/>
+    <line x1="630" y1="214" x2="710" y2="140"/>
+  </g>
+  <g font-size="11.5" font-weight="bold" text-anchor="middle" fill="var(--svg-teal)">
+    <text x="476" y="96">2</text><text x="476" y="191">1</text>
+    <text x="580" y="230">1</text><text x="644" y="144">1</text>
+    <text x="680" y="191">2</text>
+  </g>
+  <!-- Nodes Right with dist -->
+  <g text-anchor="middle">
+    <circle cx="440" cy="140" r="20" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="2"/>
+    <text x="440" y="145" fill="var(--svg-accent)" font-size="13" font-weight="bold">A</text>
+    <text x="440" y="176" fill="var(--svg-muted)" font-size="10">d=0</text>
+
+    <circle cx="530" cy="66" r="18" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.8"/>
+    <text x="530" y="71" fill="var(--svg-ink)" font-size="13" font-weight="bold">B</text>
+    <text x="530" y="42" fill="var(--svg-teal)" font-size="10.5" font-weight="bold">d=2</text>
+
+    <circle cx="630" cy="66" r="18" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.8"/>
+    <text x="630" y="71" fill="var(--svg-ink)" font-size="13" font-weight="bold">C</text>
+    <text x="630" y="42" fill="var(--svg-teal)" font-size="10.5" font-weight="bold">d=3</text>
+
+    <circle cx="530" cy="214" r="18" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.8"/>
+    <text x="530" y="219" fill="var(--svg-ink)" font-size="13" font-weight="bold">D</text>
+    <text x="530" y="246" fill="var(--svg-teal)" font-size="10.5" font-weight="bold">d=1</text>
+
+    <circle cx="630" cy="214" r="18" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.8"/>
+    <text x="630" y="219" fill="var(--svg-ink)" font-size="13" font-weight="bold">E</text>
+    <text x="630" y="246" fill="var(--svg-teal)" font-size="10.5" font-weight="bold">d=2</text>
+
+    <circle cx="710" cy="140" r="18" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.8"/>
+    <text x="710" y="145" fill="var(--svg-ink)" font-size="13" font-weight="bold">F</text>
+    <text x="710" y="176" fill="var(--svg-teal)" font-size="10.5" font-weight="bold">d=4</text>
+  </g>
+</svg><figcaption>图 4-1：6 节点带权拓扑图（左侧）与从节点 A 出发求得的最短路径树 SPT（右侧高亮）</figcaption></figure>
+<p>在<strong>所有边权非负</strong>的前提下，Dijkstra 维护一个已确定最短距离的集合 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>N</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup></mrow><annotation encoding="application/x-tex">N&#x27;</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7519em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7519em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span></span></span></span></span>，每轮贪心地从 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>∖</mo><msup><mi>N</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup></mrow><annotation encoding="application/x-tex">V \setminus N&#x27;</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.2222em;">V</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">∖</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7519em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7519em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span></span></span></span></span> 中选出当前估计距离 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>D</mi><mo stretchy="false">(</mo><mi>u</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">D(u)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mopen">(</span><span class="mord mathnormal">u</span><span class="mclose">)</span></span></span></span></span> 最小的节点 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi></mrow><annotation encoding="application/x-tex">u</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">u</span></span></span></span></span> 加入 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>N</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup></mrow><annotation encoding="application/x-tex">N&#x27;</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7519em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7519em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span></span></span></span></span>，再对其所有尚未确认的邻居 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>v</mi></mrow><annotation encoding="application/x-tex">v</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">v</span></span></span></span></span> 执行<strong>松弛（Relaxation）</strong>：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>D</mi><mo stretchy="false">(</mo><mi>v</mi><mo stretchy="false">)</mo><mo>←</mo><mi>min</mi><mo>⁡</mo><mo fence="true" stretchy="true" minsize="1.2em" maxsize="1.2em">{</mo><mi>D</mi><mo stretchy="false">(</mo><mi>v</mi><mo stretchy="false">)</mo><mo separator="true">,</mo><mtext>  </mtext><mi>D</mi><mo stretchy="false">(</mo><mi>u</mi><mo stretchy="false">)</mo><mo>+</mo><mi>c</mi><mo stretchy="false">(</mo><mi>u</mi><mo separator="true">,</mo><mi>v</mi><mo stretchy="false">)</mo><mo fence="true" stretchy="true" minsize="1.2em" maxsize="1.2em">}</mo></mrow><annotation encoding="application/x-tex">D(v) \leftarrow \min\bigl\{D(v),\; D(u) + c(u, v)\bigr\}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0359em;">v</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">←</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mop">min</span><span class="mopen"><span class="delimsizing size1">{</span></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0359em;">v</span><span class="mclose">)</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mopen">(</span><span class="mord mathnormal">u</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord mathnormal">c</span><span class="mopen">(</span><span class="mord mathnormal">u</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">v</span><span class="mclose">)</span><span class="mclose"><span class="delimsizing size1">}</span></span></span></span></span></span></div>
+<p>若更新成功，同时记录前驱 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo stretchy="false">(</mo><mi>v</mi><mo stretchy="false">)</mo><mo>=</mo><mi>u</mi></mrow><annotation encoding="application/x-tex">p(v) = u</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">p</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0359em;">v</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">u</span></span></span></span></span>。在图 4-1 上以源点 <code>A</code> 逐步手推（格子记录 <code>距离(前驱)</code>）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>步</th>
+<th>新入 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>N</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup></mrow><annotation encoding="application/x-tex">N&#x27;</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7519em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7519em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span></span></span></span></span></th>
+<th>集合 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>N</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup></mrow><annotation encoding="application/x-tex">N&#x27;</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7519em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7519em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span></span></span></span></span></th>
+<th><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi></mrow><annotation encoding="application/x-tex">B</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span></span></span></span></span></th>
+<th><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi></mrow><annotation encoding="application/x-tex">C</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span></span></span></span></span></th>
+<th><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>D</mi></mrow><annotation encoding="application/x-tex">D</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span></span></span></span></span></th>
+<th><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>E</mi></mrow><annotation encoding="application/x-tex">E</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">E</span></span></span></span></span></th>
+<th><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>F</mi></mrow><annotation encoding="application/x-tex">F</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">F</span></span></span></span></span></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td><code>A</code></td>
+<td><code>{A}</code></td>
+<td><code>2(A)</code></td>
+<td><code>5(A)</code></td>
+<td><strong><code>1(A)</code></strong></td>
+<td><code>∞</code></td>
+<td><code>∞</code></td>
+</tr>
+<tr>
+<td>1</td>
+<td><code>D</code></td>
+<td><code>{A,D}</code></td>
+<td><strong><code>2(A)</code></strong></td>
+<td><code>4(D)</code></td>
+<td><code>1(A)</code></td>
+<td><code>2(D)</code></td>
+<td><code>∞</code></td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>B</code></td>
+<td><code>{A,D,B}</code></td>
+<td><code>2(A)</code></td>
+<td><code>4(D)</code></td>
+<td><code>1(A)</code></td>
+<td><strong><code>2(D)</code></strong></td>
+<td><code>∞</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>E</code></td>
+<td><code>{A,D,B,E}</code></td>
+<td><code>2(A)</code></td>
+<td><strong><code>3(E)</code></strong></td>
+<td><code>1(A)</code></td>
+<td><code>2(D)</code></td>
+<td><code>4(E)</code></td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>C</code></td>
+<td><code>{A,D,B,E,C}</code></td>
+<td><code>2(A)</code></td>
+<td><code>3(E)</code></td>
+<td><code>1(A)</code></td>
+<td><code>2(D)</code></td>
+<td><strong><code>4(E)</code></strong></td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>F</code></td>
+<td><code>{A,D,B,E,C,F}</code></td>
+<td><code>2(A)</code></td>
+<td><code>3(E)</code></td>
+<td><code>1(A)</code></td>
+<td><code>2(D)</code></td>
+<td><code>4(E)</code></td>
+</tr>
+</tbody></table></div>
+<p>顺着前驱回溯就能立刻生成节点 <code>A</code> 的转发表：去往 <code>B</code> 经直连下一跳 <strong><code>B</code></strong>（总代价 2）；去往 <code>D</code>、<code>E</code>、<code>C</code>、<code>F</code> 的<strong>第一跳全部都是 <code>D</code></strong>（路径 <code>A→D→E→C</code> 总代价仅 3，比直连 <code>A→C</code> 的 5 更便宜！）。朴素数组实现复杂度为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><msup><mi>V</mi><mn>2</mn></msup><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(V^2)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.2222em;">V</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span>，采用二叉堆优先队列优化后为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mo stretchy="false">(</mo><mi>V</mi><mo>+</mo><mi>E</mi><mo stretchy="false">)</mo><mi>log</mi><mo>⁡</mo><mi>V</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O((V + E)\log V)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">((</span><span class="mord mathnormal" style="margin-right:0.2222em;">V</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.2222em;">V</span><span class="mclose">)</span></span></span></span></span>。</p>
+<h2 id="距离矢量路由bellman-ford-与无穷计数"><a class="heading-anchor" href="#距离矢量路由bellman-ford-与无穷计数" aria-hidden="true">#</a>距离矢量路由：Bellman-Ford 与无穷计数</h2>
+<p>与链路状态需要全局拓扑不同，<strong>距离矢量（Distance-Vector, DV，典型代表 RIP）</strong>遵循“只问邻居，各自迭代”的分布式哲学，核心是著名的 <strong>Bellman-Ford 方程</strong>：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>D</mi><mi>x</mi></msub><mo stretchy="false">(</mo><mi>y</mi><mo stretchy="false">)</mo><mo>=</mo><munder><mrow><mi>min</mi><mo>⁡</mo></mrow><mrow><mi>v</mi><mo>∈</mo><mi>N</mi><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo></mrow></munder><mo fence="true" stretchy="true" minsize="1.2em" maxsize="1.2em">{</mo><mi>c</mi><mo stretchy="false">(</mo><mi>x</mi><mo separator="true">,</mo><mi>v</mi><mo stretchy="false">)</mo><mo>+</mo><msub><mi>D</mi><mi>v</mi></msub><mo stretchy="false">(</mo><mi>y</mi><mo stretchy="false">)</mo><mo fence="true" stretchy="true" minsize="1.2em" maxsize="1.2em">}</mo></mrow><annotation encoding="application/x-tex">D_x(y) = \min_{v \in N(x)}\bigl\{c(x, v) + D_v(y)\bigr\}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">x</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.816em;vertical-align:-0.966em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.6679em;"><span style="top:-2.309em;margin-left:0em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0359em;">v</span><span class="mrel mtight">∈</span><span class="mord mathnormal mtight" style="margin-right:0.109em;">N</span><span class="mopen mtight">(</span><span class="mord mathnormal mtight">x</span><span class="mclose mtight">)</span></span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span><span class="mop">min</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.966em;"><span></span></span></span></span></span><span class="mopen"><span class="delimsizing size1">{</span></span><span class="mord mathnormal">c</span><span class="mopen">(</span><span class="mord mathnormal">x</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">v</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0359em;">v</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span><span class="mclose">)</span><span class="mclose"><span class="delimsizing size1">}</span></span></span></span></span></span></div>
+<p>节点 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi></mrow><annotation encoding="application/x-tex">x</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">x</span></span></span></span></span> 根本不知道全网长什么样，只把自己的距离向量发给直连邻居 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>v</mi></mrow><annotation encoding="application/x-tex">v</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">v</span></span></span></span></span>，然后据此不断修正自己到各目标的最短估计。</p>
+<h3 id="无穷计数count-to-infinity好消息快坏消息慢"><a class="heading-anchor" href="#无穷计数count-to-infinity好消息快坏消息慢" aria-hidden="true">#</a>无穷计数（Count-to-Infinity）：“好消息快、坏消息慢”</h3>
+<p>DV 算法的最大噩梦是<strong>链路代价突然变大或断开</strong>。看一个只有 3 个节点的极简链：<code>A —(4)— B —(1)— C</code>。稳定时 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>B</mi></msub><mo stretchy="false">(</mo><mi>C</mi><mo stretchy="false">)</mo><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">D_B(C)=1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0502em;">B</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span>（直连），<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>A</mi></msub><mo stretchy="false">(</mo><mi>C</mi><mo stretchy="false">)</mo><mo>=</mo><mn>5</mn></mrow><annotation encoding="application/x-tex">D_A(C)=5</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">A</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">5</span></span></span></span></span>（经 B）。</p>
+<p>现在假设 <code>B—C</code> 链路突然劣化，代价从 <code>1</code> 飙升至 <strong><code>50</code></strong>！</p>
+<ul>
+<li><strong>好消息</strong>：如果反过来是 <code>50</code> 降到 <code>1</code>，B 会立刻把 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>B</mi></msub><mo stretchy="false">(</mo><mi>C</mi><mo stretchy="false">)</mo><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">D_B(C)=1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0502em;">B</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span> 通知 A，一轮内 A 就收敛到 <code>5</code>。</li>
+<li><strong>坏消息</strong>：在 B 准备重新计算时，它手里还攥着 A <strong>上一次通告的旧消息</strong>“我到 C 只要 5！”——B 根本不知道 A 那条路径其实是<strong>绕回 B 自己</strong>的！于是灾难开始了：<ul>
+<li><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">t=1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span>：B 发现 <code>min(50, 4 + D_A(C)) = min(50, 4 + 5) = 9</code>，高兴地把新路线改走 <code>A</code>，并通告 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>B</mi></msub><mo stretchy="false">(</mo><mi>C</mi><mo stretchy="false">)</mo><mo>=</mo><mn>9</mn></mrow><annotation encoding="application/x-tex">D_B(C)=9</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0502em;">B</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">9</span></span></span></span></span>。</li>
+<li><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">t=2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span></span></span></span></span>：A 收到 B 说涨到 <code>9</code>，无奈更新 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>A</mi></msub><mo stretchy="false">(</mo><mi>C</mi><mo stretchy="false">)</mo><mo>=</mo><mn>4</mn><mo>+</mo><mn>9</mn><mo>=</mo><mn>13</mn></mrow><annotation encoding="application/x-tex">D_A(C) = 4 + 9 = 13</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">A</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">9</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">13</span></span></span></span></span>，再告诉 B。</li>
+<li><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mn>3</mn></mrow><annotation encoding="application/x-tex">t=3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3</span></span></span></span></span>：B 又算 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>+</mo><mn>13</mn><mo>=</mo><mn>17</mn></mrow><annotation encoding="application/x-tex">4 + 13 = 17</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">13</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">17</span></span></span></span></span>；<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mn>4</mn></mrow><annotation encoding="application/x-tex">t=4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span></span></span></span></span>：A 算 <code>21</code>；……一路交替 <strong>+4、+4 地互相欺骗</strong>，直到第 13 轮 B 发现 <code>4 + 53 = 57 &gt; 50</code> 才猛然醒悟改回直连 <code>50</code>（最终 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mn>14</mn></mrow><annotation encoding="application/x-tex">t=14</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">14</span></span></span></span></span> 收敛到 <code>B=50, A=54</code>）！</li>
+</ul>
+</li>
+</ul>
+<p>如果 <code>B—C</code> 是彻底断开（代价 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∞</mi></mrow><annotation encoding="application/x-tex">\infty</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord">∞</span></span></span></span></span>），两人就会陷入死循环不断累加。因此 RIP 协议被迫把 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∞</mi></mrow><annotation encoding="application/x-tex">\infty</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord">∞</span></span></span></span></span> 强行定义为 <strong>16 跳</strong>，限制了它只能用于小型局域网。</p>
+<h3 id="毒性逆转poison-reverse及其局限"><a class="heading-anchor" href="#毒性逆转poison-reverse及其局限" aria-hidden="true">#</a>毒性逆转（Poison Reverse）及其局限</h3>
+<p>针对上述 2 节点乒乓环路，工程解法很直观：<strong>如果 B 去往 C 的最佳路径依赖 A，那么 B 向 A 通告时就撒谎说 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>B</mi></msub><mo stretchy="false">(</mo><mi>C</mi><mo stretchy="false">)</mo><mo>=</mo><mi mathvariant="normal">∞</mi></mrow><annotation encoding="application/x-tex">D_B(C) = \infty</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0502em;">B</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord">∞</span></span></span></span></span></strong>；同理 A 去往 C 依赖 B，于是 A 告诉 B 说 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>A</mi></msub><mo stretchy="false">(</mo><mi>C</mi><mo stretchy="false">)</mo><mo>=</mo><mi mathvariant="normal">∞</mi></mrow><annotation encoding="application/x-tex">D_A(C) = \infty</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">A</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord">∞</span></span></span></span></span>。这样 <code>B—C</code> 劣化到 50 时，B 看到 A 的距离是 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∞</mi></mrow><annotation encoding="application/x-tex">\infty</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord">∞</span></span></span></span></span>，绝不会错误绕回 A，瞬间收敛至 50！</p>
+<aside class="callout callout-note"><div class="callout-title">说明</div><p><strong>毒性逆转并非万能！</strong> 如果环路涉及 <strong>3 个或更多节点</strong>（例如三角形 A-B-C 均经由彼此绕行到断连的 D），两个节点间的“单跳反向撒谎”无法阻断三人互相踢皮球，仍可能发生无穷计数。因此生产级域内路由早已全面倒向基于拓扑全局视野的 OSPF / IS-IS。</p>
+</aside>
+<h2 id="ospf把链路状态工程化到企业与城域网"><a class="heading-anchor" href="#ospf把链路状态工程化到企业与城域网" aria-hidden="true">#</a>OSPF：把链路状态工程化到企业与城域网</h2>
+<p><strong>OSPF（Open Shortest Path First）</strong>是当今应用最广的内部网关协议（IGP），直接封装在 IP 协议号 <strong><code>89</code></strong> 之上（不走 TCP/UDP，自带确认与重传）：</p>
+<ol>
+<li><strong>五种核心报文</strong>：<code>Hello</code>（每 10 s 发现并保活邻居）、<code>DBD</code>（交换 LSDB 摘要清单）、<code>LSR</code>（请求缺失条目）、<code>LSU</code>（推送完整 LSA 链路状态通告）、<code>LSACK</code>（确认收到）。</li>
+<li><strong>DR / BDR 选举消除 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><msup><mi>n</mi><mn>2</mn></msup><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n^2)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span> 邻接</strong>：若一个以太网广播子网里挂了 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>=</mo><mn>20</mn></mrow><annotation encoding="application/x-tex">n = 20</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">20</span></span></span></span></span> 台路由器，两两全互联需要 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo stretchy="false">(</mo><mi>n</mi><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo><mi mathvariant="normal">/</mi><mn>2</mn><mo>=</mo><mn>190</mn></mrow><annotation encoding="application/x-tex">n(n-1)/2 = 190</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">n</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span><span class="mord">/2</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">190</span></span></span></span></span> 个邻接同步关系。OSPF 在网段内选出<strong>指定路由器 DR</strong> 和<strong>备份 BDR</strong>，其余 <code>DROther</code> 仅与 DR/BDR 建立邻接，同步开销瞬间降为线性 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span>。</li>
+<li><strong>Area 区域分层</strong>：如果全公司上千台路由器塞进一张平面图，任何一条边抖动都要触发全网重算 Dijkstra！OSPF 将自治系统切分为<strong>骨干区 Area 0</strong>（强制要求所有非骨干区直接或经虚链路相连）和多个常规非骨干区（如 Area 1、Area 2）。跨区边界由 <strong>ABR（区域边界路由器）</strong>只汇总通告路由前缀，把细粒度拓扑震荡死死关在本区域内。</li>
+</ol>
+<h2 id="自治系统-as-与-bgp-4互联网的商业粘合剂"><a class="heading-anchor" href="#自治系统-as-与-bgp-4互联网的商业粘合剂" aria-hidden="true">#</a>自治系统 AS 与 BGP-4：互联网的商业粘合剂</h2>
+<p>OSPF 假设所有路由器都归属于同一个信任域，且唯一目标是“代价最小”。但全球互联网是由成千上万个互不隶属、甚至互为竞争对手的运营商、云厂商和大型企业网构成的，每个独立管理的网络拥有唯一的 <strong>ASN（自治系统号）</strong>，它们之间用 <strong>BGP-4（Border Gateway Protocol）</strong>互联。</p>
+<figure class="diagram"><svg viewBox="0 0 760 306" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arr4g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-green)"/>
+    </marker>
+    <marker id="arr4a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-amber)"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="760" height="306" rx="10" fill="var(--svg-bg)"/>
+
+  <!-- AS 100 (left cloud/box): OSPF Areas + iBGP RR -->
+  <rect x="20" y="42" width="320" height="202" rx="14" fill="var(--svg-surface)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="180" y="64" fill="var(--svg-accent)" font-size="12.5" font-weight="bold" text-anchor="middle">AS 64501（企业/云厂商自治系统）</text>
+
+  <!-- Area 1 -->
+  <rect x="34" y="80" width="112" height="106" rx="8" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-dasharray="4 2"/>
+  <text x="90" y="98" fill="var(--svg-teal)" font-size="10.5" font-weight="bold" text-anchor="middle">OSPF Area 1</text>
+  <circle cx="72" cy="136" r="16" fill="var(--svg-surface)" stroke="var(--svg-teal)"/>
+  <text x="72" y="140" fill="var(--svg-ink)" font-size="10.5" text-anchor="middle">R1</text>
+  <circle cx="122" cy="136" r="17" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.4"/>
+  <text x="122" y="140" fill="var(--svg-amber)" font-size="9.5" font-weight="bold" text-anchor="middle">ABR</text>
+  <line x1="88" y1="136" x2="105" y2="136" stroke="var(--svg-teal)" stroke-width="1.6"/>
+
+  <!-- Area 0 Backbone -->
+  <rect x="158" y="80" width="166" height="106" rx="8" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="241" y="98" fill="var(--svg-accent)" font-size="10.5" font-weight="bold" text-anchor="middle">OSPF Area 0（骨干区）</text>
+  <circle cx="206" cy="126" r="17" fill="var(--svg-surface)" stroke="var(--svg-accent)" stroke-width="1.8"/>
+  <text x="206" y="130" fill="var(--svg-accent)" font-size="9.5" font-weight="bold" text-anchor="middle">RR</text>
+  <circle cx="286" cy="118" r="16" fill="var(--svg-surface)" stroke="var(--svg-accent)"/>
+  <text x="286" y="122" fill="var(--svg-ink)" font-size="9.5" text-anchor="middle">BR1</text>
+  <circle cx="286" cy="162" r="16" fill="var(--svg-surface)" stroke="var(--svg-accent)"/>
+  <text x="286" y="166" fill="var(--svg-ink)" font-size="9.5" text-anchor="middle">BR2</text>
+
+  <!-- iBGP RR arrows -->
+  <line x1="139" y1="136" x2="189" y2="128" stroke="var(--svg-amber)" stroke-width="1.4" stroke-dasharray="3 2" marker-end="url(#arr4a)"/>
+  <line x1="223" y1="124" x2="269" y2="119" stroke="var(--svg-amber)" stroke-width="1.4" stroke-dasharray="3 2" marker-end="url(#arr4a)"/>
+  <line x1="221" y1="135" x2="269" y2="158" stroke="var(--svg-amber)" stroke-width="1.4" stroke-dasharray="3 2" marker-end="url(#arr4a)"/>
+
+  <text x="180" y="210" fill="var(--svg-muted)" font-size="10.5" text-anchor="middle">虚线为 iBGP：经 RR 反射取代 O(n²) 全互联</text>
+  <text x="180" y="228" fill="var(--svg-muted)" font-size="10" font-family="monospace" text-anchor="middle">ORIGINATOR_ID + CLUSTER_LIST 防环</text>
+
+  <!-- Upstream Tier-1 Providers & Peer -->
+  <!-- AS 200 Provider A -->
+  <rect x="430" y="34" width="144" height="68" rx="12" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.5"/>
+  <text x="502" y="58" fill="var(--svg-rose)" font-size="12" font-weight="bold" text-anchor="middle">AS 174（Provider A）</text>
+  <text x="502" y="76" fill="var(--svg-muted)" font-size="10" text-anchor="middle">上游骨干运营商（收费）</text>
+
+  <!-- AS 300 Peer -->
+  <rect x="430" y="130" width="144" height="68" rx="12" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.5"/>
+  <text x="502" y="154" fill="var(--svg-amber)" font-size="12" font-weight="bold" text-anchor="middle">AS 13335（Peer）</text>
+  <text x="502" y="172" fill="var(--svg-muted)" font-size="10" text-anchor="middle">对等互联 IXP（免费互换）</text>
+
+  <!-- AS 400 Destination -->
+  <rect x="616" y="82" width="124" height="72" rx="12" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.5"/>
+  <text x="678" y="110" fill="var(--svg-green)" font-size="12" font-weight="bold" text-anchor="middle">AS 64599</text>
+  <text x="678" y="128" fill="var(--svg-ink)" font-size="10" font-family="monospace" text-anchor="middle">通告 203.0.113.0/24</text>
+
+  <!-- eBGP links -->
+  <line x1="302" y1="112" x2="426" y2="68" stroke="var(--svg-green)" stroke-width="2" marker-end="url(#arr4g)"/>
+  <text x="372" y="76" fill="var(--svg-green)" font-size="10" font-weight="bold" text-anchor="middle">eBGP</text>
+  <line x1="302" y1="164" x2="426" y2="164" stroke="var(--svg-green)" stroke-width="2" marker-end="url(#arr4g)"/>
+  <text x="372" y="156" fill="var(--svg-green)" font-size="10" font-weight="bold" text-anchor="middle">eBGP</text>
+  <line x1="616" y1="100" x2="578" y2="74" stroke="var(--svg-green)" stroke-width="1.8" marker-end="url(#arr4g)"/>
+  <line x1="616" y1="136" x2="578" y2="162" stroke="var(--svg-green)" stroke-width="1.8" marker-end="url(#arr4g)"/>
+
+  <!-- Bottom note: Gao-Rexford & AS_PATH -->
+  <rect x="20" y="256" width="720" height="38" rx="6" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="380" y="279" fill="var(--svg-ink)" font-size="11.5" text-anchor="middle">
+    <tspan font-weight="bold" fill="var(--svg-green)">Gao-Rexford 商业原则：</tspan>选路偏好 <tspan font-weight="bold">客户(Customer) &gt; 对等(Peer) &gt; 上游(Provider)</tspan>；遵循无谷原则（绝不替免费 Peer 或 Provider 免费中转彼此流量）
+  </text>
+</svg><figcaption>图 4-2：OSPF 区域分层、BGP 路径矢量/路由反射器（RR）与 Gao-Rexford 商业关系拓扑</figcaption></figure>
+<h3 id="bgp-的五大核心机制"><a class="heading-anchor" href="#bgp-的五大核心机制" aria-hidden="true">#</a>BGP 的五大核心机制</h3>
+<ol>
+<li><strong>TCP 179 承载与路径矢量防环</strong>：BGP 不像 OSPF 自己造重传，而是直接建立可靠的 <strong>TCP 179</strong> 连接。每条通告路由都附带 <code>AS_PATH</code> 列表（例如 <code>AS_PATH = [13335, 64599]</code>）；任何路由器收到更新后，只要发现 <strong><code>AS_PATH</code> 中已经包含自己的 ASN</strong>，立即丢弃！这种简单粗暴的机制从根本上杜绝了自治系统级路由环路。</li>
+<li><strong>eBGP 与 iBGP 水平分割 → 路由反射器（RR）</strong>：<ul>
+<li>跨 AS 的会话叫 <strong>eBGP</strong>（每过一跳自动把本 AS 加到 <code>AS_PATH</code> 头部）。</li>
+<li>同 AS 内部传播外部路由的会话叫 <strong>iBGP</strong>（不改写 <code>AS_PATH</code>）。正因为不改写 <code>AS_PATH</code>，iBGP 只能规定一条硬性的<strong>水平分割规则</strong>：“从一台 iBGP 邻居学到的路由，<strong>绝不</strong>再转发给另一台 iBGP 邻居”。这导致 AS 内若有 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span></span> 台 BGP 路由器，原本必须建立 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo stretchy="false">(</mo><mi>n</mi><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo><mi mathvariant="normal">/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">n(n-1)/2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">n</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span><span class="mord">/2</span></span></span></span></span> 条全互联会话！</li>
+<li>大型网络用<strong>路由反射器（Route Reflector, RR）</strong>破局（图 4-2）：只让客户端与 RR 互联，由 RR 负责反射路由，并附带 <code>ORIGINATOR_ID</code> 与 <code>CLUSTER_LIST</code> 属性防止反射成环。</li>
+</ul>
+</li>
+<li><strong>BGP 策略选路优先级（按序淘汰直至唯一胜出）</strong>：<ol>
+<li>最高 <strong>Weight</strong>（思科私有，仅本地有效）</li>
+<li>最高 <strong>LOCAL_PREF</strong>（AS 内出站选路总开关，越大越优先）</li>
+<li>本地起源路由优于学来的路由</li>
+<li>最短 <strong>AS_PATH</strong>（常被运营商故意重复填自己 ASN，称为 Prepending 来引导流量避开拥塞口）</li>
+<li>最低 <strong>ORIGIN</strong>（IGP &lt; EGP &lt; Incomplete）</li>
+<li>最低 <strong>MED</strong>（建议邻居优先从哪条入口把流量送进本 AS）</li>
+<li><strong>eBGP 优于 iBGP</strong>（“热土豆路由”：尽早把流量甩给外部 AS）</li>
+<li>到达 BGP Next-Hop 的内部 <strong>IGP 开销最低</strong></li>
+</ol>
+</li>
+<li><strong>商业驱动（Gao-Rexford 模型）</strong>：AS 间绝不是纯看跳数！你把流量发给<strong>客户（Customer）</strong>能赚钱，发给<strong>对等方（Peer）</strong>免费互换，发给<strong>上游（Provider）</strong>要付过路费。所以即使客户路由的 <code>AS_PATH</code> 更长，运营商也会通过调高 <code>LOCAL_PREF</code> 优先走客户 → 其次对等 → 最后上游，且遵循<strong>无谷原则（Valley-Free）</strong>绝不做亏本的中转商。</li>
+</ol>
+<h3 id="anycast-与-sd-wan-工程概览"><a class="heading-anchor" href="#anycast-与-sd-wan-工程概览" aria-hidden="true">#</a>Anycast 与 SD-WAN 工程概览</h3>
+<ul>
+<li><strong>Anycast（任播）</strong>：在伦敦、东京、北京的数十个数据中心同时用 BGP 通告<strong>同一个公网 IP 前缀</strong>（例如公共 DNS <code>1.1.1.1</code> / <code>8.8.8.8</code> 和所有 13 组根 DNS 服务器）。全球用户访问该 IP 时，互联网 BGP 会自然把流量引导至拓扑距离最近的存活节点——天然实现低延迟就近接入、高可用秒级故障转移与抗 DDoS 流量分散。</li>
+<li><strong>SD-WAN（软件定义广域网）</strong>：传统企业分支靠昂贵的 MPLS 专线互联。SD-WAN 进一步把<strong>控制面集中化</strong>（云端控制器下发策略），在廉价宽带/4G/5G/MPLS 多条物理链路之上建立加密 <strong>Overlay 隧道</strong>（如 IPSec/WireGuard），实时探测各链路丢包率、抖动与 RTT，把视频会议动态切往低抖动线路，把大文件备份分流到廉价宽带。</li>
+</ul>
+<h2 id="可运行代码dijkstrabellman-ford-无穷计数与-bgp-选路"><a class="heading-anchor" href="#可运行代码dijkstrabellman-ford-无穷计数与-bgp-选路" aria-hidden="true">#</a>可运行代码：Dijkstra、Bellman-Ford 无穷计数与 BGP 选路</h2>
+<div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-keyword">import</span> heapq
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">dijkstra</span>(<span class="hljs-params">graph: <span class="hljs-built_in">dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">int</span>]], src: <span class="hljs-built_in">str</span></span>) -&gt; <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">dict</span>, <span class="hljs-built_in">dict</span>]:
+    <span class="hljs-string">&quot;&quot;&quot;堆优化 Dijkstra 算法，返回最短距离表与前驱节点表。&quot;&quot;&quot;</span>
+    dist = {node: <span class="hljs-built_in">float</span>(<span class="hljs-string">&quot;inf&quot;</span>) <span class="hljs-keyword">for</span> node <span class="hljs-keyword">in</span> graph}
+    prev = {node: <span class="hljs-literal">None</span> <span class="hljs-keyword">for</span> node <span class="hljs-keyword">in</span> graph}
+    dist[src] = <span class="hljs-number">0</span>
+    pq = [(<span class="hljs-number">0</span>, src)]
+    visited = <span class="hljs-built_in">set</span>()
+
+    <span class="hljs-keyword">while</span> pq:
+        d, u = heapq.heappop(pq)
+        <span class="hljs-keyword">if</span> u <span class="hljs-keyword">in</span> visited:
+            <span class="hljs-keyword">continue</span>
+        visited.add(u)
+        <span class="hljs-keyword">for</span> v, w <span class="hljs-keyword">in</span> graph[u].items():
+            <span class="hljs-keyword">if</span> dist[u] + w &lt; dist[v]:
+                dist[v] = dist[u] + w
+                prev[v] = u
+                heapq.heappush(pq, (dist[v], v))
+    <span class="hljs-keyword">return</span> dist, prev
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">next_hop</span>(<span class="hljs-params">prev: <span class="hljs-built_in">dict</span>, src: <span class="hljs-built_in">str</span>, dst: <span class="hljs-built_in">str</span></span>) -&gt; <span class="hljs-built_in">str</span>:
+    <span class="hljs-string">&quot;&quot;&quot;顺着前驱回溯，找出 src 去往 dst 的第一跳。&quot;&quot;&quot;</span>
+    <span class="hljs-keyword">if</span> dst == src <span class="hljs-keyword">or</span> prev[dst] <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-string">&quot;-&quot;</span>
+    cur = dst
+    <span class="hljs-keyword">while</span> prev[cur] != src:
+        cur = prev[cur]
+    <span class="hljs-keyword">return</span> cur
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">simulate_count_to_infinity</span>(<span class="hljs-params">poison_reverse: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span></span>) -&gt; <span class="hljs-built_in">list</span>[<span class="hljs-built_in">str</span>]:
+    <span class="hljs-string">&quot;&quot;&quot;模拟 A—(4)—B—(1)—C 中 B-C 代价突发升至 50 时的 DV 更新过程。&quot;&quot;&quot;</span>
+    c_ab, c_bc_new = <span class="hljs-number">4</span>, <span class="hljs-number">50</span>
+    d_a, via_a = <span class="hljs-number">5</span>, <span class="hljs-string">&quot;B&quot;</span>   <span class="hljs-comment"># 初始 A 经 B 到达 C (代价 5)</span>
+    d_b, via_b = <span class="hljs-number">1</span>, <span class="hljs-string">&quot;C&quot;</span>   <span class="hljs-comment"># 初始 B 直连到达 C (代价 1)</span>
+    logs = []
+    <span class="hljs-keyword">for</span> t <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">1</span>, <span class="hljs-number">20</span>):
+        <span class="hljs-keyword">if</span> t % <span class="hljs-number">2</span> == <span class="hljs-number">1</span>:
+            <span class="hljs-comment"># A 向 B 通告的距离（开启毒性逆转且 A 经 B 时谎报无穷）</span>
+            adv_a = <span class="hljs-built_in">float</span>(<span class="hljs-string">&quot;inf&quot;</span>) <span class="hljs-keyword">if</span> (poison_reverse <span class="hljs-keyword">and</span> via_a == <span class="hljs-string">&quot;B&quot;</span>) <span class="hljs-keyword">else</span> d_a
+            via_a_cost = c_ab + adv_a
+            <span class="hljs-keyword">if</span> c_bc_new &lt;= via_a_cost:
+                d_b, via_b = c_bc_new, <span class="hljs-string">&quot;C&quot;</span>
+            <span class="hljs-keyword">else</span>:
+                d_b, via_b = via_a_cost, <span class="hljs-string">&quot;A&quot;</span>
+        <span class="hljs-keyword">else</span>:
+            adv_b = <span class="hljs-built_in">float</span>(<span class="hljs-string">&quot;inf&quot;</span>) <span class="hljs-keyword">if</span> (poison_reverse <span class="hljs-keyword">and</span> via_b == <span class="hljs-string">&quot;A&quot;</span>) <span class="hljs-keyword">else</span> d_b
+            d_a, via_a = c_ab + adv_b, <span class="hljs-string">&quot;B&quot;</span>
+        <span class="hljs-keyword">if</span> t &lt;= <span class="hljs-number">6</span> <span class="hljs-keyword">or</span> d_b &gt;= <span class="hljs-number">49</span> <span class="hljs-keyword">or</span> poison_reverse:
+            logs.append(<span class="hljs-string">f&quot;t=<span class="hljs-subst">{t:2d}</span>: B=<span class="hljs-subst">{d_b}</span>(via <span class="hljs-subst">{via_b}</span>), A=<span class="hljs-subst">{d_a}</span>(via <span class="hljs-subst">{via_a}</span>)&quot;</span>)
+        <span class="hljs-keyword">if</span> d_b == <span class="hljs-number">50</span> <span class="hljs-keyword">and</span> d_a == <span class="hljs-number">54</span>:
+            <span class="hljs-keyword">break</span>
+    <span class="hljs-keyword">return</span> logs
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">bgp_select_best</span>(<span class="hljs-params">my_asn: <span class="hljs-built_in">int</span>, routes: <span class="hljs-built_in">list</span>[<span class="hljs-built_in">dict</span>]</span>) -&gt; <span class="hljs-built_in">dict</span>:
+    <span class="hljs-string">&quot;&quot;&quot;按 BGP 核心规则过滤环路并选出最优路径。&quot;&quot;&quot;</span>
+    valid = [r <span class="hljs-keyword">for</span> r <span class="hljs-keyword">in</span> routes <span class="hljs-keyword">if</span> my_asn <span class="hljs-keyword">not</span> <span class="hljs-keyword">in</span> r[<span class="hljs-string">&quot;as_path&quot;</span>]]
+    <span class="hljs-comment"># 按 (-LOCAL_PREF, len(AS_PATH), is_ibgp, igp_cost) 排序选最小</span>
+    origin_rank = {<span class="hljs-string">&quot;IGP&quot;</span>: <span class="hljs-number">0</span>, <span class="hljs-string">&quot;EGP&quot;</span>: <span class="hljs-number">1</span>, <span class="hljs-string">&quot;INCOMPLETE&quot;</span>: <span class="hljs-number">2</span>}
+    valid.sort(key=<span class="hljs-keyword">lambda</span> r: (
+        -r[<span class="hljs-string">&quot;local_pref&quot;</span>],
+        <span class="hljs-built_in">len</span>(r[<span class="hljs-string">&quot;as_path&quot;</span>]),
+        origin_rank[r[<span class="hljs-string">&quot;origin&quot;</span>]],
+        r[<span class="hljs-string">&quot;med&quot;</span>],
+        <span class="hljs-number">0</span> <span class="hljs-keyword">if</span> r[<span class="hljs-string">&quot;type&quot;</span>] == <span class="hljs-string">&quot;eBGP&quot;</span> <span class="hljs-keyword">else</span> <span class="hljs-number">1</span>,
+        r[<span class="hljs-string">&quot;igp_cost&quot;</span>],
+    ))
+    <span class="hljs-keyword">return</span> valid[<span class="hljs-number">0</span>]
+
+
+<span class="hljs-keyword">if</span> __name__ == <span class="hljs-string">&quot;__main__&quot;</span>:
+    topo = {
+        <span class="hljs-string">&quot;A&quot;</span>: {<span class="hljs-string">&quot;B&quot;</span>: <span class="hljs-number">2</span>, <span class="hljs-string">&quot;C&quot;</span>: <span class="hljs-number">5</span>, <span class="hljs-string">&quot;D&quot;</span>: <span class="hljs-number">1</span>},
+        <span class="hljs-string">&quot;B&quot;</span>: {<span class="hljs-string">&quot;A&quot;</span>: <span class="hljs-number">2</span>, <span class="hljs-string">&quot;C&quot;</span>: <span class="hljs-number">3</span>, <span class="hljs-string">&quot;D&quot;</span>: <span class="hljs-number">2</span>},
+        <span class="hljs-string">&quot;C&quot;</span>: {<span class="hljs-string">&quot;A&quot;</span>: <span class="hljs-number">5</span>, <span class="hljs-string">&quot;B&quot;</span>: <span class="hljs-number">3</span>, <span class="hljs-string">&quot;D&quot;</span>: <span class="hljs-number">3</span>, <span class="hljs-string">&quot;E&quot;</span>: <span class="hljs-number">1</span>, <span class="hljs-string">&quot;F&quot;</span>: <span class="hljs-number">5</span>},
+        <span class="hljs-string">&quot;D&quot;</span>: {<span class="hljs-string">&quot;A&quot;</span>: <span class="hljs-number">1</span>, <span class="hljs-string">&quot;B&quot;</span>: <span class="hljs-number">2</span>, <span class="hljs-string">&quot;C&quot;</span>: <span class="hljs-number">3</span>, <span class="hljs-string">&quot;E&quot;</span>: <span class="hljs-number">1</span>},
+        <span class="hljs-string">&quot;E&quot;</span>: {<span class="hljs-string">&quot;C&quot;</span>: <span class="hljs-number">1</span>, <span class="hljs-string">&quot;D&quot;</span>: <span class="hljs-number">1</span>, <span class="hljs-string">&quot;F&quot;</span>: <span class="hljs-number">2</span>},
+        <span class="hljs-string">&quot;F&quot;</span>: {<span class="hljs-string">&quot;C&quot;</span>: <span class="hljs-number">5</span>, <span class="hljs-string">&quot;E&quot;</span>: <span class="hljs-number">2</span>},
+    }
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;=== 1. Dijkstra 生成节点 A 的 FIB 转发表 ===&quot;</span>)
+    dist, prev = dijkstra(topo, <span class="hljs-string">&quot;A&quot;</span>)
+    <span class="hljs-keyword">for</span> dst <span class="hljs-keyword">in</span> <span class="hljs-built_in">sorted</span>(topo):
+        <span class="hljs-keyword">if</span> dst != <span class="hljs-string">&quot;A&quot;</span>:
+            <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;  目的 <span class="hljs-subst">{dst}</span>: 最短代价=<span class="hljs-subst">{dist[dst]}</span>, 下一跳=<span class="hljs-subst">{next_hop(prev, <span class="hljs-string">&#x27;A&#x27;</span>, dst)}</span>&quot;</span>)
+
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;\n=== 2. 无穷计数 (无毒性逆转) ===&quot;</span>)
+    <span class="hljs-keyword">for</span> row <span class="hljs-keyword">in</span> simulate_count_to_infinity(poison_reverse=<span class="hljs-literal">False</span>):
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot; &quot;</span>, row)
+
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;\n=== 3. 开启毒性逆转后 ===&quot;</span>)
+    <span class="hljs-keyword">for</span> row <span class="hljs-keyword">in</span> simulate_count_to_infinity(poison_reverse=<span class="hljs-literal">True</span>):
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot; &quot;</span>, row)
+
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;\n=== 4. BGP 商业策略选路与防环 ===&quot;</span>)
+    candidates = [
+        {<span class="hljs-string">&quot;name&quot;</span>: <span class="hljs-string">&quot;环路路径&quot;</span>, <span class="hljs-string">&quot;local_pref&quot;</span>: <span class="hljs-number">300</span>, <span class="hljs-string">&quot;as_path&quot;</span>: [<span class="hljs-number">174</span>, <span class="hljs-number">64501</span>, <span class="hljs-number">64599</span>], <span class="hljs-string">&quot;origin&quot;</span>: <span class="hljs-string">&quot;IGP&quot;</span>, <span class="hljs-string">&quot;med&quot;</span>: <span class="hljs-number">0</span>, <span class="hljs-string">&quot;type&quot;</span>: <span class="hljs-string">&quot;eBGP&quot;</span>, <span class="hljs-string">&quot;igp_cost&quot;</span>: <span class="hljs-number">1</span>},
+        {<span class="hljs-string">&quot;name&quot;</span>: <span class="hljs-string">&quot;上游 Provider&quot;</span>, <span class="hljs-string">&quot;local_pref&quot;</span>: <span class="hljs-number">100</span>, <span class="hljs-string">&quot;as_path&quot;</span>: [<span class="hljs-number">174</span>, <span class="hljs-number">64599</span>], <span class="hljs-string">&quot;origin&quot;</span>: <span class="hljs-string">&quot;IGP&quot;</span>, <span class="hljs-string">&quot;med&quot;</span>: <span class="hljs-number">10</span>, <span class="hljs-string">&quot;type&quot;</span>: <span class="hljs-string">&quot;eBGP&quot;</span>, <span class="hljs-string">&quot;igp_cost&quot;</span>: <span class="hljs-number">2</span>},
+        {<span class="hljs-string">&quot;name&quot;</span>: <span class="hljs-string">&quot;免费 Peer(更长)&quot;</span>, <span class="hljs-string">&quot;local_pref&quot;</span>: <span class="hljs-number">200</span>, <span class="hljs-string">&quot;as_path&quot;</span>: [<span class="hljs-number">13335</span>, <span class="hljs-number">2914</span>, <span class="hljs-number">64599</span>], <span class="hljs-string">&quot;origin&quot;</span>: <span class="hljs-string">&quot;IGP&quot;</span>, <span class="hljs-string">&quot;med&quot;</span>: <span class="hljs-number">50</span>, <span class="hljs-string">&quot;type&quot;</span>: <span class="hljs-string">&quot;eBGP&quot;</span>, <span class="hljs-string">&quot;igp_cost&quot;</span>: <span class="hljs-number">8</span>},
+    ]
+    best = bgp_select_best(<span class="hljs-number">64501</span>, candidates)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;  胜出路由: <span class="hljs-subst">{best[<span class="hljs-string">&#x27;name&#x27;</span>]}</span> | AS_PATH=<span class="hljs-subst">{best[<span class="hljs-string">&#x27;as_path&#x27;</span>]}</span> | LOCAL_PREF=<span class="hljs-subst">{best[<span class="hljs-string">&#x27;local_pref&#x27;</span>]}</span>&quot;</span>)</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">=== 1. Dijkstra 生成节点 A 的 FIB 转发表 ===
+  目的 B: 最短代价=2, 下一跳=B
+  目的 C: 最短代价=3, 下一跳=D
+  目的 D: 最短代价=1, 下一跳=D
+  目的 E: 最短代价=2, 下一跳=D
+  目的 F: 最短代价=4, 下一跳=D
+
+=== 2. 无穷计数 (无毒性逆转) ===
+  t= 1: B=9(via A), A=5(via B)
+  t= 2: B=9(via A), A=13(via B)
+  t= 3: B=17(via A), A=13(via B)
+  t= 4: B=17(via A), A=21(via B)
+  t= 5: B=25(via A), A=21(via B)
+  t= 6: B=25(via A), A=29(via B)
+  t=11: B=49(via A), A=45(via B)
+  t=12: B=49(via A), A=53(via B)
+  t=13: B=50(via C), A=53(via B)
+  t=14: B=50(via C), A=54(via B)
+
+=== 3. 开启毒性逆转后 ===
+  t= 1: B=50(via C), A=5(via B)
+  t= 2: B=50(via C), A=54(via B)
+
+=== 4. BGP 商业策略选路与防环 ===
+  胜出路由: 免费 Peer(更长) | AS_PATH=[13335, 2914, 64599] | LOCAL_PREF=200</code></pre></div>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状或误区</th>
+<th>根本原因</th>
+<th>排查与修复方向</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>OSPF 邻居一直卡在 <code>EXSTART/EXCHANGE</code> 无法进入 <code>FULL</code></td>
+<td>两端接口 MTU 不一致导致 DBD 大报文被丢弃或拒收</td>
+<td>核查两端接口 MTU 保持一致，必要时临时排查 <code>ip ospf mtu-ignore</code> 定位隐患</td>
+</tr>
+<tr>
+<td>新加了一台 BGP 路由器到 AS 内，却始终学不到另一台边界路由器发来的外部前缀</td>
+<td>触犯了 iBGP 水平分割规则：既没有做 iBGP 全互联也没有配置路由反射器（RR）</td>
+<td>配置 iBGP Full Mesh 或部署冗余路由反射器（RR）并确认 Next-Hop-Self</td>
+</tr>
+<tr>
+<td>某小运营商误配置 BGP 通告了别人的热门前缀（如 YouTube），造成大面积黑洞（BGP 劫持）</td>
+<td>原生 BGP 缺乏密码学身份验证，默认信任邻居通告的前缀</td>
+<td>部署 <strong>RPKI（ROA 路由起源验证）</strong>丢弃无效前缀，严格配置前缀过滤清单（Prefix-List）与 <code>max-prefix</code> 上限</td>
+</tr>
+<tr>
+<td>给链路设了负权值后 Dijkstra 输出错误路径</td>
+<td>贪心选择前提失效：已加入 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>N</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup></mrow><annotation encoding="application/x-tex">N&#x27;</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7519em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7519em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span></span></span></span></span> 的节点后来可能经由一条负权边绕出更短路径</td>
+<td>路由度量值必须严格为正（通常按参考带宽/接口带宽计算）；含负权图须改用 Bellman-Ford</td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<ul>
+<li>控制平面协议（RIB）负责协作计算，数据平面（FIB）负责线速查表，二者解耦让路由器既能运行复杂策略又不拖累转发吞吐。</li>
+<li><strong>链路状态（Dijkstra / OSPF）</strong>以洪泛换取全局视野与快速收敛，靠 DR/BDR 和 Area 0 分层控制扩展规模；<strong>距离矢量（Bellman-Ford / RIP）</strong>受限于无穷计数，毒性逆转仅根治 2 节点环路。</li>
+<li><strong>BGP-4</strong> 通过 TCP 179、<code>AS_PATH</code> 防环、路由反射器与策略优先链（<code>LOCAL_PREF</code> &gt; <code>AS_PATH</code>）将商业关系编码进互联网骨架，支撑了 Anycast 等全球分发架构。</li>
+</ul>
+<p>网络层已能把分组从地球一端送达另一端——但 IP 依然是<strong>尽力而为、可能丢包、乱序、重复</strong>的。下一章第 5 章我们将升入<strong>传输层</strong>，解剖 UDP 与 TCP 的 20 字节首部、字节流模型、三次握手/四次挥手以及完整的 11 状态有限状态机。</p>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<ol>
+<li><strong>Dijkstra 拓扑变化重算</strong>：在图 4-1 中，假设链路 <code>D—E</code> 突然中断（移除边 <code>(D, E)</code>），其余边权不变。请从源点 <code>A</code> 重新手推最短路径，写出 <code>C</code>、<code>E</code>、<code>F</code> 的新最短代价、完整路径与 <code>A</code> 的新下一跳。</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>断开 <code>D—E</code> 后，原本经 <code>A→D→E</code> 的廉价通道消失：</p>
+<ul>
+<li>初始化 <code>N'={A}</code>：<code>B:2(A), C:5(A), D:1(A), E:∞, F:∞</code>。</li>
+<li>加入 <code>D(1)</code>：经 D 松弛 C 得 <code>1+3=4(D)</code>；经 D 松弛 B 得 <code>1+2=3</code>（劣于 2，不改）。</li>
+<li>加入 <code>B(2)</code>：经 B 松弛 C 得 <code>2+3=5</code>（劣于 4，不改）。</li>
+<li>加入 <code>C(4)</code>：经 C 松弛 E 得 <code>4+1=5(C)</code>，松弛 F 得 <code>4+5=9(C)</code>。</li>
+<li>加入 <code>E(5)</code>：经 E 松弛 F 得 <code>5+2=7(E)</code>（优于 9！）。</li>
+<li>加入 <code>F(7)</code>：全部完成。</li>
+</ul>
+<p>最终结果：</p>
+<ul>
+<li><code>C</code>：代价 <strong><code>4</code></strong>，路径 <code>A → D → C</code>，下一跳 <strong><code>D</code></strong></li>
+<li><code>E</code>：代价 <strong><code>5</code></strong>，路径 <code>A → D → C → E</code>，下一跳 <strong><code>D</code></strong></li>
+<li><code>F</code>：代价 <strong><code>7</code></strong>，路径 <code>A → D → C → E → F</code>，下一跳 <strong><code>D</code></strong></li>
+</ul>
+</div></details>
+<ol start="2">
+<li><strong>毒性逆转为何防不住 3 节点环路？</strong> 构造一个 4 节点图：<code>A</code> 与 <code>B</code> 相连、<code>B</code> 与 <code>C</code> 相连、<code>A</code> 与 <code>C</code> 相连（三角形边权均为 1），且只有 <code>C</code> 直连目标 <code>D</code>（边权 1）。某时刻 <code>C—D</code> 突然断开（代价变为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∞</mi></mrow><annotation encoding="application/x-tex">\infty</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord">∞</span></span></span></span></span>），请给出一种更新顺序，证明即便开启了毒性逆转，A、B、C 三者仍会陷入无穷计数！</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>初始稳定状态：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>C</mi></msub><mo stretchy="false">(</mo><mi>D</mi><mo stretchy="false">)</mo><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">D_C(D)=1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0715em;">C</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span>（直连），<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>A</mi></msub><mo stretchy="false">(</mo><mi>D</mi><mo stretchy="false">)</mo><mo>=</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">D_A(D)=2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">A</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span></span></span></span></span>（经 C），<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>B</mi></msub><mo stretchy="false">(</mo><mi>D</mi><mo stretchy="false">)</mo><mo>=</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">D_B(D)=2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0502em;">B</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span></span></span></span></span>（经 C）。注意：<strong>A 和 B 此时互相并不以对方为下一跳</strong>，所以毒性逆转不会在 A—B 之间撒谎报 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∞</mi></mrow><annotation encoding="application/x-tex">\infty</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord">∞</span></span></span></span></span>！A 向 B 正常通告 <code>2</code>，B 向 A 正常通告 <code>2</code>。</p>
+<ol>
+<li><code>C—D</code> 断开，C 从 A 和 B 学到 <code>2</code>，此时 A、B 之前各自只向 <strong>C</strong> 谎报了 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∞</mi></mrow><annotation encoding="application/x-tex">\infty</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord">∞</span></span></span></span></span>（因为它们原来经由 C）；但如果某次异步丢失/延迟使 A 先收到 B 的 <code>2</code> 而不依赖 C：设 C 把 <code>D</code> 置为不可达并通知 A，A 失去经 C 的路由 <code>2</code> 后，立刻看到 B 此前正常通告的 <code>2</code>（因 B 原先走 C 而非走 A，没对 A 毒性逆转！），于是 A 改选经 B 去往 D，新代价变为 <code>1 + 2 = 3</code>，并向 B 正常通告 <code>3</code>！</li>
+<li>紧接着 B 也得知 C 失效，它看到 A 刚报上来的 <code>3</code>，改选经 A 去往 D，代价涨为 <code>4</code>……</li>
+<li>随后 A→<code>5</code>、B→<code>6</code>、A→<code>7</code>……三节点（C 也可能重新经 A/B 卷入）再度陷入无穷计数！毒性逆转无法打破 3 跳及以上的环路。</li>
+</ol>
+</div></details>
+<ol start="3">
+<li><strong>BGP “热土豆”选路悖论</strong>：假设大型云厂商 AS 100 在北京和深圳各有一个与运营商 AS 200 的互联出口。一个位于深圳的用户访问 AS 100 的某台北京服务器，在回程时 AS 100 默认按 BGP 规则会选择从<strong>北京</strong>就把包交给 AS 200，还是专程用自己的骨干网运到深圳再交给 AS 200？请结合 BGP 选路优先级说明理由，以及为什么这往往导致“去程和回程路径不对称”？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>默认情况下（若 <code>LOCAL_PREF</code>、<code>AS_PATH</code>、<code>ORIGIN</code>、<code>MED</code> 均相同），BGP 走到第 8 条规则<strong>“到达 Next-Hop 的内部 IGP 开销最小”</strong>：北京服务器会把包直接交给<strong>北京互联出口</strong>甩给 AS 200，因为这样最省云厂商自己的跨省骨干带宽！同理，AS 200 在深圳收到用户的请求包时，也会就近甩给 AS 100 的深圳出口（这叫<strong>热土豆路由 Hot-Potato Routing</strong>）。</p>
+<p>结果就是经典的不对称路由：用户→服务器走“深圳进 AS 100 → AS 100 内部骨干 → 北京”，服务器→用户走“北京出 AS 100 → AS 200 骨干 → 深圳”。如果两家运营商骨干网质量差异巨大，就会出现明显的上下行延迟偏差。</p>
+</div></details>
+<ol start="4">
+<li><strong>OSPF 区域设计检验</strong>：为什么 OSPF 强制要求所有非骨干区域（Area 1, Area 2...）都必须连接到骨干区域 <strong>Area 0</strong>，而不能随意让 Area 1 只和 Area 2 相连？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>因为 <strong>OSPF 在区域之间其实退化成了距离矢量方式！</strong> ABR 向其他区域只通告汇总后的前缀和代价（Type 3 Summary LSA），不再传递细粒度拓扑图。如果允许非骨干区任意相连形成环路（如 Area 0 — Area 1 — Area 2 — Area 0），汇总路由在跨区传播时就会丢失全局视野，重演类似的距离矢量环路风险。强制把所有区域组织成<strong>以 Area 0 为根的星型两层无环结构</strong>（逻辑上的骨干必须连续），从拓扑结构上根除了区域间选路成环。</p>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="computer-networks-04-routing-as">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/computer-networks-03-ip-subnetting/"><span class="pager-label">← 上一章</span><span class="pager-title">计算机网络 03 · 网络层核心：IPv4/IPv6、CIDR 子网划分与 NAT</span></a>
+  <a class="pager-card next" href="/posts/computer-networks-05-udp-tcp-handshake/"><span class="pager-label">下一章 →</span><span class="pager-title">计算机网络 05 · 传输层：UDP 与 TCP 状态机/建连断连</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#控制平面与数据平面rib-vs-fib">控制平面与数据平面：RIB vs FIB</a></li>
+    <li class="toc-h2"><a href="#链路状态路由dijkstra-算法完整手推">链路状态路由：Dijkstra 算法完整手推</a></li>
+    <li class="toc-h2"><a href="#距离矢量路由bellman-ford-与无穷计数">距离矢量路由：Bellman-Ford 与无穷计数</a></li>
+    <li class="toc-h3"><a href="#无穷计数count-to-infinity好消息快坏消息慢">无穷计数（Count-to-Infinity）：“好消息快、坏消息慢”</a></li>
+    <li class="toc-h3"><a href="#毒性逆转poison-reverse及其局限">毒性逆转（Poison Reverse）及其局限</a></li>
+    <li class="toc-h2"><a href="#ospf把链路状态工程化到企业与城域网">OSPF：把链路状态工程化到企业与城域网</a></li>
+    <li class="toc-h2"><a href="#自治系统-as-与-bgp-4互联网的商业粘合剂">自治系统 AS 与 BGP-4：互联网的商业粘合剂</a></li>
+    <li class="toc-h3"><a href="#bgp-的五大核心机制">BGP 的五大核心机制</a></li>
+    <li class="toc-h3"><a href="#anycast-与-sd-wan-工程概览">Anycast 与 SD-WAN 工程概览</a></li>
+    <li class="toc-h2"><a href="#可运行代码dijkstrabellman-ford-无穷计数与-bgp-选路">可运行代码：Dijkstra、Bellman-Ford 无穷计数与 BGP 选路</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

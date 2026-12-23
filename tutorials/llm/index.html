@@ -3,102 +3,157 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="大模型技术导论 系列教程目录">
-<title>大模型技术导论 — gyhh1024.github.io</title>
+<meta name="description" content="拒绝调包黑盒：手推 BPE 分词、缩放点积注意力方差、RoPE 复数旋转、GQA/MLA/MoE、Chinchilla 缩放律与显存账本、ZeRO/FlashAttention、LoRA/DPO/GRPO 推导、KV Cache 与 RAG/Agent。">
+<title>大模型 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
 <link rel="stylesheet" href="/assets/style.css">
-<link rel="stylesheet" href="/assets/highlight.css">
 <link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
-<style>
-/* Inline KaTeX essential styles */
-.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
-.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
-.katex .katex-html>.newline{display:block}
-.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
-.katex .strut{display:inline-block}
-.katex .mathrm{font-style:normal}
-.katex .textit{font-style:italic}
-.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
-.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
-.katex .amsrm{font-family:'KaTeX_AMS'}
-.katex .mathbb{font-family:'KaTeX_AMS'}
-.katex .mathcal{font-family:'KaTeX_Caligraphic'}
-.katex .mathfrak{font-family:'KaTeX_Fraktur'}
-.katex .mathtt{font-family:'KaTeX_Typewriter'}
-.katex .mathscr{font-family:'KaTeX_Script'}
-.katex .mathsf{font-family:'KaTeX_SansSerif'}
-.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
-.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
-.math-inline{display:inline-block;white-space:nowrap}
-</style>
-<script>
-(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
-(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
-var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
-t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
-d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
-try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
-katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
-document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
-</script>
 </head>
-<body>
+<body class="">
 <div class="progress-bar" id="progressBar"></div>
-<div class="wrapper">
-  <header class="site-header" id="siteHeader">
-    <div class="container">
-      <a href="/" class="site-title">gyhh1024.github.io</a>
-      <nav>
-        <a href="/">Home</a>
-        <a href="/tutorials/">教程</a>
-        <a href="/categories/">Categories</a>
-        <a href="/tags/">Tags</a>
-        <a href="/feed.xml">RSS</a>
-      </nav>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
     </div>
-  </header>
-  <main class="container">
-<section class="tag-page">
-<h1 class="page-title">📚 大模型技术导论</h1>
-<p style="color:var(--text-light);font-size:1rem;max-width:720px;margin:0 auto 8px">从注意力机制到 RAG/Agent：大模型原理与应用的完整地图。</p>
-<p style="text-align:center;color:var(--text-muted);font-size:.85rem;margin-bottom:8px">6 章 · 分类：<a href="/categories/ai/" style="color:var(--accent);text-decoration:none">人工智能</a></p>
-<div class="post-content" style="margin:28px auto 0;max-width:760px">
-<ol>
-<li><a href="/posts/llm-01-overview/">大模型 01 · 大模型概述</a> <span class="post-date">2026-11-10 · 8 min</span></li>
-<li><a href="/posts/llm-02-transformer/">大模型 02 · Transformer 与注意力机制</a> <span class="post-date">2026-11-11 · 8 min</span></li>
-<li><a href="/posts/llm-03-pretraining/">大模型 03 · 预训练与微调</a> <span class="post-date">2026-11-12 · 9 min</span></li>
-<li><a href="/posts/llm-04-alignment/">大模型 04 · 对齐：RLHF 与 DPO</a> <span class="post-date">2026-11-13 · 8 min</span></li>
-<li><a href="/posts/llm-05-inference/">大模型 05 · 推理优化与部署</a> <span class="post-date">2026-11-14 · 9 min</span></li>
-<li><a href="/posts/llm-06-rag-agents/">大模型 06 · RAG 与 Agent 应用开发</a> <span class="post-date">2026-11-15 · 9 min</span></li>
-</ol>
-</div>
-<p class="back-link"><a href="/tutorials/">← 返回课程总览</a></p>
-</section>
-  </main>
-  <footer class="site-footer">
-    <div class="footer-links">
-      <a href="/">Home</a>
-      <a href="/tutorials/">教程</a>
-      <a href="/categories/">Categories</a>
-      <a href="/tags/">Tags</a>
-      <a href="/feed.xml">RSS</a>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
     </div>
-    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
-  </footer>
+  </div>
+</header>
+<main class="container-narrow">
+  <section class="syllabus-hero">
+    <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><span>大模型</span></div>
+    <div class="syllabus-top">
+      <div class="course-badge" style="--course-color:#4338ca;width:52px;height:52px;font-size:1rem">LLM</div>
+      <h1>大模型</h1>
+    </div>
+    <p class="desc">拒绝调包黑盒：手推 BPE 分词、缩放点积注意力方差、RoPE 复数旋转、GQA/MLA/MoE、Chinchilla 缩放律与显存账本、ZeRO/FlashAttention、LoRA/DPO/GRPO 推导、KV Cache 与 RAG/Agent。</p>
+    <div class="syllabus-meta">
+      <span class="pill">进阶 → 前沿</span>
+      <span>前置知识：微积分、线性代数、Python</span>
+      <span>·</span>
+      <span>8 章</span>
+      <span>·</span>
+      <span>4.3 万字</span>
+      <span>·</span>
+      <span>约 229 分钟</span>
+    </div>
+    <a class="btn-primary" href="/posts/llm-01-tokenization-bpe/">从第 01 章开始学习 →</a>
+  </section>
+  <div class="chapter-list"><a class="chapter-item" href="/posts/llm-01-tokenization-bpe/" data-slug="llm-01-tokenization-bpe">
+  <div class="chapter-num">01</div>
+  <div class="chapter-body">
+    <h3>大模型 01 · 分词、BPE 与词表：从字节到 token</h3>
+    <p>从语言模型的概率视角与 next-token prediction 出发，手算 BPE 合并过程，对比 WordPiece/Unigram 与字节级 BPE，理解词表大小与嵌入矩阵的权衡。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,150 字</span>
+    <span>约 25 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/llm-02-attention-rope/" data-slug="llm-02-attention-rope">
+  <div class="chapter-num">02</div>
+  <div class="chapter-body">
+    <h3>大模型 02 · 自注意力、缩放点积与 RoPE 位置编码</h3>
+    <p>从 RNN 的瓶颈讲到自注意力，推导缩放点积的 1/√d_k 方差理由、多头注意力与因果掩码，并用复数旋转推导 RoPE 及 Transformer Block 全貌。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,083 字</span>
+    <span>约 26 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/llm-03-architectures-gqa-moe/" data-slug="llm-03-architectures-gqa-moe">
+  <div class="chapter-num">03</div>
+  <div class="chapter-body">
+    <h3>大模型 03 · GQA、MLA 与 MoE：现代架构演进</h3>
+    <p>对比 Encoder/Decoder/Decoder-only 三大架构，算清 MHA/MQA/GQA/MLA 的 KV 显存与计算账本，并剖析 MoE 路由、负载均衡与长上下文技术。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,439 字</span>
+    <span>约 29 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/llm-04-pretraining-scaling/" data-slug="llm-04-pretraining-scaling">
+  <div class="chapter-num">04</div>
+  <div class="chapter-body">
+    <h3>大模型 04 · 预训练、Scaling Laws 与分布式并行</h3>
+    <p>梳理预训练目标与数据工程，手算 Chinchilla 缩放律最优分配，剖析训练稳定性、DP/TP/PP/SP 并行与 ZeRO 显存账本及 FlashAttention 的 IO 优化。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,488 字</span>
+    <span>约 28 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/llm-05-finetuning-alignment/" data-slug="llm-05-finetuning-alignment">
+  <div class="chapter-num">05</div>
+  <div class="chapter-body">
+    <h3>大模型 05 · 微调、LoRA 与对齐：PPO/DPO/GRPO</h3>
+    <p>从指令微调 SFT 讲到参数高效微调 LoRA/QLoRA 的秩分解推导，完整拆解 RLHF 三阶段、PPO 目标与 KL 约束、DPO 解析解与 GRPO，并讨论奖励模型、幻觉与评估。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,500 字</span>
+    <span>约 27 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/llm-06-inference-kv-cache/" data-slug="llm-06-inference-kv-cache">
+  <div class="chapter-num">06</div>
+  <div class="chapter-body">
+    <h3>大模型 06 · 推理、KV Cache 与量化优化</h3>
+    <p>拆解自回归 prefill/decode 两阶段与 KV Cache 显存账本，算清 MHA/GQA 的 KV 占用，讲透 INT8/INT4/FP8 量化、GPTQ/AWQ、解码策略、投机解码与 vLLM PagedAttention。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,368 字</span>
+    <span>约 31 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/llm-07-rag-agents/" data-slug="llm-07-rag-agents">
+  <div class="chapter-num">07</div>
+  <div class="chapter-body">
+    <h3>大模型 07 · RAG、Function Calling 与 Agent 工程</h3>
+    <p>从文本嵌入与 ANN 检索讲到 RAG 完整流水线、切分与重排评估，再深入 Function Calling 协议、ReAct 循环、工具可靠性、MCP 与提示工程安全。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,497 字</span>
+    <span>约 30 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/llm-08-capstone-eval/" data-slug="llm-08-capstone-eval">
+  <div class="chapter-num">08</div>
+  <div class="chapter-body">
+    <h3>大模型 08 · 综合实战：迷你 GPT、评测与安全对齐</h3>
+    <p>用可运行代码串起迷你 GPT 的完整训练管线，设计端到端 RAG+Agent 项目，并建立评测基准、安全对齐/红队、部署成本与学习路线。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,500 字</span>
+    <span>约 33 min</span>
+  </div>
+</a></div>
+</main>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
 </div>
-<script>
-(function(){
-  // Reading progress bar
-  var bar=document.getElementById('progressBar');
-  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
-
-  // Sticky header shadow
-  var hdr=document.getElementById('siteHeader');
-  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
-
-  // Scroll reveal animation
-  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
-  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
-})();
-</script>
+<script src="/assets/app.js" defer></script>
 </body>
 </html>

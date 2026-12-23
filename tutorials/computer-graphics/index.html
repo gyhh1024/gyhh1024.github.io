@@ -3,102 +3,157 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="计算机图形学 系列教程目录">
+<meta name="description" content="从向量叉积与齐次投影矩阵推导开始，讲透光栅化与透视矫正插值、Z-Buffer 与 Mipmap、TBN 法线贴图、渲染方程、光线追踪 BVH/SAH 与 PBR Cook-Torrance 微表面模型。">
 <title>计算机图形学 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
 <link rel="stylesheet" href="/assets/style.css">
-<link rel="stylesheet" href="/assets/highlight.css">
 <link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
-<style>
-/* Inline KaTeX essential styles */
-.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
-.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
-.katex .katex-html>.newline{display:block}
-.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
-.katex .strut{display:inline-block}
-.katex .mathrm{font-style:normal}
-.katex .textit{font-style:italic}
-.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
-.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
-.katex .amsrm{font-family:'KaTeX_AMS'}
-.katex .mathbb{font-family:'KaTeX_AMS'}
-.katex .mathcal{font-family:'KaTeX_Caligraphic'}
-.katex .mathfrak{font-family:'KaTeX_Fraktur'}
-.katex .mathtt{font-family:'KaTeX_Typewriter'}
-.katex .mathscr{font-family:'KaTeX_Script'}
-.katex .mathsf{font-family:'KaTeX_SansSerif'}
-.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
-.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
-.math-inline{display:inline-block;white-space:nowrap}
-</style>
-<script>
-(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
-(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
-var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
-t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
-d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
-try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
-katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
-document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
-</script>
 </head>
-<body>
+<body class="">
 <div class="progress-bar" id="progressBar"></div>
-<div class="wrapper">
-  <header class="site-header" id="siteHeader">
-    <div class="container">
-      <a href="/" class="site-title">gyhh1024.github.io</a>
-      <nav>
-        <a href="/">Home</a>
-        <a href="/tutorials/">教程</a>
-        <a href="/categories/">Categories</a>
-        <a href="/tags/">Tags</a>
-        <a href="/feed.xml">RSS</a>
-      </nav>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
     </div>
-  </header>
-  <main class="container">
-<section class="tag-page">
-<h1 class="page-title">📚 计算机图形学</h1>
-<p style="color:var(--text-light);font-size:1rem;max-width:720px;margin:0 auto 8px">从向量和矩阵出发，理解屏幕上的三维世界如何被画出来。</p>
-<p style="text-align:center;color:var(--text-muted);font-size:.85rem;margin-bottom:8px">6 章 · 分类：<a href="/categories/core-courses/" style="color:var(--accent);text-decoration:none">计算机核心课程</a></p>
-<div class="post-content" style="margin:28px auto 0;max-width:760px">
-<ol>
-<li><a href="/posts/computer-graphics-01-math/">计算机图形学 01 · 概述与数学基础</a> <span class="post-date">2026-10-06 · 7 min</span></li>
-<li><a href="/posts/computer-graphics-02-transform/">计算机图形学 02 · 三维变换与相机</a> <span class="post-date">2026-10-07 · 7 min</span></li>
-<li><a href="/posts/computer-graphics-03-rasterization/">计算机图形学 03 · 光栅化</a> <span class="post-date">2026-10-08 · 7 min</span></li>
-<li><a href="/posts/computer-graphics-04-shading/">计算机图形学 04 · 着色与纹理</a> <span class="post-date">2026-10-09 · 7 min</span></li>
-<li><a href="/posts/computer-graphics-05-raytracing/">计算机图形学 05 · 光线追踪入门</a> <span class="post-date">2026-10-10 · 7 min</span></li>
-<li><a href="/posts/computer-graphics-06-pbr/">计算机图形学 06 · PBR 与现代渲染管线</a> <span class="post-date">2026-10-11 · 7 min</span></li>
-</ol>
-</div>
-<p class="back-link"><a href="/tutorials/">← 返回课程总览</a></p>
-</section>
-  </main>
-  <footer class="site-footer">
-    <div class="footer-links">
-      <a href="/">Home</a>
-      <a href="/tutorials/">教程</a>
-      <a href="/categories/">Categories</a>
-      <a href="/tags/">Tags</a>
-      <a href="/feed.xml">RSS</a>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
     </div>
-    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
-  </footer>
+  </div>
+</header>
+<main class="container-narrow">
+  <section class="syllabus-hero">
+    <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><span>计算机图形学</span></div>
+    <div class="syllabus-top">
+      <div class="course-badge" style="--course-color:#db2777;width:52px;height:52px;font-size:1rem">CG</div>
+      <h1>计算机图形学</h1>
+    </div>
+    <p class="desc">从向量叉积与齐次投影矩阵推导开始，讲透光栅化与透视矫正插值、Z-Buffer 与 Mipmap、TBN 法线贴图、渲染方程、光线追踪 BVH/SAH 与 PBR Cook-Torrance 微表面模型。</p>
+    <div class="syllabus-meta">
+      <span class="pill">进阶</span>
+      <span>前置知识：线性代数、微积分、C++</span>
+      <span>·</span>
+      <span>8 章</span>
+      <span>·</span>
+      <span>4.0 万字</span>
+      <span>·</span>
+      <span>约 231 分钟</span>
+    </div>
+    <a class="btn-primary" href="/posts/computer-graphics-01-math-spaces/">从第 01 章开始学习 →</a>
+  </section>
+  <div class="chapter-list"><a class="chapter-item" href="/posts/computer-graphics-01-math-spaces/" data-slug="computer-graphics-01-math-spaces">
+  <div class="chapter-num">01</div>
+  <div class="chapter-body">
+    <h3>计算机图形学 01 · 图形学数学与坐标空间</h3>
+    <p>从点与向量的本质区别出发，完整推导点积投影、叉积与法线、Gram-Schmidt 正交基、三角形面积与重心坐标，以及左右手坐标系转换。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,768 字</span>
+    <span>约 32 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/computer-graphics-02-transforms-projection/" data-slug="computer-graphics-02-transforms-projection">
+  <div class="chapter-num">02</div>
+  <div class="chapter-body">
+    <h3>计算机图形学 02 · 齐次坐标、旋转四元数与透视投影矩阵</h3>
+    <p>揭示齐次坐标统一平移与仿射变换的代数本质，完整推导 TRS、Rodrigues、四元数与 SLERP、LookAt 及透视投影矩阵，并剖析非线性深度 Z 精度分布。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>4,357 字</span>
+    <span>约 28 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/computer-graphics-03-rasterization-interp/" data-slug="computer-graphics-03-rasterization-interp">
+  <div class="chapter-num">03</div>
+  <div class="chapter-body">
+    <h3>计算机图形学 03 · 裁剪、透视除法与软件光栅化</h3>
+    <p>完整贯通齐次裁剪、透视除法、视口变换、Bresenham 画线与 Edge Function 光栅化，严格推导 1/z 透视矫正插值并剖析 SSAA/MSAA/FXAA，最后实现输出 PPM 的迷你光栅化器。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>4,180 字</span>
+    <span>约 24 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/computer-graphics-04-zbuffer-textures/" data-slug="computer-graphics-04-zbuffer-textures">
+  <div class="chapter-num">04</div>
+  <div class="chapter-body">
+    <h3>计算机图形学 04 · 深度缓冲、纹理映射与过滤</h3>
+    <p>对比画家算法与 Z-Buffer 并解析 Early-Z/Hi-Z，深入推演双线性插值、Mipmap 三线性插值、dFdx/dFdy 足迹计算、各向异性过滤与 Cubemap 环境贴图。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>3,781 字</span>
+    <span>约 22 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/computer-graphics-05-shading-normal/" data-slug="computer-graphics-05-shading-normal">
+  <div class="chapter-num">05</div>
+  <div class="chapter-body">
+    <h3>计算机图形学 05 · 局部光照、法线变换与切线空间</h3>
+    <p>从 Lambert 余弦定律与 Phong/Blinn-Phong 高光模型出发，严格推导法线矩阵 (M^{-1})^T、Gouraud 与 Phong 着色频率差异、TBN 切线空间与法线贴图，并剖析阴影贴图流程与 Bias 成因。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,191 字</span>
+    <span>约 32 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/computer-graphics-06-radiometry-rendering/" data-slug="computer-graphics-06-radiometry-rendering">
+  <div class="chapter-num">06</div>
+  <div class="chapter-body">
+    <h3>计算机图形学 06 · 辐射度量学与渲染方程</h3>
+    <p>系统定义立体角、辐射通量、辐射强度、辐照度与辐射率，推导朗伯余弦与平方反比衰减、BRDF 三条物理属性，逐项拆解 Kajiya 渲染方程与直接/间接光照。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,465 字</span>
+    <span>约 28 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/computer-graphics-07-raytracing-bvh/" data-slug="computer-graphics-07-raytracing-bvh">
+  <div class="chapter-num">07</div>
+  <div class="chapter-body">
+    <h3>计算机图形学 07 · 光线追踪、BVH 加速与蒙特卡洛路径追踪</h3>
+    <p>推导 Möller–Trumbore 射线求交与 AABB Slab 算法，图解 BVH 构建与 SAH 代价模型，从蒙特卡洛积分、重要性采样到俄罗斯轮盘赌，手写可运行的球体路径追踪器。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,439 字</span>
+    <span>约 34 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/computer-graphics-08-pbr-gi/" data-slug="computer-graphics-08-pbr-gi">
+  <div class="chapter-num">08</div>
+  <div class="chapter-body">
+    <h3>计算机图形学 08 · PBR 微表面模型、IBL 与全局光照</h3>
+    <p>完整推导 Cook-Torrance 微表面 BRDF 的 GGX 法线分布、Schlick 菲涅耳与 Smith 几何遮蔽，讲透金属度-粗糙度工作流、Split-Sum IBL 近似及 PCSS/延迟渲染/GI 技术全景。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,371 字</span>
+    <span>约 31 min</span>
+  </div>
+</a></div>
+</main>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
 </div>
-<script>
-(function(){
-  // Reading progress bar
-  var bar=document.getElementById('progressBar');
-  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
-
-  // Sticky header shadow
-  var hdr=document.getElementById('siteHeader');
-  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
-
-  // Scroll reveal animation
-  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
-  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
-})();
-</script>
+<script src="/assets/app.js" defer></script>
 </body>
 </html>

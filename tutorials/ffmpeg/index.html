@@ -3,102 +3,157 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="FFmpeg 音视频开发 系列教程目录">
-<title>FFmpeg 音视频开发 — gyhh1024.github.io</title>
+<meta name="description" content="从采样定理、YUV420p 与 RGB-YUV 矩阵出发，贯穿复杂滤镜图、H.264/H.265 GOP 与量化、PTS/DTS 时间基精确换算、libav 解封装/编解码 C API、RTMP/HLS 推流与音视频同步。">
+<title>FFmpeg — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
 <link rel="stylesheet" href="/assets/style.css">
-<link rel="stylesheet" href="/assets/highlight.css">
 <link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
-<style>
-/* Inline KaTeX essential styles */
-.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
-.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
-.katex .katex-html>.newline{display:block}
-.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
-.katex .strut{display:inline-block}
-.katex .mathrm{font-style:normal}
-.katex .textit{font-style:italic}
-.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
-.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
-.katex .amsrm{font-family:'KaTeX_AMS'}
-.katex .mathbb{font-family:'KaTeX_AMS'}
-.katex .mathcal{font-family:'KaTeX_Caligraphic'}
-.katex .mathfrak{font-family:'KaTeX_Fraktur'}
-.katex .mathtt{font-family:'KaTeX_Typewriter'}
-.katex .mathscr{font-family:'KaTeX_Script'}
-.katex .mathsf{font-family:'KaTeX_SansSerif'}
-.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
-.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
-.math-inline{display:inline-block;white-space:nowrap}
-</style>
-<script>
-(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
-(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
-var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
-t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
-d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
-try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
-katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
-document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
-</script>
 </head>
-<body>
+<body class="">
 <div class="progress-bar" id="progressBar"></div>
-<div class="wrapper">
-  <header class="site-header" id="siteHeader">
-    <div class="container">
-      <a href="/" class="site-title">gyhh1024.github.io</a>
-      <nav>
-        <a href="/">Home</a>
-        <a href="/tutorials/">教程</a>
-        <a href="/categories/">Categories</a>
-        <a href="/tags/">Tags</a>
-        <a href="/feed.xml">RSS</a>
-      </nav>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
     </div>
-  </header>
-  <main class="container">
-<section class="tag-page">
-<h1 class="page-title">📚 FFmpeg 音视频开发</h1>
-<p style="color:var(--text-light);font-size:1rem;max-width:720px;margin:0 auto 8px">音视频开发第一课：命令行到 libav API，理解每一帧的去向。</p>
-<p style="text-align:center;color:var(--text-muted);font-size:.85rem;margin-bottom:8px">6 章 · 分类：<a href="/categories/dev-practice/" style="color:var(--accent);text-decoration:none">编程开发实战</a></p>
-<div class="post-content" style="margin:28px auto 0;max-width:760px">
-<ol>
-<li><a href="/posts/ffmpeg-01-basics/">FFmpeg 01 · 音视频基础概念</a> <span class="post-date">2026-10-27 · 7 min</span></li>
-<li><a href="/posts/ffmpeg-02-cli/">FFmpeg 02 · 命令行实战</a> <span class="post-date">2026-10-28 · 5 min</span></li>
-<li><a href="/posts/ffmpeg-03-codecs/">FFmpeg 03 · 封装与编解码原理</a> <span class="post-date">2026-10-29 · 6 min</span></li>
-<li><a href="/posts/ffmpeg-04-decode-api/">FFmpeg 04 · API 实战：解码并播放视频</a> <span class="post-date">2026-10-30 · 7 min</span></li>
-<li><a href="/posts/ffmpeg-05-encode-stream/">FFmpeg 05 · API 实战：编码与推流</a> <span class="post-date">2026-10-31 · 6 min</span></li>
-<li><a href="/posts/ffmpeg-06-audio-sync/">FFmpeg 06 · 音频处理与音画同步</a> <span class="post-date">2026-11-01 · 6 min</span></li>
-</ol>
-</div>
-<p class="back-link"><a href="/tutorials/">← 返回课程总览</a></p>
-</section>
-  </main>
-  <footer class="site-footer">
-    <div class="footer-links">
-      <a href="/">Home</a>
-      <a href="/tutorials/">教程</a>
-      <a href="/categories/">Categories</a>
-      <a href="/tags/">Tags</a>
-      <a href="/feed.xml">RSS</a>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
     </div>
-    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
-  </footer>
+  </div>
+</header>
+<main class="container-narrow">
+  <section class="syllabus-hero">
+    <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><span>FFmpeg</span></div>
+    <div class="syllabus-top">
+      <div class="course-badge" style="--course-color:#d97706;width:52px;height:52px;font-size:1rem">AV</div>
+      <h1>FFmpeg</h1>
+    </div>
+    <p class="desc">从采样定理、YUV420p 与 RGB-YUV 矩阵出发，贯穿复杂滤镜图、H.264/H.265 GOP 与量化、PTS/DTS 时间基精确换算、libav 解封装/编解码 C API、RTMP/HLS 推流与音视频同步。</p>
+    <div class="syllabus-meta">
+      <span class="pill">基础 → 实战</span>
+      <span>前置知识：C 语言基础、命令行</span>
+      <span>·</span>
+      <span>8 章</span>
+      <span>·</span>
+      <span>3.6 万字</span>
+      <span>·</span>
+      <span>约 229 分钟</span>
+    </div>
+    <a class="btn-primary" href="/posts/ffmpeg-01-media-math-containers/">从第 01 章开始学习 →</a>
+  </section>
+  <div class="chapter-list"><a class="chapter-item" href="/posts/ffmpeg-01-media-math-containers/" data-slug="ffmpeg-01-media-math-containers">
+  <div class="chapter-num">01</div>
+  <div class="chapter-body">
+    <h3>FFmpeg 01 · 音视频基础、采样定理与 YUV 色彩空间</h3>
+    <p>从模拟信号数字化、奈奎斯特采样定理与量化信噪比出发，推导 PCM/原始视频码率、YUV420p 平面布局、BT.601/BT.709 矩阵及容器与编码分工。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>4,524 字</span>
+    <span>约 27 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/ffmpeg-02-cli-filtergraph/" data-slug="ffmpeg-02-cli-filtergraph">
+  <div class="chapter-num">02</div>
+  <div class="chapter-body">
+    <h3>FFmpeg 02 · 命令行架构、流选择与复杂滤镜图</h3>
+    <p>拆解 FFmpeg 内部解封装-解码-滤镜-编码-封装管线，深入 -c copy、-map 流映射、-ss 双模式 seek 原理、filter_complex 拓扑与 ffprobe 分析。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>3,466 字</span>
+    <span>约 20 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/ffmpeg-03-video-codecs-h264/" data-slug="ffmpeg-03-video-codecs-h264">
+  <div class="chapter-num">03</div>
+  <div class="chapter-body">
+    <h3>FFmpeg 03 · 视频编码核心原理：H.264/HEVC 帧内帧间与量化</h3>
+    <p>从空间与时间冗余出发，逐模块剖析宏块/CTU、I/P/B 帧重排、帧内与运动补偿预测、二维 DCT 量化手算、去块滤波、CABAC 及标准演进权衡。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>4,188 字</span>
+    <span>约 24 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/ffmpeg-04-audio-timebase/" data-slug="ffmpeg-04-audio-timebase">
+  <div class="chapter-num">04</div>
+  <div class="chapter-body">
+    <h3>FFmpeg 04 · 音频编码、声道重采样与时间基 PTS/DTS 数学</h3>
+    <p>拆解人耳临界频带与心理声学掩蔽模型、AAC/MP3/Opus 帧长与 Planar/Packed 布局，深入 AVRational 时间基与 av_rescale_q 零漂移换算数学。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>3,245 字</span>
+    <span>约 19 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/ffmpeg-05-libavformat-demux/" data-slug="ffmpeg-05-libavformat-demux">
+  <div class="chapter-num">05</div>
+  <div class="chapter-body">
+    <h3>FFmpeg 05 · libavformat 解封装 C API 与引用计数纪律</h3>
+    <p>系统梳理 FFmpeg 七大核心库与 4.x~7.x API 演进，图解 AVFormatContext 对象关系与 AVPacket 零拷贝引用计数，附完整可编译 C 解封装程序与自定义 AVIO 思路。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>4,531 字</span>
+    <span>约 27 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/ffmpeg-06-decode-sws-swr/" data-slug="ffmpeg-06-decode-sws-swr">
+  <div class="chapter-num">06</div>
+  <div class="chapter-body">
+    <h3>FFmpeg 06 · 解码、图像缩放与音频重采样实战</h3>
+    <p>拆解 libavcodec send/receive 解码状态机、EAGAIN/EOF 与 B 帧 Flush 丢帧陷阱，剖析 AVFrame linesize 对齐坑，完成 libswscale 缩放与 libswresample 重采样的可编译 C 程序。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,500 字</span>
+    <span>约 38 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/ffmpeg-07-encode-nalu-streaming/" data-slug="ffmpeg-07-encode-nalu-streaming">
+  <div class="chapter-num">07</div>
+  <div class="chapter-body">
+    <h3>FFmpeg 07 · 编码、x264 参数调优、NALU 结构与推流切片</h3>
+    <p>厘清 CRF/CBR/VBR/ABR 码控与 preset/tune 调参本质，对比 Annex-B 起始码与 MP4 AVCC 长度前缀，给出 H.264+MP4 编码程序及 RTMP/HLS 推流切片要点。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,510 字</span>
+    <span>约 37 min</span>
+  </div>
+</a>
+<a class="chapter-item" href="/posts/ffmpeg-08-avsync-player/" data-slug="ffmpeg-08-avsync-player">
+  <div class="chapter-num">08</div>
+  <div class="chapter-body">
+    <h3>FFmpeg 08 · 音视频同步原理与多线程迷你播放器架构</h3>
+    <p>证明为何自由播放必然不同步，对比 Audio/Video/External Clock 三种同步策略与阈值公式，设计解码/渲染/音频回调三线程与有界安全队列，剖析迷你播放器核心代码。</p>
+  </div>
+  <div class="chapter-stats">
+    <span>5,498 字</span>
+    <span>约 37 min</span>
+  </div>
+</a></div>
+</main>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
 </div>
-<script>
-(function(){
-  // Reading progress bar
-  var bar=document.getElementById('progressBar');
-  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
-
-  // Sticky header shadow
-  var hdr=document.getElementById('siteHeader');
-  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
-
-  // Scroll reveal animation
-  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
-  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
-})();
-</script>
+<script src="/assets/app.js" defer></script>
 </body>
 </html>

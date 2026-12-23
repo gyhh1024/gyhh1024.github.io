@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="系统梳理 FFmpeg 七大核心库与 4.x~7.x API 演进，图解 AVFormatContext 对象关系与 AVPacket 零拷贝引用计数，附完整可编译 C 解封装程序与自定义 AVIO 思路。">
+<title>FFmpeg 05 · libavformat 解封装 C API 与引用计数纪律 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/ffmpeg/">
+    <span class="course-badge" style="--course-color:#d97706;width:28px;height:28px;font-size:0.7rem;border-radius:7px">AV</span>
+    <span>FFmpeg</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/ffmpeg-01-media-math-containers/" data-slug="ffmpeg-01-media-math-containers">
+      <span class="s-num">01</span>
+      <span>音视频基础、采样定理与 YUV 色彩空间</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-02-cli-filtergraph/" data-slug="ffmpeg-02-cli-filtergraph">
+      <span class="s-num">02</span>
+      <span>命令行架构、流选择与复杂滤镜图</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-03-video-codecs-h264/" data-slug="ffmpeg-03-video-codecs-h264">
+      <span class="s-num">03</span>
+      <span>视频编码核心原理：H.264/HEVC 帧内帧间与量化</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-04-audio-timebase/" data-slug="ffmpeg-04-audio-timebase">
+      <span class="s-num">04</span>
+      <span>音频编码、声道重采样与时间基 PTS/DTS 数学</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-05-libavformat-demux/" data-slug="ffmpeg-05-libavformat-demux" class="active">
+      <span class="s-num">05</span>
+      <span>libavformat 解封装 C API 与引用计数纪律</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-06-decode-sws-swr/" data-slug="ffmpeg-06-decode-sws-swr">
+      <span class="s-num">06</span>
+      <span>解码、图像缩放与音频重采样实战</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-07-encode-nalu-streaming/" data-slug="ffmpeg-07-encode-nalu-streaming">
+      <span class="s-num">07</span>
+      <span>编码、x264 参数调优、NALU 结构与推流切片</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-08-avsync-player/" data-slug="ffmpeg-08-avsync-player">
+      <span class="s-num">08</span>
+      <span>音视频同步原理与多线程迷你播放器架构</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/ffmpeg/">FFmpeg</a><span class="sep">/</span><span>第 05 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">FFmpeg 05 · libavformat 解封装 C API 与引用计数纪律</h1>
+        <p class="post-summary">系统梳理 FFmpeg 七大核心库与 4.x~7.x API 演进，图解 AVFormatContext 对象关系与 AVPacket 零拷贝引用计数，附完整可编译 C 解封装程序与自定义 AVIO 思路。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>4,531 字</span>
+          <span>·</span>
+          <span>约 27 min</span>
+          <a href="/categories/media-graphics/" class="cat">图形视觉与音视频</a>
+          <a href="/tags/FFmpeg/" class="tag">FFmpeg</a><a href="/tags/libavformat/" class="tag">libavformat</a><a href="/tags/C-API/" class="tag">C API</a><a href="/tags/%E5%BC%95%E7%94%A8%E8%AE%A1%E6%95%B0/" class="tag">引用计数</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>当你决定把音视频能力真正嵌进自己的桌面软件、游戏引擎、AI 推理服务或移动端播放器时，<code>ffmpeg</code> 命令行进程往往不够用了——你需要零拷贝内存对接、毫秒级自定义网络流控制与精准的错误恢复，这时必须直接调用 <strong>FFmpeg C API</strong>。本章聚焦第一道大门 <strong><code>libavformat</code>（解封装与 I/O 层）</strong>。读完本章后，你应当能够：</p>
+<ul>
+<li>清晰区分 FFmpeg <strong>七大核心库</strong>的职责边界，并掌握 FFmpeg 4.x → 5.x → 6.x → 7.x 的关键废弃 API 替代方案。</li>
+<li>准确画出 <code>AVFormatContext</code>、<code>AVIOContext</code>、<code>AVStream</code>、<code>AVCodecParameters</code>、<code>AVPacket</code> 的<strong>所有权与指针引用关系</strong>。</li>
+<li>深刻理解 <code>AVBufferRef</code> 支撑的 <strong><code>AVPacket</code> 引用计数机制</strong>，分清 <code>av_packet_ref</code>、<code>av_packet_unref</code> 与 <code>av_packet_move_ref</code> 的内存语义，杜绝泄漏与野指针。</li>
+<li>掌握自定义 <strong><code>AVIOContext</code></strong> 的核心回调设计（<code>read_packet</code> / <code>seek</code> / <code>AVSEEK_SIZE</code>），实现从内存缓冲区、AES 解密流或对象存储直接解封装。</li>
+<li>编写、编译并运行完整的 C 解封装检测程序 <code>demux_inspect.c</code>（附 <code>Makefile</code> 与 <code>CMakeLists.txt</code>）。</li>
+</ul>
+<p><strong>前置知识</strong>：C 语言指针/结构体/动态内存管理、Linux 或 MinGW 下的 <code>gcc</code>/<code>pkg-config</code> 编译常识，以及第 1、4 章的容器与 <code>time_base</code> 概念。</p>
+<h2 id="ffmpeg-七大核心库与现代-api-演进"><a class="heading-anchor" href="#ffmpeg-七大核心库与现代-api-演进" aria-hidden="true">#</a>FFmpeg 七大核心库与现代 API 演进</h2>
+<p>FFmpeg 并不是一个铁板一块的巨库，而是由七个职责正交的 C 动态/静态库拼装而成：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>库名</th>
+<th>头文件目录</th>
+<th>核心职责</th>
+<th>典型高频 API / 结构体</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong><code>libavutil</code></strong></td>
+<td><code>libavutil/</code></td>
+<td>底层基础设施：内存对齐、数学/时间基、像素/采样格式、日志、字典、硬件帧池</td>
+<td><code>AVRational</code>, <code>AVFrame</code>, <code>AVBufferRef</code>, <code>av_rescale_q</code></td>
+</tr>
+<tr>
+<td><strong><code>libavcodec</code></strong></td>
+<td><code>libavcodec/</code></td>
+<td>音视频编解码器实现与参数描述</td>
+<td><code>AVCodec</code>, <code>AVCodecContext</code>, <code>AVPacket</code>, <code>avcodec_send_packet</code></td>
+</tr>
+<tr>
+<td><strong><code>libavformat</code></strong></td>
+<td><code>libavformat/</code></td>
+<td>封装/解封装容器（MP4/MKV/FLV/TS）与网络协议 I/O（File/HTTP/RTMP/HLS）</td>
+<td><code>AVFormatContext</code>, <code>AVStream</code>, <code>AVIOContext</code>, <code>av_read_frame</code></td>
+</tr>
+<tr>
+<td><strong><code>libavfilter</code></strong></td>
+<td><code>libavfilter/</code></td>
+<td>滤镜图拓扑与音视频帧处理算子</td>
+<td><code>AVFilterGraph</code>, <code>AVFilterContext</code>, <code>buffersrc</code> / <code>buffersink</code></td>
+</tr>
+<tr>
+<td><strong><code>libswscale</code></strong></td>
+<td><code>libswscale/</code></td>
+<td>图像缩放、像素格式转换（YUV↔RGB）与色域矩阵变换</td>
+<td><code>SwsContext</code>, <code>sws_getContext</code>, <code>sws_scale</code></td>
+</tr>
+<tr>
+<td><strong><code>libswresample</code></strong></td>
+<td><code>libswresample/</code></td>
+<td>音频采样率重采样、采样格式转换（FLTP↔S16）与声道重混</td>
+<td><code>SwrContext</code>, <code>swr_alloc_set_opts2</code>, <code>swr_convert</code></td>
+</tr>
+<tr>
+<td><strong><code>libavdevice</code></strong></td>
+<td><code>libavdevice/</code></td>
+<td>物理采集与输出设备抽象（V4L2、ALSA、dshow、avfoundation、x11grab）</td>
+<td><code>avdevice_register_all</code>, <code>av_find_input_format</code></td>
+</tr>
+</tbody></table></div>
+<p>网上大量流传于 2015~2019 年的教程充斥着在 FFmpeg 5.x/6.x/7.x 下<strong>直接编译报错</strong>的过时代码。动笔前先把现代 API 对照表刻在脑海里：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>已废弃/删除的旧 API（3.x~4.x）</th>
+<th>现代替代 API（5.x / 6.x / 7.x）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>av_register_all()</code> / <code>avcodec_register_all()</code></td>
+<td><strong>直接删除</strong>，4.0+ 已自动按需初始化</td>
+</tr>
+<tr>
+<td><code>AVStream-&gt;codec</code>（直接挂解码器上下文）</td>
+<td><strong><code>AVStream-&gt;codecpar</code></strong>（轻量只读 <code>AVCodecParameters*</code>）</td>
+</tr>
+<tr>
+<td><code>av_init_packet(&amp;pkt)</code> / 栈上 <code>AVPacket pkt;</code></td>
+<td><strong><code>av_packet_alloc()</code></strong>（堆分配，配合 <code>av_packet_free(&amp;pkt)</code>）</td>
+</tr>
+<tr>
+<td><code>AVCodec *codec = avcodec_find_decoder(...)</code></td>
+<td><strong><code>const AVCodec *codec</code></strong>（5.0 起全部改为 <code>const</code> 指针）</td>
+</tr>
+<tr>
+<td><code>avcodec_decode_video2()</code> / <code>avcodec_decode_audio4()</code></td>
+<td><strong><code>avcodec_send_packet()</code> + <code>avcodec_receive_frame()</code></strong></td>
+</tr>
+<tr>
+<td><code>channels</code> / <code>channel_layout</code>（64 位掩码）</td>
+<td><strong><code>AVChannelLayout ch_layout</code></strong>（5.1+ 引入，7.0 彻底移除旧字段）</td>
+</tr>
+</tbody></table></div>
+<aside class="callout callout-tip"><div class="callout-title">技巧</div><p>在 C 代码里编写 <code>av_err2str(ret)</code> 需要注意：它是依赖 GCC 复合字面量（compound literal）的 C 宏，在 <strong>C++</strong> 编译器下会报 <code>taking address of temporary array</code> 错误！若用 C++ 开发，应自己封装一个以 <code>char errbuf[AV_ERROR_MAX_STRING_SIZE]</code> 为局部缓冲并调用 <code>av_strerror(ret, errbuf, sizeof(errbuf))</code> 的辅助函数。</p>
+</aside>
+<h2 id="avformatcontext-核心数据结构关系"><a class="heading-anchor" href="#avformatcontext-核心数据结构关系" aria-hidden="true">#</a><code>AVFormatContext</code> 核心数据结构关系</h2>
+<p>打开一个媒体文件时，<code>libavformat</code> 会在堆上构建一棵清晰的元数据对象树。<strong>最核心的解耦原则是：<code>AVFormatContext</code> 只管容器与字节流，绝不直接创建编解码器上下文 <code>AVCodecContext</code>！</strong></p>
+<figure class="diagram"><svg viewBox="0 0 760 285" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arr7" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="arr7g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-green)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="760" height="285" rx="10" fill="var(--svg-bg)"/>
+
+  <!-- AVFormatContext (center-left) -->
+  <rect x="24" y="34" width="236" height="178" rx="9" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="2"/>
+  <text x="142" y="59" fill="var(--svg-accent)" font-size="13" font-weight="bold" text-anchor="middle">AVFormatContext</text>
+  <line x1="38" y1="69" x2="246" y2="69" stroke="var(--svg-accent)" opacity="0.4"/>
+  <g font-size="11" fill="var(--svg-ink)">
+    <text x="40" y="90">iformat : const AVInputFormat*</text>
+    <text x="40" y="112">pb      : AVIOContext*</text>
+    <text x="40" y="134">nb_streams : unsigned int</text>
+    <text x="40" y="156">streams : AVStream**</text>
+    <text x="40" y="178">duration / bit_rate (AV_TIME_BASE)</text>
+    <text x="40" y="200">metadata : AVDictionary*</text>
+  </g>
+
+  <!-- AVIOContext (bottom-left) -->
+  <rect x="24" y="232" width="236" height="38" rx="7" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.5"/>
+  <text x="142" y="255" fill="var(--svg-teal)" font-size="11.5" font-weight="bold" text-anchor="middle">AVIOContext（底层文件/HTTP/内存缓冲）</text>
+  <line x1="142" y1="212" x2="142" y2="230" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#arr7)"/>
+
+  <!-- AVStream array -->
+  <rect x="306" y="34" width="208" height="114" rx="8" fill="var(--svg-surface)" stroke="var(--svg-green)" stroke-width="1.6"/>
+  <text x="410" y="57" fill="var(--svg-green)" font-size="13" font-weight="bold" text-anchor="middle">AVStream (streams[0]: 视频)</text>
+  <line x1="320" y1="66" x2="500" y2="66" stroke="var(--svg-border)"/>
+  <g font-size="10.8" fill="var(--svg-ink)">
+    <text x="320" y="86">index = 0</text>
+    <text x="320" y="105">time_base : AVRational (1/15360)</text>
+    <text x="320" y="124">avg_frame_rate / start_time</text>
+    <text x="320" y="140">codecpar : AVCodecParameters*</text>
+  </g>
+
+  <rect x="306" y="160" width="208" height="52" rx="8" fill="var(--svg-surface)" stroke="var(--svg-amber)" stroke-width="1.5"/>
+  <text x="410" y="183" fill="var(--svg-amber)" font-size="12.5" font-weight="bold" text-anchor="middle">AVStream (streams[1]: 音频)</text>
+  <text x="410" y="201" fill="var(--svg-muted)" font-size="10.5" text-anchor="middle">time_base={1,48000} · codecpar</text>
+
+  <line x1="260" y1="150" x2="304" y2="95" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#arr7)"/>
+  <line x1="260" y1="154" x2="304" y2="184" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#arr7)"/>
+
+  <!-- AVCodecParameters -->
+  <rect x="554" y="34" width="184" height="114" rx="8" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="646" y="57" fill="var(--svg-ink)" font-size="12" font-weight="bold" text-anchor="middle">AVCodecParameters</text>
+  <line x1="566" y1="66" x2="726" y2="66" stroke="var(--svg-border)"/>
+  <g font-size="10.5" fill="var(--svg-ink)">
+    <text x="566" y="85">codec_type : VIDEO/AUDIO</text>
+    <text x="566" y="102">codec_id   : H264 / AAC</text>
+    <text x="566" y="119">width/height/format</text>
+    <text x="566" y="136">extradata (SPS/PPS/ASC)</text>
+  </g>
+  <line x1="514" y1="133" x2="552" y2="94" stroke="var(--svg-green)" stroke-width="1.5" marker-end="url(#arr7g)"/>
+
+  <!-- AVPacket emitted box -->
+  <rect x="554" y="166" width="184" height="104" rx="8" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.6"/>
+  <text x="646" y="189" fill="var(--svg-rose)" font-size="12.5" font-weight="bold" text-anchor="middle">AVPacket（循环读出）</text>
+  <line x1="566" y1="198" x2="726" y2="198" stroke="var(--svg-rose)" opacity="0.4"/>
+  <g font-size="10.5" fill="var(--svg-ink)">
+    <text x="566" y="216">stream_index : int</text>
+    <text x="566" y="233">pts / dts / duration</text>
+    <text x="566" y="250">flags (AV_PKT_FLAG_KEY)</text>
+    <text x="566" y="264">buf : AVBufferRef* (引用计数)</text>
+  </g>
+  <path d="M 260 245 L 552 245" fill="none" stroke="var(--svg-rose)" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#arr7)"/>
+  <text x="410" y="239" fill="var(--svg-rose)" font-size="10.5" font-weight="bold" text-anchor="middle">av_read_frame(fmt_ctx, pkt)</text>
+</svg><figcaption>图 5-1：libavformat 解封装核心结构体对象关系与数据读取方向</figcaption></figure>
+<p>标准解封装调用链非常精炼，牢记每一步的成对释放责任：</p>
+<ol>
+<li><code>avformat_open_input(&amp;fmt_ctx, url, NULL, NULL)</code>：分配上下文、探测容器格式并读取头部（注意失败时 <code>fmt_ctx</code> 会被自动置空释放）。</li>
+<li><code>avformat_find_stream_info(fmt_ctx, NULL)</code>：往前预读少量数据包，补全 FLV / MPEG-TS 等“头部信息不全”格式的宽高、帧率、像素格式与 SPS/PPS。</li>
+<li>循环调用 <code>av_read_frame(fmt_ctx, pkt)</code>：每次读出一个压缩数据包（视频通常恰为 1 帧，音频可能含 1 或数帧）。返回值 <code>&lt; 0</code>（尤其是 <code>AVERROR_EOF</code>）表示读完或出错。</li>
+<li><strong>每轮处理完毕立即 <code>av_packet_unref(pkt)</code></strong>，绝不能漏！</li>
+<li>退出时：<code>av_packet_free(&amp;pkt)</code> + <code>avformat_close_input(&amp;fmt_ctx)</code>（注意是 <code>close_input</code> 而非 <code>free_context</code>，它会自动关闭 <code>AVIOContext</code> 并置空指针）。</li>
+</ol>
+<aside class="callout callout-note"><div class="callout-title">说明</div><p><code>fmt_ctx-&gt;duration</code> 的单位固定是 <code>AV_TIME_BASE</code>（即微秒，<code>1 / 1,000,000</code> 秒），而每个 <code>pkt-&gt;pts</code> / <code>pkt-&gt;dts</code> / <code>st-&gt;duration</code> 的单位则是该流自己的 <code>st-&gt;time_base</code>！把两者混为一谈是初学者算错时长的高发区。</p>
+</aside>
+<h3 id="avformatcontext-关键字段速查"><a class="heading-anchor" href="#avformatcontext-关键字段速查" aria-hidden="true">#</a><code>AVFormatContext</code> 关键字段速查</h3>
+<p><code>AVFormatContext</code> 有上百个字段，真正高频且容易踩坑的集中在“时间、IO、探测预算、取消”四类。初学时只看 <code>streams</code> 就够用，一旦出现“起播慢、取消不掉、时长不对、EAGAIN 死循环”，就要回来查它们：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>类型 / 单位</th>
+<th>作用与易错点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>iformat</code></td>
+<td><code>const AVInputFormat *</code></td>
+<td>命中的解封装器；<code>name</code>/<code>long_name</code> 可用于日志与白名单校验，<code>flags</code> 描述该格式的能力</td>
+</tr>
+<tr>
+<td><code>pb</code></td>
+<td><code>AVIOContext *</code></td>
+<td>底层字节流；自定义内存/加密 IO 时由调用方创建并挂到这里，配合 <code>AVFMT_FLAG_CUSTOM_IO</code></td>
+</tr>
+<tr>
+<td><code>nb_streams</code> / <code>streams</code></td>
+<td><code>unsigned int</code> / <code>AVStream **</code></td>
+<td>流数组；访问前必须检查 <code>pkt-&gt;stream_index &lt; nb_streams</code>，否则是越界读写</td>
+</tr>
+<tr>
+<td><code>url</code></td>
+<td><code>char *</code></td>
+<td>输入名或 URL；自定义 IO 时可传 <code>NULL</code>，但它仍可能出现在日志里</td>
+</tr>
+<tr>
+<td><code>start_time</code></td>
+<td><code>int64_t</code>，<code>AV_TIME_BASE</code> 微秒</td>
+<td>容器内最早流的起始时间；直播流常为 <code>AV_NOPTS_VALUE</code> 或非零，计算时长前要先看它</td>
+</tr>
+<tr>
+<td><code>duration</code></td>
+<td><code>int64_t</code>，<code>AV_TIME_BASE</code> 微秒</td>
+<td>总时长估计值，可能是 <code>AV_NOPTS_VALUE</code>；直播/流媒体通常不可靠，不能拿它做精确播放进度</td>
+</tr>
+<tr>
+<td><code>bit_rate</code></td>
+<td><code>int64_t</code>，bit/s</td>
+<td>容器总码率估计；可能为 0 或与各流之和有偏差，精确统计应累加 <code>pkt-&gt;size</code></td>
+</tr>
+<tr>
+<td><code>packet_size</code></td>
+<td><code>int</code>，字节</td>
+<td>解封装器建议的包缓冲上限，仅供 <code>av_new_packet</code> 预留参考；不要据此假设包不会更大</td>
+</tr>
+<tr>
+<td><code>probesize</code></td>
+<td><code>int64_t</code>，字节</td>
+<td>探测阶段最多读多少字节（默认约 5 MB）；调大更准，调小起播更快但可能误判格式/参数</td>
+</tr>
+<tr>
+<td><code>max_analyze_duration</code></td>
+<td><code>int64_t</code>，微秒</td>
+<td>流信息分析的时间上限（默认数秒）；低延迟直播要调小，但可能漏掉 SPS/PPS 或算错帧率</td>
+</tr>
+<tr>
+<td><code>flags</code></td>
+<td><code>int</code></td>
+<td><code>AVFMT_FLAG_CUSTOM_IO</code>（自带 IO）、<code>AVFMT_FLAG_NONBLOCK</code>（非阻塞读）、<code>AVFMT_FLAG_DISCARD_CORRUPT</code>（丢弃损坏包）、<code>AVFMT_FLAG_GENPTS</code>（缺 PTS 时生成）等</td>
+</tr>
+<tr>
+<td><code>interrupt_callback</code></td>
+<td><code>AVIOInterruptCB</code></td>
+<td>取消/超时钩子；必须在 <code>avformat_open_input</code> 之前设置（先用 <code>avformat_alloc_context()</code>），否则打开阶段阻塞时无法取消</td>
+</tr>
+<tr>
+<td><code>io_open</code> / <code>io_close</code></td>
+<td>回调指针</td>
+<td>自定义“按 URL 打开子 IO”的钩子（签名 URL、对象存储分片）；不设置时用默认 <code>avio_open2</code></td>
+</tr>
+<tr>
+<td><code>metadata</code></td>
+<td><code>AVDictionary *</code></td>
+<td>容器级元数据（标题、艺人、编码器）；用 <code>av_dict_get(fmt_ctx-&gt;metadata, key, NULL, 0)</code> 读取</td>
+</tr>
+<tr>
+<td><code>chapters</code> / <code>nb_chapters</code></td>
+<td>数组 / <code>unsigned int</code></td>
+<td>章节信息；播放器做“跳章”时读取，普通解封装可忽略</td>
+</tr>
+</tbody></table></div>
+<p>两张时间语义要分清：<code>fmt_ctx-&gt;start_time</code> / <code>duration</code> 以 <code>AV_TIME_BASE</code>（微秒）计，而 <code>pkt-&gt;pts</code> / <code>dts</code> 与 <code>st-&gt;duration</code> 以 <code>st-&gt;time_base</code> 计；<code>AV_NOPTS_VALUE</code>（<code>INT64_MIN</code>）参与任何算术都会溢出，先判空再算。探测预算也是工程取舍：<code>probesize</code> 与 <code>max_analyze_duration</code> 是低延迟启动的“第一刀”，但切得太狠会让 MP4/FLV 的 <code>moov</code>/SPS 还没被读全就下结论；稳妥做法是先保正确，再按场景逐步收紧。</p>
+<h3 id="av_read_frame-的返回码语义与退出条件"><a class="heading-anchor" href="#av_read_frame-的返回码语义与退出条件" aria-hidden="true">#</a><code>av_read_frame</code> 的返回码语义与退出条件</h3>
+<p><code>av_read_frame</code> 不是“返回非 0 就结束”的简单函数，它的返回值至少分五类，处理方式完全不同：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>返回值</th>
+<th>语义</th>
+<th>正确处理</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>0</code></td>
+<td>成功读到一个包</td>
+<td>检查 <code>stream_index</code> 是否合法，处理完 <code>av_packet_unref(pkt)</code>；若 <code>pkt-&gt;flags &amp; AV_PKT_FLAG_CORRUPT</code>，说明该包已损坏，可丢弃或交给解码器容错</td>
+</tr>
+<tr>
+<td><code>AVERROR(EAGAIN)</code></td>
+<td>当前无数据，稍后重试（常见于 <code>AVFMT_FLAG_NONBLOCK</code>、RTSP/RTMP、管道的非阻塞读）</td>
+<td><strong>继续循环重试</strong>，不要当 EOF，也不要在没有新数据时忙等；应结合协议超时或 <code>poll</code>/<code>select</code>，并检查 <code>interrupt_callback</code></td>
+</tr>
+<tr>
+<td><code>AVERROR_EOF</code></td>
+<td>输入正常结束</td>
+<td>停止读包，按第 6 章流程排空解码器；点播可随后 <code>av_seek_frame</code> 重播，直播流则重连</td>
+</tr>
+<tr>
+<td><code>AVERROR_EXIT</code></td>
+<td><code>interrupt_callback</code> 返回非 0（超时、用户取消、程序退出）</td>
+<td>此时 <code>pkt</code> 不可再用，先 <code>av_packet_unref(pkt)</code>，再决定重连或退出；不要把它当成 EOF 去 flush 解码器</td>
+</tr>
+<tr>
+<td><code>AVERROR_INVALIDDATA</code></td>
+<td>容器/码流损坏，或探测到不认识的格式</td>
+<td>记录并尝试重开/重连；在原上下文上无限重试通常无济于事</td>
+</tr>
+<tr>
+<td><code>AVERROR(ENOMEM)</code>、<code>AVERROR(EINVAL)</code></td>
+<td>内存不足或参数/状态错误</td>
+<td>属于编程或资源错误，检查 <code>fmt_ctx</code>、<code>pkt</code> 与内存占用；不要循环重试</td>
+</tr>
+<tr>
+<td>其他 I/O 错误（<code>ECONNRESET</code>、<code>ETIMEDOUT</code> 等）</td>
+<td>网络/磁盘层失败</td>
+<td>按业务做指数退避重连；重连后需要重新 <code>avformat_open_input</code> 并重建流状态</td>
+</tr>
+</tbody></table></div>
+<p>其中最容易写错的是 <code>EAGAIN</code> 与 <code>AVERROR_EXIT</code>：前者是“还没好”，后者是“被叫停了”。二者都不是流结束；只有 <code>AVERROR_EOF</code> 才表示“输入端永远没有新包了”。另外，<code>av_read_frame</code> 可能在阻塞 I/O 上无限等待，所以网络场景必须设置取消钩子。注意 <code>interrupt_callback</code> 要在打开<strong>之前</strong>挂上：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* 需 #include &lt;libavutil/time.h&gt; */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">interrupt_cb</span><span class="hljs-params">(<span class="hljs-type">void</span> *opaque)</span>
+{
+    <span class="hljs-type">int64_t</span> *deadline = (<span class="hljs-type">int64_t</span> *)opaque;
+    <span class="hljs-keyword">return</span> av_gettime_relative() &gt; *deadline;   <span class="hljs-comment">/* 非 0：请求中断 */</span>
+}
+
+AVFormatContext *fmt = avformat_alloc_context();   <span class="hljs-comment">/* 先分配，才能设回调 */</span>
+<span class="hljs-keyword">if</span> (!fmt)
+    <span class="hljs-keyword">return</span> AVERROR(ENOMEM);
+
+<span class="hljs-type">int64_t</span> deadline = av_gettime_relative() + <span class="hljs-number">5</span> * AV_TIME_BASE;  <span class="hljs-comment">/* 5 秒 */</span>
+fmt-&gt;interrupt_callback.callback = interrupt_cb;
+fmt-&gt;interrupt_callback.opaque   = &amp;deadline;
+
+<span class="hljs-type">int</span> ret = avformat_open_input(&amp;fmt, <span class="hljs-string">&quot;rtmp://127.0.0.1:1935/live/stream&quot;</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>);
+<span class="hljs-keyword">if</span> (ret &lt; <span class="hljs-number">0</span>) { <span class="hljs-comment">/* AVERROR_EXIT 表示超时/取消 */</span> }</code></pre></div>
+<p>这段只演示<strong>打开阶段</strong>的 5 秒超时；进入播放循环后，应把 deadline 改成“最近一次成功读包时间 + 超时”，并在每次成功读到包后刷新，否则 5 秒后所有读操作都会被取消。</p>
+<aside class="callout callout-tip"><div class="callout-title">技巧</div><p>对网络流，轮询等待 <code>EAGAIN</code> 时不要写成 <code>while (av_read_frame(...) == AVERROR(EAGAIN)) ;</code> 这种空转：它会吃满一个核，还可能让同一个包被反复探测。应结合协议自身的超时、<code>interrupt_callback</code> 或外部的 <code>poll</code> 循环，把“等待”交给系统。</p>
+</aside>
+<h2 id="avpacket-引用计数与零拷贝纪律"><a class="heading-anchor" href="#avpacket-引用计数与零拷贝纪律" aria-hidden="true">#</a><code>AVPacket</code> 引用计数与零拷贝纪律</h2>
+<p>多线程播放器中，解封装线程读出的一个 <code>AVPacket</code> 往往高达数十 KB（一个 4K I 帧可达数百 KB），如果每次推入队列都 <code>memcpy</code> 整块数据，CPU 缓存与内存带宽会被无谓烧光。FFmpeg 从 2.x 起引入了类似 <code>std::shared_ptr</code> 的 <strong><code>AVBufferRef</code> 引用计数机制</strong>：</p>
+<figure class="diagram"><svg viewBox="0 0 760 220" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arr8" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-teal)"/>
+    </marker>
+    <marker id="arr8a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-amber)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="760" height="220" rx="10" fill="var(--svg-bg)"/>
+
+  <!-- Shared Heap Buffer -->
+  <rect x="275" y="132" width="210" height="66" rx="8" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="2"/>
+  <text x="380" y="156" fill="var(--svg-green)" font-size="12.5" font-weight="bold" text-anchor="middle">AVBuffer（堆上真实压缩数据）</text>
+  <text x="380" y="176" fill="var(--svg-ink)" font-size="11" text-anchor="middle">data: [00 00 01 65 …] (18 KB)</text>
+  <text x="380" y="191" fill="var(--svg-green)" font-size="10.5" font-weight="bold" text-anchor="middle">atomic refcount = 2 → 1 → 0 (自动 free)</text>
+
+  <!-- Packet A -->
+  <rect x="44" y="28" width="186" height="72" rx="8" fill="var(--svg-surface)" stroke="var(--svg-teal)" stroke-width="1.6"/>
+  <text x="137" y="51" fill="var(--svg-teal)" font-size="12.5" font-weight="bold" text-anchor="middle">AVPacket *pkt_demux</text>
+  <text x="137" y="70" fill="var(--svg-ink)" font-size="10.5" text-anchor="middle">data, size, pts, dts</text>
+  <text x="137" y="87" fill="var(--svg-muted)" font-size="10.5" text-anchor="middle">buf → AVBufferRef #1</text>
+
+  <!-- Packet B -->
+  <rect x="530" y="28" width="186" height="72" rx="8" fill="var(--svg-surface)" stroke="var(--svg-amber)" stroke-width="1.6"/>
+  <text x="623" y="51" fill="var(--svg-amber)" font-size="12.5" font-weight="bold" text-anchor="middle">AVPacket *pkt_queue</text>
+  <text x="623" y="70" fill="var(--svg-ink)" font-size="10.5" text-anchor="middle">data, size, pts, dts</text>
+  <text x="623" y="87" fill="var(--svg-muted)" font-size="10.5" text-anchor="middle">buf → AVBufferRef #2</text>
+
+  <!-- Arrows to buffer -->
+  <path d="M 137 100 L 137 165 L 273 165" fill="none" stroke="var(--svg-teal)" stroke-width="1.8" marker-end="url(#arr8)"/>
+  <path d="M 623 100 L 623 165 L 487 165" fill="none" stroke="var(--svg-amber)" stroke-width="1.8" marker-end="url(#arr8a)"/>
+
+  <!-- Action arrow between A and B -->
+  <line x1="232" y1="54" x2="528" y2="54" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#arr8)"/>
+  <rect x="266" y="24" width="228" height="24" rx="12" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="380" y="40" fill="var(--svg-accent)" font-size="10.5" font-weight="bold" text-anchor="middle">av_packet_ref(dst, src)：仅 refcount++</text>
+
+  <text x="380" y="74" fill="var(--svg-muted)" font-size="10.5" text-anchor="middle">或 av_packet_move_ref(dst, src)：转移所有权，清空 src，零原子操作！</text>
+  <text x="380" y="96" fill="var(--svg-rose)" font-size="10.5" text-anchor="middle">严禁 *dst = *src 裸结构体浅拷贝（必导致 Double Free！）</text>
+</svg><figcaption>图 5-2：AVPacket 与 AVBufferRef 引用计数零拷贝生命周期（ref vs move_ref vs unref）</figcaption></figure>
+<p>三条黄金纪律必须刻进肌肉记忆：</p>
+<ol>
+<li><strong><code>av_packet_ref(dst, src)</code></strong>：让 <code>dst</code> 共享 <code>src</code> 的底层缓冲，原子引用计数 <code>+1</code>，<strong>零字节内存拷贝</strong>；适用于需要把同一个包同时广播给解码器和录制线程的场景。</li>
+<li><strong><code>av_packet_move_ref(dst, src)</code></strong>：把 <code>src</code> 的字段和缓冲所有权<strong>完整移交</strong>给 <code>dst</code>，并把 <code>src</code> 重置为干净空状态（<code>buf = NULL, data = NULL, size = 0</code>）。这是队列入队/出队（如第 8 章 <code>PacketQueue</code>）最快、最安全的做法！</li>
+<li><strong><code>av_packet_unref(pkt)</code></strong>：将引用计数 <code>-1</code> 并清空 <code>pkt</code> 自身字段；当计数归零时底层 <code>AVBuffer</code> 才真正 <code>av_free</code>。对已经 <code>unref</code> 的空包重复调用 <code>av_packet_unref</code> 是安全幂等的（不会 Double Free）。</li>
+</ol>
+<p>把引用计数摊到时间轴上，就能看清“谁在什么时候多拿了一份引用、什么时候必须还”：</p>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="a53" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="a53g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-green)"/>
+    </marker>
+    <marker id="a53r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)"/>
+
+  <!-- lanes -->
+  <text x="100" y="28" fill="var(--svg-ink)" font-size="11.5" font-weight="bold" text-anchor="middle">解封装线程</text>
+  <text x="390" y="28" fill="var(--svg-ink)" font-size="11.5" font-weight="bold" text-anchor="middle">PacketQueue</text>
+  <text x="680" y="28" fill="var(--svg-ink)" font-size="11.5" font-weight="bold" text-anchor="middle">视频解码线程</text>
+  <line x1="100" y1="38" x2="100" y2="282" stroke="var(--svg-border)" stroke-width="1.2" stroke-dasharray="4,4"/>
+  <line x1="390" y1="38" x2="390" y2="282" stroke="var(--svg-border)" stroke-width="1.2" stroke-dasharray="4,4"/>
+  <line x1="680" y1="38" x2="680" y2="282" stroke="var(--svg-border)" stroke-width="1.2" stroke-dasharray="4,4"/>
+
+  <!-- read packet -->
+  <rect x="10" y="50" width="180" height="42" rx="7" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.4"/>
+  <text x="100" y="67" fill="var(--svg-accent)" font-size="10.5" font-weight="bold" text-anchor="middle">av_read_frame(fmt, pkt)</text>
+  <text x="100" y="83" fill="var(--svg-ink)" font-size="10.2" text-anchor="middle">AVBuffer ref = 1</text>
+
+  <!-- move to queue -->
+  <line x1="100" y1="120" x2="388" y2="120" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#a53)"/>
+  <text x="245" y="110" fill="var(--svg-accent)" font-size="10.5" font-weight="bold" text-anchor="middle">av_packet_move_ref(q, pkt)</text>
+  <text x="245" y="138" fill="var(--svg-muted)" font-size="10.2" text-anchor="middle">src 清空，队列接管；ref 仍 = 1</text>
+
+  <!-- send to decoder -->
+  <line x1="390" y1="168" x2="678" y2="168" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#a53)"/>
+  <text x="535" y="158" fill="var(--svg-accent)" font-size="10.5" font-weight="bold" text-anchor="middle">avcodec_send_packet(dec, pkt)</text>
+  <text x="535" y="186" fill="var(--svg-ink)" font-size="10.2" text-anchor="middle">解码器取一份引用：ref 1 → 2</text>
+
+  <!-- queue unref -->
+  <rect x="318" y="206" width="144" height="34" rx="6" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.3"/>
+  <text x="390" y="227" fill="var(--svg-green)" font-size="10.4" font-weight="bold" text-anchor="middle">unref 队列引用：2 → 1</text>
+
+  <!-- decoder release -->
+  <rect x="570" y="246" width="218" height="40" rx="7" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.3"/>
+  <text x="679" y="262" fill="var(--svg-rose)" font-size="10.2" font-weight="bold" text-anchor="middle">解码完成 / 下次 send 前 unref</text>
+  <text x="679" y="278" fill="var(--svg-ink)" font-size="10.2" text-anchor="middle">ref 1 → 0：AVBuffer 自动释放</text>
+
+  <!-- bottom note -->
+  <rect x="24" y="300" width="752" height="46" rx="7" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="400" y="318" fill="var(--svg-ink)" font-size="10.4" text-anchor="middle">fan-out：先 av_packet_ref 给录像线程（ref +1），再 move_ref 入队；两个消费者各自 unref，最后一个归零</text>
+  <text x="400" y="337" fill="var(--svg-rose)" font-size="10.4" font-weight="bold" text-anchor="middle">严禁 *dst = *src 裸结构体浅拷贝：两个线程各 unref 同一个 AVBufferRef，必 Double Free</text>
+</svg><figcaption>图 5-3：AVPacket 跨线程引用计数时序——move_ref 入队、send_packet 取引用、逐次 unref 归零</figcaption></figure>
+<p>时序图里有两个关键交接点：<strong>入队时用 <code>move_ref</code></strong>，队列入队后源包被清空，所有权只存在于队列节点；<strong><code>avcodec_send_packet</code> 内部会再取一份引用</strong>，因此调用方在 <code>send</code> 返回后立即 <code>unref</code> 是安全的——解码器仍握着它需要的数据。图里的引用计数 <code>1 → 1 → 2 → 1 → 0</code> 正好对应“读取—入队—送入解码—队列释放—解码完成释放”五步；任何一步漏 <code>unref</code> 都会让计数停在 1，整块压缩数据永久泄漏。</p>
+<p>fan-out 到多个消费者时，规则是“<strong>先 <code>ref</code>，后各管各的</strong>”：给录像线程 <code>av_packet_ref(record_pkt, pkt)</code>，计数变 2；再把原包 <code>move_ref</code> 给解码队列；录像与解码各自处理完调用 <code>unref</code>。如果 <code>av_packet_ref</code> 失败（返回负值），就不要继续 <code>move_ref</code>，否则原包的所有权状态无法预测。队列出队后到 <code>send</code> 之间也要明确谁负责 <code>unref</code>：本系列播放器的约定是“<strong>出队者拥有，送进解码器后立即归还</strong>”，与图 5-3 一致。</p>
+<h2 id="自定义-aviocontext从内存或加密流解封装"><a class="heading-anchor" href="#自定义-aviocontext从内存或加密流解封装" aria-hidden="true">#</a>自定义 <code>AVIOContext</code>：从内存或加密流解封装</h2>
+<p>有时你的视频并不躺在本地硬盘上，而是已经被放进了一块内存数组、ZIP 包、对象存储分段或者自定义 AES 加密流。此时无需落盘临时文件，只需替换 <code>fmt_ctx-&gt;pb</code> 为自定义 <strong><code>AVIOContext</code></strong> 即可：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavformat/avformat.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavformat/avio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavutil/mem.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;string.h&gt;</span></span>
+
+<span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> {</span>
+    <span class="hljs-type">const</span> <span class="hljs-type">uint8_t</span> *ptr;
+    <span class="hljs-type">size_t</span> size;
+    <span class="hljs-type">size_t</span> pos;
+} BufferData;
+
+<span class="hljs-comment">/* read_packet 回调：返回实际读取字节数，到达末尾必须返回 AVERROR_EOF！ */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">mem_read_packet</span><span class="hljs-params">(<span class="hljs-type">void</span> *opaque, <span class="hljs-type">uint8_t</span> *buf, <span class="hljs-type">int</span> buf_size)</span> {
+    BufferData *bd = (BufferData *)opaque;
+    <span class="hljs-type">size_t</span> remaining = bd-&gt;size - bd-&gt;pos;
+    <span class="hljs-keyword">if</span> (remaining == <span class="hljs-number">0</span>)
+        <span class="hljs-keyword">return</span> AVERROR_EOF;
+    <span class="hljs-type">int</span> to_copy = (remaining &lt; (<span class="hljs-type">size_t</span>)buf_size) ? (<span class="hljs-type">int</span>)remaining : buf_size;
+    <span class="hljs-built_in">memcpy</span>(buf, bd-&gt;ptr + bd-&gt;pos, (<span class="hljs-type">size_t</span>)to_copy);
+    bd-&gt;pos += (<span class="hljs-type">size_t</span>)to_copy;
+    <span class="hljs-keyword">return</span> to_copy;
+}
+
+<span class="hljs-comment">/* seek 回调：对于 MP4（需跳至文件尾找 moov）必不可少！ */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">int64_t</span> <span class="hljs-title function_">mem_seek</span><span class="hljs-params">(<span class="hljs-type">void</span> *opaque, <span class="hljs-type">int64_t</span> offset, <span class="hljs-type">int</span> whence)</span> {
+    BufferData *bd = (BufferData *)opaque;
+    <span class="hljs-keyword">if</span> (whence == AVSEEK_SIZE)
+        <span class="hljs-keyword">return</span> (<span class="hljs-type">int64_t</span>)bd-&gt;size;   <span class="hljs-comment">/* 返回流总长度，便于容器探测 */</span>
+
+    <span class="hljs-type">int64_t</span> new_pos = <span class="hljs-number">-1</span>;
+    <span class="hljs-keyword">switch</span> (whence &amp; ~AVSEEK_FORCE) {
+        <span class="hljs-keyword">case</span> SEEK_SET: new_pos = offset; <span class="hljs-keyword">break</span>;
+        <span class="hljs-keyword">case</span> SEEK_CUR: new_pos = (<span class="hljs-type">int64_t</span>)bd-&gt;pos + offset; <span class="hljs-keyword">break</span>;
+        <span class="hljs-keyword">case</span> SEEK_END: new_pos = (<span class="hljs-type">int64_t</span>)bd-&gt;size + offset; <span class="hljs-keyword">break</span>;
+        <span class="hljs-keyword">default</span>: <span class="hljs-keyword">return</span> AVERROR(EINVAL);
+    }
+    <span class="hljs-keyword">if</span> (new_pos &lt; <span class="hljs-number">0</span> || (<span class="hljs-type">size_t</span>)new_pos &gt; bd-&gt;size)
+        <span class="hljs-keyword">return</span> AVERROR(EINVAL);
+    bd-&gt;pos = (<span class="hljs-type">size_t</span>)new_pos;
+    <span class="hljs-keyword">return</span> new_pos;
+}
+
+<span class="hljs-comment">/* 挂载方法概要：
+ * uint8_t *avio_buf = av_malloc(32768);
+ * AVIOContext *avio = avio_alloc_context(avio_buf, 32768, 0, &amp;bd, mem_read_packet, NULL, mem_seek);
+ * AVFormatContext *fmt_ctx = avformat_alloc_context();
+ * fmt_ctx-&gt;pb = avio;
+ * fmt_ctx-&gt;flags |= AVFMT_FLAG_CUSTOM_IO;
+ * avformat_open_input(&amp;fmt_ctx, NULL, NULL, NULL);
+ * 注意释放顺序：avformat_close_input(&amp;fmt_ctx); 后手动 av_freep(&amp;avio-&gt;buffer); avio_context_free(&amp;avio);
+ */</span></code></pre></div>
+<aside class="callout callout-caution"><div class="callout-title">警告</div><p>FFmpeg 在内部<strong>可能会悄悄重新分配并替换 <code>avio-&gt;buffer</code></strong>（例如探测大头部时）！所以退出清理阶段<strong>绝对不能</strong>去 <code>av_free</code> 你当初传进去的旧指针 <code>avio_buf</code>，必须释放 <strong><code>avio-&gt;buffer</code></strong>，否则必然引发堆损坏崩溃！另外，在 FFmpeg 7.0 中若开启 <code>write_flag = 1</code>，<code>write_packet</code> 回调参数类型变为 <code>const uint8_t *buf</code>。</p>
+</aside>
+<h3 id="算例12-mb-内存缓冲的一次完整解封装"><a class="heading-anchor" href="#算例12-mb-内存缓冲的一次完整解封装" aria-hidden="true">#</a>算例：1.2 MB 内存缓冲的一次完整解封装</h3>
+<p>假设某个 MP4 已被整体读入内存（1,200,000 字节），<code>moov</code> 位于文件尾部约 1,140,000 处，<code>avio_alloc_context</code> 使用 32,768 字节缓冲。按调用顺序走一遍，就能理解两个回调各在什么时候被触发、读写位置如何变化：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>触发调用</th>
+<th>回调行为</th>
+<th>位置 / 读次数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1. 打开探测</td>
+<td><code>avformat_open_input</code></td>
+<td><code>read_packet</code> 填满 32 KB，识别 <code>ftyp</code>/<code>mdat</code> 并判断为 MP4</td>
+<td><code>pos = 32768</code>；读 1 次</td>
+</tr>
+<tr>
+<td>2. 定位 <code>moov</code></td>
+<td>mov demuxer 调 <code>avio_size</code> / <code>avio_seek</code></td>
+<td><code>AVSEEK_SIZE</code> 返回 1,200,000；<code>SEEK_SET</code> 到 1,140,000，读入 <code>moov</code> 及索引</td>
+<td>若干次读，<code>pos &gt; 1,140,000</code></td>
+</tr>
+<tr>
+<td>3. 补齐流信息</td>
+<td><code>avformat_find_stream_info</code></td>
+<td>跳回开头预读前若干包，补 SPS/PPS、帧率、音频参数</td>
+<td><code>pos</code> 约 65,536</td>
+</tr>
+<tr>
+<td>4. 顺序读包</td>
+<td><code>av_read_frame</code> 循环</td>
+<td>缓冲耗尽即重填，每次最多 32 KB；末尾为短读</td>
+<td>剩余约 1,134,464 B，约需 35 次重填</td>
+</tr>
+<tr>
+<td>5. 输入结束</td>
+<td>下一次 <code>av_read_frame</code></td>
+<td><code>read_packet</code> 发现 <code>remaining == 0</code>，返回 <code>AVERROR_EOF</code></td>
+<td>返回 <code>AVERROR_EOF</code></td>
+</tr>
+</tbody></table></div>
+<p>第 4 步的重填次数可手算：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">⌈</mo><mo stretchy="false">(</mo><mn>1,200,000</mn><mo>−</mo><mn>65,536</mn><mo stretchy="false">)</mo><mi mathvariant="normal">/</mi><mn>32,768</mn><mo stretchy="false">⌉</mo><mo>=</mo><mo stretchy="false">⌈</mo><mn>1,134,464</mn><mi mathvariant="normal">/</mi><mn>32,768</mn><mo stretchy="false">⌉</mo><mo>=</mo><mn>35</mn></mrow><annotation encoding="application/x-tex">\lceil (1{,}200{,}000 - 65{,}536) / 32{,}768 \rceil = \lceil 1{,}134{,}464 / 32{,}768 \rceil = 35</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">⌈(</span><span class="mord">1</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">200</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">000</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">65</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">536</span><span class="mclose">)</span><span class="mord">/32</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">768</span><span class="mclose">⌉</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">⌈</span><span class="mord">1</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">134</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">464/32</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">768</span><span class="mclose">⌉</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">35</span></span></span></span></span> 次。这里要强调三点：</p>
+<ol>
+<li><strong>这只是示意</strong>。FFmpeg 的探测策略、索引读取与预读包数随格式、版本和输入内容变化；<code>read_packet</code> 的 <code>buf_size</code> 也可能小于 32 KB（例如探测阶段只请求几百字节），回调必须按 <code>buf_size</code> 截断，并在末尾返回实际字节数，绝不能假设“每次都要填满”。</li>
+<li><strong><code>moov</code> 在尾部时最考验 <code>seek</code></strong>：<code>AVSEEK_SIZE</code> 要在 <code>whence</code> 分派前单独判断，随后 <code>SEEK_SET</code>/<code>SEEK_CUR</code>/<code>SEEK_END</code> 都要按 <code>BufferData</code> 的位置正确换算并检查越界；只实现顺序读的话，MP4 往往直接打开失败，或被迫用极慢的“边读边找尾部”策略。</li>
+<li><strong>释放时管的是 <code>avio-&gt;buffer</code> 而不是原始指针</strong>：把 <code>AVIOContext *avio</code> 另存一个局部变量，<code>avformat_close_input(&amp;fmt_ctx)</code> 之后执行 <code>av_freep(&amp;avio-&gt;buffer); avio_context_free(&amp;avio);</code>。如果内存源是加密块，可以在 <code>read_packet</code> 里边读边解密，但 <code>seek</code> 落到某块时必须重新解密；更稳妥的做法是先把所需范围解密到临时缓冲，再交给自定义 <code>AVIOContext</code>。</li>
+</ol>
+<h2 id="完整可编译实战demux_inspectc"><a class="heading-anchor" href="#完整可编译实战demux_inspectc" aria-hidden="true">#</a>完整可编译实战：<code>demux_inspect.c</code></h2>
+<p>下面这份完整的 C 程序兼容 FFmpeg 5.x / 6.x / 7.x，打开任意视频文件后打印容器格式、总时长、每条音视频流的编码参数与 <code>time_base</code>，然后遍历全部 <code>AVPacket</code>，统计各流包数、关键帧数、总字节数、首尾 PTS/DTS 以及平均码率，同时严守零泄漏引用计数纪律：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* demux_inspect.c - FFmpeg 5.x/6.x/7.x 解封装与数据包统计器 */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdlib.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavformat/avformat.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavcodec/avcodec.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavutil/avutil.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavutil/mathematics.h&gt;</span></span>
+
+<span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> {</span>
+    <span class="hljs-type">int64_t</span> packets;
+    <span class="hljs-type">int64_t</span> keyframes;
+    <span class="hljs-type">int64_t</span> bytes;
+    <span class="hljs-type">int64_t</span> first_pts;
+    <span class="hljs-type">int64_t</span> last_pts;
+    <span class="hljs-type">int64_t</span> min_dts;
+    <span class="hljs-type">int</span> has_pts;
+    <span class="hljs-type">int</span> bframe_reorders;
+    <span class="hljs-type">int64_t</span> prev_pts;
+} StreamStat;
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">print_err</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">char</span> *ctx, <span class="hljs-type">int</span> err)</span> {
+    <span class="hljs-type">char</span> buf[AV_ERROR_MAX_STRING_SIZE];
+    av_strerror(err, buf, <span class="hljs-keyword">sizeof</span>(buf));
+    <span class="hljs-built_in">fprintf</span>(<span class="hljs-built_in">stderr</span>, <span class="hljs-string">&quot;[ERROR] %s: %s\n&quot;</span>, ctx, buf);
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">int</span> argc, <span class="hljs-type">char</span> **argv)</span> {
+    <span class="hljs-keyword">if</span> (argc &lt; <span class="hljs-number">2</span>) {
+        <span class="hljs-built_in">fprintf</span>(<span class="hljs-built_in">stderr</span>, <span class="hljs-string">&quot;用法: %s &lt;媒体文件路径&gt;\n&quot;</span>, argv[<span class="hljs-number">0</span>]);
+        <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+    }
+
+    <span class="hljs-type">const</span> <span class="hljs-type">char</span> *url = argv[<span class="hljs-number">1</span>];
+    AVFormatContext *fmt_ctx = <span class="hljs-literal">NULL</span>;
+    AVPacket *pkt = <span class="hljs-literal">NULL</span>;
+    StreamStat *stats = <span class="hljs-literal">NULL</span>;
+    <span class="hljs-type">int</span> ret = <span class="hljs-number">0</span>;
+
+    <span class="hljs-comment">/* 1. 打开输入文件并读取容器头部 */</span>
+    <span class="hljs-keyword">if</span> ((ret = avformat_open_input(&amp;fmt_ctx, url, <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>)) &lt; <span class="hljs-number">0</span>) {
+        print_err(<span class="hljs-string">&quot;avformat_open_input&quot;</span>, ret);
+        <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+    }
+
+    <span class="hljs-comment">/* 2. 预读若干包补全流信息（对 FLV/TS 尤为关键） */</span>
+    <span class="hljs-keyword">if</span> ((ret = avformat_find_stream_info(fmt_ctx, <span class="hljs-literal">NULL</span>)) &lt; <span class="hljs-number">0</span>) {
+        print_err(<span class="hljs-string">&quot;avformat_find_stream_info&quot;</span>, ret);
+        <span class="hljs-keyword">goto</span> cleanup;
+    }
+
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;=== 容器信息 ===\n&quot;</span>);
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;文件: %s\n&quot;</span>, url);
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;格式: %s (%s)\n&quot;</span>, fmt_ctx-&gt;iformat-&gt;name, fmt_ctx-&gt;iformat-&gt;long_name);
+    <span class="hljs-keyword">if</span> (fmt_ctx-&gt;duration != AV_NOPTS_VALUE) {
+        <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;时长: %.3f s  |  总码率: %.1f kbps  |  流数: %u\n&quot;</span>,
+               (<span class="hljs-type">double</span>)fmt_ctx-&gt;duration / AV_TIME_BASE,
+               fmt_ctx-&gt;bit_rate / <span class="hljs-number">1000.0</span>,
+               fmt_ctx-&gt;nb_streams);
+    }
+
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;\n=== 流详情 ===\n&quot;</span>);
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">unsigned</span> <span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; fmt_ctx-&gt;nb_streams; i++) {
+        AVStream *st = fmt_ctx-&gt;streams[i];
+        AVCodecParameters *cp = st-&gt;codecpar;
+        <span class="hljs-type">const</span> <span class="hljs-type">char</span> *codec_name = avcodec_get_name(cp-&gt;codec_id);
+        <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;  Stream #%u [%s] codec=%s, time_base=%d/%d&quot;</span>,
+               i, av_get_media_type_string(cp-&gt;codec_type), codec_name,
+               st-&gt;time_base.num, st-&gt;time_base.den);
+        <span class="hljs-keyword">if</span> (cp-&gt;codec_type == AVMEDIA_TYPE_VIDEO) {
+            <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;, %dx%d, fps=%.3f, extradata=%d B\n&quot;</span>,
+                   cp-&gt;width, cp-&gt;height, av_q2d(st-&gt;avg_frame_rate),
+                   cp-&gt;extradata_size);
+        } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (cp-&gt;codec_type == AVMEDIA_TYPE_AUDIO) {
+            <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;, %d Hz, %d ch, frame_size=%d\n&quot;</span>,
+                   cp-&gt;sample_rate, cp-&gt;ch_layout.nb_channels, cp-&gt;frame_size);
+        } <span class="hljs-keyword">else</span> {
+            <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;\n&quot;</span>);
+        }
+    }
+
+    stats = <span class="hljs-built_in">calloc</span>(fmt_ctx-&gt;nb_streams, <span class="hljs-keyword">sizeof</span>(StreamStat));
+    <span class="hljs-keyword">if</span> (!stats) { ret = AVERROR(ENOMEM); <span class="hljs-keyword">goto</span> cleanup; }
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">unsigned</span> <span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; fmt_ctx-&gt;nb_streams; i++) {
+        stats[i].first_pts = AV_NOPTS_VALUE;
+        stats[i].last_pts  = AV_NOPTS_VALUE;
+        stats[i].prev_pts  = AV_NOPTS_VALUE;
+        stats[i].min_dts   = INT64_MAX;
+    }
+
+    pkt = av_packet_alloc();
+    <span class="hljs-keyword">if</span> (!pkt) { ret = AVERROR(ENOMEM); <span class="hljs-keyword">goto</span> cleanup; }
+
+    <span class="hljs-comment">/* 3. 遍历全量 AVPacket（严格遵守每轮 av_packet_unref 纪律） */</span>
+    <span class="hljs-keyword">while</span> ((ret = av_read_frame(fmt_ctx, pkt)) &gt;= <span class="hljs-number">0</span>) {
+        <span class="hljs-type">int</span> idx = pkt-&gt;stream_index;
+        <span class="hljs-keyword">if</span> (idx &gt;= <span class="hljs-number">0</span> &amp;&amp; (<span class="hljs-type">unsigned</span> <span class="hljs-type">int</span>)idx &lt; fmt_ctx-&gt;nb_streams) {
+            StreamStat *s = &amp;stats[idx];
+            s-&gt;packets++;
+            s-&gt;bytes += pkt-&gt;size;
+            <span class="hljs-keyword">if</span> (pkt-&gt;flags &amp; AV_PKT_FLAG_KEY)
+                s-&gt;keyframes++;
+            <span class="hljs-keyword">if</span> (pkt-&gt;dts != AV_NOPTS_VALUE &amp;&amp; pkt-&gt;dts &lt; s-&gt;min_dts)
+                s-&gt;min_dts = pkt-&gt;dts;
+            <span class="hljs-keyword">if</span> (pkt-&gt;pts != AV_NOPTS_VALUE) {
+                <span class="hljs-keyword">if</span> (!s-&gt;has_pts) {
+                    s-&gt;first_pts = pkt-&gt;pts;
+                    s-&gt;has_pts = <span class="hljs-number">1</span>;
+                } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (pkt-&gt;pts &lt; s-&gt;prev_pts) {
+                    s-&gt;bframe_reorders++;   <span class="hljs-comment">/* 检测到 PTS 回退：存在 B 帧重排！ */</span>
+                }
+                <span class="hljs-keyword">if</span> (pkt-&gt;pts &gt; s-&gt;last_pts)
+                    s-&gt;last_pts = pkt-&gt;pts;
+                s-&gt;prev_pts = pkt-&gt;pts;
+            }
+        }
+        av_packet_unref(pkt);   <span class="hljs-comment">/* 关键：归还 AVBufferRef 引用计数 */</span>
+    }
+    <span class="hljs-keyword">if</span> (ret != AVERROR_EOF)
+        print_err(<span class="hljs-string">&quot;av_read_frame&quot;</span>, ret);
+    <span class="hljs-keyword">else</span>
+        ret = <span class="hljs-number">0</span>;
+
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;\n=== 数据包统计 ===\n&quot;</span>);
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">unsigned</span> <span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; fmt_ctx-&gt;nb_streams; i++) {
+        AVStream *st = fmt_ctx-&gt;streams[i];
+        StreamStat *s = &amp;stats[i];
+        <span class="hljs-type">double</span> tb = av_q2d(st-&gt;time_base);
+        <span class="hljs-type">double</span> first_s = (s-&gt;first_pts != AV_NOPTS_VALUE) ? s-&gt;first_pts * tb : <span class="hljs-number">0.0</span>;
+        <span class="hljs-type">double</span> last_s  = (s-&gt;last_pts  != AV_NOPTS_VALUE) ? s-&gt;last_pts  * tb : <span class="hljs-number">0.0</span>;
+        <span class="hljs-type">double</span> span_s  = (last_s &gt; first_s) ? (last_s - first_s) : <span class="hljs-number">0.0</span>;
+        <span class="hljs-type">double</span> kbps    = (span_s &gt; <span class="hljs-number">0.0</span>) ? (s-&gt;bytes * <span class="hljs-number">8.0</span> / <span class="hljs-number">1000.0</span> / span_s) : <span class="hljs-number">0.0</span>;
+        <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;  Stream #%u: pkts=%lld, key=%lld, bytes=%lld, avg=%.1f kbps, &quot;</span>
+               <span class="hljs-string">&quot;PTS=[%.3fs..%.3fs], PTS回退=%d\n&quot;</span>,
+               i, (<span class="hljs-type">long</span> <span class="hljs-type">long</span>)s-&gt;packets, (<span class="hljs-type">long</span> <span class="hljs-type">long</span>)s-&gt;keyframes,
+               (<span class="hljs-type">long</span> <span class="hljs-type">long</span>)s-&gt;bytes, kbps, first_s, last_s, s-&gt;bframe_reorders);
+    }
+
+cleanup:
+    <span class="hljs-built_in">free</span>(stats);
+    av_packet_free(&amp;pkt);
+    avformat_close_input(&amp;fmt_ctx);
+    <span class="hljs-keyword">return</span> ret &lt; <span class="hljs-number">0</span> ? <span class="hljs-number">1</span> : <span class="hljs-number">0</span>;
+}</code></pre></div>
+<h3 id="编译配置makefile-与-cmakeliststxt"><a class="heading-anchor" href="#编译配置makefile-与-cmakeliststxt" aria-hidden="true">#</a>编译配置：<code>Makefile</code> 与 <code>CMakeLists.txt</code></h3>
+<div class="code-block"><div class="code-header"><span class="code-lang">makefile</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-makefile">CC      := gcc
+CFLAGS  := -Wall -Wextra -O2 -std=c11 <span class="hljs-variable">$(<span class="hljs-built_in">shell</span> pkg-config --cflags libavformat libavcodec libavutil)</span>
+LDFLAGS := <span class="hljs-variable">$(<span class="hljs-built_in">shell</span> pkg-config --libs libavformat libavcodec libavutil)</span>
+
+<span class="hljs-section">demux_inspect: demux_inspect.c</span>
+	<span class="hljs-variable">$(CC)</span> <span class="hljs-variable">$(CFLAGS)</span> <span class="hljs-variable">$&lt;</span> -o <span class="hljs-variable">$@</span> <span class="hljs-variable">$(LDFLAGS)</span>
+
+<span class="hljs-section">clean:</span>
+	rm -f demux_inspect</code></pre></div>
+<div class="code-block"><div class="code-header"><span class="code-lang">cmake</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cmake"><span class="hljs-keyword">cmake_minimum_required</span>(VERSION <span class="hljs-number">3.16</span>)
+<span class="hljs-keyword">project</span>(demux_inspect C)
+<span class="hljs-keyword">set</span>(CMAKE_C_STANDARD <span class="hljs-number">11</span>)
+
+<span class="hljs-keyword">find_package</span>(PkgConfig REQUIRED)
+pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil)
+
+<span class="hljs-keyword">add_executable</span>(demux_inspect demux_inspect.c)
+<span class="hljs-keyword">target_link_libraries</span>(demux_inspect PRIVATE PkgConfig::FFMPEG)</code></pre></div>
+<aside class="callout callout-note"><div class="callout-title">说明</div><p>在 FFmpeg 5.x（<code>libavutil &lt; 57.28</code>）上 <code>cp-&gt;ch_layout.nb_channels</code> 需要 FFmpeg 5.1+ 才存在；若需同时兼容 4.x，可通过 <code>#if LIBAVUTIL_VERSION_MAJOR &gt;= 57</code> 条件编译分支回退到 <code>cp-&gt;channels</code>。</p>
+</aside>
+<p>执行 <code>make &amp;&amp; ./demux_inspect main.mp4</code>（第 2 章生成的 10 秒 720p30 测试视频），预期输出为：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">=== 容器信息 ===
+文件: main.mp4
+格式: mov,mp4,m4a,3gp,3g2,mj2 (QuickTime / MOV)
+时长: 10.022 s  |  总码率: 1412.6 kbps  |  流数: 2
+
+=== 流详情 ===
+  Stream #0 [video] codec=h264, time_base=1/15360, 1280x720, fps=30.000, extradata=46 B
+  Stream #1 [audio] codec=aac, time_base=1/48000, 48000 Hz, 1 ch, frame_size=1024
+
+=== 数据包统计 ===
+  Stream #0: pkts=300, key=5, bytes=1596420, avg=1281.4 kbps, PTS=[0.000s..9.967s], PTS回退=101
+  Stream #1: pkts=470, key=470, bytes=158310, avg=126.4 kbps, PTS=[-0.021s..10.005s], PTS回退=0</code></pre></div>
+<p>注意最后两行输出与前四章理论完全严丝合缝：视频 10 秒 300 帧、GOP=60 所以恰好 5 个关键帧、因开启 B 帧出现了 101 次 PTS 回退、<code>extradata = 46 B</code> 正是 H.264 MP4 的 <code>avcC</code>（SPS+PPS 参数集）；音频 470 包中 <code>PTS</code> 从 <strong><code>-0.021s</code></strong>（正是 <code>-1024/48000</code> 的 AAC Priming Samples！）起步，且每一帧 AAC 都能独立解码，因此全部 470 包都标记为关键包。</p>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根本原因</th>
+<th>排查与修复方案</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>长跑程序<strong>内存每秒上涨几十 MB 直到 OOM</strong></td>
+<td><code>av_read_frame</code> 循环中忘记调用 <code>av_packet_unref(pkt)</code></td>
+<td>确保 <code>continue</code>/<code>break</code> 提前跳出前也必然执行 <code>av_packet_unref(pkt)</code></td>
+</tr>
+<tr>
+<td>多线程消费 <code>AVPacket</code> 报 <strong>Double Free 或随机段错误</strong></td>
+<td>用 <code>*dst = *src</code> 裸赋值浅拷贝 <code>AVPacket</code>，两线程分别 <code>unref</code> 释放同一 <code>AVBufferRef</code></td>
+<td>一律改用 <code>av_packet_ref()</code> 或 <code>av_packet_move_ref()</code></td>
+</tr>
+<tr>
+<td><code>avformat_open_input</code> 报错却继续调用 <code>avformat_close_input</code></td>
+<td>打开失败时 FFmpeg 已自动释放上下文，通常仅置空，但自定义 <code>pb</code> 的情况下释放顺序极易出错</td>
+<td>统一使用 <code>goto cleanup</code> 并在 <code>avformat_close_input</code> 内部判空（它自身对 <code>NULL</code> 安全）</td>
+</tr>
+<tr>
+<td>打开无扩展名内存 MP4 失败，报 <code>Invalid data</code></td>
+<td>自定义 <code>AVIOContext</code> 未实现 <code>seek</code> 回调（无法跳到末尾找 <code>moov</code>），或 <code>read_packet</code> 返回 <code>0</code> 而非 <code>AVERROR_EOF</code></td>
+<td>实现完整 <code>SEEK_SET/CUR/END/AVSEEK_SIZE</code> 并确保 EOF 返回 <code>AVERROR_EOF</code></td>
+</tr>
+<tr>
+<td>网络源偶发无数据时 CPU 占满，或把卡顿当流结束</td>
+<td>把 <code>AVERROR(EAGAIN)</code> 当 EOF，或用空 <code>while</code> 忙等重试</td>
+<td>分型处理返回码；用协议超时、<code>interrupt_callback</code> 或外部 <code>poll</code> 等待，不要空转</td>
+</tr>
+<tr>
+<td>取消播放/超时后线程仍卡在打开或读包十几秒</td>
+<td>没有设置 <code>interrupt_callback</code>，I/O 阻塞期间无法被叫停</td>
+<td>先 <code>avformat_alloc_context()</code>，设置回调后再 <code>avformat_open_input</code>；<code>AVERROR_EXIT</code> 按取消处理</td>
+</tr>
+<tr>
+<td>编译旧教程报 <code>error: 'AVStream' has no member named 'codec'</code></td>
+<td>FFmpeg 5.0+ 已彻底移除 <code>AVStream::codec</code></td>
+<td>改用 <code>st-&gt;codecpar</code> 获取参数，独立 <code>avcodec_alloc_context3</code> 创建解码上下文</td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<ul>
+<li>FFmpeg 由七大职责正交的库构成；现代工程务必抛弃 <code>av_register_all</code>、<code>st-&gt;codec</code>、<code>av_init_packet</code> 等遗留写法，全面拥抱 <strong><code>codecpar</code> + <code>const AVCodec*</code> + <code>AVChannelLayout</code> + <code>send/receive</code></strong>。</li>
+<li><strong><code>AVFormatContext</code></strong> 仅负责容器与字节流 I/O（可经自定义 <strong><code>AVIOContext</code></strong> 无缝接管内存与加密流），解出的每个 <code>AVPacket</code> 通过 <strong><code>AVBufferRef</code> 引用计数</strong>实现跨线程零拷贝。</li>
+<li>打开前先看 <code>probesize</code>/<code>max_analyze_duration</code>（起播速度 vs 探测准确度）与 <code>interrupt_callback</code>（网络流能否被取消）；<code>av_read_frame</code> 的 <code>0</code>、<code>EAGAIN</code>、<code>EOF</code>、<code>AVERROR_EXIT</code> 与普通 I/O 错误必须分型处理，<code>EAGAIN</code> 与 <code>EXIT</code> 都不是流结束。</li>
+<li>引用计数时序是 <code>move_ref</code> 入队 → <code>send_packet</code> 取引用 → 逐次 <code>unref</code> 归零；自定义 <code>AVIOContext</code> 的 <code>AVSEEK_SIZE</code> 与 <code>SEEK_SET/CUR/END</code> 缺一不可，清理时释放 <code>avio-&gt;buffer</code> 而非最初传入的指针。</li>
+<li>严格遵循“<strong>谁 <code>alloc</code> 谁 <code>free</code>，每读一次必 <code>unref</code>，转移所有权用 <code>move_ref</code></strong>”三条内存铁律，就能写出工业级零泄漏 C 代码。</li>
+</ul>
+<p>下一章我们将接过本章读出的 <code>AVPacket</code>，送入 <strong><code>libavcodec</code></strong> 解码为原始 <code>AVFrame</code>，亲手攻克 <code>EAGAIN</code>/EOF 状态机、B 帧 Flush 丢帧、<code>linesize</code> 对齐填充、<code>libswscale</code> 转换与 <code>libswresample</code> + <code>AVAudioFifo</code> 重采样实战。</p>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<p><strong>练习 1（内存泄漏追踪）</strong>：下面这段解封装代码在运行 10 分钟后触发了 OOM，请找出<strong>两处</strong>内存问题并给出修复：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c">AVPacket *pkt = av_packet_alloc();
+<span class="hljs-keyword">while</span> (av_read_frame(fmt_ctx, pkt) &gt;= <span class="hljs-number">0</span>) {
+    <span class="hljs-keyword">if</span> (pkt-&gt;stream_index != video_idx)
+        <span class="hljs-keyword">continue</span>;                 <span class="hljs-comment">/* 处 A */</span>
+    process_packet(pkt);
+    av_packet_unref(pkt);
+}
+<span class="hljs-comment">/* 退出函数，未释放 pkt */</span>        <span class="hljs-comment">/* 处 B */</span></code></pre></div>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
+<li><strong>处 A（严重高频泄漏）</strong>：当遇到非视频流（如音频包、字幕包）执行 <code>continue</code> 时，直接跳过了循环末尾的 <code>av_packet_unref(pkt)</code>。下一轮 <code>av_read_frame</code> 会直接覆盖 <code>pkt</code> 里的指针，导致刚才那包音频/字幕的 <code>AVBufferRef</code> 永久泄漏！修复：在 <code>continue;</code> 之前也调用 <code>av_packet_unref(pkt);</code>，或把处理逻辑包进 <code>if (pkt-&gt;stream_index == video_idx) { ... }</code> 分支，确保 <code>av_packet_unref(pkt);</code> 位于循环末尾无条件执行。</li>
+<li><strong>处 B（结构体泄漏）</strong>：循环结束后未调用 <code>av_packet_free(&amp;pkt);</code>，泄漏了一个 <code>AVPacket</code> 对象本身（虽仅数十字节，但在频繁开关视频的服务端也会积少成多）。</li>
+</ol>
+</div></details>
+<p><strong>练习 2（<code>av_packet_ref</code> vs <code>av_packet_move_ref</code> 性能与语义）</strong>：在一个“单解封装线程 → 音频/视频双线程队列”的播放器中，入队操作应该用 <code>av_packet_ref</code> 还是 <code>av_packet_move_ref</code>？如果还想把同一个视频包同时送往“解码线程”和“本地录像线程”，又该如何选择？</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ul>
+<li><strong>一对一转移到单队列</strong>：优先使用 <strong><code>av_packet_move_ref(dst, src)</code></strong>。它直接把结构体指针与所有权“搬”到队列节点并将 <code>src</code> 清空，连一次原子增减（atomic fetch_add/sub）和一次 <code>AVBufferRef</code> 包装结构体分配都不需要，性能最优。</li>
+<li><strong>一对多分发给多个消费者</strong>：必须先对第一个副本调用 <strong><code>av_packet_ref(record_pkt, src)</code></strong>（使引用计数变为 2），然后再对解码队列调用 <code>av_packet_move_ref(decode_pkt, src)</code>（或两次 <code>ref</code> 后 <code>unref(src)</code>）。这样两线程共享同一块压缩数据内存，零拷贝且互不干扰，谁后处理完谁触发最终释放。</li>
+</ul>
+</div></details>
+<p><strong>练习 3（为什么不能用 <code>fmt_ctx-&gt;duration</code> 除以帧数估算精确帧时长？）</strong>：上述 <code>demux_inspect.c</code> 输出中 <code>fmt_ctx-&gt;duration = 10.022 s</code>，视频流 300 帧且 30 fps（<code>10.000 s</code>）。为什么总时长多了 <code>22 ms</code>？</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p><code>fmt_ctx-&gt;duration</code> 取的是容器内<strong>所有流的最大覆盖时长</strong>。查看音频流输出：10 秒音频（<code>480,000</code> 采样）按 AAC-LC 每帧 <code>1024</code> 采样向上取整，需编码 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">⌈</mo><mn>480000</mn><mi mathvariant="normal">/</mi><mn>1024</mn><mo stretchy="false">⌉</mo><mo>=</mo><mn>469</mn></mrow><annotation encoding="application/x-tex">\lceil 480000 / 1024 \rceil = 469</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">⌈</span><span class="mord">480000/1024</span><span class="mclose">⌉</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">469</span></span></span></span></span> 帧有效帧 + 1 帧 priming 预热帧 = 470 帧（覆盖时间 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>470</mn><mo>×</mo><mn>1024</mn><mi mathvariant="normal">/</mi><mn>48000</mn><mo>=</mo><mn>10.0267</mn><mtext> s</mtext></mrow><annotation encoding="application/x-tex">470 \times 1024 / 48000 = 10.0267\text{ s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">470</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1024/48000</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">10.0267</span><span class="mord text"><span class="mord"> s</span></span></span></span></span></span>，扣去尾部截断或起始偏移后约 <code>10.022 s</code>），略微长于视频的 <code>10.000 s</code>！此外对于 VFR（可变帧率）屏幕录像，每帧间隔本就不相等，绝不能用总时长 ÷ 总帧数计算单帧 PTS。</p>
+</div></details>
+<p><strong>练习 4（自定义 <code>AVIOContext</code> 与 <code>AVFMT_FLAG_CUSTOM_IO</code>）</strong>：为什么挂载自定义 <code>AVIOContext</code> 读取 MP4 文件时，若忘记实现 <code>AVSEEK_SIZE</code> 分支，部分 MP4 仍然能播但大文件或某些容器会打开极慢甚至失败？</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>当解封装器（尤其是 MP4/MOV 与 MKV）遇到 <code>moov</code> 位于文件末尾的情况时，需要调用 <code>avio_size()</code> 探测总字节数以便定位末尾并校验偏移边界。如果 <code>seek</code> 回调对 <code>AVSEEK_SIZE</code> 返回错误（如 <code>-1</code>），FFmpeg 无法得知流总长度，就只能把该源当成“不可随机跳动的管道流”或反复试探 <code>SEEK_END</code>，导致无法解析尾部 <code>moov</code> 或丧失 Seek 索引能力。因此自定义可随机访问源时，<code>AVSEEK_SIZE</code>、<code>SEEK_SET</code>、<code>SEEK_CUR</code>、<code>SEEK_END</code> 缺一不可。</p>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="ffmpeg-05-libavformat-demux">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/ffmpeg-04-audio-timebase/"><span class="pager-label">← 上一章</span><span class="pager-title">FFmpeg 04 · 音频编码、声道重采样与时间基 PTS/DTS 数学</span></a>
+  <a class="pager-card next" href="/posts/ffmpeg-06-decode-sws-swr/"><span class="pager-label">下一章 →</span><span class="pager-title">FFmpeg 06 · 解码、图像缩放与音频重采样实战</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#ffmpeg-七大核心库与现代-api-演进">FFmpeg 七大核心库与现代 API 演进</a></li>
+    <li class="toc-h2"><a href="#avformatcontext-核心数据结构关系">AVFormatContext 核心数据结构关系</a></li>
+    <li class="toc-h3"><a href="#avformatcontext-关键字段速查">AVFormatContext 关键字段速查</a></li>
+    <li class="toc-h3"><a href="#av_read_frame-的返回码语义与退出条件">av_read_frame 的返回码语义与退出条件</a></li>
+    <li class="toc-h2"><a href="#avpacket-引用计数与零拷贝纪律">AVPacket 引用计数与零拷贝纪律</a></li>
+    <li class="toc-h2"><a href="#自定义-aviocontext从内存或加密流解封装">自定义 AVIOContext：从内存或加密流解封装</a></li>
+    <li class="toc-h3"><a href="#算例12-mb-内存缓冲的一次完整解封装">算例：1.2 MB 内存缓冲的一次完整解封装</a></li>
+    <li class="toc-h2"><a href="#完整可编译实战demux_inspectc">完整可编译实战：demux_inspect.c</a></li>
+    <li class="toc-h3"><a href="#编译配置makefile-与-cmakeliststxt">编译配置：Makefile 与 CMakeLists.txt</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

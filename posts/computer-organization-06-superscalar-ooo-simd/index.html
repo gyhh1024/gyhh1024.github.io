@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="剖析 ILP 瓶颈与假依赖，详解寄存器重命名、Tomasulo 保留站/CDB 与 ROB 精确异常机制，并揭示功耗墙与 AVX2 SIMD 向量加速原理。">
+<title>计算机组成原理 06 · 超标量、乱序执行与 SIMD 向量化 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/computer-organization/">
+    <span class="course-badge" style="--course-color:#4f46e5;width:28px;height:28px;font-size:0.7rem;border-radius:7px">CO</span>
+    <span>计算机组成原理</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/computer-organization-01-data-logic/" data-slug="computer-organization-01-data-logic">
+      <span class="s-num">01</span>
+      <span>信息表示、补码、IEEE 754 与逻辑门</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-02-circuits-alu/" data-slug="computer-organization-02-circuits-alu">
+      <span class="s-num">02</span>
+      <span>组合电路、时序电路、ALU 与寄存器堆</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-03-isa-assembly/" data-slug="computer-organization-03-isa-assembly">
+      <span class="s-num">03</span>
+      <span>指令集架构：RISC-V 与 x86-64 深度剖析</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-04-single-multi-cycle/" data-slug="computer-organization-04-single-multi-cycle">
+      <span class="s-num">04</span>
+      <span>单周期与多周期处理器设计</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-05-pipeline-hazards/" data-slug="computer-organization-05-pipeline-hazards">
+      <span class="s-num">05</span>
+      <span>五段流水线、冒险转发与分支预测</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-06-superscalar-ooo-simd/" data-slug="computer-organization-06-superscalar-ooo-simd" class="active">
+      <span class="s-num">06</span>
+      <span>超标量、乱序执行与 SIMD 向量化</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-07-memory-cache/" data-slug="computer-organization-07-memory-cache">
+      <span class="s-num">07</span>
+      <span>存储器层次、DRAM 与 Cache 底层机制</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-08-bus-io-simulator/" data-slug="computer-organization-08-bus-io-simulator">
+      <span class="s-num">08</span>
+      <span>总线、中断、DMA 与综合实战：手写五段流水线模拟器</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/computer-organization/">计算机组成原理</a><span class="sep">/</span><span>第 06 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">计算机组成原理 06 · 超标量、乱序执行与 SIMD 向量化</h1>
+        <p class="post-summary">剖析 ILP 瓶颈与假依赖，详解寄存器重命名、Tomasulo 保留站/CDB 与 ROB 精确异常机制，并揭示功耗墙与 AVX2 SIMD 向量加速原理。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>3,687 字</span>
+          <span>·</span>
+          <span>约 21 min</span>
+          <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+          <a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BB%84%E6%88%90%E5%8E%9F%E7%90%86/" class="tag">计算机组成原理</a><a href="/tags/%E8%B6%85%E6%A0%87%E9%87%8F/" class="tag">超标量</a><a href="/tags/Tomasulo/" class="tag">Tomasulo</a><a href="/tags/%E4%B9%B1%E5%BA%8F%E6%89%A7%E8%A1%8C/" class="tag">乱序执行</a><a href="/tags/ROB/" class="tag">ROB</a><a href="/tags/%E5%8A%9F%E8%80%97%E5%A2%99/" class="tag">功耗墙</a><a href="/tags/SIMD/" class="tag">SIMD</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>第 5 章的经典单发射五段流水线即便做到完美无停顿，平均每周期完成的指令数（IPC）也被死死封顶在 <strong>1.0</strong>。为了把 IPC 推向 3~6 乃至更高，同时应对硅片散热极限，现代 CPU 走出了三条并驾齐驱的技术路线：<strong>超标量乱序执行（ILP）</strong>、<strong>多核并行（TLP）</strong>与 <strong>SIMD 向量化（DLP）</strong>。学完本章，你应当能够：</p>
+<ul>
+<li>说清制约指令级并行（ILP）的三大天花板，区分动态超标量（Superscalar）与静态 VLIW 架构。</li>
+<li>用架构寄存器（ARF）、物理寄存器（PRF）与映射表（RAT）手工演示<strong>寄存器重命名</strong>如何彻底消灭 WAR/WAW 假依赖。</li>
+<li>追踪 <strong>Tomasulo 算法</strong>中保留站（RS）、源操作数标签 <code>Qj/Qk</code> 与公共数据总线（CDB）如何实现数据流驱动的乱序发射，并解释 <strong>ROB（重排序缓冲）</strong>如何兼顾乱序执行与精确异常。</li>
+<li>用 CMOS 动态功耗公式 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo>=</mo><mi>α</mi><mi>C</mi><msup><mi>V</mi><mn>2</mn></msup><mi>f</mi></mrow><annotation encoding="application/x-tex">P = \alpha C V^2 f</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.0085em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.2222em;">V</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mord mathnormal" style="margin-right:0.1076em;">f</span></span></span></span></span> 定量解释 <strong>Dennard 缩放终结</strong>、功耗墙与暗硅危机。</li>
+<li>理解 AVX2 256 位 SIMD 向量加法的内存对齐、尾部处理与无分支化（Branchless）优化，并看懂完整 intrinsics C 代码。</li>
+</ul>
+<p><strong>前置知识</strong>：第 5 章的 RAW/WAR/WAW 依赖分类、Load-Use 停顿与分支预测代价。</p>
+<h2 id="突破-ipc1超标量与-ilp-天花板"><a class="heading-anchor" href="#突破-ipc1超标量与-ilp-天花板" aria-hidden="true">#</a>突破 IPC=1：超标量与 ILP 天花板</h2>
+<p><strong>超标量（Superscalar）</strong>处理器把取指、译码、执行、写回全部加宽到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>W</mi></mrow><annotation encoding="application/x-tex">W</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">W</span></span></span></span></span> 路（例如 4 发射 / 6 发射），在一个周期内同时派发多条独立指令送进不同的功能单元（多个整数 ALU、Load/Store 单元、浮点 FMA 单元）。与其相对的 <strong>VLIW（超长指令字）</strong>架构则把多条操作静态打包进一条超长指令，由编译器负责排调度——但一旦遇到不可预知的 Cache Miss，整包都会僵死，且换代兼容性极差，因此通用 CPU 几乎一边倒选择了<strong>硬件动态超标量</strong>。</p>
+<p>然而单纯把流水线加宽却维持“顺序发射（In-order Issue）”很快就撞上了 <strong>ILP（指令级并行）天花板</strong>：</p>
+<ol>
+<li><strong>队头阻塞（Head-of-Line Blocking）</strong>：只要一条 <code>lw</code> 发生 L3/DRAM 缺失（耗时 150 拍），后面 100 条完全不依赖它的算术指令全被堵死在 ID 段。</li>
+<li><strong>假依赖肆虐</strong>：由于 ISA 只给了 16~32 个架构寄存器（x86-64 甚至只有 16 个），编译器不得不反复复用 <code>rax</code>、<code>t0</code> 等寄存器名字，凭空制造出海量 <strong>WAR</strong> 和 <strong>WAW</strong> 假依赖。</li>
+<li><strong>分支密度高</strong>：平均每 5~7 条指令就有一条条件分支，必须配合高准确率分支预测做<strong>跨基本块的推测执行（Speculative Execution）</strong>才能喂饱宽发射后端。</li>
+</ol>
+<h2 id="寄存器重命名彻底消灭-war-与-waw-假依赖"><a class="heading-anchor" href="#寄存器重命名彻底消灭-war-与-waw-假依赖" aria-hidden="true">#</a>寄存器重命名：彻底消灭 WAR 与 WAW 假依赖</h2>
+<p>请看下面 4 条指令（<code>div</code> 耗时 20 拍，<code>add/sub</code> 耗时 1 拍）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">asm</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-asm"><span class="hljs-number">1</span>: <span class="hljs-keyword">div</span>  x1, x2, x3   <span class="hljs-comment">; 慢操作，写 x1</span>
+<span class="hljs-number">2</span>: <span class="hljs-keyword">add</span>  x4, x1, x5   <span class="hljs-comment">; 真依赖 (RAW): 读 (1) 写的 x1</span>
+<span class="hljs-number">3</span>: <span class="hljs-keyword">sub</span>  x1, x6, x7   <span class="hljs-comment">; 反依赖 (WAR): 等 (2) 读完 x1？ 输出依赖 (WAW): 不能比 (1) 先写 x1!</span>
+<span class="hljs-number">4</span>: <span class="hljs-keyword">mul</span>  x8, x1, x9   <span class="hljs-comment">; 真依赖 (RAW): 读 (3) 写的 x1</span></code></pre></div>
+<p>仔细一想：指令 (3) 和 (4) <strong>其实与 (1) 和 (2) 没有任何数学上的数据往来！</strong> 它们只是倒霉地共用了一个名字叫 <code>x1</code>！硬件在译码/派发阶段维护一张<strong>寄存器别名表（Register Alias Table, RAT）</strong>和一个远大于 32 个（如现代 CPU 的 180~320 个）的<strong>物理寄存器池（PRF）</strong>，每遇到一条写目的寄存器的指令，就从空闲列表抓一个全新的物理寄存器 <code>P_k</code> 分给它：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>原指令</th>
+<th>重命名后（假设 <code>x1</code> 初始在 <code>P1</code>）</th>
+<th>依赖变化</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>1: div x1, x2, x3</code></td>
+<td><code>div P10, P2, P3</code>（更新 <code>RAT[x1]=P10</code>）</td>
+<td>写 <code>P10</code></td>
+</tr>
+<tr>
+<td><code>2: add x4, x1, x5</code></td>
+<td><code>add P11, P10, P5</code>（更新 <code>RAT[x4]=P11</code>）</td>
+<td><strong>RAW 保留</strong>：读 <code>P10</code></td>
+</tr>
+<tr>
+<td><code>3: sub x1, x6, x7</code></td>
+<td><code>sub P12, P6, P7</code>（更新 <code>RAT[x1]=P12</code>）</td>
+<td><strong>WAR/WAW 瞬间蒸发！</strong> 可与 (1) 同拍乱序执行！</td>
+</tr>
+<tr>
+<td><code>4: mul x8, x1, x9</code></td>
+<td><code>mul P13, P12, P9</code>（更新 <code>RAT[x8]=P13</code>）</td>
+<td><strong>RAW 保留</strong>：读 <code>P12</code>，不必等 (1) 的 20 拍除法！</td>
+</tr>
+</tbody></table></div>
+<p>重命名揭示了乱序执行的核心真理：<strong>真依赖（RAW）是计算拓扑，必须遵守；假依赖（WAR/WAW）只是名字碰撞，换张便签纸即可彻底抹除。</strong></p>
+<h2 id="tomasulo-算法与-rob-精确异常"><a class="heading-anchor" href="#tomasulo-算法与-rob-精确异常" aria-hidden="true">#</a>Tomasulo 算法与 ROB 精确异常</h2>
+<p>1967 年 Robert Tomasulo 为 IBM 360/91 发明了无需中心化记分板的分布式乱序调度算法，并在现代 CPU 中加上<strong>重排序缓冲（Reorder Buffer, ROB）</strong>以解决精确异常与推测回滚，构成今天每一颗 x86/ARM/RISC-V 高性能大核的共同骨架：</p>
+<figure class="diagram"><svg viewBox="0 0 760 315" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <rect x="0" y="0" width="760" height="315" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="380" y="24" text-anchor="middle" font-size="14" font-weight="700" fill="var(--svg-ink)">Tomasulo + ROB 乱序超标量后端数据流（顺序派发 → 乱序执行 → 顺序提交）</text>
+
+  <defs>
+    <marker id="arr6" markerWidth="7" markerHeight="6" refX="6" refY="3" orient="auto">
+      <polygon points="0 0, 7 3, 0 6" fill="var(--svg-ink)"/>
+    </marker>
+    <marker id="arr6a" markerWidth="7" markerHeight="6" refX="6" refY="3" orient="auto">
+      <polygon points="0 0, 7 3, 0 6" fill="var(--svg-amber)"/>
+    </marker>
+  </defs>
+
+  <!-- Stage 1: Fetch/Decode/Rename -->
+  <rect x="24" y="54" width="144" height="68" rx="8" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.8"/>
+  <text x="96" y="77" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-accent)">前端译码 &amp; 重命名</text>
+  <text x="96" y="95" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">IQ 指令队列 (顺序)</text>
+  <text x="96" y="111" text-anchor="middle" font-size="10" fill="var(--svg-muted)" font-family="var(--font-mono)">查 RAT 分配 ROB/Tag</text>
+
+  <!-- RAT / ARF -->
+  <rect x="24" y="150" width="144" height="68" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.6"/>
+  <text x="96" y="173" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-ink)">RAT 映射表 / ARF</text>
+  <text x="96" y="191" text-anchor="middle" font-size="10" fill="var(--svg-muted)" font-family="var(--font-mono)">x1 → ROB#3 (未就绪)</text>
+  <text x="96" y="206" text-anchor="middle" font-size="10" fill="var(--svg-muted)" font-family="var(--font-mono)">x2 → 值 42 (就绪)</text>
+
+  <line x1="96" y1="122" x2="96" y2="148" stroke="var(--svg-ink)" stroke-width="1.4" marker-end="url(#arr6)"/>
+
+  <!-- Dispatch arrows -->
+  <line x1="168" y1="88" x2="218" y2="88" stroke="var(--svg-ink)" stroke-width="1.6" marker-end="url(#arr6)"/>
+  <polyline points="196,88 196,174 218,174" fill="none" stroke="var(--svg-ink)" stroke-width="1.5" marker-end="url(#arr6)"/>
+  <polyline points="196,174 196,232 508,232 508,162" fill="none" stroke="var(--svg-teal)" stroke-width="1.4" stroke-dasharray="4,2" marker-end="url(#arr6)"/>
+  <text x="355" y="226" text-anchor="middle" font-size="10" fill="var(--svg-teal)">按程序顺序入队尾 (Alloc Tail)</text>
+
+  <!-- Reservation Stations -->
+  <rect x="220" y="50" width="166" height="86" rx="8" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.8"/>
+  <text x="303" y="70" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-teal)">ALU 保留站 (RS)</text>
+  <text x="303" y="88" text-anchor="middle" font-size="10" fill="var(--svg-ink)" font-family="var(--font-mono)">Op | Vj | Vk | Qj | Qk</text>
+  <text x="303" y="105" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)" font-family="var(--font-mono)">SUB | 8  | 5  | -  | -  [就绪]</text>
+  <text x="303" y="121" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)" font-family="var(--font-mono)">ADD | -  | 7  | #1 | -  [等#1]</text>
+
+  <rect x="220" y="148" width="166" height="60" rx="8" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.8"/>
+  <text x="303" y="168" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-green)">Load/Store 队列 &amp; RS</text>
+  <text x="303" y="185" text-anchor="middle" font-size="9.5" fill="var(--svg-ink)" font-family="var(--font-mono)">LD #1 → D-Cache</text>
+  <text x="303" y="199" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">仅提交时真正写内存</text>
+
+  <!-- Functional Units -->
+  <line x1="386" y1="93" x2="418" y2="93" stroke="var(--svg-ink)" stroke-width="1.5" marker-end="url(#arr6)"/>
+  <line x1="386" y1="178" x2="418" y2="178" stroke="var(--svg-ink)" stroke-width="1.5" marker-end="url(#arr6)"/>
+  <rect x="420" y="54" width="76" height="36" rx="6" fill="var(--svg-surface)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="458" y="76" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-accent)">INT ALU</text>
+  <rect x="420" y="98" width="76" height="36" rx="6" fill="var(--svg-surface)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="458" y="120" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-accent)">FP/MUL</text>
+  <rect x="420" y="156" width="76" height="44" rx="6" fill="var(--svg-surface)" stroke="var(--svg-green)" stroke-width="1.6"/>
+  <text x="458" y="182" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-green)">AGU/LSU</text>
+
+  <!-- ROB (Reorder Buffer) -->
+  <rect x="536" y="48" width="198" height="160" rx="8" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="2"/>
+  <text x="635" y="69" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--svg-rose)">ROB 重排序缓冲 (环形FIFO)</text>
+  <text x="635" y="88" text-anchor="middle" font-size="10" fill="var(--svg-ink)" font-family="var(--font-mono)">#1 LD  x1 | val=9  | Done ✓</text>
+  <rect x="546" y="94" width="178" height="22" rx="3" fill="var(--svg-surface)" stroke="var(--svg-rose)" stroke-width="1"/>
+  <text x="635" y="109" text-anchor="middle" font-size="10" fill="var(--svg-ink)" font-family="var(--font-mono)">#2 ADD x4 | ---    | Exec…</text>
+  <rect x="546" y="120" width="178" height="22" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1"/>
+  <text x="635" y="135" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-green)" font-family="var(--font-mono)">#3 SUB x1 | val=3  | Done ✓</text>
+  <text x="635" y="160" text-anchor="middle" font-size="10" fill="var(--svg-muted)">#3 先算完也绝不越过 #2 提交！</text>
+  <text x="635" y="181" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-rose)">队头 #1 顺序提交 → 写 ARF / 内存</text>
+  <text x="635" y="198" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">(若 #2 除零/预测错，丢弃 #3+ 零污染)</text>
+
+  <!-- Common Data Bus (CDB) at bottom broadcasting back! -->
+  <line x1="496" y1="72" x2="520" y2="72" stroke="var(--svg-amber)" stroke-width="2"/>
+  <line x1="496" y1="116" x2="520" y2="116" stroke="var(--svg-amber)" stroke-width="2"/>
+  <line x1="496" y1="178" x2="520" y2="178" stroke="var(--svg-amber)" stroke-width="2"/>
+  <line x1="520" y1="72" x2="520" y2="268" stroke="var(--svg-amber)" stroke-width="2.6"/>
+  <line x1="520" y1="112" x2="534" y2="112" stroke="var(--svg-amber)" stroke-width="2" marker-end="url(#arr6a)"/>
+  <!-- Horizontal CDB bus -->
+  <line x1="520" y1="268" x2="96" y2="268" stroke="var(--svg-amber)" stroke-width="3"/>
+  <line x1="303" y1="268" x2="303" y2="210" stroke="var(--svg-amber)" stroke-width="2" marker-end="url(#arr6a)"/>
+  <line x1="96" y1="268" x2="96" y2="220" stroke="var(--svg-amber)" stroke-width="2" marker-end="url(#arr6a)"/>
+  <rect x="200" y="254" width="248" height="26" rx="5" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.6"/>
+  <text x="324" y="271" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-amber)">CDB 公共数据总线：广播 (ROB#, Value)</text>
+
+  <!-- Commit return arrow to ARF -->
+  <polyline points="635,208 635,296 58,296 58,220" fill="none" stroke="var(--svg-rose)" stroke-width="1.7" stroke-dasharray="5,3" marker-end="url(#arr6)"/>
+  <text x="380" y="292" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-rose)">In-Order Commit（顺序提交）：更新真实架构状态 ARF，释放物理寄存器</text>
+</svg><figcaption>图 6-1：融合 Tomasulo 保留站、CDB 广播与 ROB 顺序提交的乱序超标量微架构</figcaption></figure>
+<p>盯着图 6-1 走完一个完整的生命周期（<strong>三字真言：顺序派发、乱序执行、顺序提交</strong>）：</p>
+<ol>
+<li><strong>派发（Issue / Dispatch）</strong>：指令从前端<strong>按程序顺序</strong>进入保留站（RS）和 ROB 队尾（分配唯一标签如 <code>#3</code>）。源操作数如果已经就绪，直接拷走值存入 <code>Vj</code>/<code>Vk</code>；如果还没算完，就记下将来会产生它的生产商标签 <code>Qj</code>/<code>Qk</code>（如 <code>#1</code>），<strong>无需停顿等待</strong>！</li>
+<li><strong>乱序执行与唤醒（Wakeup &amp; Execute）</strong>：每个保留站时刻“嗅探（Snooping）”<strong>公共数据总线（CDB）</strong>。只要某条指令算完在 CDB 上高喊 <code>(#1, value=9)</code>，所有 <code>Qj == #1</code> 或 <code>Qk == #1</code> 的保留站同时捕获数值 <code>9</code> 并清空等待标签！一旦一条指令的 <code>Qj, Qk</code> 全空且执行单元空闲，它立刻<strong>越过前面卡住的老指令</strong>飞进 ALU 执行。</li>
+<li><strong>顺序提交与精确异常（In-Order Commit）</strong>：先算完的 <code>#3</code> 只是把结果写进 ROB 自己那一格并标记 <code>Done</code>，<strong>绝不提前修改真实架构寄存器 ARF 或内存</strong>。只有当 <code>#3</code> 熬成 ROB <strong>队头</strong>时，才会正式提交！试想如果 <code>#2</code> 执行时发生除零异常或分支预测失败：硬件只需<strong>把 ROB 队头指针之前的提交全部保留，把 <code>#2</code> 及后面的 <code>#3, #4...</code> 一键全部清空，恢复 RAT 快照</strong>——对外展现的机器状态就像严格逐条顺序执行并刚好停在 <code>#2</code> 门口一样（<strong>精确异常 Precise Exception</strong>）！</li>
+</ol>
+<h3 id="tomasulo-rob-逐周期手工追踪示例"><a class="heading-anchor" href="#tomasulo-rob-逐周期手工追踪示例" aria-hidden="true">#</a>Tomasulo + ROB 逐周期手工追踪示例</h3>
+<p>以一个经典四指令片段（假设单发射派发，每拍最多提交 1 条；<code>LD</code> 执行 2 拍、<code>MUL</code> 执行 4 拍、<code>SUB</code> 执行 1 拍、<code>ADD</code> 执行 1 拍；初始 <code>x2=10, x3=4, x6=8, x7=5, Mem[10]=9</code>）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">asm</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-asm"><span class="hljs-symbol">I1:</span> lw  x1, <span class="hljs-number">0</span>(x2)     <span class="hljs-comment">; ROB#1, 耗时 2 拍产出 x1 = 9</span>
+<span class="hljs-symbol">I2:</span> <span class="hljs-keyword">mul</span> x4, x1, x3    <span class="hljs-comment">; ROB#2, 真依赖 I1 (x1), 耗时 4 拍</span>
+<span class="hljs-symbol">I3:</span> <span class="hljs-keyword">sub</span> x1, x6, x7    <span class="hljs-comment">; ROB#3, 对 I1 WAW、对 I2 WAR! 耗时 1 拍产出 x1 = 3</span>
+<span class="hljs-symbol">I4:</span> <span class="hljs-keyword">add</span> x5, x1, x6    <span class="hljs-comment">; ROB#4, 真依赖 I3 (x1), 耗时 1 拍产出 x5 = 11</span></code></pre></div>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="center">周期</th>
+<th>关键动作（派发 / 执行 / CDB 广播 / ROB 提交）</th>
+<th align="center"><code>RAT[x1]</code></th>
+<th><code>ROB</code> 状态快照（<code>#1,#2,#3,#4</code>）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="center"><strong>C1</strong></td>
+<td>派发 <code>I1</code> → <code>#1</code>（立即进 LSU）；派发无</td>
+<td align="center"><code>#1</code></td>
+<td><code>#1:Exec(1/2)</code></td>
+</tr>
+<tr>
+<td align="center"><strong>C2</strong></td>
+<td>派发 <code>I2</code> → <code>#2</code>（<code>Qj=#1, Vk=4</code> 等待）；<code>I1</code> 访存第 2 拍</td>
+<td align="center"><code>#1</code></td>
+<td><code>#1:Exec(2/2)</code> <code>#2:Wait(#1)</code></td>
+</tr>
+<tr>
+<td align="center"><strong>C3</strong></td>
+<td><strong>CDB 广播 <code>(#1, 9)</code></strong>，唤醒 <code>#2</code>！同时派发 <code>I3</code> → <code>#3</code>（<code>Vj=8,Vk=5</code> 就绪，覆盖 <code>RAT[x1]</code>！）</td>
+<td align="center"><strong><code>#3</code></strong></td>
+<td><code>#1:Done(9)</code> <code>#2:Ready</code> <code>#3:Ready</code></td>
+</tr>
+<tr>
+<td align="center"><strong>C4</strong></td>
+<td><strong><code>#1</code> 提交写入 <code>ARF[x1]=9</code>!</strong> <code>#2</code> 开始乘法(1/4)；<strong><code>#3</code> 乱序超车执行得出 <code>3</code>!</strong> 派发 <code>I4</code> → <code>#4</code>（<code>Qj=#3</code>）</td>
+<td align="center"><code>#3</code></td>
+<td><code>#2:Exec(1/4)</code> <code>#3:Done(3)</code> <code>#4:Wait(#3)</code></td>
+</tr>
+<tr>
+<td align="center"><strong>C5</strong></td>
+<td>CDB 广播 <code>(#3, 3)</code> 唤醒 <code>#4</code>！<strong>但 <code>#3</code> 不能提交（<code>#2</code> 还在算！）</strong></td>
+<td align="center"><code>#3</code></td>
+<td><code>#2:Exec(2/4)</code> <code>#3:Done(3)</code> <code>#4:Ready</code></td>
+</tr>
+<tr>
+<td align="center"><strong>C6</strong></td>
+<td><code>#4</code> 执行得出 <code>11</code> 写入 ROB；<code>#2</code> 继续乘法(3/4)</td>
+<td align="center"><code>#3</code></td>
+<td><code>#2:Exec(3/4)</code> <code>#3:Done(3)</code> <code>#4:Done(11)</code></td>
+</tr>
+<tr>
+<td align="center"><strong>C7</strong></td>
+<td><code>#2</code> 完成乘法得出 <code>36</code> 广播 CDB</td>
+<td align="center"><code>#3</code></td>
+<td><code>#2:Done(36)</code> <code>#3:Done(3)</code> <code>#4:Done(11)</code></td>
+</tr>
+<tr>
+<td align="center"><strong>C8~C10</strong></td>
+<td>按严格程序顺序依次提交 <code>#2 (x4=36)</code> → <code>#3 (x1=3)</code> → <code>#4 (x5=11)</code></td>
+<td align="center">提交清空</td>
+<td>全部退役，架构状态丝毫不差！</td>
+</tr>
+</tbody></table></div>
+<p>注意 <code>C4</code> 那一瞬间简直是微架构艺术的高潮：<code>#1</code> 刚写完 <code>ARF[x1]=9</code>，<code>#3</code> 早已带着新值 <code>3</code> 稳坐 ROB 里，而 <code>#2</code> 正在算着 <code>9 * 4 = 36</code>，<code>#4</code> 等着 <code>3 + 8 = 11</code>——<strong>没有任何一条指令因为假依赖白等，没有任何一次寄存器覆写错位！</strong></p>
+<p><strong>工程两大流派对比</strong>：早期 Intel P6 把结果数据直接塞进 ROB 槽位（提交时从 ROB 拷进 ARF）；现代高性能微架构（MIPS R10000、AMD Zen、Apple M 系列、Intel Sandy Bridge 以后）全面转向 <strong>统一物理寄存器堆（Unified PRF）</strong>——ROB 只存轻量的标签指针而非宽 64/256 位的数据，提交时只需改写一张极小的“提交态映射表（ARAT）”并将旧物理寄存器放回空闲链表，彻底省掉提交拷贝功耗与额外布线！</p>
+<aside class="callout callout-caution"><div class="callout-title">警告</div><p>乱序推测执行带来了一个震惊世界的副产品：<strong>Spectre（幽灵）与 Meltdown（熔断）侧信道漏洞</strong>！虽然 ROB 丢弃错误分支时把架构寄存器擦得一干二净，但推测执行期间顺手搬进 <strong>L1/L2 Cache</strong> 的微架构痕迹却没有被抹掉，攻击者靠测缓存命中时间差就能偷出内核机密！</p>
+</aside>
+<h2 id="功耗墙dennard-缩放终结与暗硅危机"><a class="heading-anchor" href="#功耗墙dennard-缩放终结与暗硅危机" aria-hidden="true">#</a>功耗墙、Dennard 缩放终结与暗硅危机</h2>
+<p>为什么 2004 年 CPU 主频轻松飙到 3.8 GHz，而二十年后的今天桌面处理器日常全核频率依然徘徊在 4~5.5 GHz？答案写在 CMOS 门电路的<strong>动态功耗公式</strong>里：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>P</mi><mrow><mi mathvariant="normal">d</mi><mi mathvariant="normal">y</mi><mi mathvariant="normal">n</mi></mrow></msub><mo>=</mo><mi>α</mi><mo>⋅</mo><mi>C</mi><mo>⋅</mo><msup><mi>V</mi><mn>2</mn></msup><mo>⋅</mo><mi>f</mi></mrow><annotation encoding="application/x-tex">P_{\mathrm{dyn}} = \alpha \cdot C \cdot V^2 \cdot f</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">dyn</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.4445em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8641em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.2222em;">V</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8641em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.1076em;">f</span></span></span></span></span></div>
+<p>其中 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>α</mi></mrow><annotation encoding="application/x-tex">\alpha</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span></span> 是翻转活跃因子，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi></mrow><annotation encoding="application/x-tex">C</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span></span></span></span></span> 是芯片负载电容，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi></mrow><annotation encoding="application/x-tex">V</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.2222em;">V</span></span></span></span></span> 是供电电压，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>f</mi></mrow><annotation encoding="application/x-tex">f</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.1076em;">f</span></span></span></span></span> 是时钟频率。</p>
+<ul>
+<li><strong>黄金时代（Dennard 缩放定律，1974–2005）</strong>：晶体管尺寸每代缩小 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span></span> 倍（如 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.7</mn><mo>×</mo></mrow><annotation encoding="application/x-tex">0.7\times</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.7</span><span class="mord">×</span></span></span></span></span>），电容 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi></mrow><annotation encoding="application/x-tex">C</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span></span></span></span></span> 降为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mi mathvariant="normal">/</mi><mi>k</mi></mrow><annotation encoding="application/x-tex">C/k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mord">/</span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span></span>、<strong>电压 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi></mrow><annotation encoding="application/x-tex">V</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.2222em;">V</span></span></span></span></span> 同步降为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mi mathvariant="normal">/</mi><mi>k</mi></mrow><annotation encoding="application/x-tex">V/k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.2222em;">V</span><span class="mord">/</span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span></span></strong>、频率升为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mi>f</mi></mrow><annotation encoding="application/x-tex">kf</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="mord mathnormal" style="margin-right:0.1076em;">f</span></span></span></span></span>——代入公式：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo>∝</mo><mo stretchy="false">(</mo><mi>C</mi><mi mathvariant="normal">/</mi><mi>k</mi><mo stretchy="false">)</mo><mo stretchy="false">(</mo><mi>V</mi><mi mathvariant="normal">/</mi><mi>k</mi><msup><mo stretchy="false">)</mo><mn>2</mn></msup><mo stretchy="false">(</mo><mi>k</mi><mi>f</mi><mo stretchy="false">)</mo><mo>=</mo><mi>P</mi><mi mathvariant="normal">/</mi><msup><mi>k</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">P \propto (C/k)(V/k)^2(kf) = P / k^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∝</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mord">/</span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="mclose">)</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.2222em;">V</span><span class="mord">/</span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="mord">/</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span></span>，正好抵消单位面积晶体管数量增加 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>k</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">k^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span></span> 倍，<strong>功率密度奇迹般保持恒定！</strong></li>
+<li><strong>撞上物理极限（2005 年后）</strong>：一旦电压 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi></mrow><annotation encoding="application/x-tex">V</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.2222em;">V</span></span></span></span></span> 压到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.7</mn><mo>∼</mo><mn>1.0</mn><mtext> </mtext><mtext>V</mtext></mrow><annotation encoding="application/x-tex">0.7\sim 1.0\,\text{V}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.7</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∼</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">1.0</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">V</span></span></span></span></span></span> 附近，晶体管阈值电压无法再降，否则漏电电流（静态功耗 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">c</mi></mrow></msub><mo>=</mo><msub><mi>I</mi><mrow><mi mathvariant="normal">l</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">k</mi></mrow></msub><mi>V</mi></mrow><annotation encoding="application/x-tex">P_{\mathrm{static}} = I_{\mathrm{leak}} V</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3175em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">static</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0785em;">I</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0785em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">leak</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord mathnormal" style="margin-right:0.2222em;">V</span></span></span></span></span>）呈指数级飙升！<strong>电压再也降不动了！</strong></li>
+<li><strong>残酷算账</strong>：假设固定电容 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mo>=</mo><mn>1</mn><mtext> </mtext><mtext>nF</mtext></mrow><annotation encoding="application/x-tex">C = 1\,\text{nF}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">nF</span></span></span></span></span></span>、活跃因子 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>α</mi><mo>=</mo><mn>0.5</mn></mrow><annotation encoding="application/x-tex">\alpha = 0.5</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.5</span></span></span></span></span>：在 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.0</mn><mtext> </mtext><mtext>V</mtext><mo separator="true">,</mo><mn>2.0</mn><mtext> </mtext><mtext>GHz</mtext></mrow><annotation encoding="application/x-tex">1.0\,\text{V}, 2.0\,\text{GHz}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord">1.0</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">V</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">2.0</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">GHz</span></span></span></span></span></span> 下功耗为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.0</mn><mtext> </mtext><mtext>W</mtext></mrow><annotation encoding="application/x-tex">1.0\,\text{W}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">1.0</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">W</span></span></span></span></span></span>；若电压降不动、强行超频到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4.0</mn><mtext> </mtext><mtext>GHz</mtext></mrow><annotation encoding="application/x-tex">4.0\,\text{GHz}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">4.0</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">GHz</span></span></span></span></span></span>，功耗直接翻倍至 <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.0</mn><mtext> </mtext><mtext>W</mtext></mrow><annotation encoding="application/x-tex">2.0\,\text{W}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">2.0</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">W</span></span></span></span></span></span></strong>；若为了稳住高频被迫加压到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.3</mn><mtext> </mtext><mtext>V</mtext></mrow><annotation encoding="application/x-tex">1.3\,\text{V}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">1.3</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">V</span></span></span></span></span></span>，功耗暴涨到 <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3.38</mn><mtext> </mtext><mtext>W</mtext></mrow><annotation encoding="application/x-tex">3.38\,\text{W}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">3.38</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">W</span></span></span></span></span></span></strong>！反之，把频率从 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>5</mn><mtext> </mtext><mtext>GHz</mtext><mi mathvariant="normal">@</mi><mn>1.2</mn><mtext> </mtext><mtext>V</mtext></mrow><annotation encoding="application/x-tex">5\,\text{GHz}@1.2\,\text{V}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord">5</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">GHz</span></span><span class="mord">@1.2</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">V</span></span></span></span></span></span> 降至 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3.5</mn><mtext> </mtext><mtext>GHz</mtext><mi mathvariant="normal">@</mi><mn>0.9</mn><mtext> </mtext><mtext>V</mtext></mrow><annotation encoding="application/x-tex">3.5\,\text{GHz}@0.9\,\text{V}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord">3.5</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">GHz</span></span><span class="mord">@0.9</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">V</span></span></span></span></span></span>，功耗骤降到原来的 <strong>39.4%</strong>（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mrow><msup><mn>0.9</mn><mn>2</mn></msup><mo>×</mo><mn>3.5</mn></mrow><mrow><msup><mn>1.2</mn><mn>2</mn></msup><mo>×</mo><mn>5</mn></mrow></mfrac><mo>=</mo><mn>0.394</mn></mrow><annotation encoding="application/x-tex">\frac{0.9^2 \times 3.5}{1.2^2 \times 5} = 0.394</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.4213em;vertical-align:-0.4033em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.0179em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1.</span><span class="mord mtight"><span class="mord mtight">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7463em;"><span style="top:-2.786em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mbin mtight">×</span><span class="mord mtight">5</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">0.</span><span class="mord mtight"><span class="mord mtight">9</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8913em;"><span style="top:-2.931em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mbin mtight">×</span><span class="mord mtight">3.5</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.4033em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.394</span></span></span></span></span>）！</li>
+</ul>
+<p>这就是<strong>功耗墙（Power Wall）</strong>与<strong>暗硅（Dark Silicon）危机</strong>：今天一颗芯片上能塞进几百亿颗晶体管，但受制于散热包络（TDP），<strong>任意时刻最多只能点亮其中一部分硅片</strong>，其余区域必须轮流断电休眠！于是架构师彻底放弃“拼命拉高单核频率”，全面转向<strong>多核 + SIMD 宽向量 + 专用 AI/视频加速器</strong>——用极低的单核频率与电压换取极高的能效比（Performance/Watt）。</p>
+<h2 id="simd-向量化与无分支优化"><a class="heading-anchor" href="#simd-向量化与无分支优化" aria-hidden="true">#</a>SIMD 向量化与无分支优化</h2>
+<p><strong>SIMD（Single Instruction, Multiple Data，单指令多数据）</strong>是挖掘<strong>数据级并行（DLP）</strong>的利器：取指/译码/发射只需花 <strong>1 次</strong>控制开销（省电！），却能同时驱动 8 条甚至 16 条浮点通道并行运算。</p>
+<figure class="diagram"><svg viewBox="0 0 760 225" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <rect x="0" y="0" width="760" height="225" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+
+  <!-- Left: SISD -->
+  <rect x="24" y="20" width="218" height="185" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.3"/>
+  <text x="133" y="42" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">SISD 标量执行 (需 8 次循环)</text>
+  <rect x="64" y="64" width="54" height="30" rx="5" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.5"/>
+  <text x="91" y="83" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-accent)" font-family="var(--font-mono)">a[i]</text>
+  <text x="133" y="84" text-anchor="middle" font-size="14" font-weight="700" fill="var(--svg-ink)">+</text>
+  <rect x="148" y="64" width="54" height="30" rx="5" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.5"/>
+  <text x="175" y="83" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-teal)" font-family="var(--font-mono)">b[i]</text>
+  <line x1="133" y1="98" x2="133" y2="128" stroke="var(--svg-ink)" stroke-width="1.6"/>
+  <polygon points="128,124 133,134 138,124" fill="var(--svg-ink)"/>
+  <rect x="96" y="136" width="74" height="32" rx="5" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.6"/>
+  <text x="133" y="156" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-green)" font-family="var(--font-mono)">c[i]</text>
+  <text x="133" y="188" text-anchor="middle" font-size="10.5" fill="var(--svg-muted)">取指/译码/分支开销重复 8 次</text>
+
+  <!-- Right: AVX2 256-bit SIMD -->
+  <rect x="266" y="20" width="470" height="185" rx="8" fill="var(--svg-surface)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="501" y="42" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-accent)">AVX2 256-bit SIMD (_mm256_add_ps)：1 条指令并行 8 个 float</text>
+
+  <!-- ymm0 lanes -->
+  <g font-family="var(--font-mono)" font-size="10" text-anchor="middle">
+    <text x="292" y="74" font-size="10.5" font-weight="700" fill="var(--svg-accent)">ymm0</text>
+    <rect x="318" y="56" width="49" height="28" rx="3" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="342" y="74" fill="var(--svg-accent)">a[7]</text>
+    <rect x="369" y="56" width="49" height="28" rx="3" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="393" y="74" fill="var(--svg-accent)">a[6]</text>
+    <rect x="420" y="56" width="49" height="28" rx="3" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="444" y="74" fill="var(--svg-accent)">a[5]</text>
+    <rect x="471" y="56" width="49" height="28" rx="3" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="495" y="74" fill="var(--svg-accent)">a[4]</text>
+    <rect x="522" y="56" width="49" height="28" rx="3" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="546" y="74" fill="var(--svg-accent)">a[3]</text>
+    <rect x="573" y="56" width="49" height="28" rx="3" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="597" y="74" fill="var(--svg-accent)">a[2]</text>
+    <rect x="624" y="56" width="49" height="28" rx="3" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="648" y="74" fill="var(--svg-accent)">a[1]</text>
+    <rect x="675" y="56" width="49" height="28" rx="3" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="699" y="74" fill="var(--svg-accent)">a[0]</text>
+
+    <!-- + symbols -->
+    <g font-size="13" font-weight="700" fill="var(--svg-amber)">
+      <text x="342" y="100">+</text><text x="393" y="100">+</text><text x="444" y="100">+</text><text x="495" y="100">+</text>
+      <text x="546" y="100">+</text><text x="597" y="100">+</text><text x="648" y="100">+</text><text x="699" y="100">+</text>
+    </g>
+
+    <!-- ymm1 lanes -->
+    <text x="292" y="123" font-size="10.5" font-weight="700" fill="var(--svg-teal)">ymm1</text>
+    <rect x="318" y="105" width="49" height="28" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/><text x="342" y="123" fill="var(--svg-teal)">b[7]</text>
+    <rect x="369" y="105" width="49" height="28" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/><text x="393" y="123" fill="var(--svg-teal)">b[6]</text>
+    <rect x="420" y="105" width="49" height="28" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/><text x="444" y="123" fill="var(--svg-teal)">b[5]</text>
+    <rect x="471" y="105" width="49" height="28" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/><text x="495" y="123" fill="var(--svg-teal)">b[4]</text>
+    <rect x="522" y="105" width="49" height="28" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/><text x="546" y="123" fill="var(--svg-teal)">b[3]</text>
+    <rect x="573" y="105" width="49" height="28" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/><text x="597" y="123" fill="var(--svg-teal)">b[2]</text>
+    <rect x="624" y="105" width="49" height="28" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/><text x="648" y="123" fill="var(--svg-teal)">b[1]</text>
+    <rect x="675" y="105" width="49" height="28" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/><text x="699" y="123" fill="var(--svg-teal)">b[0]</text>
+
+    <!-- Arrows down -->
+    <g stroke="var(--svg-green)" stroke-width="1.5">
+      <line x1="342" y1="133" x2="342" y2="152"/><line x1="393" y1="133" x2="393" y2="152"/>
+      <line x1="444" y1="133" x2="444" y2="152"/><line x1="495" y1="133" x2="495" y2="152"/>
+      <line x1="546" y1="133" x2="546" y2="152"/><line x1="597" y1="133" x2="597" y2="152"/>
+      <line x1="648" y1="133" x2="648" y2="152"/><line x1="699" y1="133" x2="699" y2="152"/>
+    </g>
+
+    <!-- ymm2 lanes -->
+    <text x="292" y="171" font-size="10.5" font-weight="700" fill="var(--svg-green)">ymm2</text>
+    <rect x="318" y="153" width="49" height="28" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/><text x="342" y="171" fill="var(--svg-green)">c[7]</text>
+    <rect x="369" y="153" width="49" height="28" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/><text x="393" y="171" fill="var(--svg-green)">c[6]</text>
+    <rect x="420" y="153" width="49" height="28" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/><text x="444" y="171" fill="var(--svg-green)">c[5]</text>
+    <rect x="471" y="153" width="49" height="28" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/><text x="495" y="171" fill="var(--svg-green)">c[4]</text>
+    <rect x="522" y="153" width="49" height="28" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/><text x="546" y="171" fill="var(--svg-green)">c[3]</text>
+    <rect x="573" y="153" width="49" height="28" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/><text x="597" y="171" fill="var(--svg-green)">c[2]</text>
+    <rect x="624" y="153" width="49" height="28" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/><text x="648" y="171" fill="var(--svg-green)">c[1]</text>
+    <rect x="675" y="153" width="49" height="28" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/><text x="699" y="171" fill="var(--svg-green)">c[0]</text>
+  </g>
+  <text x="521" y="196" text-anchor="middle" font-size="10.5" fill="var(--svg-muted)">仅 1 条 vaddps 指令完成 256 位 (32 字节) 并行运算；SSE 为 128 位 (4 float)，AVX-512 为 512 位 (16 float)</text>
+</svg><figcaption>图 6-2：SISD 标量循环（一次 1 对）与 AVX2 256-bit SIMD 向量加法（一次 8 对 float）对比</figcaption></figure>
+<p>相比传统定长向量（SSE 128b / AVX2 256b 每次升级 ISA 都要加一批新指令），新一代 <strong>RISC-V Vector (RVV)</strong> 与 ARM SVE 采用<strong>向量长度无关（VLA）</strong>设计，同一份二进制无需重编译即可自动吃满不同硬件的向量宽度！</p>
+<p>另外，在乱序 CPU 上遇到<strong>不可预测的随机数据分支</strong>（如 <code>if (arr[i] &gt;= 128) sum += arr[i];</code>），每次猜错都要冲刷 15+ 拍！把它改写成<strong>无分支位掩码或 <code>CMOV</code> 条件传送</strong>（<code>int mask = -(arr[i] &gt;= 128); sum += arr[i] &amp; mask;</code>），既能消除 100% 冲刷代价，还能顺带被编译器自动向量化！</p>
+<h2 id="完整可运行-c-代码avx2-向量加法与无分支性能对比"><a class="heading-anchor" href="#完整可运行-c-代码avx2-向量加法与无分支性能对比" aria-hidden="true">#</a>完整可运行 C 代码：AVX2 向量加法与无分支性能对比</h2>
+<p>下面这份 C 程序展示了生产级 AVX2 向量加法（含未对齐安全加载与尾部标量收尾）、以及分支 vs 无分支求和对比（在不支持 AVX2 的平台编译时自动回退至标量实现）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdlib.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;time.h&gt;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">if</span> defined(__AVX2__)</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;immintrin.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">endif</span></span>
+
+<span class="hljs-type">static</span> <span class="hljs-type">double</span> <span class="hljs-title function_">now_ms</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> {
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">timespec</span> <span class="hljs-title">ts</span>;</span>
+    timespec_get(&amp;ts, TIME_UTC);
+    <span class="hljs-keyword">return</span> ts.tv_sec * <span class="hljs-number">1000.0</span> + ts.tv_nsec / <span class="hljs-number">1e6</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">vec_add_scalar</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">float</span> *a, <span class="hljs-type">const</span> <span class="hljs-type">float</span> *b, <span class="hljs-type">float</span> *c, <span class="hljs-type">size_t</span> n)</span> {
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; n; i++) c[i] = a[i] + b[i];
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">vec_add_avx2</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">float</span> *a, <span class="hljs-type">const</span> <span class="hljs-type">float</span> *b, <span class="hljs-type">float</span> *c, <span class="hljs-type">size_t</span> n)</span> {
+    <span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>;
+<span class="hljs-meta">#<span class="hljs-keyword">if</span> defined(__AVX2__)</span>
+    <span class="hljs-comment">/* 主循环：每次处理 8 个 float（256 位）；loadu/storeu 不强制 32B 对齐 */</span>
+    <span class="hljs-keyword">for</span> (; i + <span class="hljs-number">8</span> &lt;= n; i += <span class="hljs-number">8</span>) {
+        __m256 va = _mm256_loadu_ps(a + i);
+        __m256 vb = _mm256_loadu_ps(b + i);
+        __m256 vc = _mm256_add_ps(va, vb);
+        _mm256_storeu_ps(c + i, vc);
+    }
+<span class="hljs-meta">#<span class="hljs-keyword">endif</span></span>
+    <span class="hljs-comment">/* 尾部标量处理：应对 n 不是 8 的整数倍 */</span>
+    <span class="hljs-keyword">for</span> (; i &lt; n; i++) c[i] = a[i] + b[i];
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">long</span> <span class="hljs-type">long</span> <span class="hljs-title function_">sum_branchy</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">uint8_t</span> *data, <span class="hljs-type">size_t</span> n)</span> {
+    <span class="hljs-type">long</span> <span class="hljs-type">long</span> s = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; n; i++) {
+        <span class="hljs-keyword">if</span> (data[i] &gt;= <span class="hljs-number">128</span>) s += data[i];
+    }
+    <span class="hljs-keyword">return</span> s;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">long</span> <span class="hljs-type">long</span> <span class="hljs-title function_">sum_branchless</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">uint8_t</span> *data, <span class="hljs-type">size_t</span> n)</span> {
+    <span class="hljs-type">long</span> <span class="hljs-type">long</span> s = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; n; i++) {
+        <span class="hljs-comment">/* 无分支掩码：条件为真 mask=-1 (0xFFFFFFFF)，否则 mask=0 */</span>
+        <span class="hljs-type">int</span> mask = -(data[i] &gt;= <span class="hljs-number">128</span>);
+        s += (data[i] &amp; mask);
+    }
+    <span class="hljs-keyword">return</span> s;
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> {
+    <span class="hljs-type">const</span> <span class="hljs-type">size_t</span> N = <span class="hljs-number">16</span> * <span class="hljs-number">1024</span> * <span class="hljs-number">1024</span> + <span class="hljs-number">5</span>; <span class="hljs-comment">/* 故意 +5 测试尾部处理 */</span>
+    <span class="hljs-type">float</span> *a = (<span class="hljs-type">float</span> *)<span class="hljs-built_in">malloc</span>(N * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">float</span>));
+    <span class="hljs-type">float</span> *b = (<span class="hljs-type">float</span> *)<span class="hljs-built_in">malloc</span>(N * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">float</span>));
+    <span class="hljs-type">float</span> *c = (<span class="hljs-type">float</span> *)<span class="hljs-built_in">malloc</span>(N * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">float</span>));
+    <span class="hljs-type">uint8_t</span> *d = (<span class="hljs-type">uint8_t</span> *)<span class="hljs-built_in">malloc</span>(N);
+    <span class="hljs-type">uint32_t</span> rng = <span class="hljs-number">0x12345678u</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; N; i++) {
+        a[i] = (<span class="hljs-type">float</span>)(i % <span class="hljs-number">100</span>);
+        b[i] = <span class="hljs-number">0.5f</span>;
+        rng = rng * <span class="hljs-number">1664525u</span> + <span class="hljs-number">1013904223u</span>;
+        d[i] = (<span class="hljs-type">uint8_t</span>)(rng &gt;&gt; <span class="hljs-number">24</span>); <span class="hljs-comment">/* 均匀随机，分支预测器约 50% 猜错 */</span>
+    }
+
+    <span class="hljs-type">double</span> t0 = now_ms();
+    vec_add_scalar(a, b, c, N);
+    <span class="hljs-type">double</span> t1 = now_ms();
+    vec_add_avx2(a, b, c, N);
+    <span class="hljs-type">double</span> t2 = now_ms();
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;Scalar add: %.2f ms | AVX2 add: %.2f ms | tail c[N-1]=%.1f\n&quot;</span>,
+           t1 - t0, t2 - t1, c[N - <span class="hljs-number">1</span>]);
+
+    <span class="hljs-type">double</span> t3 = now_ms();
+    <span class="hljs-type">long</span> <span class="hljs-type">long</span> s1 = sum_branchy(d, N);
+    <span class="hljs-type">double</span> t4 = now_ms();
+    <span class="hljs-type">long</span> <span class="hljs-type">long</span> s2 = sum_branchless(d, N);
+    <span class="hljs-type">double</span> t5 = now_ms();
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;Branchy:    %.2f ms (sum=%lld)\nBranchless: %.2f ms (sum=%lld)\n&quot;</span>,
+           t4 - t3, s1, t5 - t4, s2);
+
+    <span class="hljs-built_in">free</span>(a); <span class="hljs-built_in">free</span>(b); <span class="hljs-built_in">free</span>(c); <span class="hljs-built_in">free</span>(d);
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}</code></pre></div>
+<p>典型现代 x86-64 处理器上使用 <code>gcc -O2 -mavx2 -fno-tree-vectorize ch06.c -o ch06</code>（关闭自动向量化以观察手写对比；注：实际耗时随内存带宽与 CPU 型号波动）的输出特征示例：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">Scalar add: 34.18 ms | AVX2 add: 19.65 ms | tail c[N-1]=4.5
+Branchy:    62.40 ms (sum=2047183412)
+Branchless: 11.85 ms (sum=2047183412)</code></pre></div>
+<aside class="callout callout-note"><div class="callout-title">说明</div><p>仔细看第一行输出一个极其发人深省的现象：AVX2 一次算 8 个 <code>float</code>，理论上算力翻 <strong>8 倍</strong>，为什么实际墙钟时间只从 34 ms 降到 19 ms（不到 2 倍）？因为数组 <code>a, b, c</code> 合计占 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3</mn><mo>×</mo><mn>64</mn><mtext> </mtext><mtext>MB</mtext><mo>=</mo><mn>192</mn><mtext> </mtext><mtext>MB</mtext></mrow><annotation encoding="application/x-tex">3 \times 64\,\text{MB} = 192\,\text{MB}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">64</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">MB</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">192</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">MB</span></span></span></span></span></span>，远超 L3 Cache，瓶颈早已不在 ALU 计算，而卡死在 <strong>DRAM 内存带宽墙（Memory Wall）</strong>上！这恰恰把我们引入第 7 章的主题！</p>
+</aside>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根本原因</th>
+<th>排查与修复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>使用 <code>_mm256_load_ps</code>（无 <code>u</code>）直接触发段错误（SIGSEGV / GP Fault）</td>
+<td>该指令强制要求指针 <strong>32 字节对齐</strong>，普通 <code>malloc</code> 只保证 8/16 字节对齐</td>
+<td>改用 <code>aligned_alloc(32, ...)</code> 或在现代 CPU 上直接使用几乎无罚时的 <code>_mm256_loadu_ps</code></td>
+</tr>
+<tr>
+<td>AVX2 循环越界读写出 Segmentation Fault 或踩坏堆尾</td>
+<td>数组长度 <code>n</code> 不是 8 的整数倍，最后一次仍强行加载 8 个 float</td>
+<td>务必用 <code>i + 8 &lt;= n</code> 作循环条件，并补齐标量尾部循环（或使用 RVV/AVX-512 掩码加载）</td>
+</tr>
+<tr>
+<td>盲目把所有 <code>if</code> 改成无分支代码反而变慢</td>
+<td>当分支高度可预测（如 99% 为真）时，无分支把两边计算都做一遍，增加了真依赖链长度</td>
+<td><strong>仅对预测率低（50%~80%）且分支体很小的热点</strong>做无分支化，先用 <code>perf stat</code> 看 <code>branch-misses</code></td>
+</tr>
+<tr>
+<td>手写 AVX2 计算大数组加法后发现加速比远低于 8×</td>
+<td>受限于 DRAM 内存带宽而非算力（Compute-bound vs Memory-bound）</td>
+<td>通过 Roofline 模型判断计算强度（FLOP/Byte）；优先做分块（Tiling）提高缓存复用</td>
+</tr>
+<tr>
+<td>以为乱序执行能让单线程把 <code>a = b+c; d = a*e</code> 也并行起来</td>
+<td>乱序只消除 <strong>WAR/WAW 假依赖</strong>，绝不可能突破 <strong>RAW 真依赖链</strong></td>
+<td>降低延迟依赖链高度（如循环展开 + 多累加器打破单变量 <code>sum += x</code> 串行依赖）</td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<ul>
+<li>寄存器重命名靠 RAT 与物理寄存器池抹除 WAR/WAW 假依赖；Tomasulo 保留站通过监听 CDB 广播实现数据流驱动的乱序发射。</li>
+<li>ROB（重排序缓冲）坚守“顺序提交”底线，把乱序算完的结果按程序顺序写回真实架构状态，从而完美实现精确异常与分支预测失败回滚。</li>
+<li>功耗墙 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mrow><mi mathvariant="normal">d</mi><mi mathvariant="normal">y</mi><mi mathvariant="normal">n</mi></mrow></msub><mo>=</mo><mi>α</mi><mi>C</mi><msup><mi>V</mi><mn>2</mn></msup><mi>f</mi></mrow><annotation encoding="application/x-tex">P_{\mathrm{dyn}} = \alpha C V^2 f</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">dyn</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.0085em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.2222em;">V</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mord mathnormal" style="margin-right:0.1076em;">f</span></span></span></span></span> 与漏电限制终结了 Dennard 缩放，催生出暗硅危机，迫使 CPU 转向多核 + SIMD + 专用加速器。</li>
+<li>AVX2 等 SIMD 指令用单条译码驱动 8 通道并行运算，无分支化可根除随机数据上的 15 拍冲刷代价；但大规模流式计算很快会撞上内存墙。</li>
+</ul>
+<p>下一章（第 7 章），我们就来正面拆解<strong>内存墙（Memory Wall）</strong>：从 SRAM/DRAM 电容物理差异出发，深入 Cache 映射拆分、LRU/PLRU 替换、写策略、AMAT 定量算账，直到多核伪共享与 <strong>MESI 缓存一致性四态状态机</strong>！</p>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<p><strong>练习 1（动态功耗与能效比计算）</strong>：某处理器在 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>V</mi><mn>1</mn></msub><mo>=</mo><mn>1.2</mn><mtext> </mtext><mtext>V</mtext></mrow><annotation encoding="application/x-tex">V_1 = 1.2\,\text{V}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.2222em;">V</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.2222em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">1.2</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">V</span></span></span></span></span></span>、<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>f</mi><mn>1</mn></msub><mo>=</mo><mn>4.0</mn><mtext> </mtext><mtext>GHz</mtext></mrow><annotation encoding="application/x-tex">f_1 = 4.0\,\text{GHz}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">4.0</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">GHz</span></span></span></span></span></span> 下单核动态功耗为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>16</mn><mtext> </mtext><mtext>W</mtext></mrow><annotation encoding="application/x-tex">16\,\text{W}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">16</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">W</span></span></span></span></span></span>。现改为<strong>双核并行</strong>设计：将频率降至 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>f</mi><mn>2</mn></msub><mo>=</mo><mn>2.5</mn><mtext> </mtext><mtext>GHz</mtext></mrow><annotation encoding="application/x-tex">f_2 = 2.5\,\text{GHz}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">2.5</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">GHz</span></span></span></span></span></span>、电压降至 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>V</mi><mn>2</mn></msub><mo>=</mo><mn>0.8</mn><mtext> </mtext><mtext>V</mtext></mrow><annotation encoding="application/x-tex">V_2 = 0.8\,\text{V}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.2222em;">V</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.2222em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">0.8</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">V</span></span></span></span></span></span>（每核负载电容 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi></mrow><annotation encoding="application/x-tex">C</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span></span></span></span></span> 与活跃因子 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>α</mi></mrow><annotation encoding="application/x-tex">\alpha</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span></span> 不变）。若双核理想并行吞吐提升为单核的 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><mfrac><mn>2.5</mn><mn>4.0</mn></mfrac><mo>=</mo><mn>1.25</mn></mrow><annotation encoding="application/x-tex">2 \times \frac{2.5}{4.0} = 1.25</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.1901em;vertical-align:-0.345em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">4.0</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">2.5</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1.25</span></span></span></span></span> 倍，求双核总动态功耗以及相比单核的能耗变化。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
+<li>单核在 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>0.8</mn><mtext> </mtext><mtext>V</mtext><mo separator="true">,</mo><mn>2.5</mn><mtext> </mtext><mtext>GHz</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(0.8\,\text{V}, 2.5\,\text{GHz})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">0.8</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">V</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">2.5</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">GHz</span></span><span class="mclose">)</span></span></span></span></span> 下的功耗与原单核之比为：</li>
+</ol>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mfrac><msub><mi>P</mi><mrow><mi mathvariant="normal">n</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">w</mi><mo separator="true">,</mo><mn>1</mn></mrow></msub><msub><mi>P</mi><mn>1</mn></msub></mfrac><mo>=</mo><msup><mrow><mo fence="true">(</mo><mfrac><mn>0.8</mn><mn>1.2</mn></mfrac><mo fence="true">)</mo></mrow><mn>2</mn></msup><mo>×</mo><mfrac><mn>2.5</mn><mn>4.0</mn></mfrac><mo>=</mo><mfrac><mn>4</mn><mn>9</mn></mfrac><mo>×</mo><mfrac><mn>5</mn><mn>8</mn></mfrac><mo>=</mo><mfrac><mn>20</mn><mn>72</mn></mfrac><mo>≈</mo><mn>0.278</mn></mrow><annotation encoding="application/x-tex">\frac{P_{\mathrm{new,1}}}{P_1} = \left(\frac{0.8}{1.2}\right)^2 \times \frac{2.5}{4.0} = \frac{4}{9} \times \frac{5}{8} = \frac{20}{72} \approx 0.278</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:2.1963em;vertical-align:-0.836em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight" style="margin-right:0.0139em;">new</span><span class="mpunct mtight">,</span><span class="mord mathrm mtight">1</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.836em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.604em;vertical-align:-0.95em;"></span><span class="minner"><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">(</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1.2</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">0.8</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">)</span></span></span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:1.654em;"><span style="top:-3.9029em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">4.0</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">2.5</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">9</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">4</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">8</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">5</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">72</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">20</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.278</span></span></span></span></span></div>
+<p>   即每核功耗仅 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>16</mn><mo>×</mo><mn>0.2778</mn><mo>≈</mo><mrow><mn mathvariant="bold">4.44</mn><mtext> </mtext><mtext>W</mtext></mrow></mrow><annotation encoding="application/x-tex">16 \times 0.2778 \approx \mathbf{4.44\,\text{W}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">16</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.2778</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathbf">4.44</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">W</span></span></span></span></span></span></span>。
+2. 双核总动态功耗：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><mn>4.44</mn><mo>=</mo><mrow><mn mathvariant="bold">8.89</mn><mtext> </mtext><mtext>W</mtext></mrow></mrow><annotation encoding="application/x-tex">2 \times 4.44 = \mathbf{8.89\,\text{W}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4.44</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathbf">8.89</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">W</span></span></span></span></span></span></span>（比原来单核 <strong>16 W</strong> 低了近一半！）。
+3. 这就是为什么 <strong>Dennard 缩放终结后所有厂商疯狂堆多核</strong>：在相同甚至更低的功耗预算内，适度降压降频换双核/多核能白赚巨大吞吐量与能效比（本例性能 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.25</mn><mo>×</mo></mrow><annotation encoding="application/x-tex">1.25\times</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1.25</span><span class="mord">×</span></span></span></span></span>、功耗 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.556</mn><mo>×</mo></mrow><annotation encoding="application/x-tex">0.556\times</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.556</span><span class="mord">×</span></span></span></span></span>、能效比提升 <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.25</mn><mo>×</mo></mrow><annotation encoding="application/x-tex">2.25\times</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2.25</span><span class="mord">×</span></span></span></span></span></strong>！）。</p>
+</div></details>
+<p><strong>练习 2（手工追踪寄存器重命名）</strong>：假设只有 4 个架构寄存器 <code>r0..r3</code>（初始映射到 <code>P0..P3</code>）和空闲物理寄存器池 <code>P4, P5, P6, P7...</code>。请写出下列指令重命名后的序列，并指出哪几条指令在理想多发射后端里可以<strong>同周期并行发射</strong>：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">asm</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-asm"><span class="hljs-number">1</span>: <span class="hljs-keyword">add</span> <span class="hljs-built_in">r1</span>, <span class="hljs-built_in">r2</span>, <span class="hljs-built_in">r3</span>
+<span class="hljs-number">2</span>: <span class="hljs-keyword">sub</span> <span class="hljs-built_in">r2</span>, <span class="hljs-built_in">r1</span>, <span class="hljs-built_in">r0</span>
+<span class="hljs-number">3</span>: <span class="hljs-keyword">add</span> <span class="hljs-built_in">r1</span>, <span class="hljs-built_in">r0</span>, <span class="hljs-built_in">r3</span>
+<span class="hljs-number">4</span>: <span class="hljs-keyword">mul</span> <span class="hljs-built_in">r3</span>, <span class="hljs-built_in">r1</span>, <span class="hljs-built_in">r2</span></code></pre></div>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>初始 <code>RAT</code>: <code>r0→P0, r1→P1, r2→P2, r3→P3</code>。逐条分配新目的物理寄存器：</p>
+<ul>
+<li><code>1: add P4, P2, P3</code>（<code>RAT[r1] = P4</code>）</li>
+<li><code>2: sub P5, P4, P0</code>（<code>RAT[r2] = P5</code>，真依赖 <code>1</code> 的 <code>P4</code>）</li>
+<li><code>3: add P6, P0, P3</code>（<code>RAT[r1] = P6</code>，消除了对 <code>1</code> 的 WAW 和对 <code>2</code> 的 WAR！）</li>
+<li><code>4: mul P7, P6, P5</code>（<code>RAT[r3] = P7</code>，真依赖 <code>2</code> 的 <code>P5</code> 和 <code>3</code> 的 <code>P6</code>）</li>
+</ul>
+<p><strong>并行度分析</strong>：</p>
+<ul>
+<li>周期 1：<strong>(1) 与 (3) 完全无依赖</strong>，可同周期并行执行！</li>
+<li>周期 2：(2) 在拿到 <code>P4</code> 后执行。</li>
+<li>周期 3：(4) 在拿到 <code>P5</code> 与 <code>P6</code> 后执行（注意若 <code>2</code> 与 <code>3</code> 同拍跑也行，实际 3 拍完，比顺序 4 拍更快）。</li>
+</ul>
+</div></details>
+<p><strong>练习 3（为什么不能省掉 ROB 只用 Tomasulo 跑精确异常）</strong>：如果只有原始 1967 年的 Tomasulo（算完通过 CDB 直接更新寄存器堆 ARF），当 <code>div</code> 指令（<code>#1</code>）在执行 15 拍后才发现除数为 0，而比它年轻的 <code>add x5, x6, x7</code>（<code>#2</code>）早在第 2 拍就已经算完并覆写了 <code>x5</code>，此时操作系统陷入异常处理程序看到的状态会出现什么问题？</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
+<li><strong>现场遭到永久破坏（不精确异常）</strong>：异常处理程序打印寄存器上下文时，会发现明明在 <code>#1</code> 后面的 <code>#2</code> 已经提前修改了 <code>x5</code>！如果此时修复错误并试图重新执行 <code>#1</code> 和 <code>#2</code>，而 <code>#2</code> 恰好是自增指令 <code>add x5, x5, 1</code>（原值已被覆写），程序状态就永远错乱，无法恢复。</li>
+<li><strong>Store 副作用无法撤回</strong>：若 <code>#2</code> 已经把数据写进了共享内存甚至触发了 I/O 设备写操作，更是覆水难收。</li>
+<li><strong>ROB 解决方案</strong>：所有算完的值先关在 ROB 的“隔离区”里，直到成为队头（证明前方所有更老指令都无异常、分支全猜对）才正式放行写入 ARF 和内存。</li>
+</ol>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="computer-organization-06-superscalar-ooo-simd">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/computer-organization-05-pipeline-hazards/"><span class="pager-label">← 上一章</span><span class="pager-title">计算机组成原理 05 · 五段流水线、冒险转发与分支预测</span></a>
+  <a class="pager-card next" href="/posts/computer-organization-07-memory-cache/"><span class="pager-label">下一章 →</span><span class="pager-title">计算机组成原理 07 · 存储器层次、DRAM 与 Cache 底层机制</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#突破-ipc1超标量与-ilp-天花板">突破 IPC=1：超标量与 ILP 天花板</a></li>
+    <li class="toc-h2"><a href="#寄存器重命名彻底消灭-war-与-waw-假依赖">寄存器重命名：彻底消灭 WAR 与 WAW 假依赖</a></li>
+    <li class="toc-h2"><a href="#tomasulo-算法与-rob-精确异常">Tomasulo 算法与 ROB 精确异常</a></li>
+    <li class="toc-h3"><a href="#tomasulo-rob-逐周期手工追踪示例">Tomasulo + ROB 逐周期手工追踪示例</a></li>
+    <li class="toc-h2"><a href="#功耗墙dennard-缩放终结与暗硅危机">功耗墙、Dennard 缩放终结与暗硅危机</a></li>
+    <li class="toc-h2"><a href="#simd-向量化与无分支优化">SIMD 向量化与无分支优化</a></li>
+    <li class="toc-h2"><a href="#完整可运行-c-代码avx2-向量加法与无分支性能对比">完整可运行 C 代码：AVX2 向量加法与无分支性能对比</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

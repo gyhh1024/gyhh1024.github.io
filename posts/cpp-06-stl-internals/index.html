@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="拆开 STL 容器的内存布局：vector 增长与迭代器失效、deque 分段映射、红黑树与哈希桶、string SSO，建立容器选型与复杂度分析能力。">
+<title>C++ 06 · STL 容器内部结构与性能 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/cpp/">
+    <span class="course-badge" style="--course-color:#0891b2;width:28px;height:28px;font-size:0.7rem;border-radius:7px">C++</span>
+    <span>C++</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/cpp-01-translation-unit-odr/" data-slug="cpp-01-translation-unit-odr">
+      <span class="s-num">01</span>
+      <span>翻译单元、ODR 与编译链接模型</span>
+    </a></li>
+    <li><a href="/posts/cpp-02-raii-smart-pointers/" data-slug="cpp-02-raii-smart-pointers">
+      <span class="s-num">02</span>
+      <span>RAII 与智能指针：控制块内存布局</span>
+    </a></li>
+    <li><a href="/posts/cpp-03-value-categories-move/" data-slug="cpp-03-value-categories-move">
+      <span class="s-num">03</span>
+      <span>值类别、移动语义与完美转发</span>
+    </a></li>
+    <li><a href="/posts/cpp-04-classes-vtable-oop/" data-slug="cpp-04-classes-vtable-oop">
+      <span class="s-num">04</span>
+      <span>对象布局、vtable 与面向对象底层</span>
+    </a></li>
+    <li><a href="/posts/cpp-05-templates-concepts/" data-slug="cpp-05-templates-concepts">
+      <span class="s-num">05</span>
+      <span>模板元编程、SFINAE 与 Concepts</span>
+    </a></li>
+    <li><a href="/posts/cpp-06-stl-internals/" data-slug="cpp-06-stl-internals" class="active">
+      <span class="s-num">06</span>
+      <span>STL 容器内部结构与性能</span>
+    </a></li>
+    <li><a href="/posts/cpp-07-concurrency-memory-model/" data-slug="cpp-07-concurrency-memory-model">
+      <span class="s-num">07</span>
+      <span>并发编程与原子内存模型</span>
+    </a></li>
+    <li><a href="/posts/cpp-08-toolchain-sanitizers/" data-slug="cpp-08-toolchain-sanitizers">
+      <span class="s-num">08</span>
+      <span>工程化工具链与 Sanitizer 实战</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/cpp/">C++</a><span class="sep">/</span><span>第 06 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">C++ 06 · STL 容器内部结构与性能</h1>
+        <p class="post-summary">拆开 STL 容器的内存布局：vector 增长与迭代器失效、deque 分段映射、红黑树与哈希桶、string SSO，建立容器选型与复杂度分析能力。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>5,495 字</span>
+          <span>·</span>
+          <span>约 30 min</span>
+          <a href="/categories/dev-ai/" class="cat">系统开发与人工智能</a>
+          <a href="/tags/C%2B%2B/" class="tag">C++</a><a href="/tags/%E7%8E%B0%E4%BB%A3C%2B%2B/" class="tag">现代C++</a><a href="/tags/%E7%B3%BB%E7%BB%9F%E7%BC%96%E7%A8%8B/" class="tag">系统编程</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>第 5 章把模板当成“复印机”，这一章拆开它浇筑出的成品。STL 容器规定了元素在内存里如何排列、扩容时如何搬移、迭代器何时失效，以及一次查找要访问几块内存；这些细节决定复杂度是 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span> 还是 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span>，也决定程序在缓存与 TLB 面前是“顺着走”还是“满地图跳”。</p>
+<p>读完本章你应当能够：</p>
+<ul>
+<li>画出 <code>vector</code> 的三指针布局，推导倍增扩容的搬移次数与均摊复杂度，说明 <code>reserve</code> 的价值与各类操作的迭代器失效规则。</li>
+<li>解释 <code>deque</code> 的“map + 定长块”结构、<code>list</code> 的节点开销，用分配次数与每元素字节数定量比较三者。</li>
+<li>说明红黑树的高度界与查找代价、<code>map</code> 节点布局，以及 <code>unordered_map</code> 的桶链、负载因子、rehash 与对抗性哈希。</li>
+<li>解释 <code>string</code> 的 SSO 布局、短串阈值与堆分配时机，理解小对象优化的收益与代价，并了解 <code>allocator</code> 与 <code>std::pmr</code>。</li>
+<li>用算法库、lambda 与 C++20 ranges 管道完成过滤、变换、投影，并判断惰性视图的生命周期风险。</li>
+<li>根据访问模式、失效语义与内存开销选择容器，并用实测数据验证。</li>
+</ul>
+<p><strong>前置知识</strong>：第 1 章 ODR、第 2 章 RAII 与智能指针、第 5 章模板与 type_traits；熟悉 <code>std::vector</code>、<code>std::map</code>、<code>std::string</code> 的常用接口。示例以 C++17 为主，ranges 管道需要 C++20（GCC 10+、Clang 14+、MSVC 19.30+）。下列字节数、分配次数与容量序列来自 x86-64 + libstdc++ 实测，MSVC 的 <code>string</code> 布局、<code>unordered_map</code> 桶数策略与 1.5 倍 <code>vector</code> 增长会略有差异。</p>
+<h2 id="vector连续内存的代价与红利"><a class="heading-anchor" href="#vector连续内存的代价与红利" aria-hidden="true">#</a>vector：连续内存的代价与红利</h2>
+<p><code>std::vector</code> 的对象只有三个指针：<code>begin</code> 指向缓冲区首元素，<code>end</code> 指向最后一个元素之后，<code>cap_end</code> 指向容量末尾。三个指针各 8 字节，64 位下 <code>sizeof(std::vector&lt;int&gt;)</code> 恒为 24。元素连续存放在 <code>begin</code> 到 <code>cap_end</code> 的堆缓冲区里，<code>size() = end - begin</code>。连续布局的红利是随机访问只需一次基址加偏移、顺序遍历能最大化缓存行利用率与硬件预取；代价是一旦容量不够，整块缓冲区必须搬家，所有指向旧元素的迭代器、指针和引用瞬间失效。</p>
+<h3 id="扩容为什么均摊是-o1"><a class="heading-anchor" href="#扩容为什么均摊是-o1" aria-hidden="true">#</a>扩容：为什么均摊是 O(1)</h3>
+<p><code>push_back</code> 在 <code>size == capacity</code> 时触发扩容。标准没有规定增长倍数，只要求 <code>push_back</code> 的均摊复杂度为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span>；libstdc++ 选择 2 倍，MSVC 选择 1.5 倍。扩容时先申请能容纳更多元素的新内存，把旧元素逐个移动（若移动构造不是 <code>noexcept</code>，为保留强异常保证会退化为拷贝），再释放旧块。</p>
+<p>以 2 倍增长为例，容量依次为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo separator="true">,</mo><mn>2</mn><mo separator="true">,</mo><mn>4</mn><mo separator="true">,</mo><mo>…</mo><mo separator="true">,</mo><msup><mn>2</mn><mi>m</mi></msup></mrow><annotation encoding="application/x-tex">1, 2, 4, \dots, 2^m</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8588em;vertical-align:-0.1944em;"></span><span class="mord">1</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">2</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">4</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner">…</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6644em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">m</span></span></span></span></span></span></span></span></span></span></span></span>，在容量达到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mi>m</mi></msup></mrow><annotation encoding="application/x-tex">2^m</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6644em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6644em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">m</span></span></span></span></span></span></span></span></span></span></span></span> 之前累计搬移的元素数为：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>M</mi><mo>=</mo><munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>0</mn></mrow><mrow><mi>m</mi><mo>−</mo><mn>1</mn></mrow></munderover><msup><mn>2</mn><mi>k</mi></msup><mo>=</mo><msup><mn>2</mn><mi>m</mi></msup><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">M = \sum_{k=0}^{m-1} 2^k = 2^m - 1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">M</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:3.1032em;vertical-align:-1.3021em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.8011em;"><span style="top:-1.8479em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span><span class="mrel mtight">=</span><span class="mord mtight">0</span></span></span></span><span style="top:-3.05em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span><span style="top:-4.3em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">m</span><span class="mbin mtight">−</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.3021em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8991em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7977em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7144em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">m</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span></div>
+<p>也就是说，1000 次 <code>push_back</code> 最终容量为 1024，只搬移了 1023 次元素，均摊到每次插入不到 1.1 次，故均摊为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span>。但<strong>单次最坏</strong>仍是 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span>：在已有 100 万个元素时触发扩容，这一拍就要搬 100 万个对象，延迟敏感的系统必须提前 <code>reserve</code>。1.5 倍增长（MSVC）下，容量序列为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo separator="true">,</mo><mn>2</mn><mo separator="true">,</mo><mn>3</mn><mo separator="true">,</mo><mn>4</mn><mo separator="true">,</mo><mn>6</mn><mo separator="true">,</mo><mn>9</mn><mo separator="true">,</mo><mn>13</mn><mo separator="true">,</mo><mo>…</mo><mo separator="true">,</mo><mn>1066</mn></mrow><annotation encoding="application/x-tex">1,2,3,4,6,9,13,\dots,1066</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">1</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">2</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">3</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">4</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">6</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">9</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">13</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner">…</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">1066</span></span></span></span></span>，1000 次插入要 18 次分配、累计搬移 2137 次，约为 2 倍策略的两倍——空间浪费少一些，搬移多一些。</p>
+<p>下面的程序用一个会计数的 <code>Tracked</code> 把扩容过程打印出来：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;vector&gt;</span></span>
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Tracked</span> {
+    <span class="hljs-type">int</span> v;
+    <span class="hljs-built_in">Tracked</span>(<span class="hljs-type">int</span> x = <span class="hljs-number">0</span>) : <span class="hljs-built_in">v</span>(x) {}
+    <span class="hljs-built_in">Tracked</span>(<span class="hljs-type">const</span> Tracked&amp; o) : <span class="hljs-built_in">v</span>(o.v) { ++copies; }
+    <span class="hljs-built_in">Tracked</span>(Tracked&amp;&amp; o) <span class="hljs-keyword">noexcept</span> : <span class="hljs-built_in">v</span>(o.v) { ++moves; }
+    <span class="hljs-type">static</span> <span class="hljs-type">int</span> copies, moves;
+};
+<span class="hljs-type">int</span> Tracked::copies = <span class="hljs-number">0</span>;
+<span class="hljs-type">int</span> Tracked::moves = <span class="hljs-number">0</span>;
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    std::vector&lt;Tracked&gt; v;
+    std::<span class="hljs-type">size_t</span> last = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">1000</span>; ++i) {
+        v.<span class="hljs-built_in">emplace_back</span>(i);
+        <span class="hljs-keyword">if</span> (v.<span class="hljs-built_in">capacity</span>() != last) {
+            std::cout &lt;&lt; v.<span class="hljs-built_in">capacity</span>() &lt;&lt; <span class="hljs-string">&#x27; &#x27;</span>;
+            last = v.<span class="hljs-built_in">capacity</span>();
+        }
+    }
+    std::cout &lt;&lt; <span class="hljs-string">&quot;\ncopies=&quot;</span> &lt;&lt; Tracked::copies
+              &lt;&lt; <span class="hljs-string">&quot; moves=&quot;</span> &lt;&lt; Tracked::moves &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+
+    std::vector&lt;Tracked&gt; r;
+    r.<span class="hljs-built_in">reserve</span>(<span class="hljs-number">1000</span>);
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">1000</span>; ++i) r.<span class="hljs-built_in">emplace_back</span>(i);
+    std::cout &lt;&lt; <span class="hljs-string">&quot;after reserve: cap=&quot;</span> &lt;&lt; r.<span class="hljs-built_in">capacity</span>()
+              &lt;&lt; <span class="hljs-string">&quot; moves=&quot;</span> &lt;&lt; Tracked::moves &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}</code></pre></div>
+<p>预期输出（libstdc++，2 倍增长）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">1 2 4 8 16 32 64 128 256 512 1024
+copies=0 moves=1023
+after reserve: cap=1000 moves=1023</code></pre></div>
+<p><code>moves=1023</code> 正是 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>+</mo><mn>2</mn><mo>+</mo><mo>⋯</mo><mo>+</mo><mn>512</mn></mrow><annotation encoding="application/x-tex">1+2+\cdots+512</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="minner">⋯</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">512</span></span></span></span></span>；<code>copies=0</code> 是因为移动构造声明了 <code>noexcept</code>。若去掉 <code>noexcept</code>，标准库为满足扩容失败时原容器不变的强保证，会改用拷贝，<code>copies</code> 立刻变成 1023——这就是移动构造要尽量 <code>noexcept</code> 的底层原因。<code>reserve(1000)</code> 一次分配到位、后续零搬移，但不改变 <code>size</code>。</p>
+<h3 id="迭代器指针与引用何时失效"><a class="heading-anchor" href="#迭代器指针与引用何时失效" aria-hidden="true">#</a>迭代器、指针与引用何时失效</h3>
+<p>不同操作的失效范围不同：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>操作</th>
+<th>失效范围</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>push_back</code>/<code>emplace_back</code>，未扩容</td>
+<td>仅 <code>end()</code> 及之后的迭代器</td>
+<td>已有元素的引用、指针、迭代器仍有效</td>
+</tr>
+<tr>
+<td><code>push_back</code>/<code>emplace_back</code>，发生扩容</td>
+<td>全部迭代器、指针、引用</td>
+<td>整块缓冲区已搬走，旧地址被释放</td>
+</tr>
+<tr>
+<td><code>reserve(n)</code> 且 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>&gt;</mo><mi>c</mi><mi>a</mi><mi>p</mi><mi>a</mi><mi>c</mi><mi>i</mi><mi>t</mi><mi>y</mi></mrow><annotation encoding="application/x-tex">n &gt; capacity</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.854em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">c</span><span class="mord mathnormal">a</span><span class="mord mathnormal">p</span><span class="mord mathnormal">a</span><span class="mord mathnormal">c</span><span class="mord mathnormal">i</span><span class="mord mathnormal">t</span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span></span></span></span></span></td>
+<td>全部迭代器、指针、引用</td>
+<td>即使 <code>size</code> 不变，存储也换了</td>
+</tr>
+<tr>
+<td><code>insert</code>/<code>emplace</code> 在位置 p</td>
+<td>p 及其后的迭代器与引用；若扩容则全部</td>
+<td>插入点之前的元素不受影响</td>
+</tr>
+<tr>
+<td><code>erase</code> 在位置 p</td>
+<td>p 及其后的迭代器与引用</td>
+<td>被删元素之后的所有元素前移；返回下一个有效迭代器</td>
+</tr>
+<tr>
+<td><code>pop_back</code></td>
+<td>被删元素与 <code>end()</code></td>
+<td>其他元素引用仍有效</td>
+</tr>
+<tr>
+<td><code>clear</code></td>
+<td>全部迭代器与引用</td>
+<td><code>size</code> 归零，容量保留</td>
+</tr>
+<tr>
+<td><code>swap</code> 两个 vector</td>
+<td>迭代器随元素归属另一容器</td>
+<td>标准不保证 <code>end()</code> 仍有效；引用/指针仍指向原元素</td>
+</tr>
+</tbody></table></div>
+<p>最常见的 bug 是在遍历中 <code>erase</code> 却继续用旧迭代器：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-keyword">for</span> (<span class="hljs-keyword">auto</span> it = v.<span class="hljs-built_in">begin</span>(); it != v.<span class="hljs-built_in">end</span>(); ++it) {
+    <span class="hljs-keyword">if</span> (*it % <span class="hljs-number">2</span> == <span class="hljs-number">0</span>) v.<span class="hljs-built_in">erase</span>(it);   <span class="hljs-comment">// it 失效，下一轮 ++it 是未定义行为</span>
+}</code></pre></div>
+<p><code>erase</code> 返回被删元素之后的新位置，正确写法是 <code>it = v.erase(it);</code>（不要再 <code>++it</code>）；更推荐 erase-remove：<code>v.erase(std::remove_if(...), v.end())</code>，C++20 可直接 <code>std::erase_if(v, pred)</code>。把元素地址存进别处同样危险：<code>auto* p = &amp;v[0]; v.push_back(x);</code> 之后 <code>p</code> 可能悬垂，应提前 <code>reserve</code> 或改用下标。</p>
+<p><code>std::vector&lt;bool&gt;</code> 是标准库的特例：它把每个 <code>bool</code> 压成一位，<code>operator[]</code> 返回一个代理对象而非 <code>bool&amp;</code>。这省了 8 倍内存，却带来三个麻烦：不能取元素地址、<code>data()</code> 不存在、代理对象在 <code>auto</code> 推导与模板匹配中容易“意外变成 <code>bool</code>”。需要位图时优先 <code>std::bitset</code> 或 <code>vector&lt;uint8_t&gt;</code>；只有确实在意内存且不碰地址时再用 <code>vector&lt;bool&gt;</code>。</p>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="400" y="24" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">vector 的三指针、倍增扩容与失效：旧缓冲区释放后，旧迭代器全部悬垂</text>
+
+  <!-- vector object -->
+  <rect x="30" y="48" width="172" height="92" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.4"/>
+  <text x="116" y="68" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-muted)">vector&lt;int&gt;（24 B）</text>
+  <text x="44" y="90" font-size="10.5" fill="var(--svg-ink)" font-family="var(--font-mono)">begin  →</text>
+  <text x="44" y="108" font-size="10.5" fill="var(--svg-ink)" font-family="var(--font-mono)">end    →</text>
+  <text x="44" y="126" font-size="10.5" fill="var(--svg-ink)" font-family="var(--font-mono)">cap_end→</text>
+
+  <!-- old buffer -->
+  <text x="322" y="47" text-anchor="middle" font-size="10" fill="var(--svg-muted)">旧缓冲：cap = 4，size = 4</text>
+  <rect x="238" y="54" width="188" height="40" rx="5" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <rect x="243" y="59" width="42" height="30" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+  <text x="264" y="78" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-green)" font-family="var(--font-mono)">a[0]</text>
+  <rect x="289" y="59" width="42" height="30" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+  <text x="310" y="78" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-green)" font-family="var(--font-mono)">a[1]</text>
+  <rect x="335" y="59" width="42" height="30" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+  <text x="356" y="78" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-green)" font-family="var(--font-mono)">a[2]</text>
+  <rect x="381" y="59" width="42" height="30" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+  <text x="402" y="78" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-green)" font-family="var(--font-mono)">a[3]</text>
+
+  <!-- dangling iterator -->
+  <polygon points="349,102 356,112 342,112" fill="var(--svg-rose)"/>
+  <text x="330" y="128" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-rose)" font-family="var(--font-mono)">it</text>
+  <text x="420" y="112" font-size="10" fill="var(--svg-rose)">← 旧缓冲已释放：it 悬垂</text>
+
+  <!-- grow arrow -->
+  <line x1="332" y1="134" x2="332" y2="148" stroke="var(--svg-amber)" stroke-width="1.8"/>
+  <polygon points="326,143 332,153 338,143" fill="var(--svg-amber)"/>
+  <text x="446" y="147" font-size="10" fill="var(--svg-amber)">扩容：申请 2× 新块 → 移动元素 → 释放旧块</text>
+
+  <!-- new buffer -->
+  <text x="360" y="171" text-anchor="middle" font-size="10" fill="var(--svg-muted)">新缓冲：cap = 8，size = 4（前 4 格已搬家，后 4 格空）</text>
+  <rect x="238" y="178" width="456" height="40" rx="5" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <rect x="243" y="183" width="44" height="30" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+  <text x="265" y="202" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-green)" font-family="var(--font-mono)">a[0]</text>
+  <rect x="290" y="183" width="44" height="30" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+  <text x="312" y="202" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-green)" font-family="var(--font-mono)">a[1]</text>
+  <rect x="337" y="183" width="44" height="30" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+  <text x="359" y="202" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-green)" font-family="var(--font-mono)">a[2]</text>
+  <rect x="384" y="183" width="44" height="30" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+  <text x="406" y="202" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-green)" font-family="var(--font-mono)">a[3]</text>
+  <rect x="431" y="183" width="44" height="30" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="3 3"/>
+  <rect x="478" y="183" width="44" height="30" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="3 3"/>
+  <rect x="525" y="183" width="44" height="30" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="3 3"/>
+  <rect x="572" y="183" width="44" height="30" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="3 3"/>
+  <rect x="619" y="183" width="44" height="30" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="3 3"/>
+  <text x="664" y="202" text-anchor="middle" font-size="10" fill="var(--svg-muted)">空</text>
+
+  <!-- new iterator -->
+  <polygon points="353,228 360,238 346,238" fill="var(--svg-accent)"/>
+  <text x="360" y="254" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-accent)" font-family="var(--font-mono)">it = begin() + 2（重新获取）</text>
+
+  <!-- right notes -->
+  <rect x="654" y="56" width="122" height="118" rx="7" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.2"/>
+  <text x="715" y="75" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-amber)">扩容三件事</text>
+  <text x="666" y="94" font-size="10" fill="var(--svg-ink)">1. 申请 2× 新块</text>
+  <text x="666" y="111" font-size="10" fill="var(--svg-ink)">2. 移动 / 拷贝元素</text>
+  <text x="666" y="128" font-size="10" fill="var(--svg-ink)">3. 释放旧块</text>
+  <text x="666" y="148" font-size="10" fill="var(--svg-muted)">移动非 noexcept</text>
+  <text x="666" y="162" font-size="10" fill="var(--svg-muted)">→ 退化为拷贝</text>
+
+  <!-- bottom panel -->
+  <rect x="30" y="276" width="740" height="66" rx="7" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="400" y="295" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-ink)">代入数字：1000 次 push_back</text>
+  <text x="46" y="313" font-size="10" fill="var(--svg-ink)">2 倍增长：容量 1,2,4,…,1024；分配 11 次；搬移 1+2+…+512 = 1023 次；reserve(1000) → 分配 1 次、搬移 0 次</text>
+  <text x="46" y="331" font-size="10" fill="var(--svg-ink)">1.5 倍增长（MSVC）：容量 1,2,3,4,6,9,…,1066；分配 18 次；搬移 2137 次</text>
+</svg><figcaption>图 6-1：vector 的三指针布局、2 倍扩容搬移与迭代器失效</figcaption></figure>
+<h2 id="deque-与-list分段与节点的权衡"><a class="heading-anchor" href="#deque-与-list分段与节点的权衡" aria-hidden="true">#</a>deque 与 list：分段与节点的权衡</h2>
+<p><code>std::deque</code> 用“分段连续”换掉了“整体连续”。它内部有一个 <strong>map</strong>（指针数组），每个指针指向一块固定大小的缓冲区；libstdc++ 的块大小是 512 字节，因此 <code>int</code> 每块存 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>512</mn><mi mathvariant="normal">/</mi><mn>4</mn><mo>=</mo><mn>128</mn></mrow><annotation encoding="application/x-tex">512/4=128</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">512/4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">128</span></span></span></span></span> 个，<code>double</code> 每块 64 个，元素本身超过 512 字节则一块只放一个。deque 对象保存 map 指针、map 大小与两个迭代器（各含 4 个指针），64 位下 <code>sizeof(std::deque&lt;int&gt;)</code> 实测为 80 字节。随机访问 <code>d[i]</code> 要做两次寻址：先算块号 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>i</mi><mi mathvariant="normal">/</mi><mn>128</mn></mrow><annotation encoding="application/x-tex">i / 128</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">i</span><span class="mord">/128</span></span></span></span></span> 从 map 取块，再取块内偏移 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>i</mi><mtext> </mtext><mo lspace="0.22em" rspace="0.22em"><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">d</mi></mrow></mo><mtext> </mtext><mn>128</mn></mrow><annotation encoding="application/x-tex">i \bmod 128</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">i</span><span class="mspace" style="margin-right:0.0556em;"></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin"><span class="mord"><span class="mord mathrm">mod</span></span></span><span class="mspace" style="margin-right:0.0556em;"></span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">128</span></span></span></span></span>，仍是 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span>，只是多一次解引用。</p>
+<p>两端插入是 deque 的主场：只要首块前端或尾块后端还有空位，<code>push_front</code>/<code>push_back</code> 只写一个元素、<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span> 且不搬移已有元素；块满才申请新的 512 字节，map 满则指针数组翻倍重挂。元素从不搬家，<strong>引用与指针始终有效</strong>，但两端插入会使所有迭代器失效（迭代器的块边界信息可能改变）；中间插入则全部迭代器与引用失效。deque 的内存总量接近 vector，但分配次数多得多：实测 10 万个 <code>int</code>，deque 做了 790 次分配、活跃内存 410,608 字节（782 个块 × 512 字节，加 10,224 字节的 map），而 vector 只做 1 次分配、400,000 字节。它适合“两端都要进出、又希望随机访问”的队列；<code>std::queue</code> 与 <code>std::stack</code> 的默认底层容器正是 deque（<code>priority_queue</code> 默认用 vector）。</p>
+<p><code>std::list</code> 是双向链表：每个节点保存前驱、后继和值，<code>int</code> 节点在 64 位下占 24 字节——4 字节数据之外有 16 字节指针与 4 字节对齐填充，是数据的 6 倍。10 万个 <code>int</code> 需要 10 万次分配、节点本身 2,400,000 字节，再叠加分配器元数据（glibc 的 24 字节请求实际占 32 字节块），总内存约 3.2 MB。链表的长处是<strong>插入、删除、拼接（<code>splice</code>）均为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span>，且永不搬移元素</strong>，迭代器与被引用元素在其余节点增删时保持稳定；短处是随机访问 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span>、每节点一次指针追逐、遍历时几乎每步都缓存未命中。顺序遍历为主的场景，<code>vector</code> 即使多搬几次也往往比 <code>list</code> 快。<code>std::forward_list</code> 是单向链表，节点只剩一个后继指针（<code>int</code> 节点 16 字节），但不支持反向遍历，也没有 <code>size()</code> 成员，只在确需省指针时考虑。</p>
+<h2 id="红黑树与哈希桶有序查找-vs-平均常数"><a class="heading-anchor" href="#红黑树与哈希桶有序查找-vs-平均常数" aria-hidden="true">#</a>红黑树与哈希桶：有序查找 vs 平均常数</h2>
+<p><code>std::map</code>、<code>std::set</code>、<code>std::multimap</code>、<code>std::multiset</code> 的底层都是红黑树。它用颜色与旋转维持近似平衡：节点非红即黑；根为黑；红节点的孩子都是黑；从任一节点到其所有叶子的路径上黑节点数相同；叶子（NIL）为黑。第四条保证最长路径不超过最短路径的两倍，从而树高有上界：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>h</mi><mo>≤</mo><mn>2</mn><msub><mrow><mi>log</mi><mo>⁡</mo></mrow><mn>2</mn></msub><mo stretchy="false">(</mo><mi>n</mi><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">h \le 2\log_2(n+1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8304em;vertical-align:-0.136em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop"><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.207em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span></div>
+<p>对 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>=</mo><msup><mn>10</mn><mn>6</mn></msup></mrow><annotation encoding="application/x-tex">n=10^6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">6</span></span></span></span></span></span></span></span></span></span></span></span> 个节点，树高至多约 40 层，实际约 20 层，一次查找约 20 次比较；但节点逐个分配、彼此不相邻，每次比较都要跳指针。这正是 <code>map</code> 查找慢于“有序数组上二分”的根源：后者同样比较约 20 次，却全部命中连续缓存行。</p>
+<p>libstdc++ 中 <code>map&lt;int,int&gt;</code> 的节点由 <code>_Rb_tree_node_base</code>（颜色枚举 + 3 个指针，32 字节）加 <code>pair&lt;const int,int&gt;</code>（8 字节）组成，共 40 字节；<code>sizeof(std::map&lt;int,int&gt;)</code> 为 48 字节。实测 10 万条目节点内存 4,000,000 字节（40 B × 10 万），100 万条目约 40 MB，再加上 glibc 每个 40 字节请求实际占用 48 字节的块头与对齐，接近 48 MB。作为对照，100 万个 <code>int</code> 的 vector 只占 4 MB，<code>list&lt;int&gt;</code> 约 24 MB。树的优势在于有序：<code>lower_bound</code>/<code>upper_bound</code>/<code>equal_range</code> 可在 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>log</mi><mo>⁡</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(\log n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span> 内完成范围查询与前驱/后继定位；<code>try_emplace</code>、<code>insert_or_assign</code> 与节点句柄 <code>extract</code>/<code>merge</code>（C++17）分别解决避免临时对象、存在则赋值、跨容器搬节点，C++20 的 <code>contains</code> 省掉 <code>find(...) != end()</code>。<code>map</code> 的插入删除不使其他迭代器或引用失效。</p>
+<p><code>std::unordered_map</code> 用桶数组加单链表。插入先算 <code>hash(key) % bucket_count</code> 定位桶，再沿链比较，相同键只留一个。它不保证顺序，平均查找 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span>，性能取决于<strong>负载因子</strong> <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>α</mi><mo>=</mo><mtext>size</mtext><mi mathvariant="normal">/</mi><mtext>bucket_count</mtext></mrow><annotation encoding="application/x-tex">\alpha = \text{size} / \text{bucket\_count}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.06em;vertical-align:-0.31em;"></span><span class="mord text"><span class="mord">size</span></span><span class="mord">/</span><span class="mord text"><span class="mord">bucket_count</span></span></span></span></span></span> 与<strong>哈希质量</strong>。<code>max_load_factor()</code> 默认 1.0；当 <code>size + 1 &gt; bucket_count * max_load_factor</code> 时触发 <strong>rehash</strong>：申请更大的桶数组，把节点按新桶号重挂。节点不重新分配，所以 rehash 只使迭代器失效，引用与指针仍有效。libstdc++ 的桶数取自素数表并约按 2 倍增长；实测 500 个元素时 <code>bucket_count = 709</code>，<code>reserve(1'000'000)</code> 则一次定到 1,056,323。</p>
+<p>把 100 万条 <code>int -&gt; int</code> 放进去：libstdc++ 的节点是“后继指针 + 键值对”，不缓存哈希码，共 16 字节，节点合计 16,000,000 字节；<code>reserve</code> 后桶数组为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1,056,323</mn><mo>×</mo><mn>8</mn><mo>=</mo><mn>8,450,584</mn></mrow><annotation encoding="application/x-tex">1{,}056{,}323 \times 8 = 8{,}450{,}584</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">1</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">056</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">323</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">8</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">450</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">584</span></span></span></span></span> 字节，总计 24,450,584 字节（约 24.5 MB），分配 1,000,001 次。若不 <code>reserve</code>，反复 rehash 把桶数推到 1,832,561，内存约 30.7 MB、分配约 100 万零 19 次；<code>reserve</code> 既避免多次 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span> 重挂，也避免桶数过冲。若键是 <code>std::string</code>，libstdc++ 会额外缓存 8 字节哈希码，节点变成 24 字节——不要假设节点大小。</p>
+<p>链式哈希成功查找平均约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>+</mo><mi>α</mi><mi mathvariant="normal">/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">1 + \alpha/2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="mord">/2</span></span></span></span></span> 次比较，不成功约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>α</mi></mrow><annotation encoding="application/x-tex">\alpha</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span></span> 次；<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>α</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\alpha = 1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span> 时约 1.5 与 1 次，前提是哈希均匀且输入非对手构造。<code>std::hash&lt;int&gt;</code> 与 <code>std::hash&lt;uint64_t&gt;</code> 往往是恒等映射，攻击者把键取成桶数的倍数即可让所有元素挤进一条链，查找退化为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span>。下面用 500 个“同余键”演示：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;algorithm&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;chrono&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;cstdint&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;unordered_map&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;vector&gt;</span></span>
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">AdversarialHash</span> {
+    <span class="hljs-function">std::<span class="hljs-type">size_t</span> <span class="hljs-title">operator</span><span class="hljs-params">()</span><span class="hljs-params">(std::<span class="hljs-type">uint64_t</span> x)</span> <span class="hljs-type">const</span> </span>{
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">static_cast</span>&lt;std::<span class="hljs-type">size_t</span>&gt;(x % <span class="hljs-number">1024</span>);   <span class="hljs-comment">// 只取低位，容易撞车</span>
+    }
+};
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">SplitMix64</span> {
+    <span class="hljs-function"><span class="hljs-type">static</span> std::<span class="hljs-type">uint64_t</span> <span class="hljs-title">mix</span><span class="hljs-params">(std::<span class="hljs-type">uint64_t</span> x)</span> </span>{
+        x += <span class="hljs-number">0x9e3779b97f4a7c15ULL</span>;
+        x = (x ^ (x &gt;&gt; <span class="hljs-number">30</span>)) * <span class="hljs-number">0xbf58476d1ce4e5b9ULL</span>;
+        x = (x ^ (x &gt;&gt; <span class="hljs-number">27</span>)) * <span class="hljs-number">0x94d049bb133111ebULL</span>;
+        <span class="hljs-keyword">return</span> x ^ (x &gt;&gt; <span class="hljs-number">31</span>);
+    }
+    <span class="hljs-function">std::<span class="hljs-type">size_t</span> <span class="hljs-title">operator</span><span class="hljs-params">()</span><span class="hljs-params">(std::<span class="hljs-type">uint64_t</span> x)</span> <span class="hljs-type">const</span> </span>{
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">static_cast</span>&lt;std::<span class="hljs-type">size_t</span>&gt;(<span class="hljs-built_in">mix</span>(x));
+    }
+};
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">Map</span>&gt;
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">run</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">char</span>* tag, Map&amp; m, <span class="hljs-type">const</span> std::vector&lt;std::<span class="hljs-type">uint64_t</span>&gt;&amp; keys)</span> </span>{
+    <span class="hljs-keyword">auto</span> t0 = std::chrono::steady_clock::<span class="hljs-built_in">now</span>();
+    std::<span class="hljs-type">uint64_t</span> sink = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> r = <span class="hljs-number">0</span>; r &lt; <span class="hljs-number">50</span>; ++r)
+        <span class="hljs-keyword">for</span> (<span class="hljs-keyword">auto</span> k : keys) sink += <span class="hljs-built_in">static_cast</span>&lt;std::<span class="hljs-type">uint64_t</span>&gt;(m.<span class="hljs-built_in">find</span>(k)-&gt;second);
+    <span class="hljs-keyword">auto</span> t1 = std::chrono::steady_clock::<span class="hljs-built_in">now</span>();
+    <span class="hljs-type">double</span> ms = std::chrono::<span class="hljs-built_in">duration</span>&lt;<span class="hljs-type">double</span>, std::milli&gt;(t1 - t0).<span class="hljs-built_in">count</span>();
+    std::<span class="hljs-type">size_t</span> max_chain = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (std::<span class="hljs-type">size_t</span> b = <span class="hljs-number">0</span>; b &lt; m.<span class="hljs-built_in">bucket_count</span>(); ++b)
+        max_chain = std::<span class="hljs-built_in">max</span>(max_chain, m.<span class="hljs-built_in">bucket_size</span>(b));
+    std::cout &lt;&lt; tag &lt;&lt; <span class="hljs-string">&quot;: buckets=&quot;</span> &lt;&lt; m.<span class="hljs-built_in">bucket_count</span>()
+              &lt;&lt; <span class="hljs-string">&quot; max_chain=&quot;</span> &lt;&lt; max_chain &lt;&lt; <span class="hljs-string">&quot; sink=&quot;</span> &lt;&lt; sink
+              &lt;&lt; <span class="hljs-string">&quot; find=&quot;</span> &lt;&lt; ms &lt;&lt; <span class="hljs-string">&quot; ms\n&quot;</span>;
+}
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-keyword">constexpr</span> <span class="hljs-type">int</span> N = <span class="hljs-number">500</span>;
+    std::vector&lt;std::<span class="hljs-type">uint64_t</span>&gt; keys;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; N; ++i)
+        keys.<span class="hljs-built_in">push_back</span>(<span class="hljs-built_in">static_cast</span>&lt;std::<span class="hljs-type">uint64_t</span>&gt;(i) * <span class="hljs-number">1024ULL</span>);
+
+    std::unordered_map&lt;std::<span class="hljs-type">uint64_t</span>, <span class="hljs-type">int</span>, AdversarialHash&gt; bad;
+    std::unordered_map&lt;std::<span class="hljs-type">uint64_t</span>, <span class="hljs-type">int</span>, SplitMix64&gt; good;
+    <span class="hljs-keyword">for</span> (std::<span class="hljs-type">uint64_t</span> k : keys) {
+        bad.<span class="hljs-built_in">emplace</span>(k, <span class="hljs-built_in">static_cast</span>&lt;<span class="hljs-type">int</span>&gt;(k));
+        good.<span class="hljs-built_in">emplace</span>(k, <span class="hljs-built_in">static_cast</span>&lt;<span class="hljs-type">int</span>&gt;(k));
+    }
+    <span class="hljs-built_in">run</span>(<span class="hljs-string">&quot;bad &quot;</span>, bad, keys);
+    <span class="hljs-built_in">run</span>(<span class="hljs-string">&quot;good&quot;</span>, good, keys);
+}</code></pre></div>
+<p>预期输出（时间列随机器变化，结构列在 libstdc++ 下稳定）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">bad : buckets=709 max_chain=500 sink=6387200000 find=60.6 ms
+good: buckets=709 max_chain=4 sink=6387200000 find=0.46 ms</code></pre></div>
+<p>同一批键、同一个桶数，坏哈希把 500 个元素挂成一条长链，好哈希的最长链只有 4；2.5 万次查找耗时相差约两个数量级。把 <code>AdversarialHash</code> 换成 <code>SplitMix64</code> 就能防住“低位同余”这类构造；生产环境若键不可信，还应在种子里混入进程启动时的随机数。若对最坏情况有硬性要求，<code>std::map</code> 的 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>log</mi><mo>⁡</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(\log n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span> 上界更可靠；只读多、写少时，排序 vector 加 <code>lower_bound</code> 往往更省内存、更友好缓存。哈希碰撞的“生日效应”也值得记住：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span></span> 个随机键映到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi></mrow><annotation encoding="application/x-tex">m</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">m</span></span></span></span></span> 个哈希值，至少一次碰撞的概率约为</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>P</mi><mo>≈</mo><mn>1</mn><mo>−</mo><msup><mi>e</mi><mrow><mo>−</mo><mi>n</mi><mo stretchy="false">(</mo><mi>n</mi><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo><mi mathvariant="normal">/</mi><mo stretchy="false">(</mo><mn>2</mn><mi>m</mi><mo stretchy="false">)</mo></mrow></msup></mrow><annotation encoding="application/x-tex">P \approx 1 - e^{-n(n-1)/(2m)}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.938em;"></span><span class="mord"><span class="mord mathnormal">e</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.938em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mathnormal mtight">n</span><span class="mopen mtight">(</span><span class="mord mathnormal mtight">n</span><span class="mbin mtight">−</span><span class="mord mtight">1</span><span class="mclose mtight">)</span><span class="mord mtight">/</span><span class="mopen mtight">(</span><span class="mord mtight">2</span><span class="mord mathnormal mtight">m</span><span class="mclose mtight">)</span></span></span></span></span></span></span></span></span></span></span></span></span></div>
+<p>当 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>=</mo><msup><mn>10</mn><mn>5</mn></msup></mrow><annotation encoding="application/x-tex">n = 10^5</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">5</span></span></span></span></span></span></span></span></span></span></span></span>、<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mo>=</mo><msup><mn>2</mn><mn>32</mn></msup></mrow><annotation encoding="application/x-tex">m = 2^{32}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">m</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">32</span></span></span></span></span></span></span></span></span></span></span></span></span> 时 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo>≈</mo><mn>68.8</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">P \approx 68.8\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">68.8%</span></span></span></span></span>；<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>=</mo><mn>1000</mn></mrow><annotation encoding="application/x-tex">n = 1000</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1000</span></span></span></span></span> 时仅约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.012</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">0.012\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">0.012%</span></span></span></span></span>。</p>
+<h2 id="string-的-sso小对象优化与-allocator"><a class="heading-anchor" href="#string-的-sso小对象优化与-allocator" aria-hidden="true">#</a>string 的 SSO、小对象优化与 allocator</h2>
+<p><code>std::string</code> 要在“空串、短串、长串”三种形态间保持高效，靠的是<strong>短串优化（Small String Optimization，SSO）</strong>：对象内部预留一块小缓冲区，短串直接存在对象里，不碰堆。libstdc++ 的 <code>std::string</code> 是 32 字节：8 字节数据指针 + 8 字节长度 + 16 字节联合体；短串时指针指向联合体内部的 16 字节缓冲区，容量为 15（最后 1 字节留给 NUL），长串时联合体存放堆容量，指针指向堆缓冲区。MSVC 的布局细节不同，但同样是 32 字节对象、15 字符内联。</p>
+<p>这意味着构造一个 15 字符的字符串不会调用 <code>operator new</code>，而 16 字符就会触发一次堆分配。实测：<code>std::string s = &quot;123456789012345&quot;</code>（15 字符）有 <code>size=15</code>、<code>cap=15</code>、<code>data()</code> 位于对象自身地址区间内；改成 16 字符后 <code>size=16</code>、<code>cap=16</code>，多出 1 次分配、17 字节堆内存（16 字符 + NUL）。若在 15 字符的串后追加 1 个字符，libstdc++ 通常把容量扩到 30 并分配 31 字节。移动长串只是偷走指针，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span> 且 <code>noexcept</code>；移动短串要拷贝那 16 字节缓冲区，常数也很小，因此 <code>std::string</code> 的移动对两种形态都便宜。</p>
+<p>SSO 的代价是每个字符串恒定占 32 字节：100 万个平均长度 5 的字符串，<code>vector&lt;string&gt;</code> 仅对象就占 32 MB。<code>std::string_view</code> 只有指针与长度 16 字节，不拥有内存、不分配、拷贝 <code>noexcept</code>；但它不保证 NUL 结尾，也不延长底层字符的生命周期，把临时 <code>std::string</code> 的 <code>string_view</code> 存下来就会悬垂。它适合函数参数、解析视图与立即消费，不适合长期持有的字符串成员。</p>
+<p>小对象优化并不止于 <code>string</code>：<code>std::function</code> 对小可调用对象把目标存在对象内，超过阈值才堆分配；<code>std::optional</code> 把值直接放进对象；<code>std::variant</code> 原地存放最大成员。代价是恒定的对象体积与移动成本：移动带 SBO 的对象要搬内部缓冲区，改了内联缓冲区大小还会破坏 ABI。设计类时若要加 SBO，先算清“常见情况多大、是否会被大量存储、是否值得牺牲移动成本”。</p>
+<p><code>allocator</code> 负责把容器的分配请求转成 <code>::operator new</code>/<code>delete</code>；<code>std::allocator&lt;T&gt;</code> 无状态，容器通过 <code>allocator_traits</code> 与 <code>rebind</code> 取得节点分配器。<code>list</code>/<code>map</code>/<code>unordered_map</code> 每节点一次分配，分配器元数据与对齐让 24 字节节点实际占 32 字节、40 字节节点实际占 48 字节。C++17 的 <code>std::pmr</code> 把分配器变成运行期对象：<code>monotonic_buffer_resource</code> 在预分配缓冲上做 bump 分配、析构时一次归还；<code>unsynchronized_pool_resource</code> 为固定大小对象维护空闲池。把 <code>pmr::map</code> 的节点放进池里，可把“每节点一次 malloc”变成“从池里切一块”；代价是资源生命周期必须长于容器，且单调资源不回收单个对象。</p>
+<h2 id="算法库lambda-与-ranges-管道"><a class="heading-anchor" href="#算法库lambda-与-ranges-管道" aria-hidden="true">#</a>算法库、lambda 与 ranges 管道</h2>
+<p>标准算法通过迭代器与容器解耦：<code>std::sort</code> 要随机访问迭代器，<code>std::list</code> 因此用成员 <code>sort</code>；<code>lower_bound</code> 要在有序区间上二分；<code>nth_element</code> 平均 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span> 找到第 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span></span> 小；<code>stable_sort</code> 保持相等元素相对顺序但可能额外分配。使用算法要记住：<strong><code>remove</code>/<code>remove_if</code>/<code>unique</code> 只挪动元素、不改变容器大小</strong>，必须再由 <code>erase</code> 截断。lambda 让谓词就地书写，<code>[&amp;]</code>、<code>[=]</code>、<code>[x = std::move(x)]</code> 与泛型 lambda <code>[](auto&amp;&amp; x)</code> 覆盖绝大多数需求。下面的程序把“删偶数、排序、二分查找”串起来：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;algorithm&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;vector&gt;</span></span>
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    std::vector&lt;<span class="hljs-type">int</span>&gt; v{<span class="hljs-number">5</span>, <span class="hljs-number">1</span>, <span class="hljs-number">4</span>, <span class="hljs-number">2</span>, <span class="hljs-number">8</span>, <span class="hljs-number">3</span>, <span class="hljs-number">7</span>, <span class="hljs-number">6</span>, <span class="hljs-number">9</span>, <span class="hljs-number">0</span>};
+    v.<span class="hljs-built_in">erase</span>(std::<span class="hljs-built_in">remove_if</span>(v.<span class="hljs-built_in">begin</span>(), v.<span class="hljs-built_in">end</span>(),
+                           [](<span class="hljs-type">int</span> x) { <span class="hljs-keyword">return</span> x % <span class="hljs-number">2</span> == <span class="hljs-number">0</span>; }),
+            v.<span class="hljs-built_in">end</span>());
+    std::<span class="hljs-built_in">sort</span>(v.<span class="hljs-built_in">begin</span>(), v.<span class="hljs-built_in">end</span>());
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> x : v) std::cout &lt;&lt; x &lt;&lt; <span class="hljs-string">&#x27; &#x27;</span>;
+    std::cout &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    <span class="hljs-keyword">auto</span> it = std::<span class="hljs-built_in">lower_bound</span>(v.<span class="hljs-built_in">begin</span>(), v.<span class="hljs-built_in">end</span>(), <span class="hljs-number">7</span>);
+    std::cout &lt;&lt; <span class="hljs-string">&quot;lower_bound(7) -&gt; &quot;</span> &lt;&lt; *it
+              &lt;&lt; <span class="hljs-string">&quot; at index &quot;</span> &lt;&lt; (it - v.<span class="hljs-built_in">begin</span>()) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">1 3 5 7 9
+lower_bound(7) -&gt; 7 at index 3</code></pre></div>
+<p>C++20 的 ranges 把“迭代器对”升级为“范围 + 约束 + 投影”。<code>std::ranges::sort(v)</code> 直接收容器；<code>std::ranges::sort(team, {}, &amp;Employee::salary)</code> 用投影按成员排序，不必写比较 lambda；<code>views</code> 提供惰性、可组合的适配器，<code>filter</code>、<code>transform</code>、<code>take</code> 等用 <code>|</code> 串成管道，不分配中间容器，只在被消费时计算；<code>take(3)</code> 拿到前三个匹配后提前停止，对无限序列也有效：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;algorithm&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;ranges&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;string&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;vector&gt;</span></span>
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Employee</span> {
+    std::string name;
+    <span class="hljs-type">int</span> age;
+    <span class="hljs-type">double</span> salary;
+};
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    std::vector&lt;Employee&gt; team{
+        {<span class="hljs-string">&quot;Alice&quot;</span>, <span class="hljs-number">32</span>, <span class="hljs-number">18000</span>}, {<span class="hljs-string">&quot;Bob&quot;</span>, <span class="hljs-number">28</span>, <span class="hljs-number">15000</span>}, {<span class="hljs-string">&quot;Cara&quot;</span>, <span class="hljs-number">35</span>, <span class="hljs-number">22000</span>},
+        {<span class="hljs-string">&quot;Dan&quot;</span>, <span class="hljs-number">41</span>, <span class="hljs-number">26000</span>}, {<span class="hljs-string">&quot;Eve&quot;</span>, <span class="hljs-number">30</span>, <span class="hljs-number">17000</span>}, {<span class="hljs-string">&quot;Frank&quot;</span>, <span class="hljs-number">24</span>, <span class="hljs-number">12000</span>},
+    };
+
+    <span class="hljs-keyword">auto</span> names = team
+               | std::views::<span class="hljs-built_in">filter</span>([](<span class="hljs-type">const</span> Employee&amp; e) { <span class="hljs-keyword">return</span> e.age &gt;= <span class="hljs-number">30</span>; })
+               | std::views::<span class="hljs-built_in">transform</span>([](<span class="hljs-type">const</span> Employee&amp; e) { <span class="hljs-keyword">return</span> e.name; })
+               | std::views::<span class="hljs-built_in">take</span>(<span class="hljs-number">3</span>);
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">const</span> <span class="hljs-keyword">auto</span>&amp; n : names) std::cout &lt;&lt; n &lt;&lt; <span class="hljs-string">&#x27; &#x27;</span>;
+    std::cout &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+
+    std::ranges::<span class="hljs-built_in">sort</span>(team, {}, &amp;Employee::salary);
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">const</span> <span class="hljs-keyword">auto</span>&amp; e : team | std::views::<span class="hljs-built_in">take</span>(<span class="hljs-number">2</span>))
+        std::cout &lt;&lt; e.name &lt;&lt; <span class="hljs-string">&#x27;:&#x27;</span> &lt;&lt; e.salary &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">Alice Cara Dan
+Frank:12000
+Bob:15000</code></pre></div>
+<p>这里 <code>names</code> 是视图，不复制姓名，只把 <code>filter → transform → take</code> 串起来；排序必须在迭代 <code>names</code> 之后进行，否则视图会看到新顺序。视图只借用底层范围：底层是临时容器、或视图返回后底层已销毁，遍历就是悬垂。ranges 算法还会做编译期约束检查：对 <code>std::list</code> 调 <code>std::ranges::sort</code> 会报“不满足 random_access_range”，比旧算法深处的模板报错清晰。需要落成容器时，C++23 有 <code>std::ranges::to&lt;std::vector&gt;()</code>，C++20 可用迭代器区间构造。</p>
+<h2 id="容器选型与性能对比"><a class="heading-anchor" href="#容器选型与性能对比" aria-hidden="true">#</a>容器选型与性能对比</h2>
+<p>选容器先问三个问题：需要连续内存吗？需要按序查找还是按键查找？要不要长期持有元素的指针/迭代器？下表把常见场景与代价放在一起：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>首选</th>
+<th>关键代价与注意</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>默认的动态数组、顺序遍历、随机访问</td>
+<td><code>std::vector</code></td>
+<td>扩容搬移；引用/迭代器易失效；提前 <code>reserve</code></td>
+</tr>
+<tr>
+<td>两端频繁 push/pop、仍需随机访问</td>
+<td><code>std::deque</code></td>
+<td>分配次数多、两次寻址；两端插入使迭代器失效</td>
+</tr>
+<tr>
+<td>频繁在中间插入删除且要稳定迭代器</td>
+<td><code>std::list</code></td>
+<td>节点 24 B 起、缓存差、无随机访问；优先考虑换数据结构</td>
+</tr>
+<tr>
+<td>有序遍历、范围查询、稳定引用</td>
+<td><code>std::map</code>/<code>std::set</code></td>
+<td>节点 40 B 起、指针追逐；查找 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>log</mi><mo>⁡</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(\log n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span></td>
+</tr>
+<tr>
+<td>平均 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span> 查找、无需顺序</td>
+<td><code>std::unordered_map</code>/<code>set</code></td>
+<td>最坏 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span>；注意 <code>reserve</code>、负载因子、对抗哈希</td>
+</tr>
+<tr>
+<td>只读、键值对、批量构建</td>
+<td>排序后的 <code>std::vector</code> + <code>lower_bound</code></td>
+<td>内存最省、缓存最友好；插入删除 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span></td>
+</tr>
+<tr>
+<td>固定大小、编译期长度</td>
+<td><code>std::array</code></td>
+<td>栈上分配；不退化、不扩容</td>
+</tr>
+<tr>
+<td>只读视图、子串/切片</td>
+<td><code>std::string_view</code>/<code>std::span</code></td>
+<td>不拥有内存；注意生命周期与 NUL 结尾</td>
+</tr>
+<tr>
+<td>位集合</td>
+<td><code>std::bitset</code>/<code>std::vector&lt;std::uint8_t&gt;</code></td>
+<td><code>vector&lt;bool&gt;</code> 是特例，代理引用有坑</td>
+</tr>
+</tbody></table></div>
+<p>实测 10 万条数据（libstdc++ x86-64）的分配与内存对比如下：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>容器</th>
+<th align="center">分配次数</th>
+<th align="center">活跃内存</th>
+<th align="center">每元素</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>vector&lt;int&gt;</code>（reserve）</td>
+<td align="center">1</td>
+<td align="center">400,000 B</td>
+<td align="center">4 B</td>
+</tr>
+<tr>
+<td><code>deque&lt;int&gt;</code></td>
+<td align="center">790</td>
+<td align="center">410,608 B</td>
+<td align="center">约 4.1 B</td>
+</tr>
+<tr>
+<td><code>list&lt;int&gt;</code></td>
+<td align="center">100,000</td>
+<td align="center">2,400,000 B</td>
+<td align="center">24 B</td>
+</tr>
+<tr>
+<td><code>map&lt;int,int&gt;</code></td>
+<td align="center">100,000</td>
+<td align="center">4,000,000 B</td>
+<td align="center">40 B</td>
+</tr>
+<tr>
+<td><code>unordered_map&lt;int,int&gt;</code>（reserve）</td>
+<td align="center">100,001</td>
+<td align="center">2,463,176 B</td>
+<td align="center">约 24.6 B</td>
+</tr>
+</tbody></table></div>
+<p>deque 的字节数与 vector 几乎相同，但分配次数是 790 倍；list 与 map 的每元素成本是 vector 的 6 到 10 倍，这还没算分配器块头。<code>map</code>/<code>unordered_map</code> 的每次查找伴随多次指针追逐，而排序 vector 的二分查找全部落在连续内存上；对“构建一次、查询百万次”的只读数据，排序 vector 往往最优。复杂度相同的 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>log</mi><mo>⁡</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(\log n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span> 在缓存面前可能差出数倍，复杂度更差的 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span> 顺序扫描有时反而更快；<strong>在自己的数据规模与优化级别下用 benchmark 验证</strong>最可靠。</p>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="400" y="24" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">三种容器的内存布局：deque 分段映射、unordered_map 桶链、string SSO</text>
+
+  <!-- Panel A: deque -->
+  <rect x="14" y="40" width="254" height="304" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="141" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">deque：分段映射 + 块内连续</text>
+  <text x="28" y="80" font-size="10" fill="var(--svg-muted)">map（指针数组）</text>
+  <rect x="40" y="88" width="28" height="20" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="54" y="102" text-anchor="middle" font-size="10" fill="var(--svg-muted)" font-family="var(--font-mono)">p0</text>
+  <rect x="70" y="88" width="28" height="20" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="84" y="102" text-anchor="middle" font-size="10" fill="var(--svg-muted)" font-family="var(--font-mono)">p1</text>
+  <rect x="100" y="88" width="28" height="20" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="114" y="102" text-anchor="middle" font-size="10" fill="var(--svg-muted)" font-family="var(--font-mono)">p2</text>
+  <rect x="130" y="88" width="28" height="20" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="144" y="102" text-anchor="middle" font-size="10" fill="var(--svg-muted)" font-family="var(--font-mono)">p3</text>
+  <rect x="160" y="88" width="28" height="20" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="174" y="102" text-anchor="middle" font-size="10" fill="var(--svg-muted)" font-family="var(--font-mono)">p4</text>
+
+  <!-- blocks -->
+  <line x1="84" y1="108" x2="64" y2="130" stroke="var(--svg-muted)" stroke-width="1.2"/>
+  <polygon points="60,124 67,134 70,125" fill="var(--svg-muted)"/>
+  <line x1="114" y1="108" x2="136" y2="130" stroke="var(--svg-muted)" stroke-width="1.2"/>
+  <polygon points="131,128 140,133 135,123" fill="var(--svg-muted)"/>
+  <line x1="144" y1="108" x2="206" y2="130" stroke="var(--svg-muted)" stroke-width="1.2"/>
+  <polygon points="201,127 211,132 205,122" fill="var(--svg-muted)"/>
+
+  <rect x="30" y="132" width="68" height="44" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <rect x="34" y="138" width="14" height="24" rx="2" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1"/>
+  <rect x="50" y="138" width="14" height="24" rx="2" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1"/>
+  <rect x="66" y="138" width="14" height="24" rx="2" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="2 2"/>
+  <rect x="82" y="138" width="12" height="24" rx="2" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="2 2"/>
+  <text x="64" y="190" text-anchor="middle" font-size="10" fill="var(--svg-muted)">块 0（部分）</text>
+
+  <rect x="108" y="132" width="64" height="44" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <rect x="112" y="138" width="13" height="24" rx="2" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1"/>
+  <rect x="127" y="138" width="13" height="24" rx="2" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1"/>
+  <rect x="142" y="138" width="13" height="24" rx="2" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1"/>
+  <rect x="157" y="138" width="11" height="24" rx="2" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1"/>
+  <text x="140" y="190" text-anchor="middle" font-size="10" fill="var(--svg-muted)">块 1（满）</text>
+
+  <rect x="178" y="132" width="64" height="44" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <rect x="182" y="138" width="13" height="24" rx="2" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1"/>
+  <rect x="197" y="138" width="13" height="24" rx="2" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1"/>
+  <rect x="212" y="138" width="13" height="24" rx="2" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="2 2"/>
+  <rect x="227" y="138" width="11" height="24" rx="2" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="2 2"/>
+  <text x="210" y="190" text-anchor="middle" font-size="10" fill="var(--svg-muted)">块 2（部分）</text>
+
+  <text x="28" y="212" font-size="10" fill="var(--svg-ink)" font-family="var(--font-mono)">d[i] → map[i/128] → 块内 i%128</text>
+  <text x="28" y="230" font-size="10" fill="var(--svg-muted)">随机访问 O(1)，两次解引用</text>
+  <text x="28" y="248" font-size="10" fill="var(--svg-muted)">两端 push 只碰首尾块，块满才申请 512 B</text>
+  <text x="28" y="266" font-size="10" fill="var(--svg-muted)">map 满 → 指针数翻倍重挂（迭代器失效）</text>
+  <text x="28" y="284" font-size="10" fill="var(--svg-muted)">引用/指针仍有效：元素不搬家</text>
+  <text x="28" y="302" font-size="10" fill="var(--svg-accent)">100k 个 int：790 次分配、410,608 B</text>
+  <text x="28" y="322" font-size="10" fill="var(--svg-muted)">vector 同样 400,000 B，但只分配 1 次</text>
+
+  <!-- Panel B: unordered_map -->
+  <rect x="276" y="40" width="254" height="304" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="403" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">unordered_map：桶数组 + 单链表</text>
+  <text x="290" y="80" font-size="10" fill="var(--svg-muted)">bucket[]（bucket_count 个）</text>
+  <rect x="294" y="88" width="32" height="20" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="310" y="102" text-anchor="middle" font-size="10" fill="var(--svg-muted)" font-family="var(--font-mono)">0</text>
+  <rect x="326" y="88" width="32" height="20" rx="3" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.2"/>
+  <text x="342" y="102" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-amber)" font-family="var(--font-mono)">1</text>
+  <rect x="358" y="88" width="32" height="20" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="374" y="102" text-anchor="middle" font-size="10" fill="var(--svg-muted)" font-family="var(--font-mono)">2</text>
+  <rect x="390" y="88" width="32" height="20" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="406" y="102" text-anchor="middle" font-size="10" fill="var(--svg-muted)" font-family="var(--font-mono)">3</text>
+  <rect x="422" y="88" width="32" height="20" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="438" y="102" text-anchor="middle" font-size="10" fill="var(--svg-muted)" font-family="var(--font-mono)">4</text>
+  <rect x="454" y="88" width="32" height="20" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="470" y="102" text-anchor="middle" font-size="10" fill="var(--svg-muted)" font-family="var(--font-mono)">5</text>
+
+  <!-- chain bucket 1 -->
+  <line x1="342" y1="108" x2="338" y2="130" stroke="var(--svg-amber)" stroke-width="1.3"/>
+  <polygon points="332,125 339,134 344,125" fill="var(--svg-amber)"/>
+  <rect x="296" y="134" width="84" height="28" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.2"/>
+  <text x="338" y="152" text-anchor="middle" font-size="10" fill="var(--svg-ink)" font-family="var(--font-mono)">next|k1|v1</text>
+  <line x1="380" y1="148" x2="384" y2="148" stroke="var(--svg-amber)" stroke-width="1.3"/>
+  <polygon points="382,143 390,148 382,153" fill="var(--svg-amber)"/>
+  <rect x="390" y="134" width="84" height="28" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.2"/>
+  <text x="432" y="152" text-anchor="middle" font-size="10" fill="var(--svg-ink)" font-family="var(--font-mono)">next|k2|v2</text>
+  <text x="486" y="152" font-size="11" fill="var(--svg-muted)">∅</text>
+  <text x="390" y="178" font-size="10" fill="var(--svg-muted)">节点 16 B</text>
+
+  <!-- chain bucket 5 -->
+  <polyline points="470,108 470,120 488,120 488,186" fill="none" stroke="var(--svg-muted)" stroke-width="1.2"/>
+  <polygon points="483,181 488,190 493,181" fill="var(--svg-muted)"/>
+  <rect x="452" y="190" width="72" height="28" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="488" y="208" text-anchor="middle" font-size="10" fill="var(--svg-ink)" font-family="var(--font-mono)">next|k3|v3</text>
+
+  <text x="290" y="242" font-size="10" fill="var(--svg-ink)" font-family="var(--font-mono)">find：hash(k) % bucket_count → 顺链比较</text>
+  <text x="290" y="260" font-size="10" fill="var(--svg-muted)">负载因子 α = size / bucket_count，默认 1.0</text>
+  <text x="290" y="278" font-size="10" fill="var(--svg-muted)">α 超限 → rehash：桶翻倍、节点重挂 O(n)</text>
+  <text x="290" y="296" font-size="10" fill="var(--svg-muted)">rehash 使迭代器失效，引用/指针仍有效</text>
+  <text x="290" y="314" font-size="10" fill="var(--svg-accent)">1M 条键值：桶 1,056,323 + 节点 16 MB</text>
+  <text x="290" y="332" font-size="10" fill="var(--svg-muted)">合计约 24.5 MB；同规模 map 的节点约 40 MB</text>
+
+  <!-- Panel C: string SSO -->
+  <rect x="538" y="40" width="248" height="304" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="662" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">string：短串内联（SSO）</text>
+  <text x="552" y="80" font-size="10" fill="var(--svg-muted)">短串（≤ 15 字符）：无堆分配</text>
+  <rect x="552" y="86" width="52" height="34" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.2"/>
+  <text x="578" y="100" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-teal)">ptr</text>
+  <text x="578" y="114" text-anchor="middle" font-size="10" fill="var(--svg-muted)">8 B</text>
+  <rect x="606" y="86" width="44" height="34" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="628" y="100" text-anchor="middle" font-size="10" fill="var(--svg-ink)">size</text>
+  <text x="628" y="114" text-anchor="middle" font-size="10" fill="var(--svg-muted)">8 B</text>
+  <rect x="652" y="86" width="44" height="34" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="674" y="100" text-anchor="middle" font-size="10" fill="var(--svg-ink)">cap</text>
+  <text x="674" y="114" text-anchor="middle" font-size="10" fill="var(--svg-muted)">8 B</text>
+  <rect x="698" y="86" width="74" height="34" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+  <text x="735" y="100" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-green)">local[16]</text>
+  <text x="735" y="114" text-anchor="middle" font-size="10" fill="var(--svg-muted)">字符 + NUL</text>
+  <text x="552" y="136" font-size="10" fill="var(--svg-muted)">ptr 指向对象内 local；data() 与对象同址</text>
+
+  <text x="552" y="158" font-size="10" fill="var(--svg-muted)">长串（16 字符）：一次堆分配</text>
+  <rect x="552" y="164" width="52" height="34" rx="3" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.2"/>
+  <text x="578" y="178" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-rose)">ptr</text>
+  <text x="578" y="192" text-anchor="middle" font-size="10" fill="var(--svg-muted)">8 B</text>
+  <rect x="606" y="164" width="44" height="34" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="628" y="178" text-anchor="middle" font-size="10" fill="var(--svg-ink)">size=16</text>
+  <text x="628" y="192" text-anchor="middle" font-size="10" fill="var(--svg-muted)">8 B</text>
+  <rect x="652" y="164" width="44" height="34" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="674" y="178" text-anchor="middle" font-size="10" fill="var(--svg-ink)">cap=16</text>
+  <text x="674" y="192" text-anchor="middle" font-size="10" fill="var(--svg-muted)">8 B</text>
+  <rect x="698" y="164" width="74" height="34" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="3 2"/>
+  <text x="735" y="185" text-anchor="middle" font-size="10" fill="var(--svg-muted)">union 备用</text>
+  <line x1="578" y1="198" x2="640" y2="214" stroke="var(--svg-rose)" stroke-width="1.2"/>
+  <polygon points="635,210 644,217 633,220" fill="var(--svg-rose)"/>
+  <rect x="598" y="218" width="164" height="30" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.2"/>
+  <text x="680" y="237" text-anchor="middle" font-size="10" fill="var(--svg-ink)" font-family="var(--font-mono)">堆块 17 B：16 字符 + NUL</text>
+
+  <text x="552" y="272" font-size="10" fill="var(--svg-muted)">move：长串偷指针 O(1)；短串拷 16 B</text>
+  <text x="552" y="290" font-size="10" fill="var(--svg-muted)">阈值 15 字符（libstdc++/MSVC 相同）</text>
+  <text x="552" y="308" font-size="10" fill="var(--svg-accent)">1M 个短串 = 32 MB，哪怕每串仅 1 字符</text>
+  <text x="552" y="326" font-size="10" fill="var(--svg-muted)">string_view：指针 + 长度（16 B），只借用</text>
+</svg><figcaption>图 6-2：deque 分段映射、unordered_map 桶链与 string SSO 的内存布局</figcaption></figure>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根因</th>
+<th>排查与修复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>保存了 <code>&amp;v[i]</code> 或 <code>v.begin()</code>，之后 <code>push_back</code> 再访问时崩溃或读到垃圾</td>
+<td><code>push_back</code> 触发扩容，旧缓冲区已释放</td>
+<td>提前 <code>reserve</code>；或改用下标、<code>deque</code>；用 ASan 捕获 heap-use-after-free</td>
+</tr>
+<tr>
+<td>遍历中 <code>erase</code> 后继续 <code>++it</code>，程序崩溃或跳过元素</td>
+<td><code>erase</code> 使当前及之后迭代器失效</td>
+<td>用 <code>it = v.erase(it)</code>；或 erase-remove 惯用法；C++20 <code>std::erase_if</code></td>
+</tr>
+<tr>
+<td><code>vector&lt;int&gt;</code> 的 <code>reserve</code> 之后仍被扩容，容量反复跳动</td>
+<td>只 reserve 了初始量，后续插入超出</td>
+<td>估算上界一次 reserve；或改用 <code>deque</code>；监控 <code>capacity()</code></td>
+</tr>
+<tr>
+<td><code>deque</code> 在两端插入后保存的迭代器失效，但元素引用仍有效</td>
+<td>两端插入使迭代器失效，元素不搬家</td>
+<td>保存引用/指针而非迭代器；需要稳定迭代器时改用 <code>std::list</code></td>
+</tr>
+<tr>
+<td><code>list</code> 内存暴涨、遍历慢得离谱</td>
+<td>每节点 24 B 起 + 分配器开销，指针追逐导致缓存未命中</td>
+<td>顺序遍历为主的场景改 <code>vector</code>；确需稳定迭代器再考虑 <code>list</code></td>
+</tr>
+<tr>
+<td><code>unordered_map</code> 查询突然退化，或输入键让耗时暴涨</td>
+<td>哈希冲突严重（如恒等哈希 + 同余键），或未 <code>reserve</code> 导致多次 rehash</td>
+<td>自定义良好哈希（splitmix64/加盐），<code>reserve</code>，必要时设 <code>max_load_factor</code>；对抗输入改用 <code>map</code></td>
+</tr>
+<tr>
+<td>用 <code>string_view</code> 保存临时 <code>std::string</code> 的内容，之后读取出乱码</td>
+<td><code>string_view</code> 不拥有内存，底层对象已析构</td>
+<td>立即消费；需要长期保存时转成 <code>std::string</code>；注意 <code>string_view</code> 不保证 NUL 结尾</td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<ul>
+<li><code>vector</code> 用三指针维持连续缓冲区，<code>sizeof</code> 为 24 字节；2 倍增长下 1000 次插入搬移 1023 次，均摊 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span> 但单次最坏 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span>；<code>reserve</code> 消除搬移，扩容使全部迭代器、指针、引用失效。</li>
+<li><code>deque</code> 以“map + 定长块”实现分段连续，随机访问两次寻址、两端插入只碰首尾块；引用稳定、迭代器在两端插入时失效；10 万个 <code>int</code> 的分配次数远高于 vector，字节数却接近。</li>
+<li><code>list</code> 每节点 24 B 起，插入删除与 <code>splice</code> 为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span> 且引用稳定，但缓存局部性差；顺序遍历为主时应选 <code>vector</code>。</li>
+<li><code>map</code>/<code>set</code> 是红黑树，树高 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>≤</mo><mn>2</mn><msub><mrow><mi>log</mi><mo>⁡</mo></mrow><mn>2</mn></msub><mo stretchy="false">(</mo><mi>n</mi><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">h \le 2\log_2(n+1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8304em;vertical-align:-0.136em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop"><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.207em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span>，节点 40 B 起，查找稳定 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>log</mi><mo>⁡</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(\log n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span>、迭代器稳定；只读批量场景可改用排序 vector 或 C++23 <code>flat_map</code>。</li>
+<li><code>unordered_map</code> 是桶数组加单链表，负载因子超限触发 rehash；<code>reserve</code> 可降低内存与重挂成本；自定义哈希要防对抗输入，最坏退化为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span>。</li>
+<li><code>string</code> 的 SSO 在 32 字节对象内联 15 个字符，短串零分配、长串一次堆分配；<code>string_view</code> 只借用不拥有；小对象优化以固定对象体积换取免分配。</li>
+<li>算法与容器解耦，<code>remove</code> 不删元素、必须配合 <code>erase</code>；ranges 提供约束、投影与惰性管道，视图生命周期不能超过底层范围。选型要在真实数据上实测。</li>
+</ul>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<p><strong>练习 1（扩容成本核算）</strong>：<code>vector&lt;int&gt;</code> 用 <code>push_back</code> 逐个加入 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>=</mo><mn>100000</mn></mrow><annotation encoding="application/x-tex">n = 100000</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">100000</span></span></span></span></span> 个元素。增长倍数为 2 与 1.5 时，总搬移次数与分配次数各约多少？若插入前 <code>reserve(100000)</code> 呢？为什么 <code>reserve</code> 之后 <code>size()</code> 仍为 0？</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>2 倍增长时容量序列为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo separator="true">,</mo><mn>2</mn><mo separator="true">,</mo><mn>4</mn><mo separator="true">,</mo><mo>…</mo><mo separator="true">,</mo><mn>131072</mn></mrow><annotation encoding="application/x-tex">1,2,4,\dots,131072</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">1</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">2</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">4</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner">…</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">131072</span></span></span></span></span>，共 18 次分配，累计搬移 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>+</mo><mn>2</mn><mo>+</mo><mo>⋯</mo><mo>+</mo><mn>65536</mn><mo>=</mo><mn>131071</mn></mrow><annotation encoding="application/x-tex">1+2+\cdots+65536=131071</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="minner">⋯</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">65536</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">131071</span></span></span></span></span> 次（约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span></span> 次）。1.5 倍增长（MSVC 的 <code>old + old/2</code> 规则）容量到 138255，共 30 次分配，搬移 276521 次（约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.77</mn><mi>n</mi></mrow><annotation encoding="application/x-tex">2.77n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2.77</span><span class="mord mathnormal">n</span></span></span></span></span>）。<code>reserve(100000)</code> 只分配 1 次、搬移 0 次，<code>capacity()</code> 变为 100000；它只改变容量、不构造元素，所以 <code>size()</code> 仍为 0。</p>
+</div></details>
+<p><strong>练习 2（迭代器失效排查）</strong>：下面代码想删除所有偶数并统计删除个数，指出至少两处问题并给出两种修法（迭代器版与 erase-remove 版）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp">std::vector&lt;<span class="hljs-type">int</span>&gt; v{<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>, <span class="hljs-number">4</span>, <span class="hljs-number">5</span>, <span class="hljs-number">6</span>};
+<span class="hljs-type">int</span> removed = <span class="hljs-number">0</span>;
+<span class="hljs-keyword">for</span> (<span class="hljs-keyword">auto</span> it = v.<span class="hljs-built_in">begin</span>(); it != v.<span class="hljs-built_in">end</span>(); ++it) {
+    <span class="hljs-keyword">if</span> (*it % <span class="hljs-number">2</span> == <span class="hljs-number">0</span>) {
+        v.<span class="hljs-built_in">erase</span>(it);
+        ++removed;
+    }
+}</code></pre></div>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>第一处问题：<code>erase(it)</code> 后 <code>it</code> 立即失效，循环头的 <code>++it</code> 是未定义行为；第二处问题（逻辑上）是后面元素前移，即使侥幸没崩溃也可能跳过元素。</p>
+<p>迭代器版：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-keyword">for</span> (<span class="hljs-keyword">auto</span> it = v.<span class="hljs-built_in">begin</span>(); it != v.<span class="hljs-built_in">end</span>(); ) {
+    <span class="hljs-keyword">if</span> (*it % <span class="hljs-number">2</span> == <span class="hljs-number">0</span>) { it = v.<span class="hljs-built_in">erase</span>(it); ++removed; }
+    <span class="hljs-keyword">else</span> { ++it; }
+}</code></pre></div>
+<p><code>erase</code> 返回被删元素之后的新位置，所以删除分支不要再自增。erase-remove 版：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-keyword">auto</span> new_end = std::<span class="hljs-built_in">remove_if</span>(v.<span class="hljs-built_in">begin</span>(), v.<span class="hljs-built_in">end</span>(), [](<span class="hljs-type">int</span> x) { <span class="hljs-keyword">return</span> x % <span class="hljs-number">2</span> == <span class="hljs-number">0</span>; });
+removed = <span class="hljs-built_in">static_cast</span>&lt;<span class="hljs-type">int</span>&gt;(v.<span class="hljs-built_in">end</span>() - new_end);
+v.<span class="hljs-built_in">erase</span>(new_end, v.<span class="hljs-built_in">end</span>());</code></pre></div>
+<p><code>remove_if</code> 把保留元素前移并返回新逻辑末尾，需再 <code>erase</code> 截断；C++20 可写 <code>std::erase_if(v, pred)</code>。避免在遍历中增删容器。</p>
+</div></details>
+<p><strong>练习 3（对抗哈希与桶数）</strong>：某服务用 <code>unordered_map&lt;uint64_t,int&gt;</code> 存 10 万条记录，键由客户端提交；攻击者提交一批对桶数取模相同的键（初始桶数 1009，负载因子 1.0）。这些键会怎样分布？查找复杂度如何？给出三条防御措施，并说明为什么换成 <code>std::hash&lt;std::string&gt;</code> 加盐仍不能根治。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>桶号是 <code>hash(key) % bucket_count</code>，而 <code>std::hash&lt;uint64_t&gt;</code> 通常是恒等映射；键取 1009 的倍数时全部落进 0 号桶，形成长度 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span></span> 的单链表，查找退化为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span>。rehash 会改变桶数，但只要攻击者能猜到桶数序列仍可构造碰撞，且 rehash 本身还要 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span> 重挂。</p>
+<p>防御：1）对不可信键用带随机种子的强混合哈希（splitmix64 等），种子在进程启动时随机生成；2）插入前 <code>reserve</code> 并设置合适的 <code>max_load_factor</code>；3）最坏情况有硬要求时改用 <code>std::map</code> 或排序 vector，并监控最长链。仅换成 <code>std::hash&lt;std::string&gt;</code> 不够：标准不保证其抗碰撞；加盐必须真随机且不可预测。哈希表平均 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span> 依赖输入分布假设。</p>
+</div></details>
+<p><strong>练习 4（选型与 ranges）</strong>：团队维护 200 万条员工记录：按 <code>id</code> 精确查找（高频）、按 <code>salary</code> 范围查询（中频）、按 <code>age</code> 排序输出（低频），内存上限 512 MB。给出容器组合与估算；用 ranges 写管道：过滤 <code>age &gt;= 30</code>、按 <code>salary</code> 降序、取前 3 名输出 <code>name</code>。若返回视图，有什么生命周期风险？</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>按 <code>id</code> 查：<code>unordered_map&lt;uint32_t, uint32_t&gt;</code> 存 <code>id -&gt; 下标</code>，实体放 <code>vector&lt;Employee&gt;</code>；200 万条实体约 2M × (32 B <code>string</code> + 24 B 其他) ≈ 112 MB，哈希节点与桶约 60–80 MB。按 <code>salary</code> 范围查：另建排序的 <code>vector&lt;uint32_t&gt;</code> 索引（8 MB）或 <code>multimap</code>（约 96 MB），用 <code>lower_bound</code> 定位。按 <code>age</code> 排序输出低频，临时拷贝索引排序即可；总内存可控制在 512 MB 内，<code>name</code> 较长时可用 <code>string_view</code> 指向字符串池或 <code>pmr</code>。</p>
+<p>ranges 管道示例：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;algorithm&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;cstdint&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;functional&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;ranges&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;string&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;vector&gt;</span></span>
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Employee</span> { std::<span class="hljs-type">uint32_t</span> id; std::string name; <span class="hljs-type">int</span> age; <span class="hljs-type">double</span> salary; };
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    std::vector&lt;Employee&gt; staff = { <span class="hljs-comment">/* 200 万条数据 */</span> };
+    std::ranges::<span class="hljs-built_in">sort</span>(staff, std::greater&lt;&gt;{}, &amp;Employee::salary);
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">const</span> <span class="hljs-keyword">auto</span>&amp; e : staff
+             | std::views::<span class="hljs-built_in">filter</span>([](<span class="hljs-type">const</span> Employee&amp; x) { <span class="hljs-keyword">return</span> x.age &gt;= <span class="hljs-number">30</span>; })
+             | std::views::<span class="hljs-built_in">take</span>(<span class="hljs-number">3</span>))
+        std::cout &lt;&lt; e.name &lt;&lt; <span class="hljs-string">&#x27; &#x27;</span> &lt;&lt; e.salary &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}</code></pre></div>
+<p>必须先按 <code>salary</code> 排序再 <code>take(3)</code>，否则只拿到未排序数据里满足条件的前三条。若返回视图而 <code>staff</code> 是局部变量，遍历时底层已析构，视图悬垂；应立即消费或保证底层生命周期覆盖视图。</p>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="cpp-06-stl-internals">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/cpp-05-templates-concepts/"><span class="pager-label">← 上一章</span><span class="pager-title">C++ 05 · 模板元编程、SFINAE 与 Concepts</span></a>
+  <a class="pager-card next" href="/posts/cpp-07-concurrency-memory-model/"><span class="pager-label">下一章 →</span><span class="pager-title">C++ 07 · 并发编程与原子内存模型</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#vector连续内存的代价与红利">vector：连续内存的代价与红利</a></li>
+    <li class="toc-h3"><a href="#扩容为什么均摊是-o1">扩容：为什么均摊是 O(1)</a></li>
+    <li class="toc-h3"><a href="#迭代器指针与引用何时失效">迭代器、指针与引用何时失效</a></li>
+    <li class="toc-h2"><a href="#deque-与-list分段与节点的权衡">deque 与 list：分段与节点的权衡</a></li>
+    <li class="toc-h2"><a href="#红黑树与哈希桶有序查找-vs-平均常数">红黑树与哈希桶：有序查找 vs 平均常数</a></li>
+    <li class="toc-h2"><a href="#string-的-sso小对象优化与-allocator">string 的 SSO、小对象优化与 allocator</a></li>
+    <li class="toc-h2"><a href="#算法库lambda-与-ranges-管道">算法库、lambda 与 ranges 管道</a></li>
+    <li class="toc-h2"><a href="#容器选型与性能对比">容器选型与性能对比</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

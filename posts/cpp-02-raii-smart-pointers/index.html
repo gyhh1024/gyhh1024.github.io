@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="从异常安全与资源泄漏出发建立 RAII 心智模型，拆解 unique_ptr/shared_ptr/weak_ptr 的所有权语义、控制块内存布局与引用计数开销，并手写一个简易 shared_ptr。">
+<title>C++ 02 · RAII 与智能指针：控制块内存布局 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/cpp/">
+    <span class="course-badge" style="--course-color:#0891b2;width:28px;height:28px;font-size:0.7rem;border-radius:7px">C++</span>
+    <span>C++</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/cpp-01-translation-unit-odr/" data-slug="cpp-01-translation-unit-odr">
+      <span class="s-num">01</span>
+      <span>翻译单元、ODR 与编译链接模型</span>
+    </a></li>
+    <li><a href="/posts/cpp-02-raii-smart-pointers/" data-slug="cpp-02-raii-smart-pointers" class="active">
+      <span class="s-num">02</span>
+      <span>RAII 与智能指针：控制块内存布局</span>
+    </a></li>
+    <li><a href="/posts/cpp-03-value-categories-move/" data-slug="cpp-03-value-categories-move">
+      <span class="s-num">03</span>
+      <span>值类别、移动语义与完美转发</span>
+    </a></li>
+    <li><a href="/posts/cpp-04-classes-vtable-oop/" data-slug="cpp-04-classes-vtable-oop">
+      <span class="s-num">04</span>
+      <span>对象布局、vtable 与面向对象底层</span>
+    </a></li>
+    <li><a href="/posts/cpp-05-templates-concepts/" data-slug="cpp-05-templates-concepts">
+      <span class="s-num">05</span>
+      <span>模板元编程、SFINAE 与 Concepts</span>
+    </a></li>
+    <li><a href="/posts/cpp-06-stl-internals/" data-slug="cpp-06-stl-internals">
+      <span class="s-num">06</span>
+      <span>STL 容器内部结构与性能</span>
+    </a></li>
+    <li><a href="/posts/cpp-07-concurrency-memory-model/" data-slug="cpp-07-concurrency-memory-model">
+      <span class="s-num">07</span>
+      <span>并发编程与原子内存模型</span>
+    </a></li>
+    <li><a href="/posts/cpp-08-toolchain-sanitizers/" data-slug="cpp-08-toolchain-sanitizers">
+      <span class="s-num">08</span>
+      <span>工程化工具链与 Sanitizer 实战</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/cpp/">C++</a><span class="sep">/</span><span>第 02 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">C++ 02 · RAII 与智能指针：控制块内存布局</h1>
+        <p class="post-summary">从异常安全与资源泄漏出发建立 RAII 心智模型，拆解 unique_ptr/shared_ptr/weak_ptr 的所有权语义、控制块内存布局与引用计数开销，并手写一个简易 shared_ptr。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>5,814 字</span>
+          <span>·</span>
+          <span>约 30 min</span>
+          <a href="/categories/dev-ai/" class="cat">系统开发与人工智能</a>
+          <a href="/tags/C%2B%2B/" class="tag">C++</a><a href="/tags/%E7%8E%B0%E4%BB%A3C%2B%2B/" class="tag">现代C++</a><a href="/tags/%E7%B3%BB%E7%BB%9F%E7%BC%96%E7%A8%8B/" class="tag">系统编程</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>C++ 把内存、文件描述符、互斥锁、网络连接统称为<strong>资源</strong>。手工管理资源最危险的地方不是忘记释放，而是“释放语句写对了，却执行不到”：函数提前 <code>return</code>、循环里 <code>break</code>、某次 <code>new</code> 抛 <code>bad_alloc</code>、异常穿过三层调用栈……任何一条路径漏掉 <code>delete</code>，资源就泄漏；任何一条路径多执行一次 <code>delete</code>，程序就崩溃。RAII（Resource Acquisition Is Initialization）把资源交给对象，让“作用域结束”自动触发析构，把正确性从程序员的自律变成语言规则的约束。</p>
+<p>读完本章你应当能够：</p>
+<ul>
+<li>用 RAII 重写裸资源管理，准确预测局部对象、成员、基类在正常返回与异常栈展开时的构造/析构顺序。</li>
+<li>区分基本保证、强保证与不抛异常保证，说明为什么移动构造、<code>swap</code> 与析构函数应当 <code>noexcept</code>。</li>
+<li>掌握 <code>unique_ptr</code> 的独占语义、自定义删除器与数组特化，理解它为何通常是零开销的。</li>
+<li>画出 <code>shared_ptr</code> 的对象指针、控制块、强/弱计数与对象/控制块销毁时序，解释原子计数开销与 <code>make_shared</code> 的单次分配优势。</li>
+<li>用 <code>weak_ptr</code> 打破循环引用、正确处理 <code>enable_shared_from_this</code>，并独立实现一个带控制块的简易 <code>shared_ptr</code>。</li>
+</ul>
+<p><strong>前置知识</strong>：本章第 1 章的翻译单元、链接与 ODR 概念；熟悉构造函数、析构函数、异常与 <code>noexcept</code> 基础语法。以下代码以 C++17 为准，<code>shared_ptr</code>/<code>weak_ptr</code> 均来自标准库。</p>
+<h2 id="raii把资源的生命周期交给作用域"><a class="heading-anchor" href="#raii把资源的生命周期交给作用域" aria-hidden="true">#</a>RAII：把资源的生命周期交给作用域</h2>
+<p>先看一段“认真写对”的裸资源代码：打开文件、读取、出错时关闭、成功后关闭、遇到异常还要关闭。每个 <code>return</code> 分支前都要补一次清理，一旦中间插入新逻辑，遗漏几乎不可避免。RAII 的做法是把资源封装进对象：</p>
+<ul>
+<li><strong>构造时获取</strong>：成员初始化列表里打开文件/分配内存/加锁；失败就抛异常，表示“对象没有建成”。</li>
+<li><strong>析构时释放</strong>：<code>~File()</code> 中关闭文件、<code>~Buffer()</code> 中 <code>delete[]</code>；依赖语言保证“对象离开作用域必然析构”。</li>
+<li><strong>禁止错误的复制</strong>：资源拥有者不能随意拷贝，否则两个对象析构时释放同一资源；应删除拷贝或实现深拷贝/移动。</li>
+</ul>
+<h3 id="栈展开与顺序语言给出的确定性"><a class="heading-anchor" href="#栈展开与顺序语言给出的确定性" aria-hidden="true">#</a>栈展开与顺序：语言给出的确定性</h3>
+<p>C++ 对构造与析构顺序有严格规定：</p>
+<ol>
+<li>基类按声明顺序构造，再按成员声明顺序构造（<strong>与初始化列表书写顺序无关</strong>），最后执行构造函数体。</li>
+<li>作用域内局部对象按定义顺序构造，离开作用域时<strong>逆序析构</strong>；异常抛出时，已完整构造的局部对象会随栈展开逐个析构。</li>
+<li>构造函数抛异常时，该对象自身的析构函数<strong>不会执行</strong>，但已构造完成的基类与成员会被析构；因此构造函数若已获取裸资源，必须在抛异常前自行释放，或交给智能指针成员托管。</li>
+<li>析构函数按“函数体 → 成员逆序 → 基类逆序”执行。</li>
+</ol>
+<p>下面的程序用一个“事务”封装两层资源，故意在两种路径下退出：正常路径调用 <code>commit()</code>；异常路径让 <code>work()</code> 抛出。注意析构函数在未提交时自动回滚，这就是 RAII 的兜底价值。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdexcept&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;string&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;utility&gt;</span></span>
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Resource</span> {
+<span class="hljs-keyword">public</span>:
+    <span class="hljs-function"><span class="hljs-keyword">explicit</span> <span class="hljs-title">Resource</span><span class="hljs-params">(std::string name)</span> : name_(std::move(name)) {</span>
+        std::cout &lt;&lt; <span class="hljs-string">&quot;  + acquire &quot;</span> &lt;&lt; name_ &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    }
+    ~<span class="hljs-built_in">Resource</span>() { std::cout &lt;&lt; <span class="hljs-string">&quot;  - release &quot;</span> &lt;&lt; name_ &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>; }
+    <span class="hljs-built_in">Resource</span>(<span class="hljs-type">const</span> Resource&amp;) = <span class="hljs-keyword">delete</span>;
+    Resource&amp; <span class="hljs-keyword">operator</span>=(<span class="hljs-type">const</span> Resource&amp;) = <span class="hljs-keyword">delete</span>;
+<span class="hljs-keyword">private</span>:
+    std::string name_;
+};
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Transaction</span> {
+<span class="hljs-keyword">public</span>:
+    <span class="hljs-built_in">Transaction</span>() : <span class="hljs-built_in">db_</span>(<span class="hljs-string">&quot;db-conn&quot;</span>), <span class="hljs-built_in">file_</span>(<span class="hljs-string">&quot;wal-file&quot;</span>) {
+        std::cout &lt;&lt; <span class="hljs-string">&quot;  * begin\n&quot;</span>;
+    }
+    <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">commit</span><span class="hljs-params">()</span> </span>{
+        committed_ = <span class="hljs-literal">true</span>;
+        std::cout &lt;&lt; <span class="hljs-string">&quot;  * commit\n&quot;</span>;
+    }
+    ~<span class="hljs-built_in">Transaction</span>() {
+        std::cout &lt;&lt; <span class="hljs-string">&quot;  * &quot;</span> &lt;&lt; (committed_ ? <span class="hljs-string">&quot;closed&quot;</span> : <span class="hljs-string">&quot;rollback&quot;</span>) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    }
+<span class="hljs-keyword">private</span>:
+    Resource db_;
+    Resource file_;
+    <span class="hljs-type">bool</span> committed_ = <span class="hljs-literal">false</span>;
+};
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">work</span><span class="hljs-params">(<span class="hljs-type">bool</span> fail)</span> </span>{
+    <span class="hljs-function">Resource <span class="hljs-title">tmp</span><span class="hljs-params">(<span class="hljs-string">&quot;temp-buffer&quot;</span>)</span></span>;
+    <span class="hljs-keyword">if</span> (fail) <span class="hljs-keyword">throw</span> std::<span class="hljs-built_in">runtime_error</span>(<span class="hljs-string">&quot;disk full&quot;</span>);
+    std::cout &lt;&lt; <span class="hljs-string">&quot;  * work done\n&quot;</span>;
+}
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    std::cout &lt;&lt; <span class="hljs-string">&quot;[normal]\n&quot;</span>;
+    {
+        Transaction tx;
+        <span class="hljs-built_in">work</span>(<span class="hljs-literal">false</span>);
+        tx.<span class="hljs-built_in">commit</span>();
+    }
+    std::cout &lt;&lt; <span class="hljs-string">&quot;[exception]\n&quot;</span>;
+    <span class="hljs-keyword">try</span> {
+        Transaction tx;
+        <span class="hljs-built_in">work</span>(<span class="hljs-literal">true</span>);
+        tx.<span class="hljs-built_in">commit</span>();
+    } <span class="hljs-built_in">catch</span> (<span class="hljs-type">const</span> std::exception&amp; e) {
+        std::cout &lt;&lt; <span class="hljs-string">&quot;caught: &quot;</span> &lt;&lt; e.<span class="hljs-built_in">what</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    }
+    std::cout &lt;&lt; <span class="hljs-string">&quot;[done]\n&quot;</span>;
+}</code></pre></div>
+<p>编译运行（<code>clang++ -std=c++17 -O1 raii.cpp -o raii</code>）后输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">[normal]
+  + acquire db-conn
+  + acquire wal-file
+  * begin
+  + acquire temp-buffer
+  * work done
+  - release temp-buffer
+  * commit
+  * closed
+  - release wal-file
+  - release db-conn
+[exception]
+  + acquire db-conn
+  + acquire wal-file
+  * begin
+  + acquire temp-buffer
+  - release temp-buffer
+  * rollback
+  - release wal-file
+  - release db-conn
+caught: disk full
+[done]</code></pre></div>
+<p>异常路径里没有执行 <code>commit()</code>，但 <code>Transaction</code> 析构时看到 <code>committed_ == false</code>，自动回滚；<code>tmp</code>、<code>file_</code>、<code>db_</code> 的释放顺序与构造顺序严格相反。真实工程中的事务、锁、连接池、临时文件都遵循这个模式：<strong>把“必须成对出现的操作”交给构造函数与析构函数，把“正常路径的提交”交给显式方法</strong>。</p>
+<h3 id="异常安全的三档承诺与-noexcept"><a class="heading-anchor" href="#异常安全的三档承诺与-noexcept" aria-hidden="true">#</a>异常安全的三档承诺与 <code>noexcept</code></h3>
+<p>异常安全不是“别抛异常”这么简单，而是函数抛出异常后，对象与资源处于什么状态：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>保证级别</th>
+<th>承诺</th>
+<th>典型实现</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>基本保证（basic）</td>
+<td>不泄漏、不破坏不变量；对象仍可用，但状态可能已改变</td>
+<td>先做可能抛异常的操作，再修改状态；析构兜底</td>
+</tr>
+<tr>
+<td>强保证（strong）</td>
+<td>失败则回滚到调用前状态，即“提交或回滚”</td>
+<td>copy-and-swap、先构造临时对象再原子替换</td>
+</tr>
+<tr>
+<td>不抛异常保证（nothrow）</td>
+<td>函数承诺不抛异常，标记 <code>noexcept</code></td>
+<td><code>swap</code>、移动构造、析构、释放操作</td>
+</tr>
+</tbody></table></div>
+<p><strong>copy-and-swap</strong> 是强保证的经典写法：赋值运算符按值接收一个临时副本，先在副本上完成可能失败的操作，成功后用 <code>noexcept</code> 的 <code>swap</code> 交换，旧状态随参数析构。交换本身不分配、不抛异常，因此要么完全成功，要么原对象不变。</p>
+<p><code>noexcept</code> 不是装饰，而是<strong>可被调用方检测的契约</strong>。例如 <code>std::vector</code> 扩容时，如果元素的移动构造是 <code>noexcept</code>，它会选择移动；若移动可能抛异常且元素可拷贝，为保证强保证，它会退回复制（第 3 章会定量分析）。析构函数从 C++11 起默认 <code>noexcept</code>；若它真的抛出，程序通常直接 <code>std::terminate</code>；在栈展开过程中抛出更是灾难。因此：</p>
+<ul>
+<li>移动构造、移动赋值、<code>swap</code> 与析构函数应尽量写成 <code>noexcept</code>；</li>
+<li>不要在析构函数中抛异常；无法避免的错误应记录日志并吞掉；</li>
+<li>不要给可能抛异常的函数随意标 <code>noexcept</code>，否则异常会直接终止程序；</li>
+<li>若类拥有资源且没有特殊需求，优先“零法则”：不写析构、拷贝、移动，全部交给 <code>unique_ptr</code>/<code>shared_ptr</code> 成员。</li>
+</ul>
+<h2 id="unique_ptr独占所有权的零开销抽象"><a class="heading-anchor" href="#unique_ptr独占所有权的零开销抽象" aria-hidden="true">#</a>unique_ptr：独占所有权的零开销抽象</h2>
+<p><code>std::unique_ptr&lt;T&gt;</code> 表达<strong>独占所有权</strong>：同一时刻只有一个 <code>unique_ptr</code> 拥有对象，离开作用域自动 <code>delete</code>；不能拷贝，只能移动。它的核心成员只有“一个指针 + 删除器”，当删除器是无状态类型（默认 <code>std::default_delete&lt;T&gt;</code>、无捕获 lambda、函数对象）时，通常利用空基类优化，<code>sizeof(unique_ptr&lt;T&gt;)</code> 与裸指针相同（x86-64 上为 8 字节），拷贝被编译期禁止，移动只是指针赋值。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-keyword">auto</span> p = std::<span class="hljs-built_in">make_unique</span>&lt;Widget&gt;(<span class="hljs-number">42</span>);   <span class="hljs-comment">// C++14：一次分配，异常安全</span>
+std::unique_ptr&lt;Widget&gt; q = std::<span class="hljs-built_in">move</span>(p); <span class="hljs-comment">// p 变为空，q 接管</span>
+<span class="hljs-keyword">if</span> (!p) { <span class="hljs-comment">/* p 不再拥有对象 */</span> }</code></pre></div>
+<h3 id="自定义删除器与数组特化"><a class="heading-anchor" href="#自定义删除器与数组特化" aria-hidden="true">#</a>自定义删除器与数组特化</h3>
+<p><code>unique_ptr&lt;T, Deleter&gt;</code> 允许把“如何释放”编码进类型。删除器可以是：</p>
+<ul>
+<li><strong>函数指针</strong>：<code>void (*)(T*)</code>，需要传入函数地址，<code>unique_ptr</code> 通常变成两个机器字；</li>
+<li><strong>无状态 lambda / 函数对象</strong>：编译器可把空删除器优化掉，大小仍接近一个指针；</li>
+<li><strong>有状态删除器</strong>：例如带分配器指针或日志上下文，会真实占用存储。</li>
+</ul>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-keyword">struct</span> <span class="hljs-title class_">FileCloser</span> {
+    <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">operator</span><span class="hljs-params">()</span><span class="hljs-params">(FILE* f)</span> <span class="hljs-type">const</span> <span class="hljs-keyword">noexcept</span> </span>{
+        <span class="hljs-keyword">if</span> (f) std::<span class="hljs-built_in">fclose</span>(f);
+    }
+};
+<span class="hljs-keyword">using</span> FilePtr = std::unique_ptr&lt;FILE, FileCloser&gt;;
+<span class="hljs-function">FilePtr <span class="hljs-title">fp</span><span class="hljs-params">(std::fopen(<span class="hljs-string">&quot;data.bin&quot;</span>, <span class="hljs-string">&quot;rb&quot;</span>))</span></span>;</code></pre></div>
+<p>数组特化 <code>std::unique_ptr&lt;T[]&gt;</code> 保存由 <code>new T[n]</code> 分配的对象，析构时调用 <code>delete[]</code>，并提供 <code>operator[]</code>。它不会自动记录长度，长度仍需自己管理；现代 C++ 更推荐 <code>std::vector&lt;T&gt;</code> 或 <code>std::array&lt;T, N&gt;</code>。若用 <code>unique_ptr&lt;T&gt;</code> 接管 <code>new T[n]</code>，会因调用 <code>delete</code> 而非 <code>delete[]</code> 产生未定义行为；若用 <code>unique_ptr&lt;T[]&gt;</code> 接管单个 <code>new T</code>，同样不匹配。<strong>删除器必须与分配方式严格对应</strong>。</p>
+<h2 id="shared_ptr控制块与引用计数"><a class="heading-anchor" href="#shared_ptr控制块与引用计数" aria-hidden="true">#</a>shared_ptr：控制块与引用计数</h2>
+<p><code>std::shared_ptr&lt;T&gt;</code> 表达<strong>共享所有权</strong>：多个 <code>shared_ptr</code> 可以指向同一对象，最后一个持有者销毁时对象才释放。典型实现中，一个 <code>shared_ptr</code> 由两个指针组成：</p>
+<ol>
+<li><strong>对象指针</strong>：<code>get()</code> 返回的地址，用于访问对象；支持别名构造时，它甚至可以不指向控制块所属对象的首地址。</li>
+<li><strong>控制块指针</strong>：指向堆上的控制块，里面有强计数、弱计数、删除器/分配器信息，以及对象指针（<code>make_shared</code> 时对象直接构造在控制块之后）。</li>
+</ol>
+<p>所以 <code>shared_ptr</code> 的尺寸满足一个简洁关系：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>S</mi><mtext>shared</mtext></msub><mo>=</mo><mn>2</mn><mo>×</mo><msub><mi>S</mi><mtext>ptr</mtext></msub></mrow><annotation encoding="application/x-tex">S_{\text{shared}} = 2 \times S_{\text{ptr}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">shared</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">ptr</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span></span></div>
+<p>在 x86-64 上 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>S</mi><mtext>ptr</mtext></msub><mo>=</mo><mn>8</mn></mrow><annotation encoding="application/x-tex">S_{\text{ptr}} = 8</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">ptr</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span></span></span></span></span>，于是 <code>sizeof(std::shared_ptr&lt;T&gt;)</code> 通常为 16 字节，<code>sizeof(std::weak_ptr&lt;T&gt;)</code> 也是 16 字节；前者多出的 8 字节不是“对象大小”，而是控制块指针。控制块本身至少包含两个原子计数，常见布局还包括类型擦除用的虚表指针或函数指针、删除器、对象指针，因此通常是几十字节。</p>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="400" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">shared_ptr 的双指针结构与控制块（x86-64 典型布局）</text>
+
+  <!-- shared_ptr object -->
+  <rect x="26" y="48" width="228" height="74" rx="8" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="140" y="68" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-accent)">std::shared_ptr&lt;T&gt;（16 B）</text>
+  <rect x="40" y="78" width="96" height="32" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="88" y="98" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)" font-family="var(--font-mono)">T* ptr</text>
+  <rect x="144" y="78" width="96" height="32" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="192" y="98" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)" font-family="var(--font-mono)">CB* cb</text>
+
+  <!-- weak_ptr -->
+  <rect x="26" y="140" width="228" height="58" rx="8" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.4"/>
+  <text x="140" y="160" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-teal)">std::weak_ptr&lt;T&gt;（16 B）</text>
+  <text x="140" y="180" text-anchor="middle" font-size="10" fill="var(--svg-ink)">只有对象指针 + 控制块指针，不增加强计数</text>
+
+  <!-- control block -->
+  <rect x="310" y="48" width="240" height="150" rx="8" fill="var(--svg-surface)" stroke="var(--svg-surface-alt)" stroke-width="1.5"/>
+  <text x="430" y="70" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">控制块（堆上，类型擦除）</text>
+  <rect x="324" y="82" width="212" height="26" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="430" y="99" text-anchor="middle" font-size="10" fill="var(--svg-muted)" font-family="var(--font-mono)">vptr / dispose + destroy</text>
+  <rect x="324" y="114" width="102" height="26" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.2"/>
+  <text x="375" y="131" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-rose)" font-family="var(--font-mono)">strong count</text>
+  <rect x="434" y="114" width="102" height="26" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+  <text x="485" y="131" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-green)" font-family="var(--font-mono)">weak count</text>
+  <rect x="324" y="146" width="212" height="26" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.2"/>
+  <text x="430" y="163" text-anchor="middle" font-size="10" fill="var(--svg-ink)" font-family="var(--font-mono)">deleter / allocator / T*</text>
+  <text x="430" y="188" text-anchor="middle" font-size="10" fill="var(--svg-muted)">强计数归零：析构对象；弱计数归零：释放控制块</text>
+
+  <!-- object -->
+  <rect x="620" y="60" width="154" height="66" rx="8" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.6"/>
+  <text x="697" y="83" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-green)">对象 T（堆上）</text>
+  <text x="697" y="102" text-anchor="middle" font-size="10" fill="var(--svg-ink)">由 shared_ptr 拥有</text>
+
+  <!-- arrows -->
+  <line x1="254" y1="96" x2="308" y2="96" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <polygon points="302,91 310,96 302,101" fill="var(--svg-accent)"/>
+  <line x1="254" y1="166" x2="308" y2="166" stroke="var(--svg-teal)" stroke-width="1.6"/>
+  <polygon points="302,161 310,166 302,171" fill="var(--svg-teal)"/>
+  <line x1="550" y1="116" x2="618" y2="92" stroke="var(--svg-green)" stroke-width="1.6"/>
+  <polygon points="611,87 621,91 612,97" fill="var(--svg-green)"/>
+
+  <!-- bottom: make_shared vs two allocations -->
+  <rect x="26" y="218" width="354" height="122" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="203" y="238" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-green)">make_shared：一次分配</text>
+  <rect x="44" y="252" width="150" height="58" rx="5" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.3"/>
+  <text x="119" y="273" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-green)">控制块</text>
+  <text x="119" y="290" text-anchor="middle" font-size="10" fill="var(--svg-ink)">counts + deleter</text>
+  <rect x="194" y="252" width="160" height="58" rx="5" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.3"/>
+  <text x="274" y="273" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-green)">对象 T 紧邻构造</text>
+  <text x="274" y="290" text-anchor="middle" font-size="10" fill="var(--svg-ink)">同一块 malloc 内存</text>
+  <text x="203" y="330" text-anchor="middle" font-size="10" fill="var(--svg-muted)">weak_ptr 仍存活时，整块内存（含对象槽位）不能提前释放</text>
+
+  <rect x="404" y="218" width="370" height="122" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="589" y="238" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-amber)">shared_ptr&lt;T&gt;(new T)：两次分配</text>
+  <rect x="422" y="252" width="128" height="58" rx="5" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.3"/>
+  <text x="486" y="275" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-amber)">控制块（堆）</text>
+  <text x="486" y="293" text-anchor="middle" font-size="10" fill="var(--svg-ink)">另一块 malloc</text>
+  <rect x="594" y="252" width="158" height="58" rx="5" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.3"/>
+  <text x="673" y="275" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-amber)">对象 T（堆）</text>
+  <text x="673" y="293" text-anchor="middle" font-size="10" fill="var(--svg-ink)">先 new，再建控制块</text>
+  <text x="589" y="330" text-anchor="middle" font-size="10" fill="var(--svg-muted)">支持自定义删除器，但多一次分配与一次间接访问</text>
+</svg><figcaption>图 2-1：shared_ptr / weak_ptr 的双指针结构、控制块字段与 make_shared 单次分配布局</figcaption></figure>
+<h3 id="引用计数何时增减"><a class="heading-anchor" href="#引用计数何时增减" aria-hidden="true">#</a>引用计数何时增减</h3>
+<p>设对象 <code>T</code> 被 <code>n</code> 个 <code>shared_ptr</code> 强引用、<code>m</code> 个 <code>weak_ptr</code> 弱引用，控制块中的强计数为 <code>n</code>，弱计数通常为 <code>m + 1</code>（那个 <code>+1</code> 是“强引用存在期间的隐式弱引用”，用于保证强计数归零时还能安全析构对象并释放控制块）：</p>
+<ul>
+<li>拷贝一个 <code>shared_ptr</code>：强计数原子加 1；拷贝 <code>weak_ptr</code>：弱计数原子加 1。</li>
+<li>销毁一个 <code>shared_ptr</code>：强计数原子减 1；若从 1 变 0，析构对象，并释放“隐式弱引用”（弱计数减 1）。</li>
+<li>销毁一个 <code>weak_ptr</code>：弱计数原子减 1；若强计数已为 0 且弱计数也到 0，释放控制块。</li>
+<li><code>weak_ptr::lock()</code>：若强计数大于 0，则原子地尝试加 1 并返回 <code>shared_ptr</code>；否则返回空。</li>
+</ul>
+<p>因此对象与<strong>控制块的生命周期不同步</strong>：对象在强计数归零时销毁；控制块必须等到所有 <code>weak_ptr</code> 也消失才释放。<code>weak_ptr::expired()</code> 在对象销毁后返回 <code>true</code>，但 <code>lock()</code> 才是可用的安全入口；<code>use_count()</code> 只提供瞬时快照，多线程下不要用它做同步判断。</p>
+<h3 id="原子计数开销与线程边界"><a class="heading-anchor" href="#原子计数开销与线程边界" aria-hidden="true">#</a>原子计数开销与线程边界</h3>
+<p><code>shared_ptr</code> 的拷贝不是普通指针复制，而是一次原子读改写（<code>fetch_add</code>）；销毁是一次原子减。无竞争时，x86 的 <code>lock xadd</code> 也要十几到几十个周期，并带来内存屏障语义，远贵于 <code>unique_ptr</code> 的移动；高并发下多个线程频繁拷贝同一控制块的 <code>shared_ptr</code>，会在同一缓存行上产生激烈争用。需要注意：</p>
+<ul>
+<li><strong>计数线程安全，对象不线程安全</strong>：多个线程可以各自持有 <code>shared_ptr</code> 副本并安全地拷贝/销毁，但它们同时读写 <code>*p</code> 仍需要锁或其他同步。</li>
+<li><strong>同一个 <code>shared_ptr</code> 实例被多线程同时修改</strong>（如一个线程 <code>reset</code>、另一个线程拷贝）不是线程安全的，需要外部互斥；C++20 可用 <code>std::atomic&lt;std::shared_ptr&lt;T&gt;&gt;</code>，C++11 可用 <code>std::atomic_load/atomic_store</code> 自由函数。</li>
+<li><code>shared_ptr</code> 的构造/析构不是实时操作；在硬实时或火焰图热点上频繁拷贝应改用引用、裸指针或 <code>intrusive_ptr</code> 思路。</li>
+</ul>
+<h2 id="weak_ptr打破循环与观察者语义"><a class="heading-anchor" href="#weak_ptr打破循环与观察者语义" aria-hidden="true">#</a>weak_ptr：打破循环与观察者语义</h2>
+<p>如果 <code>A</code> 的 <code>shared_ptr</code> 成员指向 <code>B</code>，<code>B</code> 的 <code>shared_ptr</code> 成员又指回 <code>A</code>，就形成<strong>循环引用</strong>：<code>a.use_count()</code> 与 <code>b.use_count()</code> 都至少为 2。即使外部已经没有变量持有它们，<code>A</code> 仍被 <code>B</code> 的成员强引用，<code>B</code> 仍被 <code>A</code> 的成员强引用，两个对象永远无法析构，控制块与对象一起泄漏。<code>weak_ptr</code> 不增加强计数，只“观察”对象是否还活着：</p>
+<ul>
+<li>观察者（父节点、缓存索引、回调上下文）用 <code>weak_ptr</code> 指向目标；</li>
+<li>访问目标时调用 <code>lock()</code> 得到临时 <code>shared_ptr</code>，若目标已销毁则得到空指针；</li>
+<li>需要长期持有目标所有权时才用 <code>shared_ptr</code>，其余一律 <code>weak_ptr</code>。</li>
+</ul>
+<p>下面的程序用双向链表演示：<code>next</code> 是强引用，<code>prev</code> 是弱引用。输出里可以看到 <code>b.use_count()</code> 为 2，而 <code>a.use_count()</code> 为 1；<code>a.reset()</code> 后 <code>A</code> 立刻析构，并释放它持有的 <code>B</code>，随后 <code>b.use_count()</code> 降为 1。若把 <code>prev</code> 改成 <code>shared_ptr</code>，两个 <code>reset()</code> 之后计数都会停在 1，两个析构函数都不会执行。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;memory&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;string&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;utility&gt;</span></span>
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Node</span> {
+    std::string name;
+    std::shared_ptr&lt;Node&gt; next;
+    std::weak_ptr&lt;Node&gt; prev;
+    <span class="hljs-function"><span class="hljs-keyword">explicit</span> <span class="hljs-title">Node</span><span class="hljs-params">(std::string n)</span> : name(std::move(n)) {</span>}
+    ~<span class="hljs-built_in">Node</span>() { std::cout &lt;&lt; <span class="hljs-string">&quot;~Node(&quot;</span> &lt;&lt; name &lt;&lt; <span class="hljs-string">&quot;)\n&quot;</span>; }
+};
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Session</span> : std::enable_shared_from_this&lt;Session&gt; {
+    <span class="hljs-type">int</span> id;
+    <span class="hljs-function"><span class="hljs-keyword">explicit</span> <span class="hljs-title">Session</span><span class="hljs-params">(<span class="hljs-type">int</span> i)</span> : id(i) {</span>}
+    <span class="hljs-function">std::shared_ptr&lt;Session&gt; <span class="hljs-title">keep_alive</span><span class="hljs-params">()</span> </span>{ <span class="hljs-keyword">return</span> <span class="hljs-built_in">shared_from_this</span>(); }
+    ~<span class="hljs-built_in">Session</span>() { std::cout &lt;&lt; <span class="hljs-string">&quot;~Session(&quot;</span> &lt;&lt; id &lt;&lt; <span class="hljs-string">&quot;)\n&quot;</span>; }
+};
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    std::cout &lt;&lt; <span class="hljs-string">&quot;sizeof(shared_ptr)=&quot;</span> &lt;&lt; <span class="hljs-built_in">sizeof</span>(std::shared_ptr&lt;Node&gt;)
+              &lt;&lt; <span class="hljs-string">&quot;, sizeof(weak_ptr)=&quot;</span> &lt;&lt; <span class="hljs-built_in">sizeof</span>(std::weak_ptr&lt;Node&gt;) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+
+    std::cout &lt;&lt; <span class="hljs-string">&quot;[weak_ptr breaks cycle]\n&quot;</span>;
+    {
+        <span class="hljs-keyword">auto</span> a = std::<span class="hljs-built_in">make_shared</span>&lt;Node&gt;(<span class="hljs-string">&quot;A&quot;</span>);
+        <span class="hljs-keyword">auto</span> b = std::<span class="hljs-built_in">make_shared</span>&lt;Node&gt;(<span class="hljs-string">&quot;B&quot;</span>);
+        a-&gt;next = b;
+        b-&gt;prev = a;
+        std::cout &lt;&lt; <span class="hljs-string">&quot;a.use_count=&quot;</span> &lt;&lt; a.<span class="hljs-built_in">use_count</span>()
+                  &lt;&lt; <span class="hljs-string">&quot;, b.use_count=&quot;</span> &lt;&lt; b.<span class="hljs-built_in">use_count</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+        {
+            <span class="hljs-keyword">auto</span> locked = b-&gt;prev.<span class="hljs-built_in">lock</span>();
+            std::cout &lt;&lt; <span class="hljs-string">&quot;b-&gt;prev=&quot;</span> &lt;&lt; (locked ? locked-&gt;name : <span class="hljs-string">&quot;expired&quot;</span>) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+        }
+        std::cout &lt;&lt; <span class="hljs-string">&quot;after lock released: a.use_count=&quot;</span> &lt;&lt; a.<span class="hljs-built_in">use_count</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+        a.<span class="hljs-built_in">reset</span>();
+        std::cout &lt;&lt; <span class="hljs-string">&quot;after a.reset: b.use_count=&quot;</span> &lt;&lt; b.<span class="hljs-built_in">use_count</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+        b.<span class="hljs-built_in">reset</span>();
+        std::cout &lt;&lt; <span class="hljs-string">&quot;after b.reset\n&quot;</span>;
+    }
+
+    std::cout &lt;&lt; <span class="hljs-string">&quot;[enable_shared_from_this]\n&quot;</span>;
+    <span class="hljs-keyword">auto</span> s = std::<span class="hljs-built_in">make_shared</span>&lt;Session&gt;(<span class="hljs-number">7</span>);
+    <span class="hljs-keyword">auto</span> s2 = s-&gt;<span class="hljs-built_in">keep_alive</span>();
+    std::cout &lt;&lt; <span class="hljs-string">&quot;s.use_count=&quot;</span> &lt;&lt; s.<span class="hljs-built_in">use_count</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    s.<span class="hljs-built_in">reset</span>();
+    std::cout &lt;&lt; <span class="hljs-string">&quot;after s.reset: s2.use_count=&quot;</span> &lt;&lt; s<span class="hljs-number">2.</span><span class="hljs-built_in">use_count</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    s<span class="hljs-number">2.</span><span class="hljs-built_in">reset</span>();
+    std::cout &lt;&lt; <span class="hljs-string">&quot;end\n&quot;</span>;
+}</code></pre></div>
+<p>预期输出（x86-64，libstdc++/libc++）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">sizeof(shared_ptr)=16, sizeof(weak_ptr)=16
+[weak_ptr breaks cycle]
+a.use_count=1, b.use_count=2
+b-&gt;prev=A
+after lock released: a.use_count=1
+~Node(A)
+after a.reset: b.use_count=1
+~Node(B)
+after b.reset
+[enable_shared_from_this]
+s.use_count=2
+after s.reset: s2.use_count=1
+~Session(7)
+end</code></pre></div>
+<p>注意 <code>locked</code> 的作用域：<code>lock()</code> 返回的临时 <code>shared_ptr</code> 只要还活着，就会把 <code>A</code> 的强计数维持在 2，<code>a.reset()</code> 便不会立刻析构 <code>A</code>。这就是“观察者拿到强引用后，目标被延寿”的正常语义，也是排查“为什么对象还没释放”时首先要看的点。</p>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="400" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">循环引用与 weak_ptr：强引用决定对象生死</text>
+
+  <!-- Left panel cycle -->
+  <rect x="24" y="46" width="356" height="290" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="202" y="68" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-rose)">A ⇄ B 都用 shared_ptr：循环泄漏</text>
+
+  <rect x="58" y="92" width="116" height="58" rx="7" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.5"/>
+  <text x="116" y="115" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-rose)">Node A</text>
+  <text x="116" y="133" text-anchor="middle" font-size="10" fill="var(--svg-ink)">prev / next</text>
+  <rect x="228" y="92" width="116" height="58" rx="7" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.5"/>
+  <text x="286" y="115" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-rose)">Node B</text>
+  <text x="286" y="133" text-anchor="middle" font-size="10" fill="var(--svg-ink)">prev / next</text>
+
+  <!-- strong arrows A->B and B->A -->
+  <path d="M174,108 C194,84 210,84 226,108" fill="none" stroke="var(--svg-rose)" stroke-width="2"/>
+  <polygon points="220,103 230,109 219,113" fill="var(--svg-rose)"/>
+  <text x="201" y="82" text-anchor="middle" font-size="10" fill="var(--svg-rose)">next (strong)</text>
+  <path d="M226,136 C206,160 190,160 174,136" fill="none" stroke="var(--svg-rose)" stroke-width="2"/>
+  <polygon points="180,131 170,137 181,141" fill="var(--svg-rose)"/>
+  <text x="201" y="166" text-anchor="middle" font-size="10" fill="var(--svg-rose)">prev (strong)</text>
+
+  <text x="202" y="205" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">a.reset(); b.reset();</text>
+  <text x="202" y="226" text-anchor="middle" font-size="10" fill="var(--svg-muted)">A 的强计数：2 → 1（B 仍持有 A）</text>
+  <text x="202" y="246" text-anchor="middle" font-size="10" fill="var(--svg-muted)">B 的强计数：2 → 1（A 仍持有 B）</text>
+  <rect x="58" y="266" width="286" height="52" rx="6" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.2"/>
+  <text x="201" y="287" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-rose)">两个对象都不会析构 → 内存与资源泄漏</text>
+  <text x="201" y="305" text-anchor="middle" font-size="10" fill="var(--svg-ink)">计数无法归零，控制块也永远无法释放</text>
+
+  <!-- Right panel weak -->
+  <rect x="420" y="46" width="356" height="290" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="598" y="68" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-green)">prev 改为 weak_ptr：由外部决定生死</text>
+
+  <rect x="454" y="92" width="116" height="58" rx="7" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.5"/>
+  <text x="512" y="115" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-green)">Node A</text>
+  <text x="512" y="133" text-anchor="middle" font-size="10" fill="var(--svg-ink)">shared + weak</text>
+  <rect x="624" y="92" width="116" height="58" rx="7" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.5"/>
+  <text x="682" y="115" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-green)">Node B</text>
+  <text x="682" y="133" text-anchor="middle" font-size="10" fill="var(--svg-ink)">shared + weak</text>
+
+  <!-- A->B strong, B->A weak -->
+  <path d="M570,108 C590,84 606,84 622,108" fill="none" stroke="var(--svg-green)" stroke-width="2"/>
+  <polygon points="616,103 626,109 615,113" fill="var(--svg-green)"/>
+  <text x="597" y="82" text-anchor="middle" font-size="10" fill="var(--svg-green)">next (strong)</text>
+  <path d="M622,136 C602,160 586,160 570,136" fill="none" stroke="var(--svg-teal)" stroke-width="2" stroke-dasharray="5 3"/>
+  <polygon points="576,131 566,137 577,141" fill="var(--svg-teal)"/>
+  <text x="597" y="166" text-anchor="middle" font-size="10" fill="var(--svg-teal)">prev (weak)</text>
+
+  <text x="598" y="205" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">a.reset();  → A 强计数归零，立即析构</text>
+  <text x="598" y="226" text-anchor="middle" font-size="10" fill="var(--svg-muted)">A 析构时释放 next，B 的强计数降为 1</text>
+  <text x="598" y="246" text-anchor="middle" font-size="10" fill="var(--svg-muted)">b.reset();  → B 强计数归零，B 析构</text>
+  <rect x="454" y="266" width="286" height="52" rx="6" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+  <text x="597" y="287" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-green)">对象按时析构；weak 计数归零后控制块释放</text>
+  <text x="597" y="305" text-anchor="middle" font-size="10" fill="var(--svg-ink)">观察者用 lock() 临时升级，失败则视为对象已消失</text>
+</svg><figcaption>图 2-2：shared_ptr 循环引用导致泄漏，weak_ptr 打断强引用环并把对象生命周期交回外部</figcaption></figure>
+<h3 id="enable_shared_from_this从对象内部取回-shared_ptr"><a class="heading-anchor" href="#enable_shared_from_this从对象内部取回-shared_ptr" aria-hidden="true">#</a><code>enable_shared_from_this</code>：从对象内部取回 <code>shared_ptr</code></h3>
+<p>有时对象需要把“指向自己的 <code>shared_ptr</code>”交给异步任务、回调或容器，例如 <code>Session::keep_alive()</code>。若直接写 <code>return std::shared_ptr&lt;Session&gt;(this);</code>，会创建<strong>第二个控制块</strong>：外部已有 <code>shared_ptr</code> 管理该对象，新的 <code>shared_ptr</code> 也认为自己拥有它，最终引用计数各归零、两次 <code>delete</code>，直接崩溃。<code>std::enable_shared_from_this&lt;T&gt;</code> 的做法是在基类里埋一个 <code>weak_ptr&lt;T&gt;</code>；当对象首次被 <code>shared_ptr</code> 接管时，标准库把该 <code>weak_ptr</code> 绑定到正确的控制块，之后 <code>shared_from_this()</code> 就是 <code>weak_ptr::lock()</code>。</p>
+<p>使用规则：</p>
+<ul>
+<li>对象必须已经由 <code>shared_ptr</code>/<code>make_shared</code> 拥有，才能调用 <code>shared_from_this()</code>；在构造函数里调用会抛 <code>std::bad_weak_ptr</code>，因为此时基类里的弱引用尚未绑定。</li>
+<li>不要对栈对象或由 <code>unique_ptr</code> 管理的对象调用 <code>shared_from_this()</code>。</li>
+<li>若类本身已继承其他基类，<code>enable_shared_from_this</code> 通常放在最前面或作为公共基类；多重继承时注意 <code>shared_from_this()</code> 的 <code>T</code> 与基类模板参数一致。</li>
+<li>若只需“观察自己”，不一定非要共享所有权；可以用 <code>weak_ptr</code> 或回调参数传入。</li>
+</ul>
+<p><code>shared_from_this()</code> 返回强引用，会延长对象寿命；如果把它存进对象自己的成员，又可能制造新的循环，需对照上一节的规则检查。</p>
+<h2 id="手写简易-shared_ptr把控制块摊开来看"><a class="heading-anchor" href="#手写简易-shared_ptr把控制块摊开来看" aria-hidden="true">#</a>手写简易 shared_ptr：把控制块摊开来看</h2>
+<p>理解控制块最好的方式是亲手实现一个最小版本。下面的 <code>SharedPtr&lt;T&gt;</code> 支持默认构造、从裸指针接管、拷贝、移动、赋值、<code>use_count</code> 与解引用；控制块里放两个原子计数与对象指针，用“强计数归零析构对象、弱计数归零释放控制块”的规则模拟标准库的核心逻辑。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;atomic&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;cstddef&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;utility&gt;</span></span>
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">typename</span> T&gt;
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">SharedPtr</span> {
+<span class="hljs-keyword">public</span>:
+    <span class="hljs-keyword">struct</span> <span class="hljs-title class_">ControlBlock</span> {
+        std::atomic&lt;<span class="hljs-type">int</span>&gt; strong{<span class="hljs-number">1</span>};
+        std::atomic&lt;<span class="hljs-type">int</span>&gt; weak{<span class="hljs-number">1</span>};   <span class="hljs-comment">// 强引用存在期间的隐式弱引用</span>
+        T* object;
+        <span class="hljs-function"><span class="hljs-keyword">explicit</span> <span class="hljs-title">ControlBlock</span><span class="hljs-params">(T* p)</span> : object(p) {</span>}
+    };
+
+<span class="hljs-keyword">private</span>:
+    T* ptr_ = <span class="hljs-literal">nullptr</span>;
+    ControlBlock* cb_ = <span class="hljs-literal">nullptr</span>;
+
+    <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">release</span><span class="hljs-params">()</span> <span class="hljs-keyword">noexcept</span> </span>{
+        <span class="hljs-keyword">if</span> (!cb_) <span class="hljs-keyword">return</span>;
+        <span class="hljs-keyword">if</span> (cb_-&gt;strong.<span class="hljs-built_in">fetch_sub</span>(<span class="hljs-number">1</span>, std::memory_order_acq_rel) == <span class="hljs-number">1</span>) {
+            <span class="hljs-keyword">delete</span> cb_-&gt;object;
+            cb_-&gt;object = <span class="hljs-literal">nullptr</span>;
+            <span class="hljs-keyword">if</span> (cb_-&gt;weak.<span class="hljs-built_in">fetch_sub</span>(<span class="hljs-number">1</span>, std::memory_order_acq_rel) == <span class="hljs-number">1</span>) {
+                <span class="hljs-keyword">delete</span> cb_;
+            }
+        }
+        ptr_ = <span class="hljs-literal">nullptr</span>;
+        cb_ = <span class="hljs-literal">nullptr</span>;
+    }
+
+<span class="hljs-keyword">public</span>:
+    <span class="hljs-built_in">SharedPtr</span>() <span class="hljs-keyword">noexcept</span> = <span class="hljs-keyword">default</span>;
+    <span class="hljs-function"><span class="hljs-keyword">explicit</span> <span class="hljs-title">SharedPtr</span><span class="hljs-params">(T* p)</span> : ptr_(p), cb_(p ? new ControlBlock(p) : nullptr) {</span>}
+
+    <span class="hljs-built_in">SharedPtr</span>(<span class="hljs-type">const</span> SharedPtr&amp; other) <span class="hljs-keyword">noexcept</span> : <span class="hljs-built_in">ptr_</span>(other.ptr_), <span class="hljs-built_in">cb_</span>(other.cb_) {
+        <span class="hljs-keyword">if</span> (cb_) cb_-&gt;strong.<span class="hljs-built_in">fetch_add</span>(<span class="hljs-number">1</span>, std::memory_order_relaxed);
+    }
+
+    <span class="hljs-built_in">SharedPtr</span>(SharedPtr&amp;&amp; other) <span class="hljs-keyword">noexcept</span> : <span class="hljs-built_in">ptr_</span>(other.ptr_), <span class="hljs-built_in">cb_</span>(other.cb_) {
+        other.ptr_ = <span class="hljs-literal">nullptr</span>;
+        other.cb_ = <span class="hljs-literal">nullptr</span>;
+    }
+
+    SharedPtr&amp; <span class="hljs-keyword">operator</span>=(SharedPtr other) <span class="hljs-keyword">noexcept</span> {
+        <span class="hljs-built_in">swap</span>(other);
+        <span class="hljs-keyword">return</span> *<span class="hljs-keyword">this</span>;
+    }
+
+    ~<span class="hljs-built_in">SharedPtr</span>() { <span class="hljs-built_in">release</span>(); }
+
+    <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">swap</span><span class="hljs-params">(SharedPtr&amp; other)</span> <span class="hljs-keyword">noexcept</span> </span>{
+        std::<span class="hljs-built_in">swap</span>(ptr_, other.ptr_);
+        std::<span class="hljs-built_in">swap</span>(cb_, other.cb_);
+    }
+
+    <span class="hljs-function">T* <span class="hljs-title">get</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> <span class="hljs-keyword">noexcept</span> </span>{ <span class="hljs-keyword">return</span> ptr_; }
+    T&amp; <span class="hljs-keyword">operator</span>*() <span class="hljs-type">const</span> <span class="hljs-keyword">noexcept</span> { <span class="hljs-keyword">return</span> *ptr_; }
+    T* <span class="hljs-keyword">operator</span>-&gt;() <span class="hljs-type">const</span> <span class="hljs-keyword">noexcept</span> { <span class="hljs-keyword">return</span> ptr_; }
+    <span class="hljs-function"><span class="hljs-keyword">explicit</span> <span class="hljs-keyword">operator</span> <span class="hljs-title">bool</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> <span class="hljs-keyword">noexcept</span> </span>{ <span class="hljs-keyword">return</span> ptr_ != <span class="hljs-literal">nullptr</span>; }
+
+    <span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">use_count</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> <span class="hljs-keyword">noexcept</span> </span>{
+        <span class="hljs-keyword">return</span> cb_ ? cb_-&gt;strong.<span class="hljs-built_in">load</span>(std::memory_order_relaxed) : <span class="hljs-number">0</span>;
+    }
+
+    <span class="hljs-function"><span class="hljs-type">static</span> std::<span class="hljs-type">size_t</span> <span class="hljs-title">control_block_bytes</span><span class="hljs-params">()</span> <span class="hljs-keyword">noexcept</span> </span>{
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">sizeof</span>(ControlBlock);
+    }
+};
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Tracked</span> {
+    <span class="hljs-type">int</span> id;
+    <span class="hljs-function"><span class="hljs-keyword">explicit</span> <span class="hljs-title">Tracked</span><span class="hljs-params">(<span class="hljs-type">int</span> i)</span> : id(i) {</span>
+        std::cout &lt;&lt; <span class="hljs-string">&quot;  + Tracked(&quot;</span> &lt;&lt; id &lt;&lt; <span class="hljs-string">&quot;)\n&quot;</span>;
+    }
+    ~<span class="hljs-built_in">Tracked</span>() { std::cout &lt;&lt; <span class="hljs-string">&quot;  - Tracked(&quot;</span> &lt;&lt; id &lt;&lt; <span class="hljs-string">&quot;)\n&quot;</span>; }
+};
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    std::cout &lt;&lt; <span class="hljs-string">&quot;sizeof(SharedPtr)=&quot;</span> &lt;&lt; <span class="hljs-built_in">sizeof</span>(SharedPtr&lt;Tracked&gt;)
+              &lt;&lt; <span class="hljs-string">&quot;, sizeof(ControlBlock)=&quot;</span>
+              &lt;&lt; SharedPtr&lt;Tracked&gt;::<span class="hljs-built_in">control_block_bytes</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+
+    <span class="hljs-function">SharedPtr&lt;Tracked&gt; <span class="hljs-title">p</span><span class="hljs-params">(<span class="hljs-keyword">new</span> Tracked(<span class="hljs-number">1</span>))</span></span>;
+    std::cout &lt;&lt; <span class="hljs-string">&quot;use_count=&quot;</span> &lt;&lt; p.<span class="hljs-built_in">use_count</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    {
+        SharedPtr&lt;Tracked&gt; q = p;
+        std::cout &lt;&lt; <span class="hljs-string">&quot;after copy: p=&quot;</span> &lt;&lt; p.<span class="hljs-built_in">use_count</span>()
+                  &lt;&lt; <span class="hljs-string">&quot;, q=&quot;</span> &lt;&lt; q.<span class="hljs-built_in">use_count</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+        SharedPtr&lt;Tracked&gt; r = std::<span class="hljs-built_in">move</span>(q);
+        std::cout &lt;&lt; <span class="hljs-string">&quot;after move: p=&quot;</span> &lt;&lt; p.<span class="hljs-built_in">use_count</span>()
+                  &lt;&lt; <span class="hljs-string">&quot;, q=&quot;</span> &lt;&lt; q.<span class="hljs-built_in">use_count</span>()
+                  &lt;&lt; <span class="hljs-string">&quot;, r=&quot;</span> &lt;&lt; r.<span class="hljs-built_in">use_count</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+        std::cout &lt;&lt; <span class="hljs-string">&quot;r-&gt;id=&quot;</span> &lt;&lt; r-&gt;id &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    }
+    std::cout &lt;&lt; <span class="hljs-string">&quot;after scope: p=&quot;</span> &lt;&lt; p.<span class="hljs-built_in">use_count</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+
+    p = <span class="hljs-built_in">SharedPtr</span>&lt;Tracked&gt;(<span class="hljs-keyword">new</span> <span class="hljs-built_in">Tracked</span>(<span class="hljs-number">2</span>));
+    std::cout &lt;&lt; <span class="hljs-string">&quot;after assignment: p=&quot;</span> &lt;&lt; p.<span class="hljs-built_in">use_count</span>()
+              &lt;&lt; <span class="hljs-string">&quot;, id=&quot;</span> &lt;&lt; p-&gt;id &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    std::cout &lt;&lt; <span class="hljs-string">&quot;leaving main\n&quot;</span>;
+}</code></pre></div>
+<p>在 x86-64 上运行上述代码，输出为：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">sizeof(SharedPtr)=16, sizeof(ControlBlock)=16
+  + Tracked(1)
+use_count=1
+after copy: p=2, q=2
+after move: p=2, q=0, r=2
+r-&gt;id=1
+after scope: p=1
+  + Tracked(2)
+  - Tracked(1)
+after assignment: p=1, id=2
+leaving main
+  - Tracked(2)</code></pre></div>
+<p>控制块大小在 x86-64 上为 16 字节（两个 <code>atomic&lt;int&gt;</code> 各 4 字节 + 一个 8 字节指针），<code>SharedPtr</code> 本身为 16 字节（<code>T*</code> 与 <code>ControlBlock*</code>）；移动后 <code>q.use_count()</code> 为 0，因为 <code>q</code> 已被置空；赋值时先构造 <code>Tracked(2)</code>，再释放旧对象 <code>Tracked(1)</code>。</p>
+<p>这个简易版本的 <code>weak</code> 计数只是“对象销毁后释放控制块”的占位语义，没有配套的 <code>WeakPtr</code>；标准库的 <code>weak_ptr</code> 还会额外增加弱计数并支持 <code>lock()</code>。它也不支持自定义删除器、数组、别名构造与不完整类型；<code>use_count</code> 仅用于教学观察，真实多线程程序不应依赖它做控制流。</p>
+<h2 id="make_shared开销与选型"><a class="heading-anchor" href="#make_shared开销与选型" aria-hidden="true">#</a>make_shared、开销与选型</h2>
+<h3 id="一次分配与两次分配"><a class="heading-anchor" href="#一次分配与两次分配" aria-hidden="true">#</a>一次分配与两次分配</h3>
+<p><code>std::make_shared&lt;T&gt;(args...)</code> 把控制块与对象分配在同一块内存里，只调用一次 <code>operator new</code>；<code>std::shared_ptr&lt;T&gt;(new T(args...))</code> 则先 <code>new T</code>，再为控制块分配一次。前者的优势：</p>
+<ul>
+<li><strong>分配次数减半</strong>：两次 <code>malloc</code>/<code>free</code> 变成一次；对象与控制块相邻，缓存局部性更好，控制块访问少一次指针追逐。</li>
+<li><strong>异常安全更简单</strong>：<code>new T</code> 与共享指针构造在单个表达式内完成，减少了“裸指针已分配但尚未交给智能指针”的窗口（不过 <code>f(std::shared_ptr&lt;T&gt;(new T), g())</code> 这类多参数表达式仍可能因求值顺序泄漏，应直接 <code>make_shared</code> 或先构造到局部变量）。</li>
+<li><strong>弱引用存续期更省内存</strong>：<code>weak_ptr</code> 存在时，<code>make_shared</code> 的整块内存（含对象槽位）要等弱计数归零才能释放；对象本身在强计数归零时已析构，但其内存暂不归还。若对象很大而 <code>weak_ptr</code> 长期存在，可能造成延迟释放；此时 <code>shared_ptr&lt;T&gt;(new T)</code> 的两次分配反而能让对象内存更早归还。</li>
+</ul>
+<p><code>make_shared</code> 也有边界：<strong>不能指定自定义删除器</strong>（需要自定义删除时只能传 <code>new T</code> 或用 <code>allocate_shared</code> 配分配器）；不能直接管理数组（C++20 起有 <code>make_shared&lt;T[]&gt;(n)</code>，此前用 <code>shared_ptr&lt;T[]&gt;(new T[n])</code> 或 <code>unique_ptr&lt;T[]&gt;</code>）；对象构造函数的访问权限仍受 <code>make_shared</code> 内部访问规则约束（私有构造需友元或工厂）。<code>std::allocate_shared</code> 则允许使用自定义分配器，把控制块与对象一起分配。</p>
+<h3 id="选型表与成本对照"><a class="heading-anchor" href="#选型表与成本对照" aria-hidden="true">#</a>选型表与成本对照</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>维度</th>
+<th><code>unique_ptr&lt;T&gt;</code></th>
+<th><code>shared_ptr&lt;T&gt;</code></th>
+<th><code>weak_ptr&lt;T&gt;</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>所有权</td>
+<td>独占</td>
+<td>共享</td>
+<td>不拥有，仅观察</td>
+</tr>
+<tr>
+<td>拷贝</td>
+<td>禁止</td>
+<td>允许（强计数 +1）</td>
+<td>允许（弱计数 +1）</td>
+</tr>
+<tr>
+<td>移动</td>
+<td>指针转移，常数时间</td>
+<td>指针转移</td>
+<td>指针转移</td>
+</tr>
+<tr>
+<td>典型大小（x86-64）</td>
+<td>8 B（无状态删除器）</td>
+<td>16 B</td>
+<td>16 B</td>
+</tr>
+<tr>
+<td>额外分配</td>
+<td>无（对象单独分配）</td>
+<td>控制块，<code>make_shared</code> 合并为一次</td>
+<td>无</td>
+</tr>
+<tr>
+<td>运行时开销</td>
+<td>几乎为零（可完全内联）</td>
+<td>原子计数、控制块间接访问</td>
+<td>原子计数、<code>lock()</code> 尝试</td>
+</tr>
+<tr>
+<td>自定义删除器</td>
+<td>支持，删除器在类型中</td>
+<td>支持，删除器在控制块中</td>
+<td>不适用</td>
+</tr>
+<tr>
+<td>数组支持</td>
+<td><code>unique_ptr&lt;T[]&gt;</code></td>
+<td><code>shared_ptr&lt;T[]&gt;</code>（C++17）</td>
+<td>视拥有者而定</td>
+</tr>
+<tr>
+<td>典型场景</td>
+<td>工厂返回值、Pimpl、RAII 成员、热路径</td>
+<td>缓存、共享配置、异步任务生命周期</td>
+<td>观察者、父指针、打破循环</td>
+</tr>
+</tbody></table></div>
+<p><strong>选型原则</strong>：</p>
+<ol>
+<li>默认用 <code>unique_ptr</code>，需要转移所有权时 <code>std::move</code>；只有确实存在多个所有者时才升级为 <code>shared_ptr</code>。</li>
+<li>用 <code>shared_ptr</code> 时优先 <code>make_shared</code>，需要自定义删除器/数组/延迟释放对象内存时再用 <code>shared_ptr&lt;T&gt;(new T, deleter)</code>。</li>
+<li>任何“只是看看、不负责延长生命周期”的引用，都优先 <code>T*</code>、<code>T&amp;</code> 或 <code>weak_ptr</code>，不要图省事拷贝 <code>shared_ptr</code>。</li>
+<li>组件之间若形成图结构，先画出强引用环，再决定哪个方向改成 <code>weak_ptr</code>；通常让“子 → 父”或“缓存 → 被缓存对象”为弱引用。</li>
+<li>性能敏感的热路径（每帧数百万次对象传递）避免按值传递 <code>shared_ptr</code>；用 <code>const T&amp;</code>、<code>T*</code> 或 <code>shared_ptr&lt;T&gt; const&amp;</code>，并检查引用计数是否在热点中被反复原子修改。</li>
+</ol>
+<h3 id="常见泄漏与悬垂场景"><a class="heading-anchor" href="#常见泄漏与悬垂场景" aria-hidden="true">#</a>常见泄漏与悬垂场景</h3>
+<ul>
+<li><strong>循环引用</strong>：<code>A</code> 与 <code>B</code> 互相持有 <code>shared_ptr</code>，外部计数归零后仍各自被对方持有。把一方改成 <code>weak_ptr</code>，或在关闭时显式 <code>reset</code>/断链。</li>
+<li><strong>同一裸指针构造两个 <code>shared_ptr</code></strong>：<code>shared_ptr&lt;T&gt; a(p); shared_ptr&lt;T&gt; b(p);</code> 产生两个控制块，两个计数各自归零，<code>p</code> 被 <code>delete</code> 两次。始终只用 <code>make_shared</code> 或只从一个 <code>shared_ptr</code> 拷贝。</li>
+<li><strong>用 <code>this</code> 构造 <code>shared_ptr</code></strong>：<code>shared_ptr&lt;T&gt;(this)</code> 同样产生第二个控制块；应继承 <code>enable_shared_from_this</code> 并用 <code>shared_from_this()</code>。</li>
+<li><strong><code>enable_shared_from_this</code> 使用过早</strong>：构造函数中调用 <code>shared_from_this()</code> 会抛 <code>bad_weak_ptr</code>；对象尚未被 <code>shared_ptr</code> 接管时也一样。</li>
+<li><strong>删除器与分配方式不匹配</strong>：<code>new[]</code> 配 <code>delete</code>、<code>fopen</code> 配 <code>delete</code>、C 分配器配 <code>delete</code> 都会崩溃或泄漏；删除器必须与获取方式成对。</li>
+<li><strong><code>weak_ptr</code> 未判空</strong>：<code>lock()</code> 可能返回空，直接解引用会崩溃；<code>expired()</code> 只是瞬时判断，应先 <code>lock()</code> 再检查。</li>
+<li><strong>悬垂引用</strong>：<code>shared_ptr</code> 只保护被它拥有的对象；若它指向的对象内部又保存了指向其他对象的裸引用/引用，而那个对象先被销毁，访问仍会悬垂。智能指针不解决所有生命周期问题，所有权边界仍要设计。</li>
+</ul>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根因</th>
+<th>排查与修复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>程序退出时对象析构函数不执行，内存持续增长</td>
+<td><code>shared_ptr</code> 循环引用，强计数无法归零</td>
+<td>画出所有权图；把回指/观察方向改为 <code>weak_ptr</code>；必要时显式 <code>reset</code> 断链</td>
+</tr>
+<tr>
+<td>随机崩溃，ASan 报 <code>double-free</code> 或 <code>free(): invalid pointer</code></td>
+<td>同一裸指针给了两个 <code>shared_ptr</code>，或 <code>shared_ptr(this)</code> 另建控制块</td>
+<td>统一用 <code>make_shared</code>；用 <code>enable_shared_from_this</code>；检查所有构造来源</td>
+</tr>
+<tr>
+<td><code>shared_from_this()</code> 抛 <code>bad_weak_ptr</code></td>
+<td>对象不是由 <code>shared_ptr</code> 管理，或在构造函数中调用</td>
+<td>用 <code>make_shared</code>/<code>shared_ptr</code> 创建后再调用；不要在构造函数里取回自身</td>
+</tr>
+<tr>
+<td>一个线程修改同一 <code>shared_ptr</code>，另一个线程拷贝它时崩溃</td>
+<td>计数原子，但 <code>shared_ptr</code> 实例本身的读写不是原子的</td>
+<td>外部加锁，或使用 <code>std::atomic&lt;std::shared_ptr&lt;T&gt;&gt;</code> / <code>atomic_load</code></td>
+</tr>
+<tr>
+<td><code>unique_ptr</code> 自定义删除器后大小从 8 字节膨胀</td>
+<td>有状态删除器增加了存储，或函数指针多占一个指针</td>
+<td>用无捕获 lambda/无状态函数对象；检查 <code>sizeof</code> 与热点传递方式</td>
+</tr>
+<tr>
+<td>用 <code>unique_ptr&lt;T&gt;</code> 管理 <code>new T[n]</code>，ASan 报分配/释放不匹配</td>
+<td>删除器类型与分配方式不一致</td>
+<td>改用 <code>unique_ptr&lt;T[]&gt;</code>、<code>std::vector</code> 或 <code>std::array</code></td>
+</tr>
+<tr>
+<td>构造函数抛出后资源泄漏</td>
+<td>构造过程中已获取裸资源，但对象析构函数不会执行</td>
+<td>用智能指针成员托管；构造失败时成员会自动析构；避免在构造函数体里裸 <code>new</code></td>
+</tr>
+<tr>
+<td><code>weak_ptr</code> 对象已失效但代码仍解引用</td>
+<td><code>lock()</code> 返回空未检查，或缓存了裸指针</td>
+<td>每次用 <code>lock()</code> 取临时 <code>shared_ptr</code> 并判空；不要长期缓存 <code>get()</code></td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<ul>
+<li>RAII 将资源的获取绑定到构造、释放绑定到析构；C++ 保证已构造对象在正常返回与异常栈展开时逆序析构，这是异常安全的基础。</li>
+<li>区分基本保证、强保证与不抛异常保证；<code>copy-and-swap</code> 用 <code>noexcept</code> 的 <code>swap</code> 实现强保证；移动、交换、析构应尽量避免抛异常。</li>
+<li><code>unique_ptr</code> 是独占所有权、仅可移动、通常与裸指针同大小的零开销抽象；自定义删除器要匹配分配方式，数组用 <code>unique_ptr&lt;T[]&gt;</code>。</li>
+<li><code>shared_ptr</code> 由对象指针与控制块指针组成；控制块维护强/弱原子计数，对象在强计数归零时销毁，控制块在弱计数归零后释放；拷贝 <code>shared_ptr</code> 有原子 RMW 开销。</li>
+<li><code>make_shared</code> 合并控制块与对象为单次分配；<code>weak_ptr</code> 不增加强计数，用 <code>lock()</code> 安全升级，是打破循环引用与观察者模式的首选；<code>enable_shared_from_this</code> 解决“从对象内部取回正确 <code>shared_ptr</code>”。</li>
+</ul>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<p><strong>练习 1（析构顺序追踪）</strong>：下面程序在没有异常时输出什么？若 <code>work()</code> 在构造 <code>tmp</code> 之后抛出异常，输出又是什么？请解释 <code>Transaction</code> 的析构函数为何不会在构造 <code>db_</code> 抛异常时执行。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-keyword">struct</span> <span class="hljs-title class_">Tx</span> {
+    Resource db{<span class="hljs-string">&quot;db&quot;</span>}, file{<span class="hljs-string">&quot;file&quot;</span>};
+    <span class="hljs-built_in">Tx</span>() { std::cout &lt;&lt; <span class="hljs-string">&quot;begin\n&quot;</span>; }
+    ~<span class="hljs-built_in">Tx</span>() { std::cout &lt;&lt; <span class="hljs-string">&quot;end\n&quot;</span>; }
+};
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">work</span><span class="hljs-params">()</span> </span>{
+    Resource tmp{<span class="hljs-string">&quot;tmp&quot;</span>};
+    <span class="hljs-keyword">throw</span> std::<span class="hljs-built_in">runtime_error</span>(<span class="hljs-string">&quot;boom&quot;</span>);
+}
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-keyword">try</span> { Tx tx; <span class="hljs-built_in">work</span>(); } <span class="hljs-built_in">catch</span> (...) {}
+}</code></pre></div>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>正常路径不会到达：<code>work()</code> 必定抛出，因此输出为构造 <code>db</code>、<code>file</code>、<code>begin</code>、<code>tmp</code>，然后异常触发栈展开：<code>tmp</code> 析构，接着 <code>Tx</code> 析构（<code>end</code>），再按成员逆序析构 <code>file</code>、<code>db</code>，最后异常被 <code>catch (...)</code> 捕获。</p>
+<p>若 <code>db_</code> 的构造函数本身抛出，则 <code>Tx</code> 的构造函数没有完成，<code>~Tx()</code> 不会执行；但 <code>db_</code> 构造失败时它自身也没有完整构造，已经构造完成的成员才被析构，未构造的成员没有析构义务。这也是为什么构造函数内不能依赖“反正析构会清理”：只有完整构造的对象才拥有析构保证。</p>
+</div></details>
+<p><strong>练习 2（引用计数追踪）</strong>：执行下列代码，写出每一行输出，并解释为什么 <code>use_count()</code> 在 <code>b</code> 处是 2、在 <code>a</code> 处是 1；若把 <code>prev</code> 改成 <code>shared_ptr&lt;Node&gt;</code>，最后会输出什么？</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-keyword">auto</span> a = std::<span class="hljs-built_in">make_shared</span>&lt;Node&gt;(<span class="hljs-string">&quot;A&quot;</span>);
+<span class="hljs-keyword">auto</span> b = std::<span class="hljs-built_in">make_shared</span>&lt;Node&gt;(<span class="hljs-string">&quot;B&quot;</span>);
+a-&gt;next = b;
+b-&gt;prev = a;
+std::cout &lt;&lt; a.<span class="hljs-built_in">use_count</span>() &lt;&lt; <span class="hljs-string">&#x27; &#x27;</span> &lt;&lt; b.<span class="hljs-built_in">use_count</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+{
+    <span class="hljs-keyword">auto</span> locked = b-&gt;prev.<span class="hljs-built_in">lock</span>();
+    std::cout &lt;&lt; locked-&gt;name &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}
+a.<span class="hljs-built_in">reset</span>();
+std::cout &lt;&lt; b.<span class="hljs-built_in">use_count</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+b.<span class="hljs-built_in">reset</span>();</code></pre></div>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>输出为 <code>1 2</code>、<code>A</code>、<code>1</code>。<code>A</code> 只由 <code>a</code> 强引用，所以计数为 1；<code>B</code> 同时由 <code>b</code> 与 <code>a-&gt;next</code> 强引用，计数为 2。<code>locked</code> 在作用域结束时释放，不改变 <code>a</code> 的长期计数；<code>a.reset()</code> 后 <code>A</code> 强计数归零，析构 <code>A</code> 并释放 <code>next</code>，于是 <code>B</code> 计数从 2 降为 1；<code>b.reset()</code> 后 <code>B</code> 析构。</p>
+<p>若 <code>prev</code> 也是 <code>shared_ptr</code>，则 <code>A</code> 还由 <code>b-&gt;prev</code> 强引用，<code>B</code> 还由 <code>a-&gt;next</code> 强引用；两次 <code>reset</code> 后计数都为 1，两个对象都不会析构，形成循环泄漏。此时应把其中一个方向改为 <code>weak_ptr</code>，并在需要访问时 <code>lock()</code>。</p>
+</div></details>
+<p><strong>练习 3（修 bug）</strong>：指出下面代码中的至少三处问题，并给出修正：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-keyword">struct</span> <span class="hljs-title class_">Session</span> : std::enable_shared_from_this&lt;Session&gt; {
+    <span class="hljs-function">std::shared_ptr&lt;Session&gt; <span class="hljs-title">self</span><span class="hljs-params">()</span> </span>{ <span class="hljs-keyword">return</span> std::<span class="hljs-built_in">shared_ptr</span>&lt;Session&gt;(<span class="hljs-keyword">this</span>); }
+};
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    Session local;
+    <span class="hljs-keyword">auto</span> p = local.<span class="hljs-built_in">self</span>();
+    <span class="hljs-keyword">auto</span> q = std::<span class="hljs-built_in">shared_ptr</span>&lt;Session&gt;(<span class="hljs-keyword">new</span> <span class="hljs-built_in">Session</span>());
+    <span class="hljs-keyword">auto</span> r = q-&gt;<span class="hljs-built_in">self</span>();
+}</code></pre></div>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
+<li><code>std::shared_ptr&lt;Session&gt;(this)</code> 绕过 <code>enable_shared_from_this</code>，会为 <code>local</code> 创建独立控制块；<code>local</code> 是栈对象，离开作用域还会自动析构，<code>shared_ptr</code> 再 <code>delete</code> 一次，必然崩溃。应改用 <code>shared_from_this()</code>，且必须确保对象由 <code>shared_ptr</code> 管理。</li>
+<li>对栈对象 <code>local</code> 调用 <code>shared_from_this()</code> 也不合法：<code>local</code> 没有被 <code>shared_ptr</code> 接管，内部 <code>weak_this</code> 未绑定，会抛 <code>bad_weak_ptr</code>。应通过 <code>std::make_shared&lt;Session&gt;()</code> 创建对象。</li>
+<li><code>q-&gt;self()</code> 应返回 <code>shared_from_this()</code>；若 <code>Session</code> 的 <code>self()</code> 仍返回 <code>shared_ptr&lt;Session&gt;(this)</code>，会与 <code>q</code> 形成两个控制块，导致 double free。此外，<code>q</code> 与 <code>r</code> 同时持有对象时，应正确共享同一控制块。</li>
+</ol>
+<p>修正版：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-keyword">struct</span> <span class="hljs-title class_">Session</span> : std::enable_shared_from_this&lt;Session&gt; {
+    <span class="hljs-function">std::shared_ptr&lt;Session&gt; <span class="hljs-title">self</span><span class="hljs-params">()</span> </span>{ <span class="hljs-keyword">return</span> <span class="hljs-built_in">shared_from_this</span>(); }
+};
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-keyword">auto</span> p = std::<span class="hljs-built_in">make_shared</span>&lt;Session&gt;();
+    <span class="hljs-keyword">auto</span> q = p-&gt;<span class="hljs-built_in">self</span>();   <span class="hljs-comment">// 共享同一控制块</span>
+}</code></pre></div>
+<p>若在构造函数中调用 <code>self()</code>，同样会抛 <code>bad_weak_ptr</code>；需要延后到对象完全构造并被 <code>shared_ptr</code> 接管之后。</p>
+</div></details>
+<p><strong>练习 4（手写 weak_ptr 扩展）</strong>：在上文 <code>SharedPtr</code> 的控制块基础上，增加 <code>WeakPtr&lt;T&gt;</code>，要求支持默认构造、从 <code>SharedPtr</code> 构造、<code>lock()</code> 返回 <code>SharedPtr</code>、<code>expired()</code> 判断，并保证对象强计数归零后控制块仍被弱引用保活。请描述需要修改的计数协议，并写出 <code>lock()</code> 的关键代码（伪代码即可）。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>计数协议：</p>
+<ul>
+<li>创建 <code>SharedPtr</code> 时：<code>strong = 1</code>，<code>weak = 1</code>（隐式弱引用，保证控制块在对象存活期间有效）。</li>
+<li><code>SharedPtr</code> 拷贝：<code>strong++</code>；销毁：<code>strong--</code>，若变为 0 则析构对象并执行一次“隐式弱引用释放”（<code>weak--</code>）。</li>
+<li><code>WeakPtr</code> 构造：<code>weak++</code>（不改变 <code>strong</code>）；销毁：<code>weak--</code>，若变为 0 且 <code>strong == 0</code> 则释放控制块。</li>
+<li>对象强计数归零后，控制块仍保留，<code>WeakPtr::lock()</code> 通过检查 <code>strong &gt; 0</code> 决定是否成功升级。</li>
+</ul>
+<p><code>lock()</code> 必须避免竞态：先读取强计数，若大于 0 再尝试原子加 1；由于对象可能在其间被销毁，单靠“先读后加”不够，常见简化做法是用 <code>compare_exchange</code> 循环或对计数操作使用 <code>memory_order_acq_rel</code> 并配合“强计数为 0 后不再增加”的协议。教学实现可以这样写：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-function">std::shared_ptr&lt;T&gt; <span class="hljs-title">lock</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> </span>{
+    <span class="hljs-keyword">if</span> (!cb_) <span class="hljs-keyword">return</span> {};
+    <span class="hljs-type">int</span> count = cb_-&gt;strong.<span class="hljs-built_in">load</span>(std::memory_order_relaxed);
+    <span class="hljs-keyword">while</span> (count &gt; <span class="hljs-number">0</span>) {
+        <span class="hljs-keyword">if</span> (cb_-&gt;strong.<span class="hljs-built_in">compare_exchange_weak</span>(count, count + <span class="hljs-number">1</span>,
+                std::memory_order_acq_rel, std::memory_order_relaxed)) {
+            <span class="hljs-keyword">return</span> <span class="hljs-built_in">SharedPtr</span>&lt;T&gt;(cb_); <span class="hljs-comment">// 内部接管已加的一次强引用</span>
+        }
+    }
+    <span class="hljs-keyword">return</span> {};
+}</code></pre></div>
+<p>真实标准库在对象析构后仍允许 <code>weak_ptr</code> 存在，但会通过“强计数为 0 时不再允许新增强引用”以及释放顺序保证 <code>lock()</code> 不会复活对象；同时 <code>weak</code> 计数包含隐式弱引用，最后一个 <code>WeakPtr</code> 释放时才释放控制块。若只增加 <code>WeakPtr</code> 而不处理隐式弱引用，控制块可能在 <code>SharedPtr</code> 仍存在时被错误释放。</p>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="cpp-02-raii-smart-pointers">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/cpp-01-translation-unit-odr/"><span class="pager-label">← 上一章</span><span class="pager-title">C++ 01 · 翻译单元、ODR 与编译链接模型</span></a>
+  <a class="pager-card next" href="/posts/cpp-03-value-categories-move/"><span class="pager-label">下一章 →</span><span class="pager-title">C++ 03 · 值类别、移动语义与完美转发</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#raii把资源的生命周期交给作用域">RAII：把资源的生命周期交给作用域</a></li>
+    <li class="toc-h3"><a href="#栈展开与顺序语言给出的确定性">栈展开与顺序：语言给出的确定性</a></li>
+    <li class="toc-h3"><a href="#异常安全的三档承诺与-noexcept">异常安全的三档承诺与 noexcept</a></li>
+    <li class="toc-h2"><a href="#unique_ptr独占所有权的零开销抽象">unique_ptr：独占所有权的零开销抽象</a></li>
+    <li class="toc-h3"><a href="#自定义删除器与数组特化">自定义删除器与数组特化</a></li>
+    <li class="toc-h2"><a href="#shared_ptr控制块与引用计数">shared_ptr：控制块与引用计数</a></li>
+    <li class="toc-h3"><a href="#引用计数何时增减">引用计数何时增减</a></li>
+    <li class="toc-h3"><a href="#原子计数开销与线程边界">原子计数开销与线程边界</a></li>
+    <li class="toc-h2"><a href="#weak_ptr打破循环与观察者语义">weak_ptr：打破循环与观察者语义</a></li>
+    <li class="toc-h3"><a href="#enable_shared_from_this从对象内部取回-shared_ptr">enable_shared_from_this：从对象内部取回 shared_ptr</a></li>
+    <li class="toc-h2"><a href="#手写简易-shared_ptr把控制块摊开来看">手写简易 shared_ptr：把控制块摊开来看</a></li>
+    <li class="toc-h2"><a href="#make_shared开销与选型">make_shared、开销与选型</a></li>
+    <li class="toc-h3"><a href="#一次分配与两次分配">一次分配与两次分配</a></li>
+    <li class="toc-h3"><a href="#选型表与成本对照">选型表与成本对照</a></li>
+    <li class="toc-h3"><a href="#常见泄漏与悬垂场景">常见泄漏与悬垂场景</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

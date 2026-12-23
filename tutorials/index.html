@@ -3,214 +3,276 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="全部系列教程导航">
+<meta name="description" content="全部 14 门计算机、数学、图形视觉、音视频、嵌入式与大模型系列教程导航。">
 <title>课程总览 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
 <link rel="stylesheet" href="/assets/style.css">
-<link rel="stylesheet" href="/assets/highlight.css">
 <link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
-<style>
-/* Inline KaTeX essential styles */
-.katex{font-size:1.1em;text-rendering:auto;font-family:'KaTeX_Main','Times New Roman',serif;line-height:1.2;text-indent:0}
-.katex *{-ms-high-contrast-adjust:none!important;border-color:currentColor}
-.katex .katex-html>.newline{display:block}
-.katex .base{position:relative;display:inline-block;white-space:nowrap;width:min-content}
-.katex .strut{display:inline-block}
-.katex .mathrm{font-style:normal}
-.katex .textit{font-style:italic}
-.katex .mathit{font-family:'KaTeX_Math';font-style:italic}
-.katex .mathbf{font-family:'KaTeX_Main';font-weight:700}
-.katex .amsrm{font-family:'KaTeX_AMS'}
-.katex .mathbb{font-family:'KaTeX_AMS'}
-.katex .mathcal{font-family:'KaTeX_Caligraphic'}
-.katex .mathfrak{font-family:'KaTeX_Fraktur'}
-.katex .mathtt{font-family:'KaTeX_Typewriter'}
-.katex .mathscr{font-family:'KaTeX_Script'}
-.katex .mathsf{font-family:'KaTeX_SansSerif'}
-.katex .mainit{font-family:'KaTeX_Main';font-style:italic}
-.math-display{display:block;margin:1em 0;overflow-x:auto;overflow-y:hidden}
-.math-inline{display:inline-block;white-space:nowrap}
-</style>
-<script>
-(function(){function r(a,b){return a.replace(/[^\x00-\x7F]/g,b)}function s(a){return a.replace(/[^ -~]/g,function(b){return"&#x"+b.charCodeAt(0).toString(16)+";"})}
-(function(){var e=document.querySelectorAll(".math-inline,.math-display");if(e.length===0)return;
-var t=document.createElement("link");t.rel="stylesheet";t.href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css";
-t.onload=function(){var d=document.createElement("script");d.src="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.js";
-d.onload=function(){try{e.forEach(function(m){var l=m.getAttribute("data-latex");if(l){var h=decodeURIComponent(l);
-try{var c=m.classList.contains("math-display")?"displayMode":"inline";if(!h.trim())return;
-katex.render(h,m,{throwOnError:false,displayMode:c==="displayMode",trust:false})}catch(n){m.textContent=h}}})}catch(n){}};
-document.head.appendChild(d)};document.head.appendChild(t);t.onerror=function(){e.forEach(function(m){m.textContent=m.getAttribute("data-latex")||""})}})()})();
-</script>
 </head>
-<body>
+<body class="">
 <div class="progress-bar" id="progressBar"></div>
-<div class="wrapper">
-  <header class="site-header" id="siteHeader">
-    <div class="container">
-      <a href="/" class="site-title">gyhh1024.github.io</a>
-      <nav>
-        <a href="/">Home</a>
-        <a href="/tutorials/">教程</a>
-        <a href="/categories/">Categories</a>
-        <a href="/tags/">Tags</a>
-        <a href="/feed.xml">RSS</a>
-      </nav>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
     </div>
-  </header>
-  <main class="container">
-<section class="hero">
-<h1>课程总览</h1>
-<p>14 个方向 · 84 章系统教程 · 循序渐进，代码驱动</p>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<main class="container">
+  <section class="syllabus-hero">
+    <h1>全部课程总览</h1>
+    <p class="desc">按学习领域分为 4 大板块，共 14 门系统课程、114 个章节、52.1 万汉字、614 段代码与 247 张矢量架构/原理图。点击任意课程查看完整大纲，阅读进度自动保存在本地浏览器。</p>
+  </section>
+  <section class="domain-section">
+  <div class="domain-head"><h2>计算机核心课程</h2><p>从晶体管到分布式数据库：打穿计算机科学的底层地基。</p></div>
+  <div class="courses-grid"><a class="course-card" href="/tutorials/computer-organization/" style="--course-color:#4f46e5" data-chapters="computer-organization-01-data-logic,computer-organization-02-circuits-alu,computer-organization-03-isa-assembly,computer-organization-04-single-multi-cycle,computer-organization-05-pipeline-hazards,computer-organization-06-superscalar-ooo-simd,computer-organization-07-memory-cache,computer-organization-08-bus-io-simulator">
+  <div class="course-top">
+    <div class="course-badge">CO</div>
+    <div>
+      <div class="course-title">计算机组成原理</div>
+      <div class="course-meta-row">8 章 · 3.1 万字 · 约 190 min · 19 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">从二进制补码、IEEE 754 与逻辑门出发，亲手拆解 RISC-V/x86 指令集、五段流水线冒险转发、超标量乱序与 Cache 层次结构，末尾用 Python 搭出流水线模拟器。</p>
+  <div class="course-foot">
+    <span class="pill">基础 → 进阶</span>
+    <span>前置：C 语言基础</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a>
+<a class="course-card" href="/tutorials/computer-systems/" style="--course-color:#2563eb" data-chapters="computer-systems-01-bits-encoding,computer-systems-02-machine-code,computer-systems-03-linking-elf,computer-systems-04-cpu-performance,computer-systems-05-cache-roofline,computer-systems-06-ecf-signals,computer-systems-07-vm-malloc,computer-systems-08-io-network-concurrency">
+  <div class="course-top">
+    <div class="course-badge">CS</div>
+    <div>
+      <div class="course-title">计算机系统原理</div>
+      <div class="course-meta-row">8 章 · 3.2 万字 · 约 184 min · 16 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">以 CSAPP 为主线，穿透机器级栈帧、ELF 链接与重定位、Roofline 与 Cache 分块优化、异常控制流、手写动态内存分配器 malloc 与高并发 epoll 网络编程。</p>
+  <div class="course-foot">
+    <span class="pill">进阶</span>
+    <span>前置：C 语言、计组基础</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a>
+<a class="course-card" href="/tutorials/operating-systems/" style="--course-color:#0284c7" data-chapters="operating-systems-01-boot-protected-mode,operating-systems-02-process-threads,operating-systems-03-interrupt-syscall,operating-systems-04-cpu-scheduling,operating-systems-05-concurrency-locks,operating-systems-06-paging-vm,operating-systems-07-page-replacement-mmap,operating-systems-08-filesystem-io,operating-systems-09-containers-mini-os">
+  <div class="course-top">
+    <div class="course-badge">OS</div>
+    <div>
+      <div class="course-title">操作系统</div>
+      <div class="course-meta-row">9 章 · 3.5 万字 · 约 197 min · 18 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">结合 xv6 与真实 32 位 x86 内核实现思路，讲透保护模式启动、上下文切换汇编、中断系统调用、CFS 调度、同步锁与内存序、多级页表、ext4 日志文件系统与容器隔离。</p>
+  <div class="course-foot">
+    <span class="pill">基础 → 硬核</span>
+    <span>前置：C 语言、计组基础</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a>
+<a class="course-card" href="/tutorials/computer-networks/" style="--course-color:#0d9488" data-chapters="computer-networks-01-architecture-delay,computer-networks-02-physical-link,computer-networks-03-ip-subnetting,computer-networks-04-routing-as,computer-networks-05-udp-tcp-handshake,computer-networks-06-tcp-reliability-cc,computer-networks-07-dns-http-quic,computer-networks-08-tls-diagnostics">
+  <div class="course-top">
+    <div class="course-badge">NET</div>
+    <div>
+      <div class="course-title">计算机网络</div>
+      <div class="course-meta-row">8 章 · 3.2 万字 · 约 178 min · 16 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">从网线电压与 CRC 校验一直剖析到 HTTP/3 与 TLS 1.3：手推子网划分、Dijkstra/OSPF/BGP 路由、TCP 状态机与 Cubic/BBR 拥塞控制，配合 Wireshark 抓包排障。</p>
+  <div class="course-foot">
+    <span class="pill">基础 → 进阶</span>
+    <span>前置：基本命令行</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a>
+<a class="course-card" href="/tutorials/databases/" style="--course-color:#059669" data-chapters="databases-01-relational-sql,databases-02-storage-bufferpool,databases-03-bplustree-index,databases-04-optimizer-explain,databases-05-transactions-wal,databases-06-mvcc-isolation,databases-07-locks-concurrency,databases-08-distributed-raft">
+  <div class="course-top">
+    <div class="course-badge">DB</div>
+    <div>
+      <div class="course-title">数据库</div>
+      <div class="course-meta-row">8 章 · 3.2 万字 · 约 172 min · 16 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">不止于 SQL 语法：深入 InnoDB 数据页结构、B+ 树分裂与代价估算、CBO 查询优化器与 JOIN 算法、Undo/Redo WAL 崩溃恢复、MVCC ReadView、临键锁与分布式 Raft。</p>
+  <div class="course-foot">
+    <span class="pill">基础 → 进阶</span>
+    <span>前置：SQL 入门</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a></div>
 </section>
-<h2 style="text-align:center;margin:48px 0 24px;font-size:1.4rem;letter-spacing:-.3px">计算机核心课程</h2>
-<div class="posts-grid">
-<article class="post-card">
-  <h2><a href="/tutorials/computer-organization/">计算机组成原理</a></h2>
-  <div class="meta">
-    <span class="post-date">6 章</span>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-  </div>
-  <p style="color:var(--text-light);font-size:.88rem;margin-top:10px;line-height:1.6">从晶体管到流水线：理解计算机硬件如何执行你的每一行代码。</p>
-</article>
-<article class="post-card">
-  <h2><a href="/tutorials/computer-networks/">计算机网络</a></h2>
-  <div class="meta">
-    <span class="post-date">6 章</span>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-  </div>
-  <p style="color:var(--text-light);font-size:.88rem;margin-top:10px;line-height:1.6">从网线到浏览器：逐层拆解数据包的完整旅程。</p>
-</article>
-<article class="post-card">
-  <h2><a href="/tutorials/databases/">数据库</a></h2>
-  <div class="meta">
-    <span class="post-date">6 章</span>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-  </div>
-  <p style="color:var(--text-light);font-size:.88rem;margin-top:10px;line-height:1.6">从 SQL 语法到 MVCC 与分布式：把数据库用对、用快、用稳。</p>
-</article>
-<article class="post-card">
-  <h2><a href="/tutorials/operating-systems/">操作系统</a></h2>
-  <div class="meta">
-    <span class="post-date">6 章</span>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-  </div>
-  <p style="color:var(--text-light);font-size:.88rem;margin-top:10px;line-height:1.6">进程、内存、并发、文件系统：操作系统如何管理一切资源。</p>
-</article>
-<article class="post-card">
-  <h2><a href="/tutorials/computer-systems/">计算机系统原理</a></h2>
-  <div class="meta">
-    <span class="post-date">6 章</span>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-  </div>
-  <p style="color:var(--text-light);font-size:.88rem;margin-top:10px;line-height:1.6">以 CSAPP 为主线：站在系统视角理解程序的每一个字节。</p>
-</article>
-<article class="post-card">
-  <h2><a href="/tutorials/computer-graphics/">计算机图形学</a></h2>
-  <div class="meta">
-    <span class="post-date">6 章</span>
-    <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
-  </div>
-  <p style="color:var(--text-light);font-size:.88rem;margin-top:10px;line-height:1.6">从向量和矩阵出发，理解屏幕上的三维世界如何被画出来。</p>
-</article>
-</div>
-<h2 style="text-align:center;margin:48px 0 24px;font-size:1.4rem;letter-spacing:-.3px">编程开发实战</h2>
-<div class="posts-grid">
-<article class="post-card">
-  <h2><a href="/tutorials/opencv/">OpenCV 图像处理</a></h2>
-  <div class="meta">
-    <span class="post-date">6 章</span>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-  </div>
-  <p style="color:var(--text-light);font-size:.88rem;margin-top:10px;line-height:1.6">用 Python + OpenCV 从读图做到目标检测的完整入门线。</p>
-</article>
-<article class="post-card">
-  <h2><a href="/tutorials/opengl/">OpenGL 图形编程</a></h2>
-  <div class="meta">
-    <span class="post-date">6 章</span>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-  </div>
-  <p style="color:var(--text-light);font-size:.88rem;margin-top:10px;line-height:1.6">对标 LearnOpenGL 的 OpenGL 现代入门：从窗口到阴影的六步。</p>
-</article>
-<article class="post-card">
-  <h2><a href="/tutorials/ffmpeg/">FFmpeg 音视频开发</a></h2>
-  <div class="meta">
-    <span class="post-date">6 章</span>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-  </div>
-  <p style="color:var(--text-light);font-size:.88rem;margin-top:10px;line-height:1.6">音视频开发第一课：命令行到 libav API，理解每一帧的去向。</p>
-</article>
-<article class="post-card">
-  <h2><a href="/tutorials/cpp/">现代 C++ 教程</a></h2>
-  <div class="meta">
-    <span class="post-date">6 章</span>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-  </div>
-  <p style="color:var(--text-light);font-size:.88rem;margin-top:10px;line-height:1.6">现代 C++ 正确入门路线：从 RAII 到并发与工程化。</p>
-</article>
-<article class="post-card">
-  <h2><a href="/tutorials/embedded/">嵌入式开发入门</a></h2>
-  <div class="meta">
-    <span class="post-date">6 章</span>
-    <a href="/categories/dev-practice/" class="cat">编程开发实战</a>
-  </div>
-  <p style="color:var(--text-light);font-size:.88rem;margin-top:10px;line-height:1.6">以 STM32 为主线的嵌入式入门：从点灯到 RTOS 与综合项目。</p>
-</article>
-</div>
-<h2 style="text-align:center;margin:48px 0 24px;font-size:1.4rem;letter-spacing:-.3px">人工智能</h2>
-<div class="posts-grid">
-<article class="post-card">
-  <h2><a href="/tutorials/llm/">大模型技术导论</a></h2>
-  <div class="meta">
-    <span class="post-date">6 章</span>
-    <a href="/categories/ai/" class="cat">人工智能</a>
-  </div>
-  <p style="color:var(--text-light);font-size:.88rem;margin-top:10px;line-height:1.6">从注意力机制到 RAG/Agent：大模型原理与应用的完整地图。</p>
-</article>
-</div>
-<h2 style="text-align:center;margin:48px 0 24px;font-size:1.4rem;letter-spacing:-.3px">数学基础</h2>
-<div class="posts-grid">
-<article class="post-card">
-  <h2><a href="/tutorials/calculus/">微积分基础</a></h2>
-  <div class="meta">
-    <span class="post-date">6 章</span>
-    <a href="/categories/math/" class="cat">数学基础</a>
-  </div>
-  <p style="color:var(--text-light);font-size:.88rem;margin-top:10px;line-height:1.6">为计算机学习服务的微积分：直观优先，例子贯穿到机器学习。</p>
-</article>
-<article class="post-card">
-  <h2><a href="/tutorials/linear-algebra/">线性代数直观讲义</a></h2>
-  <div class="meta">
-    <span class="post-date">6 章</span>
-    <a href="/categories/math/" class="cat">数学基础</a>
-  </div>
-  <p style="color:var(--text-light);font-size:.88rem;margin-top:10px;line-height:1.6">几何直观优先的线性代数：为图形学和机器学习打地基。</p>
-</article>
-</div>
-  </main>
-  <footer class="site-footer">
-    <div class="footer-links">
-      <a href="/">Home</a>
-      <a href="/tutorials/">教程</a>
-      <a href="/categories/">Categories</a>
-      <a href="/tags/">Tags</a>
-      <a href="/feed.xml">RSS</a>
+<section class="domain-section">
+  <div class="domain-head"><h2>数学基础</h2><p>几何直观与严格推导并行，直通图形学与机器学习。</p></div>
+  <div class="courses-grid"><a class="course-card" href="/tutorials/calculus/" style="--course-color:#7c3aed" data-chapters="calculus-01-limits-epsilon-delta,calculus-02-continuity-completeness,calculus-03-derivatives-rules,calculus-04-mvt-lhopital,calculus-05-taylor-error,calculus-06-integrals-ftc,calculus-07-series-fourier,calculus-08-multivariable-lagrange,calculus-09-calculus-in-cs-ml">
+  <div class="course-top">
+    <div class="course-badge">∫dx</div>
+    <div>
+      <div class="course-title">微积分</div>
+      <div class="course-meta-row">9 章 · 3.7 万字 · 约 215 min · 18 张矢量图</div>
     </div>
-    <p>&copy; 2026 gyhh1024.github.io. Powered by BlogGit.</p>
-  </footer>
+  </div>
+  <p class="course-desc">为计算机学习者打造的严谨微积分：ε-δ 定义与几何证明、中值定理、泰勒余项误差分析、微积分基本定理、无穷级数、多元偏导与拉格朗日乘子，直通反向传播与梯度下降。</p>
+  <div class="course-foot">
+    <span class="pill">0 → 1</span>
+    <span>前置：高中数学</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a>
+<a class="course-card" href="/tutorials/linear-algebra/" style="--course-color:#9333ea" data-chapters="linear-algebra-01-vectors-spaces,linear-algebra-02-matrices-lu,linear-algebra-03-four-subspaces,linear-algebra-04-determinant,linear-algebra-05-eigen-spectral,linear-algebra-06-orthogonal-least-squares,linear-algebra-07-svd,linear-algebra-08-pca-transformer">
+  <div class="course-top">
+    <div class="course-badge">Ax</div>
+    <div>
+      <div class="course-title">线性代数</div>
+      <div class="course-meta-row">8 章 · 4.0 万字 · 约 237 min · 16 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">几何直观与矩阵推导并重：四大基本子空间、LU 分解、行列式有向体积、特征值与谱定理、Gram-Schmidt 正交化、SVD 奇异值分解推导，直通图像压缩、PCA 与 Transformer。</p>
+  <div class="course-foot">
+    <span class="pill">0 → 1</span>
+    <span>前置：高中代数与几何</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a></div>
+</section>
+<section class="domain-section">
+  <div class="domain-head"><h2>图形视觉与音视频</h2><p>从光栅化、着色器、计算机视觉到音视频编解码与同步播放。</p></div>
+  <div class="courses-grid"><a class="course-card" href="/tutorials/computer-graphics/" style="--course-color:#db2777" data-chapters="computer-graphics-01-math-spaces,computer-graphics-02-transforms-projection,computer-graphics-03-rasterization-interp,computer-graphics-04-zbuffer-textures,computer-graphics-05-shading-normal,computer-graphics-06-radiometry-rendering,computer-graphics-07-raytracing-bvh,computer-graphics-08-pbr-gi">
+  <div class="course-top">
+    <div class="course-badge">CG</div>
+    <div>
+      <div class="course-title">计算机图形学</div>
+      <div class="course-meta-row">8 章 · 4.0 万字 · 约 231 min · 22 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">从向量叉积与齐次投影矩阵推导开始，讲透光栅化与透视矫正插值、Z-Buffer 与 Mipmap、TBN 法线贴图、渲染方程、光线追踪 BVH/SAH 与 PBR Cook-Torrance 微表面模型。</p>
+  <div class="course-foot">
+    <span class="pill">进阶</span>
+    <span>前置：线性代数、微积分、C++</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a>
+<a class="course-card" href="/tutorials/opengl/" style="--course-color:#e11d48" data-chapters="opengl-01-pipeline-window,opengl-02-vao-vbo-triangle,opengl-03-glsl-shaders,opengl-04-textures-gamma,opengl-05-camera-coords,opengl-06-lighting-materials,opengl-07-fbo-hdr-shadows,opengl-08-instancing-normal-pbr">
+  <div class="course-top">
+    <div class="course-badge">GL</div>
+    <div>
+      <div class="course-title">OpenGL</div>
+      <div class="course-meta-row">8 章 · 3.8 万字 · 约 230 min · 16 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">对标现代 OpenGL Core Profile：拆解 GPU 状态机、VAO/VBO/EBO 内存布局、GLSL 着色器、sRGB 线性工作流、LookAt 推导、FBO HDR Bloom、PCF 阴影映射与 PBR 着色器实战。</p>
+  <div class="course-foot">
+    <span class="pill">基础 → 进阶</span>
+    <span>前置：C++、线性代数基础</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a>
+<a class="course-card" href="/tutorials/opencv/" style="--course-color:#ea580c" data-chapters="opencv-01-image-memory-model,opencv-02-color-threshold,opencv-03-geometry-homography,opencv-04-filtering-frequency,opencv-05-edges-morphology,opencv-06-contours-hough-features,opencv-07-calibration-stereo,opencv-08-capstone-projects">
+  <div class="course-top">
+    <div class="course-badge">CV</div>
+    <div>
+      <div class="course-title">OpenCV</div>
+      <div class="course-meta-row">8 章 · 3.6 万字 · 约 218 min · 19 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">数学原理 + API 契约 + 静默坑预警：从图像内存布局、HSV/Otsu 推导、仿射与单应性变换、卷积/高斯/双边滤波、Taylor 边缘差分与 Canny、霍夫投票与标定，到扫描仪与车牌综合项目。</p>
+  <div class="course-foot">
+    <span class="pill">基础 → 实战</span>
+    <span>前置：Python、NumPy</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a>
+<a class="course-card" href="/tutorials/ffmpeg/" style="--course-color:#d97706" data-chapters="ffmpeg-01-media-math-containers,ffmpeg-02-cli-filtergraph,ffmpeg-03-video-codecs-h264,ffmpeg-04-audio-timebase,ffmpeg-05-libavformat-demux,ffmpeg-06-decode-sws-swr,ffmpeg-07-encode-nalu-streaming,ffmpeg-08-avsync-player">
+  <div class="course-top">
+    <div class="course-badge">AV</div>
+    <div>
+      <div class="course-title">FFmpeg</div>
+      <div class="course-meta-row">8 章 · 3.6 万字 · 约 229 min · 23 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">从采样定理、YUV420p 与 RGB-YUV 矩阵出发，贯穿复杂滤镜图、H.264/H.265 GOP 与量化、PTS/DTS 时间基精确换算、libav 解封装/编解码 C API、RTMP/HLS 推流与音视频同步。</p>
+  <div class="course-foot">
+    <span class="pill">基础 → 实战</span>
+    <span>前置：C 语言基础、命令行</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a></div>
+</section>
+<section class="domain-section">
+  <div class="domain-head"><h2>系统开发与人工智能</h2><p>现代 C++、STM32 嵌入式实战与大模型原理及工程落地。</p></div>
+  <div class="courses-grid"><a class="course-card" href="/tutorials/cpp/" style="--course-color:#0891b2" data-chapters="cpp-01-translation-unit-odr,cpp-02-raii-smart-pointers,cpp-03-value-categories-move,cpp-04-classes-vtable-oop,cpp-05-templates-concepts,cpp-06-stl-internals,cpp-07-concurrency-memory-model,cpp-08-toolchain-sanitizers">
+  <div class="course-top">
+    <div class="course-badge">C++</div>
+    <div>
+      <div class="course-title">C++</div>
+      <div class="course-meta-row">8 章 · 4.5 万字 · 约 235 min · 16 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">现代 C++20/23 深度剖析：翻译单元与 ODR、RAII 与智能指针控制块、值类别与引用折叠、vtable 内存布局、模板元编程与 Concepts、STL 内部结构、原子内存序与工程化 Sanitizer。</p>
+  <div class="course-foot">
+    <span class="pill">0 → 硬核</span>
+    <span>前置：任意编程语言基础</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a>
+<a class="course-card" href="/tutorials/embedded/" style="--course-color:#16a34a" data-chapters="embedded-01-startup-linker,embedded-02-gpio-clock-tree,embedded-03-nvic-timers-pwm,embedded-04-adc-dma,embedded-05-uart-protocol,embedded-06-i2c-spi,embedded-07-freertos,embedded-08-capstone-engineering">
+  <div class="course-top">
+    <div class="course-badge">MCU</div>
+    <div>
+      <div class="course-title">嵌入式</div>
+      <div class="course-meta-row">8 章 · 4.3 万字 · 约 257 min · 16 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">以 ARM Cortex-M / STM32 为主线：穿透启动文件与链接脚本、寄存器级 GPIO、时钟树与 NVIC、PWM/输入捕获、ADC+DMA 乒乓缓冲、UART/I2C/SPI 时序解剖、FreeRTOS 调度与综合工程。</p>
+  <div class="course-foot">
+    <span class="pill">0 → 实战</span>
+    <span>前置：C 语言基础</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a>
+<a class="course-card" href="/tutorials/llm/" style="--course-color:#4338ca" data-chapters="llm-01-tokenization-bpe,llm-02-attention-rope,llm-03-architectures-gqa-moe,llm-04-pretraining-scaling,llm-05-finetuning-alignment,llm-06-inference-kv-cache,llm-07-rag-agents,llm-08-capstone-eval">
+  <div class="course-top">
+    <div class="course-badge">LLM</div>
+    <div>
+      <div class="course-title">大模型</div>
+      <div class="course-meta-row">8 章 · 4.3 万字 · 约 229 min · 16 张矢量图</div>
+    </div>
+  </div>
+  <p class="course-desc">拒绝调包黑盒：手推 BPE 分词、缩放点积注意力方差、RoPE 复数旋转、GQA/MLA/MoE、Chinchilla 缩放律与显存账本、ZeRO/FlashAttention、LoRA/DPO/GRPO 推导、KV Cache 与 RAG/Agent。</p>
+  <div class="course-foot">
+    <span class="pill">进阶 → 前沿</span>
+    <span>前置：微积分、线性代数、Python</span>
+  </div>
+  <div class="course-progress"><div class="course-progress-bar"></div></div>
+</a></div>
+</section>
+</main>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
 </div>
-<script>
-(function(){
-  // Reading progress bar
-  var bar=document.getElementById('progressBar');
-  if(bar){window.addEventListener('scroll',function(){var h=document.documentElement;var st=h.scrollTop||document.body.scrollTop;var sh=h.scrollHeight-h.clientHeight;bar.style.width=sh>0?(st/sh*100)+'%':'0'},{passive:true})}
-
-  // Sticky header shadow
-  var hdr=document.getElementById('siteHeader');
-  if(hdr){window.addEventListener('scroll',function(){hdr.classList.toggle('scrolled',window.scrollY>10)},{passive:true})}
-
-  // Scroll reveal animation
-  var observer=new IntersectionObserver(function(entries){entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');observer.unobserve(e.target)}})},{threshold:.1});
-  document.querySelectorAll('.post-card,.hero,.cat-nav,.author-block').forEach(function(el){el.classList.add('reveal');observer.observe(el)});
-})();
-</script>
+<script src="/assets/app.js" defer></script>
 </body>
 </html>

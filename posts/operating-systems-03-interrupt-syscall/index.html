@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="剖析 x86 特权级三件套、IDT 门描述符与 trapframe 压栈现场，配置 8259A/PIT 时钟中断并对比 int 0x80 与 x86-64 快速 syscall/sysret 机制。">
+<title>操作系统 03 · 中断、异常、IDT 与系统调用机制 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/operating-systems/">
+    <span class="course-badge" style="--course-color:#0284c7;width:28px;height:28px;font-size:0.7rem;border-radius:7px">OS</span>
+    <span>操作系统</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 9 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/operating-systems-01-boot-protected-mode/" data-slug="operating-systems-01-boot-protected-mode">
+      <span class="s-num">01</span>
+      <span>开机启动、Multiboot 契约与保护模式 GDT</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-02-process-threads/" data-slug="operating-systems-02-process-threads">
+      <span class="s-num">02</span>
+      <span>进程、线程、PCB 与上下文切换汇编</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-03-interrupt-syscall/" data-slug="operating-systems-03-interrupt-syscall" class="active">
+      <span class="s-num">03</span>
+      <span>中断、异常、IDT 与系统调用机制</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-04-cpu-scheduling/" data-slug="operating-systems-04-cpu-scheduling">
+      <span class="s-num">04</span>
+      <span>CPU 调度算法、MLFQ 与 Linux CFS</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-05-concurrency-locks/" data-slug="operating-systems-05-concurrency-locks">
+      <span class="s-num">05</span>
+      <span>并发同步、原子指令、锁与死锁</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-06-paging-vm/" data-slug="operating-systems-06-paging-vm">
+      <span class="s-num">06</span>
+      <span>物理内存管理、多级页表与 TLB</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-07-page-replacement-mmap/" data-slug="operating-systems-07-page-replacement-mmap">
+      <span class="s-num">07</span>
+      <span>页面置换、工作集、mmap 与 OOM</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-08-filesystem-io/" data-slug="operating-systems-08-filesystem-io">
+      <span class="s-num">08</span>
+      <span>文件系统、inode、日志崩溃一致性与块 I/O</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-09-containers-mini-os/" data-slug="operating-systems-09-containers-mini-os">
+      <span class="s-num">09</span>
+      <span>现代 OS 隔离与全景串联：Namespace/Cgroup 与迷你内核实验</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/operating-systems/">操作系统</a><span class="sep">/</span><span>第 03 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">操作系统 03 · 中断、异常、IDT 与系统调用机制</h1>
+        <p class="post-summary">剖析 x86 特权级三件套、IDT 门描述符与 trapframe 压栈现场，配置 8259A/PIT 时钟中断并对比 int 0x80 与 x86-64 快速 syscall/sysret 机制。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>3,876 字</span>
+          <span>·</span>
+          <span>约 23 min</span>
+          <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+          <a href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" class="tag">操作系统</a><a href="/tags/%E4%B8%AD%E6%96%AD/" class="tag">中断</a><a href="/tags/%E7%B3%BB%E7%BB%9F%E8%B0%83%E7%94%A8/" class="tag">系统调用</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>阅读并完成本章练习后，你应当能够：</p>
+<ul>
+<li>准确区分外部中断（Interrupt）、CPU 异常（Exception：Fault/Trap/Abort）与系统调用（Syscall），并运用特权级三件套（CPL/DPL/RPL）判定某次跨门跳转是否触发 <code>#GP</code>。</li>
+<li>逐位拆解 8 字节 IDT 门描述符（中断门 <code>0x8E</code> vs 陷阱门 <code>0x8F</code> vs 用户软中断门 <code>0xEE</code>），并精确计算同特权级与跨特权级硬件压栈的 <code>trapframe</code> 字节数与内存偏移。</li>
+<li>说明 8259A PIC 为何必须将 IRQ0–15 重映射至向量 <code>32–47</code>，计算 PIT 8254 分频器初值，并解释“中断里发生上下文切换时为何必须提前发送 EOI”。</li>
+<li>对比传统 <code>int 0x80</code> 与 x86-64 <code>syscall</code>/<code>sysret</code> 的硬件执行路径、延迟代价与 MSR 配置，写出带参数校验的 C 系统调用分派表。</li>
+<li>解释中断上半部（Top Half）与下半部（Bottom Half：softirq/tasklet/workqueue）的职责拆分与工程权衡。</li>
+</ul>
+<p><strong>前置知识</strong>：已掌握 <a href="operating-systems-01-boot-protected-mode.md">第 1 章</a> 的 GDT 与段选择子、<a href="operating-systems-02-process-threads.md">第 2 章</a> 的双栈模型与 <code>ctx_switch</code>；了解基本位操作与 <code>outb</code>/<code>inb</code> 端口 I/O。</p>
+<h2 id="特权级三件套与-idt-门描述符"><a class="heading-anchor" href="#特权级三件套与-idt-门描述符" aria-hidden="true">#</a>特权级三件套与 IDT 门描述符</h2>
+<h3 id="中断异常与系统调用的分类"><a class="heading-anchor" href="#中断异常与系统调用的分类" aria-hidden="true">#</a>中断、异常与系统调用的分类</h3>
+<p>操作系统平时“躺”在内存里不动，驱动它醒来接管 CPU 的唯一机制是<strong>中断与异常</strong>。按触发源和同步性可分为三类：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>类别</th>
+<th>触发源</th>
+<th>同步/异步</th>
+<th>返回后 <code>EIP</code> 指向</th>
+<th>典型例子</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>外部硬件中断</strong></td>
+<td>芯片引脚（PIC/APIC）</td>
+<td>异步</td>
+<td>被打断指令的下一条</td>
+<td>PIT 时钟（IRQ0）、键盘（IRQ1）、网卡</td>
+</tr>
+<tr>
+<td><strong>异常：Fault（故障）</strong></td>
+<td>当前指令执行出错</td>
+<td>同步</td>
+<td><strong>出错指令本身</strong>（修复后重试）</td>
+<td>缺页 <code>#PF</code>（14）、除零 <code>#DE</code>（0）</td>
+</tr>
+<tr>
+<td><strong>异常：Trap（陷阱）</strong></td>
+<td>指令有意触发</td>
+<td>同步</td>
+<td>下一条指令</td>
+<td>断点 <code>int 3</code>（3）、系统调用 <code>int 0x80</code></td>
+</tr>
+<tr>
+<td><strong>异常：Abort（终止）</strong></td>
+<td>严重硬件/内核故障</td>
+<td>同步</td>
+<td>不可恢复，直接停机</td>
+<td>双重错误 <code>#DF</code>（8）、机器检查 <code>#MC</code></td>
+</tr>
+</tbody></table></div>
+<h3 id="cpldpl-与-rpl-特权级判定公式"><a class="heading-anchor" href="#cpldpl-与-rpl-特权级判定公式" aria-hidden="true">#</a>CPL、DPL 与 RPL 特权级判定公式</h3>
+<p>x86 将代码和数据隔离在 Ring 0（内核）到 Ring 3（用户）四个特权级中，每次跨段访问或触发中断都要接受三元组检查：</p>
+<ul>
+<li><strong>CPL（Current Privilege Level）</strong>：当前特权级，存于 <code>CS</code> 低 2 位（内核为 <code>0</code>，用户为 <code>3</code>）。</li>
+<li><strong>DPL（Descriptor Privilege Level）</strong>：目标段或门描述符中写死的门槛权限。</li>
+<li><strong>RPL（Requested Privilege Level）</strong>：段选择子低 2 位携带的请求权限。</li>
+</ul>
+<p>两条铁律决定是否放行（否则硬件抛出 <code>#GP</code> 通用保护异常）：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mtable rowspacing="0.25em" columnalign="right left" columnspacing="0em"><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mtext>访问数据段：</mtext><mspace width="1em"/></mrow></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mi>max</mi><mo>⁡</mo><mo stretchy="false">(</mo><mtext>CPL</mtext><mo separator="true">,</mo><mtext>RPL</mtext><mo stretchy="false">)</mo><mo>≤</mo><msub><mtext>DPL</mtext><mtext>段</mtext></msub></mrow></mstyle></mtd></mtr><mtr><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mtext>软件指令 </mtext><mrow><mtext mathvariant="monospace">int</mtext><mtext> </mtext><mtext mathvariant="monospace">n</mtext></mrow><mtext> 调用门：</mtext><mspace width="1em"/></mrow></mstyle></mtd><mtd><mstyle scriptlevel="0" displaystyle="true"><mrow><mrow></mrow><mtext>CPL</mtext><mo>≤</mo><msub><mtext>DPL</mtext><mtext>门</mtext></msub></mrow></mstyle></mtd></mtr></mtable><annotation encoding="application/x-tex">\begin{aligned}
+\text{访问数据段：}\quad &amp;\max(\text{CPL}, \text{RPL}) \le \text{DPL}_{\text{段}} \\
+\text{软件指令 }\texttt{int n}\text{ 调用门：}\quad &amp;\text{CPL} \le \text{DPL}_{\text{门}}
+\end{aligned}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:2.7em;vertical-align:-1.1em;"></span><span class="mord"><span class="mtable"><span class="col-align-r"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.6em;"><span style="top:-3.76em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord cjk_fallback">访问数据段：</span></span><span class="mspace" style="margin-right:1em;"></span></span></span><span style="top:-2.26em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord cjk_fallback">软件指令</span><span class="mord"> </span></span><span class="mord text"><span class="mord texttt">int n</span></span><span class="mord text"><span class="mord"> </span><span class="mord cjk_fallback">调用门：</span></span><span class="mspace" style="margin-right:1em;"></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.1em;"><span></span></span></span></span></span><span class="col-align-l"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.6em;"><span style="top:-3.76em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop">max</span><span class="mopen">(</span><span class="mord text"><span class="mord">CPL</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">RPL</span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord"><span class="mord text"><span class="mord">DPL</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord cjk_fallback mtight">段</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-2.26em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"></span><span class="mord text"><span class="mord">CPL</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord"><span class="mord text"><span class="mord">DPL</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord cjk_fallback mtight">门</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.1em;"><span></span></span></span></span></span></span></span></span></span></span></span></div>
+<p>这就是为什么系统调用门 <strong>IDT[128]</strong> 必须设为 <code>DPL = 3</code>（access = <code>0xEE</code>）：用户态 <code>CPL = 3</code> 才能 <code>int 0x80</code> 敲开内核大门；而硬件 IRQ 与异常门全部设为 <code>DPL = 0</code>（<code>0x8E</code>），防止恶意用户程序伪造 <code>int 32</code> 假冒时钟中断（硬件外部中断本身不受 <code>CPL &lt;= DPL</code> 限制）。</p>
+<h3 id="idt-8-字节门描述符布局"><a class="heading-anchor" href="#idt-8-字节门描述符布局" aria-hidden="true">#</a>IDT 8 字节门描述符布局</h3>
+<p><strong>中断描述符表（IDT）</strong>最多包含 <code>256</code> 个表项，由 <code>IDTR</code> 寄存器指向（经 <code>lidt</code> 加载）。每个表项 8 字节：</p>
+<ul>
+<li><code>bytes [1:0]</code>：处理函数地址低 16 位（<code>off_low</code>）</li>
+<li><code>bytes [3:2]</code>：目标代码段选择子（内核为 <code>0x08</code>）</li>
+<li><code>byte [4]</code>：保留恒为 <code>0</code></li>
+<li><code>byte [5]</code>：属性字节 <code>access = [P:1][DPL:2][0:1][Type:4]</code><ul>
+<li><strong><code>0x8E</code></strong> = <code>1_00_0_1110_2</code>：存在、<code>DPL=0</code>、<strong>32 位中断门（<code>0xE</code>）</strong>——进入时 CPU <strong>自动清零 <code>IF</code> 关中断</strong>，适合硬件中断和异常以保持现场干净。</li>
+<li><strong><code>0x8F</code></strong> = <code>1_00_0_1111_2</code>：存在、<code>DPL=0</code>、<strong>32 位陷阱门（<code>0xF</code>）</strong>——不自动关 <code>IF</code>（xv6 系统调用采用 <code>DPL=3</code> 陷阱门 <code>0xEF</code>，os-tutorial 采用 <code>0xEE</code> 中断门）。</li>
+<li><strong><code>0xEE</code></strong> = <code>1_11_0_1110_2</code>：存在、<code>DPL=3</code>、中断门，允许 Ring 3 通过 <code>int 0x80</code> 调用。</li>
+</ul>
+</li>
+<li><code>bytes [7:6]</code>：处理函数地址高 16 位（<code>off_high</code>）</li>
+</ul>
+<h2 id="中断完整链路与-trapframe-内存布局"><a class="heading-anchor" href="#中断完整链路与-trapframe-内存布局" aria-hidden="true">#</a>中断完整链路与 <code>trapframe</code> 内存布局</h2>
+<p>图 3-1 串联了从外设拉高 IRQ 线或用户态执行 <code>int 0x80</code>，到进入 C 语言处理器的完整控制流。</p>
+<figure class="diagram"><svg viewBox="0 0 760 226" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="ar3g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-green)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="760" height="226" rx="10" fill="var(--svg-bg)"/>
+  <text x="380" y="26" text-anchor="middle" font-size="14" font-weight="700" fill="var(--svg-ink)">中断与系统调用双路径进入内核机制</text>
+
+  <!-- Hardware IRQ path -->
+  <rect x="20" y="48" width="114" height="58" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.3"/>
+  <text x="77" y="72" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-ink)">外设 (PIT/键盘)</text>
+  <text x="77" y="90" text-anchor="middle" font-size="10" fill="var(--svg-muted)">拉高 IRQ0 / IRQ1</text>
+
+  <line x1="134" y1="77" x2="158" y2="77" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#ar3)"/>
+
+  <rect x="162" y="48" width="118" height="58" rx="6" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.3"/>
+  <text x="221" y="72" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-ink)">8259A / APIC</text>
+  <text x="221" y="90" text-anchor="middle" font-size="10" fill="var(--svg-muted)">重映射 → 向量 32+</text>
+
+  <!-- Syscall path -->
+  <rect x="20" y="132" width="114" height="58" rx="6" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.3"/>
+  <text x="77" y="156" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-ink)">用户态 (Ring 3)</text>
+  <text x="77" y="174" text-anchor="middle" font-size="10" fill="var(--svg-muted)">执行 int 0x80</text>
+
+  <line x1="134" y1="161" x2="158" y2="161" stroke="var(--svg-green)" stroke-width="1.8" marker-end="url(#ar3g)"/>
+
+  <rect x="162" y="132" width="118" height="58" rx="6" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.3"/>
+  <text x="221" y="156" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-ink)">TSS.esp0 / ss0</text>
+  <text x="221" y="174" text-anchor="middle" font-size="10" fill="var(--svg-muted)">切换 Ring 0 内核栈</text>
+
+  <!-- Merge into CPU + IDT -->
+  <line x1="280" y1="77" x2="314" y2="105" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#ar3)"/>
+  <line x1="280" y1="161" x2="314" y2="132" stroke="var(--svg-green)" stroke-width="1.8" marker-end="url(#ar3g)"/>
+
+  <rect x="318" y="66" width="134" height="106" rx="8" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.5"/>
+  <text x="385" y="92" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">CPU 查 IDT[vec]</text>
+  <text x="385" y="112" text-anchor="middle" font-size="10" fill="var(--svg-muted)">检 DPL / 关 IF</text>
+  <text x="385" y="128" text-anchor="middle" font-size="10" fill="var(--svg-muted)">压 ss/esp/eflags</text>
+  <text x="385" y="144" text-anchor="middle" font-size="10" fill="var(--svg-muted)">压 cs/eip/(err)</text>
+  <text x="385" y="160" text-anchor="middle" font-size="10" fill="var(--svg-accent)">跳汇编桩 isr.S</text>
+
+  <line x1="452" y1="119" x2="478" y2="119" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#ar3)"/>
+
+  <rect x="482" y="66" width="118" height="106" rx="8" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.4"/>
+  <text x="541" y="96" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">common_entry</text>
+  <text x="541" y="118" text-anchor="middle" font-size="10" fill="var(--svg-muted)">压 ds/es/fs/gs</text>
+  <text x="541" y="136" text-anchor="middle" font-size="10" fill="var(--svg-muted)">pushal 保存 GPR</text>
+  <text x="541" y="154" text-anchor="middle" font-size="10" fill="var(--svg-teal)">push %esp 传参</text>
+
+  <line x1="600" y1="119" x2="626" y2="119" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#ar3)"/>
+
+  <rect x="630" y="66" width="110" height="106" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.4"/>
+  <text x="685" y="96" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">C 处理器</text>
+  <text x="685" y="118" text-anchor="middle" font-size="10" fill="var(--svg-muted)">irq_handler</text>
+  <text x="685" y="134" text-anchor="middle" font-size="10" fill="var(--svg-muted)">isr_handler</text>
+  <text x="685" y="150" text-anchor="middle" font-size="10" fill="var(--svg-muted)">syscall_handler</text>
+
+  <!-- Return note -->
+  <path d="M 685 172 L 685 204 L 385 204 L 385 175" fill="none" stroke="var(--svg-muted)" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#ar3)"/>
+  <text x="535" y="198" text-anchor="middle" font-size="10" fill="var(--svg-muted)">popal → 恢复段寄存器 → add $8, %esp → iret 原子返回</text>
+</svg><figcaption>图 3-1：外部硬件中断（经 8259A/APIC）与 Ring 3 系统调用（经 TSS.esp0）进入 IDT 与 C 处理器的完整路径</figcaption></figure>
+<h3 id="tss-的现代职责与-trapframe-字节偏移陷阱"><a class="heading-anchor" href="#tss-的现代职责与-trapframe-字节偏移陷阱" aria-hidden="true">#</a>TSS 的现代职责与 <code>trapframe</code> 字节偏移陷阱</h3>
+<p>在 x86 硬件中，用户态（Ring 3）触发中断或 <code>int 0x80</code> 时，CPU 需要切回内核态，但<strong>此时它不知道当前进程的内核栈在哪里</strong>。它必须查询 <code>TR</code> 寄存器（由 <code>ltr</code> 加载）指向的 <strong>TSS（Task State Segment）</strong>，取出 <code>tss.ss0</code> 和 <code>tss.esp0</code> 并切换过去。现代 OS 早已弃用 TSS 做硬件任务切换，TSS 的全部核心价值就只剩下提供 <code>esp0</code>（x86-64 下为 <code>RSP0</code> 与 <code>IST</code>）。</p>
+<p>硬件与汇编桩先后压栈的顺序<strong>必须</strong>和 C 语言 <code>struct regs</code>（又称 <code>trapframe</code>）的定义严丝合缝。下面展示精确到字节偏移的完整内存布局（低地址在左/顶，高地址在右/底）：</p>
+<ul>
+<li><strong>CPU 硬件自动压栈</strong>：<ul>
+<li><strong>跨特权级</strong>（Ring 3 → Ring 0）：压入 <code>user_ss</code>, <code>user_esp</code>, <code>eflags</code>, <code>cs</code>, <code>eip</code>（共 <strong>20 字节</strong>）。</li>
+<li><strong>同特权级</strong>（Ring 0 → Ring 0）：仅压入 <code>eflags</code>, <code>cs</code>, <code>eip</code>（共 <strong>12 字节</strong>，不切栈）。</li>
+<li><strong>特定异常附带错误码</strong>（如 <code>#DF</code>(8), <code>#TS</code>(10), <code>#NP</code>(11), <code>#SS</code>(12), <code>#GP</code>(13), <code>#PF</code>(14), <code>#AC</code>(17)）：再多压 <strong>4 字节</strong> <code>err</code>。因此无错误码的桩必须在汇编里手动 <code>pushl $0</code> 凑齐结构！</li>
+</ul>
+</li>
+<li><strong>汇编公共入口 <code>common_entry</code></strong>：先逐个压入 <code>ds, es, fs, gs</code>（16 字节），再执行一条 <code>pushal</code>（32 字节，按 <code>eax, ecx, edx, ebx, esp, ebp, esi, edi</code> 顺序压栈，所以 <strong><code>edi</code> 处于最低地址</strong>）。</li>
+</ul>
+<aside class="callout callout-warning"><div class="callout-title">注意</div><p><strong>真实内核踩坑实录</strong>：参考 <code>os-tutorial</code> 在第 4–7 章曾将 <code>struct regs</code> 顶部写成了 <code>gs, fs, es, ds</code> 在前、<code>edi..eax</code> 在后，但 <code>isr.S</code> 实际上是<strong>先压段寄存器、再 <code>pushal</code></strong>！由于栈向下增长，后压入的 <code>pushal</code> 块反而位于更低地址，导致异常蓝屏打印出来的寄存器值整整错位了 16 字节。写好 <code>struct regs</code> 后，务必对着汇编的压栈反序核对每一个字段偏移。</p>
+</aside>
+<figure class="diagram"><svg viewBox="0 0 760 222" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="760" height="222" rx="10" fill="var(--svg-bg)"/>
+  <text x="380" y="26" text-anchor="middle" font-size="14" font-weight="700" fill="var(--svg-ink)">struct regs（trapframe）精确内存布局：低地址 (%esp) → 高地址 (tss.esp0)</text>
+
+  <!-- Direction label -->
+  <text x="26" y="64" font-size="11" font-weight="700" fill="var(--svg-accent)">低地址 ←</text>
+  <text x="734" y="64" text-anchor="end" font-size="11" font-weight="700" fill="var(--svg-rose)">→ 高地址（先压栈）</text>
+
+  <!-- Block 1: pushal (32B) -->
+  <rect x="26" y="76" width="234" height="72" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.5"/>
+  <text x="143" y="98" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">pushal 通用寄存器（32 B）</text>
+  <text x="143" y="118" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">edi | esi | ebp | esp | ebx | edx | ecx | eax</text>
+  <text x="143" y="137" text-anchor="middle" font-size="10" fill="var(--svg-muted)">偏移 0 .. 28（eax 在 +28）</text>
+
+  <!-- Block 2: seg regs (16B) -->
+  <rect x="266" y="76" width="144" height="72" rx="6" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.5"/>
+  <text x="338" y="98" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">段寄存器（16 B）</text>
+  <text x="338" y="118" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">gs | fs | es | ds</text>
+  <text x="338" y="137" text-anchor="middle" font-size="10" fill="var(--svg-muted)">偏移 32 .. 44</text>
+
+  <!-- Block 3: header (8B) -->
+  <rect x="416" y="76" width="106" height="72" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.5"/>
+  <text x="469" y="98" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">桩头区（8 B）</text>
+  <text x="469" y="118" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">int_no | err</text>
+  <text x="469" y="137" text-anchor="middle" font-size="10" fill="var(--svg-muted)">偏移 48 .. 52</text>
+
+  <!-- Block 4: CPU pushed (20B) -->
+  <rect x="528" y="76" width="206" height="72" rx="6" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.5"/>
+  <text x="631" y="98" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">CPU 硬件自动压栈（20 B）</text>
+  <text x="631" y="118" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">eip | cs | eflags | user_esp | user_ss</text>
+  <text x="631" y="137" text-anchor="middle" font-size="10" fill="var(--svg-muted)">偏移 56 .. 72（Ring0→0 无后两项）</text>
+
+  <!-- Brackets indicating pusher -->
+  <line x1="26" y1="164" x2="410" y2="164" stroke="var(--svg-accent)" stroke-width="1.5"/>
+  <text x="218" y="182" text-anchor="middle" font-size="11" fill="var(--svg-ink)">common_entry 压入（48 B）</text>
+
+  <line x1="416" y1="164" x2="522" y2="164" stroke="var(--svg-amber)" stroke-width="1.5"/>
+  <text x="469" y="182" text-anchor="middle" font-size="11" fill="var(--svg-ink)">ISR 宏桩</text>
+
+  <line x1="528" y1="164" x2="734" y2="164" stroke="var(--svg-rose)" stroke-width="1.5"/>
+  <text x="631" y="182" text-anchor="middle" font-size="11" fill="var(--svg-ink)">硬件自动（iret 弹出）</text>
+
+  <text x="380" y="206" text-anchor="middle" font-size="11" fill="var(--svg-muted)">返回前必须执行 addl $8, %esp 跳过 int_no 与 err，使 %esp 精确对齐 eip 供 iret 恢复</text>
+</svg><figcaption>图 3-2：跨特权级中断时内核栈上 struct regs (trapframe) 的精确内存布局（共 76 字节，低地址→高地址）</figcaption></figure>
+<h2 id="8259a-pic-重映射apic-与-pit-时钟中断"><a class="heading-anchor" href="#8259a-pic-重映射apic-与-pit-时钟中断" aria-hidden="true">#</a>8259A PIC 重映射、APIC 与 PIT 时钟中断</h2>
+<h3 id="为什么必须重映射-8259a-pic"><a class="heading-anchor" href="#为什么必须重映射-8259a-pic" aria-hidden="true">#</a>为什么必须重映射 8259A PIC？</h3>
+<p>PC 兼容机默认配备两片级联的 <strong>8259A 可编程中断控制器（PIC）</strong>（主片端口 <code>0x20/0x21</code> 管 IRQ0–7，从片端口 <code>0xA0/0xA1</code> 挂在主片 IRQ2 上管 IRQ8–15）。开机后 BIOS 沿用 8086 时代习惯，把主片 IRQ0 映射到<strong>中断向量 8</strong>——但在保护模式下，向量 <strong><code>0–31</code> 已被 CPU 保留给异常</strong>，其中 8 号恰好是致命的 <code>#DF</code> 双重错误！若不重映射，系统每隔 10 ms 响一次时钟都会被内核误判成双重错误。</p>
+<p>通过四步初始化命令字（ICW1–ICW4），我们把主片 <code>IRQ0–7</code> 重映射到 <code>32–39</code>（<code>0x20</code>），从片 <code>IRQ8–15</code> 重映射到 <code>40–47</code>（<code>0x28</code>），最后写中断屏蔽字（<code>1=屏蔽</code>）：<code>0xFC = 1111_1100_2</code> 只放行 IRQ0（时钟）与 IRQ1（键盘）。</p>
+<aside class="callout callout-note"><div class="callout-title">说明</div><p><strong>从 8259A 到 APIC</strong>：现代多核服务器不再使用单核瓶颈的 8259A，而是使用 <strong>Local APIC</strong>（每核内置，负责本地时钟、IPI 核间中断与接收分发）配合 <strong>I/O APIC</strong>（负责把外设中断精准路由到指定 CPU 核心），并通过禁用 8259A 避免冲突。但其“向量号重映射 + EOI 确认”的抽象完全一致。</p>
+</aside>
+<p>深入多核工程再看一步，<strong>Local APIC</strong> 除替代 8259A 收发设备中断外，还承担着多核操作系统的两项关键职能：</p>
+<ol>
+<li><strong>每核独立高精度定时器（LAPIC Timer）</strong>：摆脱老式 PIT 全局共享频率受限于 1.193 MHz 的精度瓶颈，并支持按需 <code>TSC-Deadline</code> 无滴答（Tickless / <code>NO_HZ</code>）模式——当某核空闲睡眠时彻底停掉时钟中断以极大省电。</li>
+<li><strong>核间中断（IPI, Inter-Processor Interrupt）</strong>：向目标核或所有其他核写入 ICR 寄存器发出异步中断。后续第 4 章的“多核负载均衡抢占唤醒（<code>RESCHEDULE_IPI</code>）”以及第 6 章的“多核页表撤销同步（<code>TLB Shootdown IPI</code>）”全靠它跨核传话。</li>
+</ol>
+<h3 id="pit-8254-时钟分频计算与-eoi-死锁实录"><a class="heading-anchor" href="#pit-8254-时钟分频计算与-eoi-死锁实录" aria-hidden="true">#</a>PIT 8254 时钟分频计算与 EOI 死锁实录</h3>
+<p><strong>8254 PIT（可编程间隔定时器）</strong>采用历史经典的 NTSC 彩色副载波三分频基准时钟 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>f</mi><mtext>base</mtext></msub><mo>=</mo><mn>1,193,182</mn><mtext> Hz</mtext></mrow><annotation encoding="application/x-tex">f_{\text{base}} = 1{,}193{,}182\text{ Hz}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">base</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord">1</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">193</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">182</span><span class="mord text"><span class="mord"> Hz</span></span></span></span></span></span>。控制字 <code>0x34 = 00_11_010_0_2</code> 表示通道 0、先写低字节再写高字节、模式 2（周期性脉冲自动重装）、二进制计数。若目标中断频率为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>f</mi><mo>=</mo><mn>100</mn><mtext> Hz</mtext></mrow><annotation encoding="application/x-tex">f = 100\text{ Hz}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">100</span><span class="mord text"><span class="mord"> Hz</span></span></span></span></span></span>（每 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>10</mn><mtext> ms</mtext></mrow><annotation encoding="application/x-tex">10\text{ ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">10</span><span class="mord text"><span class="mord"> ms</span></span></span></span></span></span> 触发一次调度检查），则 16 位分频初值为：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>D</mi><mo>=</mo><mrow><mo fence="true">⌊</mo><mfrac><mn>1,193,182</mn><mn>100</mn></mfrac><mo fence="true">⌋</mo></mrow><mo>=</mo><mn>11,931</mn></mrow><annotation encoding="application/x-tex">D = \left\lfloor \frac{1{,}193{,}182}{100} \right\rfloor = 11{,}931</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">⌊</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">100</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">193</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">182</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">⌋</span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">11</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">931</span></span></span></span></span></div>
+<p>实际产生的频率为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mn>1,193,182</mn><mn>11,931</mn></mfrac><mo>≈</mo><mn>100.00686</mn><mtext> Hz</mtext></mrow><annotation encoding="application/x-tex">\frac{1{,}193{,}182}{11{,}931} \approx 100.00686\text{ Hz}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.3783em;vertical-align:-0.4811em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8972em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">11</span><span class="mord mtight"><span class="mpunct mtight">,</span></span><span class="mord mtight">931</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.4461em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span><span class="mord mtight"><span class="mpunct mtight">,</span></span><span class="mord mtight">193</span><span class="mord mtight"><span class="mpunct mtight">,</span></span><span class="mord mtight">182</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.4811em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">100.00686</span><span class="mord text"><span class="mord"> Hz</span></span></span></span></span></span>，相对误差仅 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.0069</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">0.0069\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">0.0069%</span></span></span></span></span>（每运行一天仅快约 5.9 秒）。</p>
+<p>还记得 <a href="operating-systems-02-process-threads.md">第 2 章</a> 的调度器吗？这里藏着另一个教科书级真实死锁 Bug：<strong>如果在 <code>irq_handler()</code> 返回之后才向 PIC 发送 <code>EOI (0x20)</code></strong>，一旦 <code>pit_irq()</code> 内部调用了 <code>yield() → ctx_switch()</code> 切换到另一个线程，旧线程的 <code>irq_handler()</code> 返回路径就被无限期挂起！PIC 的在服役寄存器（ISR）未清零，认为 IRQ0 还没处理完，<strong>从此扣住一切后续时钟中断</strong>，整个系统彻底卡死。因为进入中断门时 <code>IF = 0</code> 不会重入，正确做法是<strong>在调用注册的 <code>irq_handlers[irq]</code> 之前先发 EOI</strong>！</p>
+<h2 id="int-0x80-vs-快速-syscallsysret-与下半部"><a class="heading-anchor" href="#int-0x80-vs-快速-syscallsysret-与下半部" aria-hidden="true">#</a><code>int 0x80</code> vs 快速 <code>syscall</code>/<code>sysret</code> 与下半部</h2>
+<h3 id="传统软中断的开销与-x86-64-syscall-演化"><a class="heading-anchor" href="#传统软中断的开销与-x86-64-syscall-演化" aria-hidden="true">#</a>传统软中断的开销与 x86-64 <code>syscall</code> 演化</h3>
+<p>在 32 位教学内核里，<code>int 0x80</code> 简洁清晰，但在高频系统调用（如 <code>getpid</code>、短 <code>read</code>/<code>write</code>）下很慢：CPU 必须查 IDT 表、检段描述符权限、读 TSS 切换栈、压入 5 个寄存器并刷新流水线（在现代 Intel/AMD 处理器上约需 <strong>150–300+ 时钟周期</strong>）。</p>
+<p>因此，Intel 在 32 位引入 <code>sysenter</code>/<code>sysexit</code>，AMD 与 Intel 在 64 位长模式下统一采用 <strong><code>syscall</code>/<code>sysret</code></strong>：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>对比维度</th>
+<th>32 位 <code>int 0x80</code></th>
+<th>x86-64 <code>syscall</code> / <code>sysret</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>入口定位方式</td>
+<td>访存查 <code>IDT[128]</code> 门描述符</td>
+<td>直接读 MSR 寄存器 <strong><code>IA32_LSTAR</code></strong>（零访存查表）</td>
+</tr>
+<tr>
+<td>段选择子来源</td>
+<td>查 GDT 描述符并做特权检查</td>
+<td>硬编码偏移，读 <strong><code>IA32_STAR</code></strong> 毫秒级直装</td>
+</tr>
+<tr>
+<td><code>EFLAGS</code> 屏蔽</td>
+<td>仅中断门自动清 <code>IF</code></td>
+<td>由 <strong><code>IA32_FMASK</code></strong> 任意位掩码自动清零</td>
+</tr>
+<tr>
+<td>返回地址保存</td>
+<td>自动压内核栈 <code>eip/cs/eflags</code></td>
+<td>直接写入寄存器 <strong><code>RCX</code> (<code>RIP</code>)</strong> 与 <strong><code>R11</code> (<code>RFLAGS</code>)</strong></td>
+</tr>
+<tr>
+<td><strong>是否自动换栈</strong></td>
+<td><strong>是（读 <code>TSS.esp0</code>）</strong></td>
+<td><strong>否！</strong> 内核入口第一行需执行 <code>swapgs</code> 并手动切换 <code>RSP</code></td>
+</tr>
+<tr>
+<td>典型单次往返开销</td>
+<td>~200+ 周期（含 Meltdown/KPTI 更高）</td>
+<td>~60–120 周期（KPTI 下仍需切页表）</td>
+</tr>
+</tbody></table></div>
+<p>Linux x86-64 ABI 约定：<code>rax</code> 放系统调用号，前 6 个参数依次放在 <strong><code>rdi, rsi, rdx, r10, r8, r9</code></strong>（注意第 4 个参数用 <code>r10</code> 而非函数调用的 <code>rcx</code>，因为 <code>syscall</code> 指令自身占用了 <code>rcx</code> 保存返回地址！）。</p>
+<h3 id="深入本质syscall-入口的-swapgs-契约与-meltdownkpti-双页表"><a class="heading-anchor" href="#深入本质syscall-入口的-swapgs-契约与-meltdownkpti-双页表" aria-hidden="true">#</a>深入本质：<code>syscall</code> 入口的 <code>swapgs</code> 契约与 Meltdown/KPTI 双页表</h3>
+<p>在 x86-64 上，<code>syscall</code> 虽然省掉了查 IDT 与 GDT 的开销，但它<strong>刻意不替内核切换栈指针 <code>%rsp</code></strong>，这就带来了一个极其微妙的安全难题：刚进入 <code>entry_SYSCALL_64</code> 的瞬间，CPU 虽然已经处于 Ring 0，但 <code>%rsp</code> 仍指向用户态伪造的任意地址，内核连一个安全用来暂存寄存器的临时变量位置都没有！</p>
+<p>x86-64 的优雅解法是 <strong><code>swapgs</code> 指令</strong>：在 Ring 3 下，<code>GS.base</code> 指向用户线程本地存储（TLS）；而内核预先把本 CPU 核心专属数据结构 <code>per_cpu</code>（里面存着当前进程内核栈顶 <code>tss_sp0</code>）的物理/虚拟基址写进 MSR 寄存器 <strong><code>IA32_KERNEL_GS_BASE</code></strong>。于是 <code>entry_SYSCALL_64</code> 的第一条指令执行 <code>swapgs</code>，原子互换两个基址寄存器，紧接着就能用 <code>%gs:offset</code> 暂存用户 <code>%rsp</code> 并换入真正的内核栈！</p>
+<p>更进一步，2018 年曝光的 <strong>Meltdown（熔断）硬件侧信道漏洞</strong>揭示了现代乱序执行 CPU 在用户态投机读内核地址时虽会最终触发 <code>#PF</code> 回滚，却会在 L1 Cache 里留下时间痕迹泄露内核秘密。为此 Linux 部署了 <strong>KPTI（Kernel Page-Table Isolation）</strong>：为每个进程维护<strong>影子双页表</strong>——用户态运行在只映射了极小内核跳板桩（<code>trampoline</code>）的精简页表里，真正进入 <code>syscall</code> 或中断入口后再立刻切换 <code>CR3</code> 到完整内核页表。代价是每次系统调用多付约 100–300 个时钟周期的开销（若硬件带 PCID 则大幅减轻）。</p>
+<h3 id="安全边界与中断上半部-下半部"><a class="heading-anchor" href="#安全边界与中断上半部-下半部" aria-hidden="true">#</a>安全边界与中断上半部 / 下半部</h3>
+<p>系统调用分派表绝不能无条件信任用户传入的指针：如果用户传了一个内核地址 <code>0xC0000000</code> 给 <code>sys_write(1, ptr, 100)</code>，内核若直接解引用读取，就能把内核密码或私钥泄露到用户屏幕。生产级内核必须检查 <code>[buf, buf + len)</code> 全部位于合法用户空间范围并借助 <code>copy_from_user</code> 配合缺页异常表捕获非法地址（返回 <code>-EFAULT</code>）。</p>
+<p>另一方面，当网卡每秒涌入几十万个数据包时，如果把协议栈解析和 TCP 校验和全塞在关中断的硬件 ISR 里，鼠标会卡顿、时钟会丢拍。Linux 将中断处理拆分为两半：</p>
+<ul>
+<li><strong>上半部（Top Half / HardIRQ）</strong>：在关中断状态下极速完成，只做“应答硬件、拷出状态字节、发送 EOI、标记待办位图”，耗时通常在微秒级。</li>
+<li><strong>下半部（Bottom Half）</strong>：在开中断后延迟执行耗时逻辑——包括运行在软中断上下文且禁止休眠的 <strong>softirq</strong>（如网络 <code>NET_RX_SOFTIRQ</code>）和 <strong>tasklet</strong>，以及作为内核线程调度、<strong>允许睡眠与加互斥锁</strong>的 <strong>workqueue（工作队列）</strong>。</li>
+</ul>
+<p>下表总结了三种下半部机制的工程选型差异：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>机制</th>
+<th>执行上下文</th>
+<th>能否休眠/加 Mutex</th>
+<th>同类型多核并发</th>
+<th>典型内核用途</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong><code>softirq</code></strong></td>
+<td>软中断上下文</td>
+<td><strong>否</strong></td>
+<td>允许（需自旋锁）</td>
+<td>网卡收发包（NAPI）、块设备完成回调</td>
+</tr>
+<tr>
+<td><strong><code>tasklet</code></strong></td>
+<td>基于 softirq</td>
+<td><strong>否</strong></td>
+<td><strong>同一 tasklet 串行</strong></td>
+<td>早期字符/外设驱动延迟处理</td>
+</tr>
+<tr>
+<td><strong><code>workqueue</code></strong></td>
+<td>普通内核线程</td>
+<td><strong>是</strong></td>
+<td>支持线程池并发</td>
+<td>文件系统元数据刷盘、USB 热插拔枚举</td>
+</tr>
+</tbody></table></div>
+<h2 id="完整可运行代码isrsidtcpitc-与系统调用表"><a class="heading-anchor" href="#完整可运行代码isrsidtcpitc-与系统调用表" aria-hidden="true">#</a>完整可运行代码：<code>isr.S</code>、<code>idt.c</code>、<code>pit.c</code> 与系统调用表</h2>
+<p>下面给出参考 32 位内核（配合第 1 章 <code>gdt.c</code> 与 <code>x86.h</code>）可直接汇编链接的完整核心模块，涵盖宏生成异常桩、先 EOI 防死锁、<code>struct regs</code> 精确对齐、<code>int 0x80</code> 系统调用分派表。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">asm</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-asm">/* kernel/isr<span class="hljs-number">.</span>S —— 异常 <span class="hljs-number">0</span>-<span class="hljs-number">31</span>、IRQ <span class="hljs-number">32</span>-<span class="hljs-number">47</span> 与 <span class="hljs-keyword">int</span> <span class="hljs-number">0x80</span> 统一汇编入口 */
+<span class="hljs-meta">.macro</span> ISR_NOERR num
+<span class="hljs-meta">.global</span> isr\num
+isr\num:
+    pushl <span class="hljs-number">$0</span>                  /* 手动补齐伪错误码，与硬件压错误码异常对齐 */
+    pushl $\num
+    <span class="hljs-keyword">jmp</span> common_entry
+<span class="hljs-meta">.endm</span>
+<span class="hljs-meta">
+.macro</span> ISR_ERR num
+<span class="hljs-meta">.global</span> isr\num
+isr\num:
+    /* <span class="hljs-meta">CPU</span> 已自动压入错误码，此处直接压入中断号 */
+    pushl $\num
+    <span class="hljs-keyword">jmp</span> common_entry
+<span class="hljs-meta">.endm</span>
+<span class="hljs-meta">
+.macro</span> IRQ_STUB irq vec
+<span class="hljs-meta">.global</span> irq\vec
+irq\vec:
+    pushl $\irq               /* 复用 err 槽存放 irq 编号 (<span class="hljs-number">0</span>..<span class="hljs-number">15</span>) */
+    pushl $\vec
+    <span class="hljs-keyword">jmp</span> common_entry
+<span class="hljs-meta">.endm</span>
+
+ISR_NOERR <span class="hljs-number">0</span>                   /* #DE 除零 */
+ISR_NOERR <span class="hljs-number">3</span>                   /* #<span class="hljs-built_in">BP</span> 断点 */
+ISR_ERR   <span class="hljs-number">8</span>                   /* #DF 双重错误（带错误码） */
+ISR_ERR   <span class="hljs-number">13</span>                  /* #GP 通用保护（带错误码） */
+ISR_ERR   <span class="hljs-number">14</span>                  /* #PF 页错误（带错误码，<span class="hljs-built_in">CR2</span> 存出错地址） */
+ISR_NOERR <span class="hljs-number">128</span>                 /* <span class="hljs-keyword">int</span> <span class="hljs-number">0x80</span> 系统调用软中断 */
+IRQ_STUB  <span class="hljs-number">0</span> <span class="hljs-number">32</span>                /* PIT 时钟中断 */
+IRQ_STUB  <span class="hljs-number">1</span> <span class="hljs-number">33</span>                /* PS/<span class="hljs-number">2</span> 键盘中断 */
+<span class="hljs-meta">
+.extern</span> interrupt_dispatch
+<span class="hljs-symbol">common_entry:</span>
+    /* <span class="hljs-number">1</span>. 先压段寄存器（高地址），再执行 pushal（低地址），与 struct regs 严格一致 */
+    pushl %ds
+    pushl %es
+    pushl %fs
+    pushl %gs
+    pushal
+
+    /* <span class="hljs-number">2</span>. 切入内核数据段 <span class="hljs-number">0x10</span>，防止用户态伪造 <span class="hljs-built_in">DS</span>/<span class="hljs-built_in">ES</span> */
+    movw <span class="hljs-number">$0</span>x10, %ax
+    movw %ax, %ds
+    movw %ax, %es
+    movw %ax, %fs
+    movw %ax, %gs
+
+    /* <span class="hljs-number">3</span>. 把当前栈顶指针作为 struct regs *r 传给 C 统一分派器 */
+    pushl %esp
+    <span class="hljs-keyword">call</span> interrupt_dispatch
+    addl <span class="hljs-number">$4</span>, %esp
+
+    /* <span class="hljs-number">4</span>. 逆序恢复现场，跳过 int_no 与 err（8B），执行 <span class="hljs-keyword">iret</span> 原子返还控制流 */
+    popal
+    popl %gs
+    popl %fs
+    popl %es
+    popl %ds
+    addl <span class="hljs-number">$8</span>, %esp
+    <span class="hljs-keyword">iret</span></code></pre></div>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* kernel/idt_syscall.c —— IDT 初始化、8259A 重映射、PIT、先 EOI 与系统调用表 */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;types.h&quot;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;x86.h&quot;</span></span>
+
+<span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">regs</span> {</span>
+    <span class="hljs-comment">/* 必须严格对应 isr.S 压栈反序（低地址 → 高地址） */</span>
+    <span class="hljs-type">uint32_t</span> edi, esi, ebp, esp, ebx, edx, ecx, eax;  <span class="hljs-comment">/* 0..28 */</span>
+    <span class="hljs-type">uint32_t</span> gs, fs, es, ds;                          <span class="hljs-comment">/* 32..44 */</span>
+    <span class="hljs-type">uint32_t</span> int_no, err;                             <span class="hljs-comment">/* 48..52 */</span>
+    <span class="hljs-type">uint32_t</span> eip, cs, eflags, user_esp, user_ss;      <span class="hljs-comment">/* 56..72 */</span>
+} __attribute__((packed));
+
+<span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">idt_entry</span> {</span>
+    <span class="hljs-type">uint16_t</span> off_low;
+    <span class="hljs-type">uint16_t</span> sel;
+    <span class="hljs-type">uint8_t</span>  zero;
+    <span class="hljs-type">uint8_t</span>  access;
+    <span class="hljs-type">uint16_t</span> off_high;
+} __attribute__((packed));
+
+<span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">idt_ptr</span> {</span>
+    <span class="hljs-type">uint16_t</span> limit;
+    <span class="hljs-type">uint32_t</span> base;
+} __attribute__((packed));
+
+<span class="hljs-type">static</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">idt_entry</span> <span class="hljs-title">idt</span>[256];</span>
+<span class="hljs-type">static</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">idt_ptr</span>   <span class="hljs-title">idtr</span>;</span>
+<span class="hljs-type">static</span> <span class="hljs-title function_">void</span> <span class="hljs-params">(*irq_handlers[<span class="hljs-number">16</span>])</span><span class="hljs-params">(<span class="hljs-keyword">struct</span> regs *)</span>;
+<span class="hljs-keyword">volatile</span> <span class="hljs-type">uint32_t</span> ticks = <span class="hljs-number">0</span>;
+
+<span class="hljs-keyword">extern</span> <span class="hljs-type">void</span> <span class="hljs-title function_">isr0</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>, <span class="hljs-title function_">isr3</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>, <span class="hljs-title function_">isr8</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>, <span class="hljs-title function_">isr13</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>, <span class="hljs-title function_">isr14</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>, <span class="hljs-title function_">isr128</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>;
+<span class="hljs-keyword">extern</span> <span class="hljs-type">void</span> <span class="hljs-title function_">irq32</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>, <span class="hljs-title function_">irq33</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>;
+<span class="hljs-keyword">extern</span> <span class="hljs-type">void</span> <span class="hljs-title function_">serial_puts</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">char</span> *s)</span>;
+<span class="hljs-keyword">extern</span> <span class="hljs-type">void</span> <span class="hljs-title function_">serial_hex32</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> v)</span>;
+<span class="hljs-keyword">extern</span> <span class="hljs-type">int</span>  <span class="hljs-title function_">sys_write</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> fd, <span class="hljs-type">uint32_t</span> buf, <span class="hljs-type">uint32_t</span> len)</span>;
+<span class="hljs-keyword">extern</span> <span class="hljs-type">int</span>  <span class="hljs-title function_">sys_getpid</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> a, <span class="hljs-type">uint32_t</span> b, <span class="hljs-type">uint32_t</span> c)</span>;
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">idt_set_gate</span><span class="hljs-params">(<span class="hljs-type">int</span> vec, <span class="hljs-type">uint32_t</span> fn, <span class="hljs-type">uint16_t</span> sel, <span class="hljs-type">uint8_t</span> access)</span> {
+    idt[vec].off_low  = fn &amp; <span class="hljs-number">0xFFFF</span>;
+    idt[vec].sel      = sel;
+    idt[vec].zero     = <span class="hljs-number">0</span>;
+    idt[vec].access   = access;
+    idt[vec].off_high = (fn &gt;&gt; <span class="hljs-number">16</span>) &amp; <span class="hljs-number">0xFFFF</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">pic_remap</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> {
+    outb(<span class="hljs-number">0x20</span>, <span class="hljs-number">0x11</span>); outb(<span class="hljs-number">0xA0</span>, <span class="hljs-number">0x11</span>);   <span class="hljs-comment">/* ICW1: 边沿触发 + 级联 */</span>
+    outb(<span class="hljs-number">0x21</span>, <span class="hljs-number">0x20</span>); outb(<span class="hljs-number">0xA1</span>, <span class="hljs-number">0x28</span>);   <span class="hljs-comment">/* ICW2: 主片 32..39，从片 40..47 */</span>
+    outb(<span class="hljs-number">0x21</span>, <span class="hljs-number">0x04</span>); outb(<span class="hljs-number">0xA1</span>, <span class="hljs-number">0x02</span>);   <span class="hljs-comment">/* ICW3: 从片接入主片 IRQ2 */</span>
+    outb(<span class="hljs-number">0x21</span>, <span class="hljs-number">0x01</span>); outb(<span class="hljs-number">0xA1</span>, <span class="hljs-number">0x01</span>);   <span class="hljs-comment">/* ICW4: 8086 模式 */</span>
+    outb(<span class="hljs-number">0x21</span>, <span class="hljs-number">0xFC</span>); outb(<span class="hljs-number">0xA1</span>, <span class="hljs-number">0xFF</span>);   <span class="hljs-comment">/* OCW1: 仅放行 IRQ0(时钟) 与 IRQ1(键盘) */</span>
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">pit_irq</span><span class="hljs-params">(<span class="hljs-keyword">struct</span> regs *r)</span> {
+    (<span class="hljs-type">void</span>)r;
+    ticks++;
+    <span class="hljs-comment">/* 抢占式调度入口：if (ticks % 1 == 0) yield(); */</span>
+}
+
+<span class="hljs-type">void</span> <span class="hljs-title function_">pit_init</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> hz)</span> {
+    <span class="hljs-type">uint32_t</span> divisor = <span class="hljs-number">1193182U</span> / hz;
+    outb(<span class="hljs-number">0x43</span>, <span class="hljs-number">0x34</span>);                      <span class="hljs-comment">/* 通道 0, 低/高字节, 模式 2 */</span>
+    outb(<span class="hljs-number">0x40</span>, divisor &amp; <span class="hljs-number">0xFF</span>);
+    outb(<span class="hljs-number">0x40</span>, (divisor &gt;&gt; <span class="hljs-number">8</span>) &amp; <span class="hljs-number">0xFF</span>);
+    irq_handlers[<span class="hljs-number">0</span>] = pit_irq;
+}
+
+<span class="hljs-comment">/* 系统调用分派表：下标即系统调用号，返回结果写回 r-&gt;eax */</span>
+<span class="hljs-keyword">typedef</span> <span class="hljs-title function_">int</span> <span class="hljs-params">(*syscall_fn)</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span>, <span class="hljs-type">uint32_t</span>, <span class="hljs-type">uint32_t</span>)</span>;
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> MAX_SYSCALL 12</span>
+<span class="hljs-type">static</span> syscall_fn syscall_table[MAX_SYSCALL] = {
+    [<span class="hljs-number">1</span>]  = sys_write,
+    [<span class="hljs-number">10</span>] = sys_getpid,
+};
+
+<span class="hljs-comment">/* 基础用户指针边界检查（真实 OS 需结合页表 U/S 位与缺页捕获） */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">is_valid_user_buf</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> addr, <span class="hljs-type">uint32_t</span> len)</span> {
+    <span class="hljs-keyword">if</span> (len == <span class="hljs-number">0</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+    <span class="hljs-keyword">if</span> (addr &lt; <span class="hljs-number">0x01000000U</span> || addr + len &lt; addr) <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>; <span class="hljs-comment">/* 防回绕与内核区窥探 */</span>
+    <span class="hljs-keyword">if</span> (addr + len &gt; <span class="hljs-number">0xC0000000U</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">syscall_dispatch</span><span class="hljs-params">(<span class="hljs-keyword">struct</span> regs *r)</span> {
+    <span class="hljs-type">uint32_t</span> num = r-&gt;eax;
+    <span class="hljs-keyword">if</span> (num &gt;= MAX_SYSCALL || !syscall_table[num]) {
+        r-&gt;eax = (<span class="hljs-type">uint32_t</span>)<span class="hljs-number">-1</span>;
+        <span class="hljs-keyword">return</span>;
+    }
+    <span class="hljs-keyword">if</span> (num == <span class="hljs-number">1</span> &amp;&amp; !is_valid_user_buf(r-&gt;ecx, r-&gt;edx)) {
+        r-&gt;eax = (<span class="hljs-type">uint32_t</span>)<span class="hljs-number">-14</span>;            <span class="hljs-comment">/* -EFAULT */</span>
+        <span class="hljs-keyword">return</span>;
+    }
+    r-&gt;eax = (<span class="hljs-type">uint32_t</span>)syscall_table[num](r-&gt;ebx, r-&gt;ecx, r-&gt;edx);
+}
+
+<span class="hljs-type">void</span> <span class="hljs-title function_">interrupt_dispatch</span><span class="hljs-params">(<span class="hljs-keyword">struct</span> regs *r)</span> {
+    <span class="hljs-keyword">if</span> (r-&gt;int_no == <span class="hljs-number">128</span>) {
+        syscall_dispatch(r);
+        <span class="hljs-keyword">return</span>;
+    }
+    <span class="hljs-keyword">if</span> (r-&gt;int_no &gt;= <span class="hljs-number">32</span> &amp;&amp; r-&gt;int_no &lt; <span class="hljs-number">48</span>) {
+        <span class="hljs-type">int</span> irq = (<span class="hljs-type">int</span>)r-&gt;err;
+        <span class="hljs-comment">/* ★ 关键工程铁律：先发 EOI 再调 handler，防止 handler 内切换导致 PIC 死锁 */</span>
+        <span class="hljs-keyword">if</span> (irq &gt;= <span class="hljs-number">8</span>) outb(<span class="hljs-number">0xA0</span>, <span class="hljs-number">0x20</span>);
+        outb(<span class="hljs-number">0x20</span>, <span class="hljs-number">0x20</span>);
+        <span class="hljs-keyword">if</span> (irq_handlers[irq]) irq_handlers[irq](r);
+        <span class="hljs-keyword">return</span>;
+    }
+    <span class="hljs-comment">/* 0..31: CPU 异常蓝屏现场转储 */</span>
+    serial_puts(<span class="hljs-string">&quot;[PANIC] exception=&quot;</span>); serial_hex32(r-&gt;int_no);
+    serial_puts(<span class="hljs-string">&quot; err=&quot;</span>); serial_hex32(r-&gt;err);
+    serial_puts(<span class="hljs-string">&quot; eip=&quot;</span>); serial_hex32(r-&gt;eip);
+    <span class="hljs-keyword">if</span> (r-&gt;int_no == <span class="hljs-number">14</span>) {
+        <span class="hljs-type">uint32_t</span> cr2;
+        <span class="hljs-keyword">asm</span> <span class="hljs-title function_">volatile</span><span class="hljs-params">(<span class="hljs-string">&quot;mov %%cr2, %0&quot;</span> : <span class="hljs-string">&quot;=r&quot;</span>(cr2))</span>;
+        serial_puts(<span class="hljs-string">&quot; cr2=&quot;</span>); serial_hex32(cr2);
+    }
+    serial_puts(<span class="hljs-string">&quot;\n&quot;</span>);
+    <span class="hljs-keyword">for</span> (;;) { <span class="hljs-keyword">asm</span> <span class="hljs-title function_">volatile</span><span class="hljs-params">(<span class="hljs-string">&quot;cli; hlt&quot;</span>)</span>; }
+}
+
+<span class="hljs-type">void</span> <span class="hljs-title function_">idt_init</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> {
+    idt_set_gate(<span class="hljs-number">0</span>,   (<span class="hljs-type">uint32_t</span>)isr0,   <span class="hljs-number">0x08</span>, <span class="hljs-number">0x8E</span>);
+    idt_set_gate(<span class="hljs-number">3</span>,   (<span class="hljs-type">uint32_t</span>)isr3,   <span class="hljs-number">0x08</span>, <span class="hljs-number">0x8E</span>);
+    idt_set_gate(<span class="hljs-number">8</span>,   (<span class="hljs-type">uint32_t</span>)isr8,   <span class="hljs-number">0x08</span>, <span class="hljs-number">0x8E</span>);
+    idt_set_gate(<span class="hljs-number">13</span>,  (<span class="hljs-type">uint32_t</span>)isr13,  <span class="hljs-number">0x08</span>, <span class="hljs-number">0x8E</span>);
+    idt_set_gate(<span class="hljs-number">14</span>,  (<span class="hljs-type">uint32_t</span>)isr14,  <span class="hljs-number">0x08</span>, <span class="hljs-number">0x8E</span>);
+    idt_set_gate(<span class="hljs-number">32</span>,  (<span class="hljs-type">uint32_t</span>)irq32,  <span class="hljs-number">0x08</span>, <span class="hljs-number">0x8E</span>);
+    idt_set_gate(<span class="hljs-number">33</span>,  (<span class="hljs-type">uint32_t</span>)irq33,  <span class="hljs-number">0x08</span>, <span class="hljs-number">0x8E</span>);
+    idt_set_gate(<span class="hljs-number">128</span>, (<span class="hljs-type">uint32_t</span>)isr128, <span class="hljs-number">0x08</span>, <span class="hljs-number">0xEE</span>); <span class="hljs-comment">/* DPL=3，放行 Ring 3 系统调用 */</span>
+
+    pic_remap();
+    pit_init(<span class="hljs-number">100</span>);
+    idtr.limit = <span class="hljs-keyword">sizeof</span>(idt) - <span class="hljs-number">1</span>;
+    idtr.base  = (<span class="hljs-type">uint32_t</span>)idt;
+    <span class="hljs-keyword">asm</span> <span class="hljs-title function_">volatile</span><span class="hljs-params">(<span class="hljs-string">&quot;lidt (%0)&quot;</span> : : <span class="hljs-string">&quot;r&quot;</span>(&amp;idtr))</span>;
+    <span class="hljs-keyword">asm</span> <span class="hljs-title function_">volatile</span><span class="hljs-params">(<span class="hljs-string">&quot;sti&quot;</span>)</span>;
+}</code></pre></div>
+<p>在内核中接入上述模块，触发一次除零测试或用户态 <code>int 0x80</code>（<code>eax=1, ebx=1, ecx=buf, edx=14</code>）时，串口预期输出如下：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">[ch03] IDT loaded, PIC remapped (IRQ0-&gt;32, IRQ1-&gt;33), PIT=100Hz
+[ch03] ticks=10 (100ms elapsed)
+[ch03] syscall write(1, &quot;hello ring3!\n&quot;, 13) -&gt; ret=13
+[PANIC] exception=0x00000000 err=0x00000000 eip=0x0010142a</code></pre></div>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根本原因</th>
+<th>排查与修复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>用户态执行 <code>int 0x80</code> 立刻触发 <code>#GP</code>（向量 13）</td>
+<td>IDT[128] 的 <code>access</code> 错填成 <code>0x8E</code>（<code>DPL=0</code>），用户 <code>CPL=3 &gt; DPL=0</code></td>
+<td>改为 <code>0xEE</code>（中断门 <code>DPL=3</code>）或 <code>0xEF</code>（陷阱门 <code>DPL=3</code>）</td>
+</tr>
+<tr>
+<td>异常现场打印的 <code>eax</code>、<code>eip</code> 全部乱序</td>
+<td><code>struct regs</code> 字段顺序与 <code>isr.S</code> 压栈反序不一致，或 <code>ISR_NOERR</code> 忘记补压 <code>$0</code></td>
+<td>在编译期用 <code>offsetof(struct regs, eip) == 56</code> 断言校验；确认 <code>pushal</code> 在低地址</td>
+</tr>
+<tr>
+<td>时钟触发几下后永久停摆、系统假死</td>
+<td><code>EOI</code> 写在 <code>irq_handler()</code> 调用之后，而时钟回调里触发了 <code>ctx_switch</code></td>
+<td>在调用 <code>irq_handlers[irq]</code> 之前先向主/从 PIC 发送 <code>0x20</code> EOI</td>
+</tr>
+<tr>
+<td>开中断后一碰时钟就误报双重错误 <code>#DF</code></td>
+<td>未执行 <code>pic_remap()</code>，IRQ0 默认映射至向量 8</td>
+<td>使用 ICW1–ICW4 将主片偏移至 <code>0x20</code>（32）、从片偏移至 <code>0x28</code>（40）</td>
+</tr>
+<tr>
+<td>系统调用返回后用户栈崩溃或重启</td>
+<td>汇编返回前忘记 <code>addl $8, %esp</code> 清理 <code>int_no</code> 与 <code>err</code></td>
+<td><code>iret</code> 严格要求栈顶依次为 <code>eip/cs/eflags</code>；核对所有弹出字节与压入字节完全守恒</td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<p>本章打通了硬件、用户态与内核态之间的“通信总闸”：特权级公式保证 Ring 3 只能经由 <code>DPL=3</code> 的门进入内核，TSS 的 <code>esp0</code> 负责提供安全的内核栈切换目标；<code>struct regs</code> 必须与硬件及 <code>isr.S</code> 压栈顺序严丝合缝；8259A 重映射避开了向量 <code>0–31</code>，提前发送 EOI 消除了调度器死锁；而在现代 x86-64 上，<code>syscall</code>/<code>sysret</code> 通过 MSR 寄存器与 <code>RCX/R11</code> 取代了沉重的 <code>int 0x80</code> 查表路径，并依靠上半部/下半部拆分兼顾了中断低延迟与复杂协议处理。</p>
+<p>有了 100 Hz 时钟中断作为“心跳节拍器”，接下来在 <strong>第 4 章</strong> 中，我们将深入操作系统最经典的决策大脑：<strong>CPU 调度算法、MLFQ 多级反馈队列与 Linux CFS 完全公平调度器</strong>。</p>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<ol>
+<li><strong>硬件压栈字节数计算</strong>：当用户态（<code>CPL = 3</code>）执行一条空指针写入触发缺页异常 <code>#PF</code>（向量 14，带错误码）时，CPU 硬件本身向 <code>tss.esp0</code> 指向的内核栈压入了多少字节？依次是什么？进入 <code>interrupt_dispatch()</code> 时，指针 <code>r</code> 距离 <code>tss.esp0</code> 共有多少字节？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>跨特权级（Ring 3 → Ring 0）且带错误码时，CPU 硬件自动压入 6 个 32 位字（共 <strong>24 字节</strong>），按先后顺序为：<code>user_ss</code>、<code>user_esp</code>、<code>eflags</code>、<code>cs</code>、<code>eip</code>、<code>err</code>。</p>
+<p>随后 <code>isr14</code> 压入 <code>int_no</code>（4 B），<code>common_entry</code> 压入 <code>ds/es/fs/gs</code>（16 B）与 <code>pushal</code>（32 B），因此结构体 <code>struct regs</code> 总大小为 <code>24 + 4 + 16 + 32 = 76</code> 字节，参数指针 <code>r</code> 恰好位于 <code>tss.esp0 - 76</code>（与图 3-2 吻合）。</p>
+</div></details>
+<ol start="2">
+<li><strong>PIT 时钟频率与误差</strong>：如果希望内核心跳提升到 <code>250 Hz</code>（每 <code>4 ms</code> 一次中断，Linux 常见配置 <code>CONFIG_HZ=250</code>），请计算写入 PIT 端口 <code>0x40</code> 的分频初值 <code>divisor</code>（高/低字节各为多少）以及实际频率误差。</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>D</mi><mo>=</mo><mrow><mo fence="true">⌊</mo><mfrac><mn>1,193,182</mn><mn>250</mn></mfrac><mo fence="true">⌋</mo></mrow><mo>=</mo><mn>4,772</mn><mo>=</mo><mtext>0x12A4</mtext></mrow><annotation encoding="application/x-tex">D = \left\lfloor \frac{1{,}193{,}182}{250} \right\rfloor = 4{,}772 = \text{0x12A4}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">⌊</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">250</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">193</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">182</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">⌋</span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">4</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">772</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">0x12A4</span></span></span></span></span></span></div>
+<p>按照控制字 <code>0x34</code>（先低后高）：先向 <code>0x40</code> 写低字节 <code>0xA4</code>，再写高字节 <code>0x12</code>。实际频率：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>f</mi><mtext>real</mtext></msub><mo>=</mo><mfrac><mn>1,193,182</mn><mn>4772</mn></mfrac><mo>≈</mo><mn>250.03814</mn><mtext> Hz</mtext></mrow><annotation encoding="application/x-tex">f_{\text{real}} = \frac{1{,}193{,}182}{4772} \approx 250.03814\text{ Hz}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">real</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">4772</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">193</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">182</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">250.03814</span><span class="mord text"><span class="mord"> Hz</span></span></span></span></span></span></div>
+<p>绝对误差约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>+</mo><mn>0.038</mn><mtext> Hz</mtext></mrow><annotation encoding="application/x-tex">+0.038\text{ Hz}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord">+</span><span class="mord">0.038</span><span class="mord text"><span class="mord"> Hz</span></span></span></span></span></span>，相对误差约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.0153</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">0.0153\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">0.0153%</span></span></span></span></span>。</p>
+</div></details>
+<ol start="3">
+<li><strong>特权级判定</strong>：某用户态进程（<code>CPL = 3</code>）把一段指向 GDT 内核数据段（<code>DPL = 0</code>）的选择子 <code>0x13</code>（<code>Index=2, RPL=3</code>）强行装入 <code>%ds</code>，这是否允许？如果改用 <code>0x10</code>（<code>RPL=0</code>）呢？如果是内核态（<code>CPL = 0</code>）加载用户数据段 <code>0x23</code>（<code>DPL = 3, RPL = 3</code>）读写用户缓冲区呢？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>套用数据段访问判定式 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>max</mi><mo>⁡</mo><mo stretchy="false">(</mo><mtext>CPL</mtext><mo separator="true">,</mo><mtext>RPL</mtext><mo stretchy="false">)</mo><mo>≤</mo><mtext>DPL</mtext></mrow><annotation encoding="application/x-tex">\max(\text{CPL}, \text{RPL}) \le \text{DPL}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop">max</span><span class="mopen">(</span><span class="mord text"><span class="mord">CPL</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">RPL</span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">DPL</span></span></span></span></span></span>：</p>
+<ol>
+<li>用户态装 <code>0x13</code>：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>max</mi><mo>⁡</mo><mo stretchy="false">(</mo><mn>3</mn><mo separator="true">,</mo><mn>3</mn><mo stretchy="false">)</mo><mo>=</mo><mn>3</mn><mo>≤</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\max(3, 3) = 3 \le 0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop">max</span><span class="mopen">(</span><span class="mord">3</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">3</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7804em;vertical-align:-0.136em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span></span> 不成立 → <strong>禁止</strong>（<code>#GP</code>）。</li>
+<li>用户态装 <code>0x10</code>：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>max</mi><mo>⁡</mo><mo stretchy="false">(</mo><mn>3</mn><mo separator="true">,</mo><mn>0</mn><mo stretchy="false">)</mo><mo>=</mo><mn>3</mn><mo>≤</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\max(3, 0) = 3 \le 0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop">max</span><span class="mopen">(</span><span class="mord">3</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7804em;vertical-align:-0.136em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span></span> 不成立 → <strong>禁止</strong>（<code>#GP</code>，哪怕伪造 <code>RPL=0</code> 也没用）。</li>
+<li>内核态装 <code>0x23</code>：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>max</mi><mo>⁡</mo><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mn>3</mn><mo stretchy="false">)</mo><mo>=</mo><mn>3</mn><mo>≤</mo><mn>3</mn></mrow><annotation encoding="application/x-tex">\max(0, 3) = 3 \le 3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop">max</span><span class="mopen">(</span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">3</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7804em;vertical-align:-0.136em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3</span></span></span></span></span> 成立 → <strong>允许</strong>！内核可以安全地以用户特权声明（<code>RPL=3</code>）去读写 <code>DPL=3</code> 的用户段（但仍受页表 <code>U/S</code> 位与现代 SMAP 硬件防护约束）。</li>
+</ol>
+</div></details>
+<ol start="4">
+<li><strong><code>syscall</code> 参数寄存器的细节</strong>：为什么 x86-64 Linux 系统调用约定前 4 个整数参数使用 <code>rdi, rsi, rdx, r10</code>，而普通 C 函数调用约定（System V AMD64 ABI）使用 <code>rdi, rsi, rdx, rcx</code>？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>因为 x86-64 硬件执行 <code>syscall</code> 指令时，<strong>会自动将用户态下一条指令地址 <code>RIP</code> 覆写进 <code>RCX</code> 寄存器</strong>（并将 <code>RFLAGS</code> 覆写进 <code>R11</code>），供随后的 <code>sysret</code> 恢复现场。如果系统调用也用 <code>rcx</code> 传第 4 个参数，在进入内核的瞬间第 4 个参数就被硬件抹掉了，因此 Linux 内核入口和 glibc syscall 封装统一约定在发起 <code>syscall</code> 前把第 4 个参数移入 <code>r10</code>。</p>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="operating-systems-03-interrupt-syscall">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/operating-systems-02-process-threads/"><span class="pager-label">← 上一章</span><span class="pager-title">操作系统 02 · 进程、线程、PCB 与上下文切换汇编</span></a>
+  <a class="pager-card next" href="/posts/operating-systems-04-cpu-scheduling/"><span class="pager-label">下一章 →</span><span class="pager-title">操作系统 04 · CPU 调度算法、MLFQ 与 Linux CFS</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#特权级三件套与-idt-门描述符">特权级三件套与 IDT 门描述符</a></li>
+    <li class="toc-h3"><a href="#中断异常与系统调用的分类">中断、异常与系统调用的分类</a></li>
+    <li class="toc-h3"><a href="#cpldpl-与-rpl-特权级判定公式">CPL、DPL 与 RPL 特权级判定公式</a></li>
+    <li class="toc-h3"><a href="#idt-8-字节门描述符布局">IDT 8 字节门描述符布局</a></li>
+    <li class="toc-h2"><a href="#中断完整链路与-trapframe-内存布局">中断完整链路与 trapframe 内存布局</a></li>
+    <li class="toc-h3"><a href="#tss-的现代职责与-trapframe-字节偏移陷阱">TSS 的现代职责与 trapframe 字节偏移陷阱</a></li>
+    <li class="toc-h2"><a href="#8259a-pic-重映射apic-与-pit-时钟中断">8259A PIC 重映射、APIC 与 PIT 时钟中断</a></li>
+    <li class="toc-h3"><a href="#为什么必须重映射-8259a-pic">为什么必须重映射 8259A PIC？</a></li>
+    <li class="toc-h3"><a href="#pit-8254-时钟分频计算与-eoi-死锁实录">PIT 8254 时钟分频计算与 EOI 死锁实录</a></li>
+    <li class="toc-h2"><a href="#int-0x80-vs-快速-syscallsysret-与下半部">int 0x80 vs 快速 syscall/sysret 与下半部</a></li>
+    <li class="toc-h3"><a href="#传统软中断的开销与-x86-64-syscall-演化">传统软中断的开销与 x86-64 syscall 演化</a></li>
+    <li class="toc-h3"><a href="#深入本质syscall-入口的-swapgs-契约与-meltdownkpti-双页表">深入本质：syscall 入口的 swapgs 契约与 Meltdown/KPTI 双页表</a></li>
+    <li class="toc-h3"><a href="#安全边界与中断上半部-下半部">安全边界与中断上半部 / 下半部</a></li>
+    <li class="toc-h2"><a href="#完整可运行代码isrsidtcpitc-与系统调用表">完整可运行代码：isr.S、idt.c、pit.c 与系统调用表</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

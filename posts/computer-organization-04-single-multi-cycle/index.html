@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="从零搭建完整的 RISC-V 单周期数据通路与两级控制真值表，算清关键路径木桶效应，再拆解多周期共享架构、微程序控制与 CPI 定量账本。">
+<title>计算机组成原理 04 · 单周期与多周期处理器设计 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/computer-organization/">
+    <span class="course-badge" style="--course-color:#4f46e5;width:28px;height:28px;font-size:0.7rem;border-radius:7px">CO</span>
+    <span>计算机组成原理</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/computer-organization-01-data-logic/" data-slug="computer-organization-01-data-logic">
+      <span class="s-num">01</span>
+      <span>信息表示、补码、IEEE 754 与逻辑门</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-02-circuits-alu/" data-slug="computer-organization-02-circuits-alu">
+      <span class="s-num">02</span>
+      <span>组合电路、时序电路、ALU 与寄存器堆</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-03-isa-assembly/" data-slug="computer-organization-03-isa-assembly">
+      <span class="s-num">03</span>
+      <span>指令集架构：RISC-V 与 x86-64 深度剖析</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-04-single-multi-cycle/" data-slug="computer-organization-04-single-multi-cycle" class="active">
+      <span class="s-num">04</span>
+      <span>单周期与多周期处理器设计</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-05-pipeline-hazards/" data-slug="computer-organization-05-pipeline-hazards">
+      <span class="s-num">05</span>
+      <span>五段流水线、冒险转发与分支预测</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-06-superscalar-ooo-simd/" data-slug="computer-organization-06-superscalar-ooo-simd">
+      <span class="s-num">06</span>
+      <span>超标量、乱序执行与 SIMD 向量化</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-07-memory-cache/" data-slug="computer-organization-07-memory-cache">
+      <span class="s-num">07</span>
+      <span>存储器层次、DRAM 与 Cache 底层机制</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-08-bus-io-simulator/" data-slug="computer-organization-08-bus-io-simulator">
+      <span class="s-num">08</span>
+      <span>总线、中断、DMA 与综合实战：手写五段流水线模拟器</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/computer-organization/">计算机组成原理</a><span class="sep">/</span><span>第 04 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">计算机组成原理 04 · 单周期与多周期处理器设计</h1>
+        <p class="post-summary">从零搭建完整的 RISC-V 单周期数据通路与两级控制真值表，算清关键路径木桶效应，再拆解多周期共享架构、微程序控制与 CPI 定量账本。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>3,643 字</span>
+          <span>·</span>
+          <span>约 23 min</span>
+          <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+          <a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BB%84%E6%88%90%E5%8E%9F%E7%90%86/" class="tag">计算机组成原理</a><a href="/tags/%E5%8D%95%E5%91%A8%E6%9C%9F%E5%A4%84%E7%90%86%E5%99%A8/" class="tag">单周期处理器</a><a href="/tags/%E5%A4%9A%E5%91%A8%E6%9C%9F%E5%A4%84%E7%90%86%E5%99%A8/" class="tag">多周期处理器</a><a href="/tags/%E6%95%B0%E6%8D%AE%E9%80%9A%E8%B7%AF/" class="tag">数据通路</a><a href="/tags/%E5%BE%AE%E7%A8%8B%E5%BA%8F/" class="tag">微程序</a><a href="/tags/CPI/" class="tag">CPI</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>前两章造好了 ALU 和寄存器堆，第 3 章敲定了 RV32I 的二进制指令格式。本章把它们真正连成一颗<strong>能自主取指、译码、执行、访存、写回的完整处理器</strong>，并回答一个经典架构问题：为什么工业界几乎没人卖“单周期 CPU”，而“多周期 CPU”也只是迈向流水线的跳板？学完本章，你应当能够：</p>
+<ul>
+<li>独立画出支持 <code>R-type</code>/<code>addi</code>/<code>lw</code>/<code>sw</code>/<code>beq</code>/<code>jal</code> 的 RISC-V 单周期完整数据通路，并写出每一个 MUX 与写使能的控制信号连线。</li>
+<li>编写主控单元（Main Control）和两级 <code>ALUControl</code> 的精确真值表，解释为何 <code>opcode</code> 与 <code>funct3/funct7</code> 要分两级译码。</li>
+<li>对每类指令逐段累加传播延迟，算出单周期关键路径（木桶效应）与最高主频。</li>
+<li>通过插入非架构中间寄存器（<code>IR</code>, <code>MDR</code>, <code>A</code>, <code>B</code>, <code>ALUOut</code>）将处理器重构为多周期架构，定量计算混合指令集下的平均 CPI，对比硬布线控制与微程序控制（Control Store）的利弊。</li>
+</ul>
+<p><strong>前置知识</strong>：第 2 章的 D 触发器、MUX、ALU 与 2R1W 寄存器堆；第 3 章的 RV32I 六种指令格式与 <code>ImmGen</code> 重组规则。</p>
+<h2 id="从零组装-risc-v-单周期处理器"><a class="heading-anchor" href="#从零组装-risc-v-单周期处理器" aria-hidden="true">#</a>从零组装 RISC-V 单周期处理器</h2>
+<p><strong>单周期（Single-Cycle）</strong>设计奉行最直白的哲学：<strong>每条指令都在恰好一个时钟周期内从头到尾全部完成</strong>（因此 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mo>≡</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\mathrm{CPI} \equiv 1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">CPI</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≡</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span>）。要把一条 RV32I 指令从二进制变成状态更新，需要五个逻辑步骤：</p>
+<ol>
+<li><strong>取指（IF）</strong>：以 <code>PC</code> 为地址从指令存储器（IMem）读出 32 位指令 <code>inst</code>，同时用独立加法器计算顺序地址 <code>PC + 4</code>。</li>
+<li><strong>译码与读源（ID）</strong>：将 <code>inst[19:15]</code>（<code>rs1</code>）、<code>inst[24:20]</code>（<code>rs2</code>）送入寄存器堆异步读出 <code>rd1, rd2</code>；同时 <code>ImmGen</code> 按 <code>opcode</code> 重组符号扩展立即数 <code>imm</code>；主控单元产生控制信号。</li>
+<li><strong>执行（EX）</strong>：<code>ALUSrc</code> 选择器决定 ALU 的 B 端接 <code>rd2</code>（R 型/<code>beq</code>）还是 <code>imm</code>（<code>addi</code>/<code>lw</code>/<code>sw</code>）；同时另一个独立加法器计算跳转目标地址 <code>PC + imm</code>（B/J 型已含最低位 <code>0</code>）。</li>
+<li><strong>访存（MEM）</strong>：<code>lw</code> 从数据存储器（DMem）读出数据；<code>sw</code> 将 <code>rd2</code> 写入 DMem 地址 <code>ALU_Result</code>；其余指令旁路跳过。</li>
+<li><strong>写回（WB）</strong>：<code>ResultSrc</code> 多路选择器在 <code>ALU_Result</code>、<code>DMem_Out</code> 与 <code>PC + 4</code>（供 <code>jal</code> 保存返回地址）之间三选一，在下一个时钟上升沿写回 <code>rd</code>。</li>
+</ol>
+<aside class="callout callout-important"><div class="callout-title">重点</div><p>仔细数一数单周期处理器里<strong>被迫复制了多少套硬件</strong>：指令存储器（IMem）与数据存储器（DMem）必须物理分开（否则同一周期既要取指令又要读写数据）；同时芯片上摆了<strong>三个加法器</strong>——主 ALU、算 <code>PC+4</code> 的专用加法器、算 <code>PC+imm</code> 的专用加法器。因为在“一拍全干完”的死命令下，任何物理部件在同一周期内都绝不能被使用两次！</p>
+</aside>
+<figure class="diagram"><svg viewBox="0 0 760 350" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <rect x="0" y="0" width="760" height="350" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="380" y="23" text-anchor="middle" font-size="14" font-weight="700" fill="var(--svg-ink)">RISC-V RV32I 单周期处理器数据通路（虚线为控制信号，实线为 32 位数据通路）</text>
+
+  <!-- PC -->
+  <rect x="24" y="140" width="44" height="68" rx="5" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.8"/>
+  <text x="46" y="178" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--svg-accent)" font-family="var(--font-mono)">PC</text>
+
+  <!-- PC+4 Adder -->
+  <rect x="92" y="48" width="74" height="44" rx="6" fill="var(--svg-surface)" stroke="var(--svg-ink)" stroke-width="1.5"/>
+  <text x="129" y="67" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">加法器</text>
+  <text x="129" y="83" text-anchor="middle" font-size="10.5" fill="var(--svg-muted)" font-family="var(--font-mono)">PC + 4</text>
+
+  <!-- IMem -->
+  <rect x="92" y="130" width="84" height="90" rx="6" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.8"/>
+  <text x="134" y="168" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-teal)">IMem</text>
+  <text x="134" y="185" text-anchor="middle" font-size="10" fill="var(--svg-muted)">指令存储器</text>
+  <text x="134" y="200" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)" font-family="var(--font-mono)">200 ps</text>
+
+  <!-- RegFile -->
+  <rect x="218" y="122" width="98" height="106" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.8"/>
+  <text x="267" y="150" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-accent)">RegFile</text>
+  <text x="267" y="166" text-anchor="middle" font-size="10" fill="var(--svg-muted)">32×32 (2R1W)</text>
+  <text x="234" y="188" font-size="9.5" fill="var(--svg-ink)" font-family="var(--font-mono)">rs1</text>
+  <text x="234" y="203" font-size="9.5" fill="var(--svg-ink)" font-family="var(--font-mono)">rs2</text>
+  <text x="234" y="218" font-size="9.5" fill="var(--svg-ink)" font-family="var(--font-mono)">rd</text>
+  <text x="292" y="152" text-anchor="end" font-size="9.5" fill="var(--svg-ink)" font-family="var(--font-mono)">rd1</text>
+  <text x="292" y="192" text-anchor="end" font-size="9.5" fill="var(--svg-ink)" font-family="var(--font-mono)">rd2</text>
+
+  <!-- ImmGen -->
+  <rect x="218" y="246" width="98" height="44" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.6"/>
+  <text x="267" y="265" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-amber)">ImmGen</text>
+  <text x="267" y="281" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">符号扩展/重组</text>
+
+  <!-- Main Control -->
+  <rect x="218" y="48" width="128" height="52" rx="6" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.6"/>
+  <text x="282" y="70" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-rose)">主控单元 Control</text>
+  <text x="282" y="86" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)" font-family="var(--font-mono)">opcode[6:0] → 控制字</text>
+
+  <!-- Branch target adder -->
+  <rect x="378" y="48" width="84" height="44" rx="6" fill="var(--svg-surface)" stroke="var(--svg-ink)" stroke-width="1.5"/>
+  <text x="420" y="67" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">目标加法器</text>
+  <text x="420" y="83" text-anchor="middle" font-size="10.5" fill="var(--svg-muted)" font-family="var(--font-mono)">PC + imm</text>
+
+  <!-- ALUSrc MUX -->
+  <polygon points="348,176 372,186 372,222 348,232" fill="var(--svg-surface)" stroke="var(--svg-ink)" stroke-width="1.5"/>
+  <text x="360" y="207" text-anchor="middle" font-size="9" font-weight="700" fill="var(--svg-ink)">M</text>
+
+  <!-- ALU -->
+  <polygon points="396,130 464,152 464,206 396,228 396,192 412,179 396,166" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.9"/>
+  <text x="434" y="177" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-accent)">ALU</text>
+  <text x="434" y="194" text-anchor="middle" font-size="9" fill="var(--svg-muted)" font-family="var(--font-mono)">180 ps</text>
+
+  <!-- ALUControl -->
+  <rect x="382" y="252" width="96" height="38" rx="6" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.4"/>
+  <text x="430" y="269" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-rose)">ALUControl</text>
+  <text x="430" y="283" text-anchor="middle" font-size="9" fill="var(--svg-muted)" font-family="var(--font-mono)">ALUOp, f3, f7[5]</text>
+
+  <!-- DMem -->
+  <rect x="514" y="140" width="92" height="106" rx="6" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.8"/>
+  <text x="560" y="178" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-teal)">DMem</text>
+  <text x="560" y="195" text-anchor="middle" font-size="10" fill="var(--svg-muted)">数据存储器</text>
+  <text x="560" y="211" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)" font-family="var(--font-mono)">200 ps</text>
+
+  <!-- ResultSrc 3:1 MUX -->
+  <polygon points="642,130 676,144 676,226 642,240" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.8"/>
+  <text x="659" y="181" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-green)">3:1</text>
+  <text x="659" y="195" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--svg-green)">MUX</text>
+
+  <!-- PCSrc MUX -->
+  <polygon points="642,40 676,50 676,88 642,98" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.6"/>
+  <text x="659" y="72" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--svg-amber)">PC选</text>
+
+  <!-- Data wires -->
+  <line x1="68" y1="174" x2="92" y2="174" stroke="var(--svg-ink)" stroke-width="1.8"/>
+  <circle cx="80" cy="174" r="3" fill="var(--svg-ink)"/>
+  <polyline points="80,174 80,62 92,62" fill="none" stroke="var(--svg-ink)" stroke-width="1.6"/>
+  <text x="85" y="84" font-size="9" fill="var(--svg-muted)" font-family="var(--font-mono)">+4</text>
+  <!-- PC to Branch adder -->
+  <polyline points="80,36 364,36 364,62 378,62" fill="none" stroke="var(--svg-ink)" stroke-width="1.4"/>
+  <line x1="80" y1="62" x2="80" y2="36" stroke="var(--svg-ink)" stroke-width="1.4"/>
+
+  <!-- PC+4 to PCSrc MUX & ResultSrc MUX -->
+  <line x1="166" y1="62" x2="206" y2="62" stroke="var(--svg-ink)" stroke-width="1.5"/>
+  <polyline points="196,62 196,30 622,30 622,56 642,56" fill="none" stroke="var(--svg-ink)" stroke-width="1.5"/>
+  <circle cx="622" cy="56" r="2.8" fill="var(--svg-ink)"/>
+  <polyline points="622,56 622,126 642,146" fill="none" stroke="var(--svg-green)" stroke-width="1.4"/>
+
+  <!-- Branch target to PCSrc MUX -->
+  <line x1="462" y1="70" x2="642" y2="70" stroke="var(--svg-amber)" stroke-width="1.7"/>
+  <!-- PCSrc MUX back to PC -->
+  <polyline points="676,69 720,69 720,14 10,14 10,174 24,174" fill="none" stroke="var(--svg-amber)" stroke-width="1.6"/>
+
+  <!-- IMem inst fanout -->
+  <line x1="176" y1="175" x2="218" y2="175" stroke="var(--svg-ink)" stroke-width="1.8"/>
+  <circle cx="196" cy="175" r="3" fill="var(--svg-ink)"/>
+  <polyline points="196,175 196,268 218,268" fill="none" stroke="var(--svg-ink)" stroke-width="1.5"/>
+  <polyline points="196,175 196,74 218,74" fill="none" stroke="var(--svg-rose)" stroke-width="1.4" stroke-dasharray="3,2"/>
+  <polyline points="196,268 196,302 430,302 430,290" fill="none" stroke="var(--svg-rose)" stroke-width="1.3" stroke-dasharray="3,2"/>
+  <text x="315" y="299" text-anchor="middle" font-size="9.5" fill="var(--svg-rose)" font-family="var(--font-mono)">funct3, funct7[5]</text>
+
+  <!-- RegFile rd1, rd2 -->
+  <line x1="316" y1="150" x2="396" y2="150" stroke="var(--svg-ink)" stroke-width="1.8"/>
+  <line x1="316" y1="190" x2="348" y2="190" stroke="var(--svg-ink)" stroke-width="1.8"/>
+  <!-- rd2 to DMem WriteData -->
+  <circle cx="332" cy="190" r="3" fill="var(--svg-ink)"/>
+  <polyline points="332,190 332,240 490,240 490,224 514,224" fill="none" stroke="var(--svg-ink)" stroke-width="1.5"/>
+
+  <!-- ImmGen to ALUSrc MUX & Branch Adder -->
+  <polyline points="316,268 336,268 336,218 348,218" fill="none" stroke="var(--svg-amber)" stroke-width="1.6"/>
+  <circle cx="336" cy="218" r="2.8" fill="var(--svg-amber)"/>
+  <polyline points="336,218 336,112 364,112 364,80 378,80" fill="none" stroke="var(--svg-amber)" stroke-width="1.4"/>
+
+  <!-- ALUSrc to ALU -->
+  <line x1="372" y1="204" x2="396" y2="204" stroke="var(--svg-ink)" stroke-width="1.7"/>
+
+  <!-- ALU output to DMem addr & ResultSrc bypass -->
+  <line x1="464" y1="176" x2="514" y2="176" stroke="var(--svg-accent)" stroke-width="1.8"/>
+  <circle cx="486" cy="176" r="3" fill="var(--svg-accent)"/>
+  <polyline points="486,176 486,128 628,128 628,185 642,185" fill="none" stroke="var(--svg-accent)" stroke-width="1.5"/>
+
+  <!-- Zero flag to Branch control -->
+  <polyline points="464,158 498,158 498,108 659,108 659,93" fill="none" stroke="var(--svg-rose)" stroke-width="1.4" stroke-dasharray="4,2"/>
+  <text x="580" y="104" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--svg-rose)">Zero ∧ Branch ∨ Jump</text>
+
+  <!-- DMem ReadData to ResultSrc MUX -->
+  <line x1="606" y1="206" x2="642" y2="206" stroke="var(--svg-teal)" stroke-width="1.8"/>
+
+  <!-- ResultSrc writeback bus back to RegFile -->
+  <polyline points="676,185 724,185 724,322 204,322 204,218 218,218" fill="none" stroke="var(--svg-green)" stroke-width="2"/>
+  <text x="466" y="336" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-green)">WriteBack Data (写入目的寄存器 rd)</text>
+
+  <!-- Control lines (dashed) -->
+  <line x1="346" y1="74" x2="360" y2="180" stroke="var(--svg-rose)" stroke-width="1.2" stroke-dasharray="3,3" opacity="0.7"/>
+  <line x1="430" y1="252" x2="430" y2="218" stroke="var(--svg-rose)" stroke-width="1.4" stroke-dasharray="3,2"/>
+  <line x1="282" y1="100" x2="282" y2="122" stroke="var(--svg-rose)" stroke-width="1.3" stroke-dasharray="3,2"/>
+  <text x="296" y="114" font-size="8.5" fill="var(--svg-rose)" font-family="var(--font-mono)">RegWr</text>
+  <line x1="560" y1="118" x2="560" y2="140" stroke="var(--svg-rose)" stroke-width="1.3" stroke-dasharray="3,2"/>
+  <text x="560" y="135" text-anchor="middle" font-size="8.5" fill="var(--svg-rose)" font-family="var(--font-mono)" dy="-20">MemWr</text>
+  <text x="688" y="236" font-size="9" fill="var(--svg-rose)" font-family="var(--font-mono)">ResSrc</text>
+</svg><figcaption>图 4-1：RISC-V RV32I 单周期处理器完整数据通路（覆盖 R-type / addi / lw / sw / beq / jal）</figcaption></figure>
+<h2 id="主控单元与两级-alucontrol-真值表"><a class="heading-anchor" href="#主控单元与两级-alucontrol-真值表" aria-hidden="true">#</a>主控单元与两级 <code>ALUControl</code> 真值表</h2>
+<p>控制逻辑采用<strong>两级译码</strong>以压缩真值表体积：主控单元只看 7 位 <code>opcode</code>，输出粗粒度的 <code>ALUOp[1:0]</code> 和各路选通/写使能；下级的 <code>ALUControl</code> 再结合 <code>funct3</code> 与 <code>funct7[5]</code>（用来区分 <code>add/sub</code> 与 <code>srl/sra</code>）精准生成 3 位/4 位 ALU 操作码。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>指令类别</th>
+<th align="center"><code>opcode</code></th>
+<th align="center"><code>RegWrite</code></th>
+<th align="center"><code>ALUSrc</code></th>
+<th align="center"><code>MemRead</code></th>
+<th align="center"><code>MemWrite</code></th>
+<th align="center"><code>ResultSrc</code></th>
+<th align="center"><code>Branch</code></th>
+<th align="center"><code>Jump</code></th>
+<th align="center"><code>ALUOp</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>R-type (<code>add/sub/and/or/slt</code>)</td>
+<td align="center"><code>0110011</code></td>
+<td align="center"><code>1</code></td>
+<td align="center"><code>0</code> (<code>rd2</code>)</td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>00</code> (ALU)</td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>10</code></td>
+</tr>
+<tr>
+<td>I-ALU (<code>addi/andi/ori/slti</code>)</td>
+<td align="center"><code>0010011</code></td>
+<td align="center"><code>1</code></td>
+<td align="center"><code>1</code> (<code>imm</code>)</td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>00</code> (ALU)</td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>10</code></td>
+</tr>
+<tr>
+<td><code>lw</code>（加载字）</td>
+<td align="center"><code>0000011</code></td>
+<td align="center"><code>1</code></td>
+<td align="center"><code>1</code> (<code>imm</code>)</td>
+<td align="center"><code>1</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>01</code> (DMem)</td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>00</code></td>
+</tr>
+<tr>
+<td><code>sw</code>（存储字）</td>
+<td align="center"><code>0100011</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>1</code> (<code>imm</code>)</td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>1</code></td>
+<td align="center"><code>XX</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>00</code></td>
+</tr>
+<tr>
+<td><code>beq</code>（相等分支）</td>
+<td align="center"><code>1100011</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>0</code> (<code>rd2</code>)</td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>XX</code></td>
+<td align="center"><code>1</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>01</code></td>
+</tr>
+<tr>
+<td><code>jal</code>（跳转并链接）</td>
+<td align="center"><code>1101111</code></td>
+<td align="center"><code>1</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>10</code> (PC+4)</td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>1</code></td>
+<td align="center"><code>XX</code></td>
+</tr>
+<tr>
+<td><code>lui</code>（高位立即数）</td>
+<td align="center"><code>0110111</code></td>
+<td align="center"><code>1</code></td>
+<td align="center"><code>1</code> (<code>imm</code>)</td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>00</code> (Pass B)</td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>11</code></td>
+</tr>
+</tbody></table></div>
+<p>下级 <code>ALUControl</code> 真值表（假设 <code>ALU</code> 操作码复用第 2 章：<code>000=ADD, 001=SUB, 010=AND, 011=OR, 101=SLT, 111=PASS_B</code>）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="center"><code>ALUOp</code></th>
+<th>指令类型</th>
+<th align="center"><code>funct3</code></th>
+<th align="center"><code>opcode[5] &amp; funct7[5]</code></th>
+<th align="center"><code>alu_ctrl</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="center"><code>00</code></td>
+<td><code>lw</code> / <code>sw</code>（算地址）</td>
+<td align="center"><code>XXX</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>000</code> (<code>ADD</code>)</td>
+</tr>
+<tr>
+<td align="center"><code>01</code></td>
+<td><code>beq</code>（比相等）</td>
+<td align="center"><code>000</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>001</code> (<code>SUB</code>，看 <code>Zero</code>)</td>
+</tr>
+<tr>
+<td align="center"><code>10</code></td>
+<td><code>add</code> / <code>addi</code></td>
+<td align="center"><code>000</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>000</code> (<code>ADD</code>)</td>
+</tr>
+<tr>
+<td align="center"><code>10</code></td>
+<td><code>sub</code>（注意 <code>addi</code> 无减法！）</td>
+<td align="center"><code>000</code></td>
+<td align="center"><code>1</code></td>
+<td align="center"><code>001</code> (<code>SUB</code>)</td>
+</tr>
+<tr>
+<td align="center"><code>10</code></td>
+<td><code>and</code> / <code>andi</code></td>
+<td align="center"><code>111</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>010</code> (<code>AND</code>)</td>
+</tr>
+<tr>
+<td align="center"><code>10</code></td>
+<td><code>or</code> / <code>ori</code></td>
+<td align="center"><code>110</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>011</code> (<code>OR</code>)</td>
+</tr>
+<tr>
+<td align="center"><code>10</code></td>
+<td><code>slt</code> / <code>slti</code></td>
+<td align="center"><code>010</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>101</code> (<code>SLT</code>)</td>
+</tr>
+<tr>
+<td align="center"><code>11</code></td>
+<td><code>lui</code></td>
+<td align="center"><code>XXX</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>111</code> (<code>PASS_B</code>)</td>
+</tr>
+</tbody></table></div>
+<aside class="callout callout-warning"><div class="callout-title">注意</div><p>一个极其经典的 RTL 坑：判断 <code>sub</code> 时<strong>绝对不能</strong>只看 <code>funct7[5] == 1</code>！因为 <code>addi</code> 是 I 型指令，它的 <code>[31:25]</code> 位其实就是 <code>imm[11:5]</code>——一旦你写 <code>addi x1, x2, -1</code>，其 <code>inst[30]</code>（即 <code>funct7[5]</code>）恰好也是 <code>1</code>！必须加上 <code>opcode[5] == 1</code>（区分 R 型 <code>0110011</code> 与 I 型 <code>0010011</code>），否则所有负数 <code>addi</code> 都会变成减法。</p>
+</aside>
+<h2 id="关键路径延迟算账残酷的木桶效应"><a class="heading-anchor" href="#关键路径延迟算账残酷的木桶效应" aria-hidden="true">#</a>关键路径延迟算账：残酷的木桶效应</h2>
+<p>给图 4-1 中每个硬件模块赋上典型延迟参数：<code>PC</code> 寄存器输出 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mrow><mi>c</mi><mi>q</mi></mrow></msub><mo>=</mo><mn>20</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">t_{cq} = 20\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9012em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">c</span><span class="mord mathnormal mtight" style="margin-right:0.0359em;">q</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span>，指令存储器 <code>IMem</code> <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>200</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">200\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">200</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span>，寄存器堆读/写各 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>100</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">100\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">100</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span>，<code>ALU</code> <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>180</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">180\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">180</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span>，数据存储器 <code>DMem</code> <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>200</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">200\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">200</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span>，每个 <code>MUX</code> <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>20</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">20\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span>（忽略更短的控制译码与 <code>ImmGen</code> 并发路径）。逐条累加每类指令的最长路径：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>指令类型</th>
+<th>关键路径序列</th>
+<th align="center">总延迟（ps）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>lw</code></td>
+<td><code>PC</code> → <code>IMem</code> → <code>RegR</code> → <code>ALUSrc MUX</code> → <code>ALU</code> → <code>DMem</code> → <code>ResSrc MUX</code> → <code>RegW</code></td>
+<td align="center"><strong>840</strong></td>
+</tr>
+<tr>
+<td><code>sw</code></td>
+<td><code>PC</code> → <code>IMem</code> → <code>RegR</code> → <code>ALUSrc MUX</code> → <code>ALU</code> → <code>DMem</code></td>
+<td align="center">720</td>
+</tr>
+<tr>
+<td><code>R-type</code> / <code>addi</code></td>
+<td><code>PC</code> → <code>IMem</code> → <code>RegR</code> → <code>ALUSrc MUX</code> → <code>ALU</code> → <code>ResSrc MUX</code> → <code>RegW</code></td>
+<td align="center">640</td>
+</tr>
+<tr>
+<td><code>beq</code></td>
+<td><code>PC</code> → <code>IMem</code> → <code>RegR</code> → <code>ALUSrc MUX</code> → <code>ALU</code> → <code>PCSrc MUX</code></td>
+<td align="center">540</td>
+</tr>
+<tr>
+<td><code>jal</code></td>
+<td><code>PC</code> → <code>IMem</code> → <code>ResSrc MUX</code> → <code>RegW</code>（<code>PC+imm</code> 并行更快）</td>
+<td align="center">340</td>
+</tr>
+</tbody></table></div>
+<p>这就是单周期处理器的致命软肋——<strong>木桶效应</strong>：明明 <code>jal</code> 只需 340 ps、<code>R-type</code> 只需 640 ps，但为了照顾最慢的 <code>lw</code>，所有指令都必须按 <strong>840 ps</strong> 的统一周期慢慢挪步，主频被死死按在 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>f</mi><mi>max</mi><mo>⁡</mo></msub><mo>=</mo><mn>1000</mn><mi mathvariant="normal">/</mi><mn>840</mn><mo>≈</mo><mrow><mn mathvariant="bold">1.19</mn><mtext> </mtext><mtext>GHz</mtext></mrow></mrow><annotation encoding="application/x-tex">f_{\max} = 1000 / 840 \approx \mathbf{1.19\,\text{GHz}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mop mtight"><span class="mtight">m</span><span class="mtight">a</span><span class="mtight">x</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1000/840</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathbf">1.19</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">GHz</span></span></span></span></span></span></span>。哪怕 <code>lw</code> 只占程序的 1%，其余 99% 的指令也要白白干等。</p>
+<h2 id="多周期处理器拆分与控制实现对比"><a class="heading-anchor" href="#多周期处理器拆分与控制实现对比" aria-hidden="true">#</a>多周期处理器拆分与控制实现对比</h2>
+<p><strong>多周期（Multi-Cycle）</strong>设计的破局思路很直接：<strong>把一条指令拆成若干个时长相近的小步骤</strong>，每个步骤只占 1 个极短的时钟周期。这立刻带来两大好处：</p>
+<ol>
+<li><strong>硬件大幅复用</strong>：不再需要分开的 IMem/DMem，合并为单一统一存储器（靠 <code>IorD</code> MUX 切换取指与访存）；不再需要 3 个加法器，全部复用同一个主 ALU（<code>PC+4</code> 和 <code>PC+imm</code> 分别在不同拍内算完）。</li>
+<li><strong>指令按需花周期</strong>：快的指令（如 <code>beq</code>、<code>jal</code>）3 拍就收工，最慢的 <code>lw</code> 才花 5 拍。</li>
+</ol>
+<p>为此必须在各步骤之间插入 5 个<strong>非架构寄存器</strong>（软件 ISA 看不到它们，仅在周期边界暂存上一步结果）：<code>IR</code>（指令寄存器）、<code>MDR</code>（内存数据寄存器）、<code>A</code>、<code>B</code>（读出的源操作数）以及 <code>ALUOut</code>（上拍 ALU 输出）。</p>
+<figure class="diagram"><svg viewBox="0 0 760 280" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <rect x="0" y="0" width="760" height="280" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="380" y="25" text-anchor="middle" font-size="14" font-weight="700" fill="var(--svg-ink)">多周期处理器控制器有限状态转移图（FSM：每步 ≤ 200 ps 逻辑延迟）</text>
+
+  <defs>
+    <marker id="arr4" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-ink)"/>
+    </marker>
+    <marker id="arr4r" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="var(--svg-rose)"/>
+    </marker>
+  </defs>
+
+  <!-- S0: Fetch -->
+  <rect x="30" y="106" width="108" height="62" rx="8" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="2"/>
+  <text x="84" y="128" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-accent)">S0: Fetch</text>
+  <text x="84" y="144" text-anchor="middle" font-size="10" fill="var(--svg-ink)" font-family="var(--font-mono)">IR ← Mem[PC]</text>
+  <text x="84" y="159" text-anchor="middle" font-size="10" fill="var(--svg-ink)" font-family="var(--font-mono)">PC ← PC + 4</text>
+
+  <!-- S1: Decode -->
+  <rect x="172" y="106" width="108" height="62" rx="8" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="2"/>
+  <text x="226" y="128" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-teal)">S1: Decode</text>
+  <text x="226" y="144" text-anchor="middle" font-size="10" fill="var(--svg-ink)" font-family="var(--font-mono)">A,B ← RF[rs1,2]</text>
+  <text x="226" y="159" text-anchor="middle" font-size="10" fill="var(--svg-ink)" font-family="var(--font-mono)">ALUOut ← PC+imm</text>
+
+  <line x1="138" y1="137" x2="170" y2="137" stroke="var(--svg-ink)" stroke-width="1.6" marker-end="url(#arr4)"/>
+
+  <!-- Branch S2: MemAdr (lw/sw) -->
+  <rect x="330" y="42" width="112" height="50" rx="8" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.8"/>
+  <text x="386" y="63" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-amber)">S2: MemAdr</text>
+  <text x="386" y="79" text-anchor="middle" font-size="10" fill="var(--svg-ink)" font-family="var(--font-mono)">ALUOut ← A + imm</text>
+
+  <!-- S6: Execute R -->
+  <rect x="330" y="112" width="112" height="50" rx="8" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.8"/>
+  <text x="386" y="133" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-green)">S6: ExecuteR</text>
+  <text x="386" y="149" text-anchor="middle" font-size="10" fill="var(--svg-ink)" font-family="var(--font-mono)">ALUOut ← A op B</text>
+
+  <!-- S8: Branch -->
+  <rect x="330" y="182" width="112" height="50" rx="8" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.8"/>
+  <text x="386" y="203" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-rose)">S8: Branch</text>
+  <text x="386" y="219" text-anchor="middle" font-size="10" fill="var(--svg-ink)" font-family="var(--font-mono)">if A==B: PC←ALUOut</text>
+
+  <!-- Arrows from S1 -->
+  <polyline points="280,122 304,122 304,67 328,67" fill="none" stroke="var(--svg-ink)" stroke-width="1.5" marker-end="url(#arr4)"/>
+  <text x="303" y="61" text-anchor="middle" font-size="9" fill="var(--svg-amber)" font-family="var(--font-mono)">lw/sw</text>
+  <line x1="280" y1="137" x2="328" y2="137" stroke="var(--svg-ink)" stroke-width="1.5" marker-end="url(#arr4)"/>
+  <text x="304" y="131" text-anchor="middle" font-size="9" fill="var(--svg-green)" font-family="var(--font-mono)">R-type</text>
+  <polyline points="280,152 304,152 304,207 328,207" fill="none" stroke="var(--svg-ink)" stroke-width="1.5" marker-end="url(#arr4)"/>
+  <text x="303" y="220" text-anchor="middle" font-size="9" fill="var(--svg-rose)" font-family="var(--font-mono)">beq</text>
+
+  <!-- S3: MemRead -->
+  <rect x="486" y="34" width="108" height="44" rx="7" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.6"/>
+  <text x="540" y="53" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-amber)">S3: MemRead</text>
+  <text x="540" y="68" text-anchor="middle" font-size="9.5" fill="var(--svg-ink)" font-family="var(--font-mono)">MDR←Mem[ALUOut]</text>
+
+  <!-- S5: MemWrite -->
+  <rect x="486" y="88" width="108" height="40" rx="7" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.6"/>
+  <text x="540" y="105" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-amber)">S5: MemWrite</text>
+  <text x="540" y="120" text-anchor="middle" font-size="9.5" fill="var(--svg-ink)" font-family="var(--font-mono)">Mem[ALUOut]←B</text>
+
+  <!-- S7: ALUWB -->
+  <rect x="486" y="138" width="108" height="42" rx="7" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.6"/>
+  <text x="540" y="156" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-green)">S7: ALUWB</text>
+  <text x="540" y="171" text-anchor="middle" font-size="9.5" fill="var(--svg-ink)" font-family="var(--font-mono)">RF[rd]←ALUOut</text>
+
+  <!-- S4: MemWB -->
+  <rect x="628" y="34" width="102" height="44" rx="7" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.6"/>
+  <text x="679" y="53" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-amber)">S4: MemWB</text>
+  <text x="679" y="68" text-anchor="middle" font-size="9.5" fill="var(--svg-ink)" font-family="var(--font-mono)">RF[rd]←MDR</text>
+
+  <!-- Arrows -->
+  <line x1="442" y1="56" x2="484" y2="56" stroke="var(--svg-ink)" stroke-width="1.4" marker-end="url(#arr4)"/>
+  <text x="462" y="50" text-anchor="middle" font-size="8.5" fill="var(--svg-muted)">lw</text>
+  <polyline points="442,76 462,76 462,108 484,108" fill="none" stroke="var(--svg-ink)" stroke-width="1.4" marker-end="url(#arr4)"/>
+  <text x="462" y="102" text-anchor="middle" font-size="8.5" fill="var(--svg-muted)">sw</text>
+  <line x1="594" y1="56" x2="626" y2="56" stroke="var(--svg-ink)" stroke-width="1.4" marker-end="url(#arr4)"/>
+  <polyline points="442,137 464,137 464,159 484,159" fill="none" stroke="var(--svg-ink)" stroke-width="1.4" marker-end="url(#arr4)"/>
+
+  <!-- Return arcs to S0 -->
+  <polyline points="679,34 679,22 742,22 742,256 84,256 84,170" fill="none" stroke="var(--svg-rose)" stroke-width="1.3" stroke-dasharray="4,3" marker-end="url(#arr4r)"/>
+  <polyline points="594,108 742,108" fill="none" stroke="var(--svg-rose)" stroke-width="1.1" stroke-dasharray="4,3"/>
+  <polyline points="594,159 742,159" fill="none" stroke="var(--svg-rose)" stroke-width="1.1" stroke-dasharray="4,3"/>
+  <polyline points="442,207 742,207" fill="none" stroke="var(--svg-rose)" stroke-width="1.1" stroke-dasharray="4,3"/>
+
+  <!-- Cycle count summary labels -->
+  <text x="380" y="270" text-anchor="middle" font-size="11" fill="var(--svg-muted)">指令周期数：lw = 5 拍  |  sw = 4 拍  |  R-type / addi = 4 拍  |  beq / jal = 3 拍（执行完毕统一返回 S0）</text>
+</svg><figcaption>图 4-2：多周期处理器共享 ALU/统一存储器抽象与核心有限状态转移（FSM）</figcaption></figure>
+<h3 id="定量-cpi-计算多周期一定比单周期快吗"><a class="heading-anchor" href="#定量-cpi-计算多周期一定比单周期快吗" aria-hidden="true">#</a>定量 CPI 计算：多周期一定比单周期快吗？</h3>
+<p>假设一段典型整数基准程序的指令占比为：<code>lw</code> 25%，<code>sw</code> 10%，<code>R-type</code>/<code>addi</code> 45%，<code>beq</code> 15%，<code>jal</code> 5%。多周期各指令拍数为 <code>lw=5, sw=4, R=4, beq=3, jal=3</code>，于是平均 CPI 为：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mrow><mi mathvariant="normal">M</mi><mi mathvariant="normal">C</mi></mrow></msub><mo>=</mo><mn>0.25</mn><mo>×</mo><mn>5</mn><mo>+</mo><mn>0.10</mn><mo>×</mo><mn>4</mn><mo>+</mo><mn>0.45</mn><mo>×</mo><mn>4</mn><mo>+</mo><mn>0.15</mn><mo>×</mo><mn>3</mn><mo>+</mo><mn>0.05</mn><mo>×</mo><mn>3</mn><mo>=</mo><mn>1.25</mn><mo>+</mo><mn>0.40</mn><mo>+</mo><mn>1.80</mn><mo>+</mo><mn>0.45</mn><mo>+</mo><mn>0.15</mn><mo>=</mo><mn mathvariant="bold">4.05</mn></mrow><annotation encoding="application/x-tex">\mathrm{CPI}_{\mathrm{MC}} = 0.25 \times 5 + 0.10 \times 4 + 0.45 \times 4 + 0.15 \times 3 + 0.05 \times 3 = 1.25 + 0.40 + 1.80 + 0.45 + 0.15 = \mathbf{4.05}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord"><span class="mord mathrm">CPI</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">MC</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.25</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">5</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.10</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.45</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.15</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.05</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1.25</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.40</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1.80</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.45</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.15</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord"><span class="mord mathbf">4.05</span></span></span></span></span></span></div>
+<p>现在算最关键的一笔账——<strong>平均每条指令耗时 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mrow><mi mathvariant="normal">i</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">t</mi></mrow></msub><mo>=</mo><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mo>×</mo><msub><mi>T</mi><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">k</mi></mrow></msub></mrow><annotation encoding="application/x-tex">T_{\mathrm{inst}} = \mathrm{CPI} \times T_{\mathrm{clk}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3175em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">inst</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathrm">CPI</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">clk</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span></strong>：</p>
+<ul>
+<li><strong>单周期处理器</strong>：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mrow><mi mathvariant="normal">S</mi><mi mathvariant="normal">C</mi></mrow></msub><mo>=</mo><mn>840</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">T_{\mathrm{SC}} = 840\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">SC</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">840</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span>，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\mathrm{CPI}=1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">CPI</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span>，每条指令耗时 <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>840.0</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">840.0\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">840.0</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span></strong>。</li>
+<li><strong>理想多周期（忽略中间寄存器开销）</strong>：每拍取最慢单步 <code>Mem = 200 ps</code>（主频高达 5.0 GHz！），每条指令平均耗时 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4.05</mn><mo>×</mo><mn>200</mn><mo>=</mo><mrow><mn mathvariant="bold">810.0</mn><mtext> </mtext><mtext>ps</mtext></mrow></mrow><annotation encoding="application/x-tex">4.05 \times 200 = \mathbf{810.0\,\text{ps}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4.05</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">200</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathbf">810.0</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span></span>，仅仅比单周期快 <strong>1.037 倍</strong>！</li>
+<li><strong>计入真实寄存器开销（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mrow><mi>c</mi><mi>q</mi></mrow></msub><mo>+</mo><msub><mi>t</mi><mrow><mi>s</mi><mi>u</mi></mrow></msub><mo>=</mo><mn>20</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">t_{cq} + t_{su} = 20\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9012em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">c</span><span class="mord mathnormal mtight" style="margin-right:0.0359em;">q</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7651em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">s</span><span class="mord mathnormal mtight">u</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span>）</strong>：每拍被迫拉长到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>220</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">220\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">220</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span>，每条指令平均耗时 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4.05</mn><mo>×</mo><mn>220</mn><mo>=</mo><mrow><mn mathvariant="bold">891.0</mn><mtext> </mtext><mtext>ps</mtext></mrow></mrow><annotation encoding="application/x-tex">4.05 \times 220 = \mathbf{891.0\,\text{ps}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4.05</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">220</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathbf">891.0</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span></span>，<strong>反而比单周期慢了 6%！</strong></li>
+</ul>
+<p>这揭示了体系结构里一条发人深省的真理：<strong>“主频更高”绝不等于“跑得更快”</strong>！多周期最大的真正贡献是省掉重复硬件、为变长指令（如浮点除法 20 拍）留出弹性，以及自然催生了下一章的<strong>五段流水线</strong>（让 5 个步骤在不同指令间<strong>重叠并行</strong>，同时拿到 220 ps 高主频和接近 1.0 的 CPI）。</p>
+<p>顺带补充两个经常被追问的设计细节：</p>
+<ol>
+<li><strong><code>jal</code> 与 <code>lui</code> 在多周期里各花几拍？</strong> 在 <code>S1_Decode</code> 中硬件已利用 <code>OldPC</code> 算好 <code>ALUOut = OldPC + imm</code>，因此 <code>jal</code> 只需在新增的第 3 拍 <code>S9_Jump</code> 里同时完成 <code>RF[rd] = PC</code>（注意此时 <code>PC</code> 已是 <code>OldPC + 4</code>！）与 <code>PC = ALUOut</code>，合计 <strong>3 拍</strong>即可收工；<code>lui</code> 更简单，从 <code>S1</code> 直达 <code>S10_LUI</code> 将 <code>imm</code> 写回 <code>rd</code>，仅需 <strong>3 拍</strong>。</li>
+<li><strong>为什么不直接给单周期做“动态变长时钟”（<code>lw</code> 走 840 ps、<code>jal</code> 走 340 ps）？</strong> 理论上的确可行，称为<strong>异步/自定时数据通路</strong>；但在真实数字芯片里，动态切换时钟频率需要锁相环（PLL）稳定时间或复杂的多相脉冲门控网络，跨时钟域静态时序分析（STA）与片外总线同步都会成倍复杂化。因此工业界宁愿坚持单一固定时钟周期，再用多周期或流水线把每个周期切均匀。</li>
+</ol>
+<h3 id="硬布线控制-vs-微程序控制"><a class="heading-anchor" href="#硬布线控制-vs-微程序控制" aria-hidden="true">#</a>硬布线控制 vs 微程序控制</h3>
+<p>为了看清多周期如何用更少的硅片跑完同样的指令，先列出它相比单周期增删的核心硬件与逐拍信号激活清单：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>部件 / 控制信号</th>
+<th>单周期处理器</th>
+<th>多周期处理器</th>
+<th>关键设计意图</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>存储器</td>
+<td>IMem + DMem（2 块独立）</td>
+<td>单一统一 Memory</td>
+<td><code>IorD=0</code> 取指，<code>IorD=1</code> 访存</td>
+</tr>
+<tr>
+<td>加法器</td>
+<td>主 ALU + <code>PC+4</code> + <code>PC+imm</code>（共 3 个）</td>
+<td>仅 1 个主 ALU</td>
+<td><code>ALUSrcA</code>/<code>ALUSrcB</code> 分拍切换操作数</td>
+</tr>
+<tr>
+<td>中间锁存器</td>
+<td>仅 <code>PC</code></td>
+<td>新增 <code>OldPC, IR, MDR, A, B, ALUOut</code></td>
+<td>跨周期传递非架构中间结果</td>
+</tr>
+<tr>
+<td><code>PCWrite</code> / <code>PCWriteCond</code></td>
+<td>每拍无条件更新</td>
+<td>仅 <code>S0_Fetch</code>（<code>PC+4</code>）或 <code>S8_Branch</code>（且 <code>Zero=1</code>）更新</td>
+<td>防止多拍期间反复改写 <code>PC</code></td>
+</tr>
+<tr>
+<td><code>IRWrite</code></td>
+<td>无（组合线直驱）</td>
+<td>仅 <code>S0_Fetch</code> 置 <code>1</code></td>
+<td>保护指令字不被 <code>S3</code> 访存数据冲掉</td>
+</tr>
+</tbody></table></div>
+<p>下面追踪一条 <code>lw</code> 在多周期控制器里的完整 5 拍微操作控制信号表（<code>ALUSrcB</code>: <code>00=B, 01=4, 10=imm</code>；<code>ALUSrcA</code>: <code>00=PC, 01=OldPC, 10=A</code>）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="center">状态</th>
+<th>动作 (RTL)</th>
+<th align="center"><code>IorD</code></th>
+<th align="center"><code>IRWrite</code></th>
+<th align="center"><code>PCWrite</code></th>
+<th align="center"><code>ALUSrcA</code></th>
+<th align="center"><code>ALUSrcB</code></th>
+<th align="center"><code>ALUOp</code></th>
+<th align="center"><code>RegWrite</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="center"><code>S0_Fetch</code></td>
+<td><code>IR←Mem[PC]; OldPC←PC; PC←PC+4</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>1</code></td>
+<td align="center"><code>1</code></td>
+<td align="center"><code>00</code></td>
+<td align="center"><code>01</code> (<code>4</code>)</td>
+<td align="center"><code>00</code> (<code>+</code>)</td>
+<td align="center"><code>0</code></td>
+</tr>
+<tr>
+<td align="center"><code>S1_Decode</code></td>
+<td><code>A,B←RF; ALUOut←OldPC+imm</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>01</code></td>
+<td align="center"><code>10</code> (<code>imm</code>)</td>
+<td align="center"><code>00</code> (<code>+</code>)</td>
+<td align="center"><code>0</code></td>
+</tr>
+<tr>
+<td align="center"><code>S2_MemAdr</code></td>
+<td><code>ALUOut←A+imm</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>10</code> (<code>A</code>)</td>
+<td align="center"><code>10</code> (<code>imm</code>)</td>
+<td align="center"><code>00</code> (<code>+</code>)</td>
+<td align="center"><code>0</code></td>
+</tr>
+<tr>
+<td align="center"><code>S3_MemRead</code></td>
+<td><code>MDR←Mem[ALUOut]</code></td>
+<td align="center"><code>1</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>0</code></td>
+</tr>
+<tr>
+<td align="center"><code>S4_MemWB</code></td>
+<td><code>RF[rd]←MDR</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>1</code></td>
+</tr>
+</tbody></table></div>
+<p>实现图 4-2 中的多周期控制器有两条经典技术路线：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>硬布线控制（Hardwired）</th>
+<th>微程序控制（Microprogrammed）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>实现载体</td>
+<td>纯组合逻辑门 + FSM 状态触发器（第 2 章三段式）</td>
+<td>控制存储器（ROM/SRAM Control Store）里的“微指令”表</td>
+</tr>
+<tr>
+<td>速度</td>
+<td>极快（仅数级门延迟）</td>
+<td>较慢（需读控制存储器并推进微 PC <code>µPC</code>）</td>
+</tr>
+<tr>
+<td>复杂度与可维护性</td>
+<td>指令一多逻辑爆炸，改指令需重新综合布线</td>
+<td>像写查表软件一样新增微码即可修复复杂指令 Bug</td>
+</tr>
+<tr>
+<td>水平 vs 垂直微码</td>
+<td>—</td>
+<td><strong>水平微码</strong>每位直连一根控制线（快、宽）；<strong>垂直微码</strong>高度编码后再译码（省 ROM、慢）</td>
+</tr>
+<tr>
+<td>典型应用</td>
+<td>RISC（RISC-V / ARM）与现代高性能核心主力</td>
+<td>CISC（如早期 x86/IBM S/360）及极少数复杂冷门指令微码 ROM</td>
+</tr>
+</tbody></table></div>
+<p><strong>微程序控制存储器宽度算账</strong>：假设一颗复杂处理器一共有 30 根独立控制线、控制存储器共有 256 条微指令（地址 8 bit）：</p>
+<ul>
+<li>若用<strong>完全水平微码</strong>（零译码）：每条微指令需 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>30</mn><mtext> (控制位)</mtext><mo>+</mo><mn>8</mn><mtext> (下址字段)</mtext><mo>+</mo><mn>2</mn><mtext> (跳转模式)</mtext><mo>=</mo><mn>40</mn></mrow><annotation encoding="application/x-tex">30\text{ (控制位)} + 8\text{ (下址字段)} + 2\text{ (跳转模式)} = 40</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">30</span><span class="mord text"><span class="mord"> (</span><span class="mord cjk_fallback">控制位</span><span class="mord">)</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">8</span><span class="mord text"><span class="mord"> (</span><span class="mord cjk_fallback">下址字段</span><span class="mord">)</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">2</span><span class="mord text"><span class="mord"> (</span><span class="mord cjk_fallback">跳转模式</span><span class="mord">)</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">40</span></span></span></span></span> 位，总 ROM 容量 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>=</mo><mn>256</mn><mo>×</mo><mn>40</mn><mo>=</mo><mn>10,240</mn></mrow><annotation encoding="application/x-tex">= 256 \times 40 = 10{,}240</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">256</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">40</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">10</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">240</span></span></span></span></span> bit。优点是微指令读出后<strong>零译码延迟</strong>直驱数据通路！</li>
+<li>若用<strong>垂直微码</strong>（按互斥控制组做编码，例如把 8 个互斥的 ALU 操作压成 3 位）：微指令宽度可缩减到 16~20 位，ROM 省掉一半以上面积，代价是每根控制线前多插一层译码器延迟。现代 x86 CPU（如 Intel/AMD）甚至保留了一小块<strong>可打补丁的微码 RAM（Microcode Update）</strong>，操作系统开机时加载 CPU 微码更新就能在不换芯片的情况下修复硬件勘误表（Errata）甚至缓解部分安全漏洞！</li>
+</ul>
+<h2 id="完整可运行-c-程序性能账本与微程序状态机仿真"><a class="heading-anchor" href="#完整可运行-c-程序性能账本与微程序状态机仿真" aria-hidden="true">#</a>完整可运行 C 程序：性能账本与微程序状态机仿真</h2>
+<p>下面的零依赖 C 程序同时做了两件事：（1）定量计算单周期与多周期在不同指令分布下的吞吐对比；（2）用一张<strong>微指令控制表（Control Store）</strong>模拟多周期处理器逐拍执行一条 <code>lw</code> 和一条 <code>beq</code>：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span></span>
+
+<span class="hljs-comment">/* 水平微指令结构体：每个字段直接对应一根硬件控制线 */</span>
+<span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> {</span>
+    <span class="hljs-type">const</span> <span class="hljs-type">char</span> *name;
+    <span class="hljs-type">uint8_t</span> iord;      <span class="hljs-comment">/* 0: PC, 1: ALUOut */</span>
+    <span class="hljs-type">uint8_t</span> mem_read;
+    <span class="hljs-type">uint8_t</span> ir_write;
+    <span class="hljs-type">uint8_t</span> reg_write;
+    <span class="hljs-type">uint8_t</span> alu_op;    <span class="hljs-comment">/* 0: ADD, 1: SUB, 2: FUNCT */</span>
+    <span class="hljs-type">uint8_t</span> next_mode; <span class="hljs-comment">/* 0: +1, 1: dispatch(opcode), 2: back to S0 */</span>
+} MicroInst;
+
+<span class="hljs-type">static</span> <span class="hljs-type">const</span> MicroInst control_store[] = {
+    [<span class="hljs-number">0</span>] = {<span class="hljs-string">&quot;S0_Fetch&quot;</span>,   <span class="hljs-number">0</span>, <span class="hljs-number">1</span>, <span class="hljs-number">1</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>},
+    [<span class="hljs-number">1</span>] = {<span class="hljs-string">&quot;S1_Decode&quot;</span>,  <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">1</span>},
+    [<span class="hljs-number">2</span>] = {<span class="hljs-string">&quot;S2_MemAdr&quot;</span>,  <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>},
+    [<span class="hljs-number">3</span>] = {<span class="hljs-string">&quot;S3_MemRead&quot;</span>, <span class="hljs-number">1</span>, <span class="hljs-number">1</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>},
+    [<span class="hljs-number">4</span>] = {<span class="hljs-string">&quot;S4_MemWB&quot;</span>,   <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">1</span>, <span class="hljs-number">0</span>, <span class="hljs-number">2</span>},
+    [<span class="hljs-number">5</span>] = {<span class="hljs-string">&quot;S5_MemWr&quot;</span>,   <span class="hljs-number">1</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">2</span>},
+    [<span class="hljs-number">6</span>] = {<span class="hljs-string">&quot;S6_ExecR&quot;</span>,   <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">2</span>, <span class="hljs-number">0</span>},
+    [<span class="hljs-number">7</span>] = {<span class="hljs-string">&quot;S7_ALUWB&quot;</span>,   <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">1</span>, <span class="hljs-number">0</span>, <span class="hljs-number">2</span>},
+    [<span class="hljs-number">8</span>] = {<span class="hljs-string">&quot;S8_Branch&quot;</span>,  <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">1</span>, <span class="hljs-number">2</span>},
+};
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">dispatch_opcode</span><span class="hljs-params">(<span class="hljs-type">uint8_t</span> opcode)</span> {
+    <span class="hljs-keyword">if</span> (opcode == <span class="hljs-number">0x03</span> || opcode == <span class="hljs-number">0x23</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">2</span>; <span class="hljs-comment">/* lw / sw */</span>
+    <span class="hljs-keyword">if</span> (opcode == <span class="hljs-number">0x33</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">6</span>;                   <span class="hljs-comment">/* R-type */</span>
+    <span class="hljs-keyword">if</span> (opcode == <span class="hljs-number">0x63</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">8</span>;                   <span class="hljs-comment">/* beq */</span>
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">trace_inst</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">char</span> *label, <span class="hljs-type">uint8_t</span> opcode)</span> {
+    <span class="hljs-type">int</span> upc = <span class="hljs-number">0</span>, cycles = <span class="hljs-number">0</span>;
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;执行 %-8s (opcode=0x%02x): &quot;</span>, label, opcode);
+    <span class="hljs-keyword">while</span> (<span class="hljs-number">1</span>) {
+        <span class="hljs-type">const</span> MicroInst *m = &amp;control_store[upc];
+        cycles++;
+        <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;%s%s&quot;</span>, m-&gt;name, m-&gt;next_mode == <span class="hljs-number">2</span> ? <span class="hljs-string">&quot;&quot;</span> : <span class="hljs-string">&quot; -&gt; &quot;</span>);
+        <span class="hljs-keyword">if</span> (m-&gt;next_mode == <span class="hljs-number">0</span>) {
+            <span class="hljs-keyword">if</span> (upc == <span class="hljs-number">2</span> &amp;&amp; opcode == <span class="hljs-number">0x23</span>) upc = <span class="hljs-number">5</span>; <span class="hljs-comment">/* sw 分支 */</span>
+            <span class="hljs-keyword">else</span> upc = upc + <span class="hljs-number">1</span>;
+        } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (m-&gt;next_mode == <span class="hljs-number">1</span>) {
+            upc = dispatch_opcode(opcode);
+        } <span class="hljs-keyword">else</span> {
+            <span class="hljs-keyword">break</span>;
+        }
+    }
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;  [共 %d 拍]\n&quot;</span>, cycles);
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> {
+    <span class="hljs-comment">/* 1. 关键路径与性能对比 */</span>
+    <span class="hljs-type">const</span> <span class="hljs-type">double</span> t_sc = <span class="hljs-number">840.0</span>; <span class="hljs-comment">/* lw 最慢路径 ps */</span>
+    <span class="hljs-type">const</span> <span class="hljs-type">double</span> cpi_mc = <span class="hljs-number">0.25</span>*<span class="hljs-number">5</span> + <span class="hljs-number">0.10</span>*<span class="hljs-number">4</span> + <span class="hljs-number">0.45</span>*<span class="hljs-number">4</span> + <span class="hljs-number">0.15</span>*<span class="hljs-number">3</span> + <span class="hljs-number">0.05</span>*<span class="hljs-number">3</span>;
+    <span class="hljs-type">const</span> <span class="hljs-type">double</span> t_mc_ideal = <span class="hljs-number">200.0</span>;
+    <span class="hljs-type">const</span> <span class="hljs-type">double</span> t_mc_real  = <span class="hljs-number">220.0</span>; <span class="hljs-comment">/* 计入 20ps 非架构寄存器开销 */</span>
+
+    <span class="hljs-built_in">puts</span>(<span class="hljs-string">&quot;=== 单周期 vs 多周期定量对比 ===&quot;</span>);
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;单周期:   CPI=1.00, T_clk=%.0f ps (%.2f GHz), T_inst=%.1f ps\n&quot;</span>,
+           t_sc, <span class="hljs-number">1000.0</span> / t_sc, t_sc);
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;理想多周期: CPI=%.2f, T_clk=%.0f ps (%.2f GHz), T_inst=%.1f ps (加速 %.3fx)\n&quot;</span>,
+           cpi_mc, t_mc_ideal, <span class="hljs-number">1000.0</span> / t_mc_ideal, cpi_mc * t_mc_ideal,
+           t_sc / (cpi_mc * t_mc_ideal));
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;真实多周期: CPI=%.2f, T_clk=%.0f ps (%.2f GHz), T_inst=%.1f ps (加速 %.3fx)\n&quot;</span>,
+           cpi_mc, t_mc_real, <span class="hljs-number">1000.0</span> / t_mc_real, cpi_mc * t_mc_real,
+           t_sc / (cpi_mc * t_mc_real));
+
+    <span class="hljs-built_in">puts</span>(<span class="hljs-string">&quot;\n=== 微程序控制存储器逐拍轨迹 ===&quot;</span>);
+    trace_inst(<span class="hljs-string">&quot;lw&quot;</span>,     <span class="hljs-number">0x03</span>);
+    trace_inst(<span class="hljs-string">&quot;sw&quot;</span>,     <span class="hljs-number">0x23</span>);
+    trace_inst(<span class="hljs-string">&quot;add&quot;</span>,    <span class="hljs-number">0x33</span>);
+    trace_inst(<span class="hljs-string">&quot;beq&quot;</span>,    <span class="hljs-number">0x63</span>);
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}</code></pre></div>
+<p>编译运行预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">=== 单周期 vs 多周期定量对比 ===
+单周期:   CPI=1.00, T_clk=840 ps (1.19 GHz), T_inst=840.0 ps
+理想多周期: CPI=4.05, T_clk=200 ps (5.00 GHz), T_inst=810.0 ps (加速 1.037x)
+真实多周期: CPI=4.05, T_clk=220 ps (4.55 GHz), T_inst=891.0 ps (加速 0.943x)
+
+=== 微程序控制存储器逐拍轨迹 ===
+执行 lw       (opcode=0x03): S0_Fetch -&gt; S1_Decode -&gt; S2_MemAdr -&gt; S3_MemRead -&gt; S4_MemWB  [共 5 拍]
+执行 sw       (opcode=0x23): S0_Fetch -&gt; S1_Decode -&gt; S2_MemAdr -&gt; S5_MemWr  [共 4 拍]
+执行 add      (opcode=0x33): S0_Fetch -&gt; S1_Decode -&gt; S6_ExecR -&gt; S7_ALUWB  [共 4 拍]
+执行 beq      (opcode=0x63): S0_Fetch -&gt; S1_Decode -&gt; S8_Branch  [共 3 拍]</code></pre></div>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根本原因</th>
+<th>排查与修复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>执行 <code>addi x1, x2, -1</code> 却算出了 <code>x2 - (-1)</code> 或错误减法</td>
+<td><code>ALUControl</code> 只用 <code>funct7[5]</code>（即 <code>inst[30]</code>）区分 <code>add/sub</code>，忘了负数立即数该位恰好也是 <code>1</code></td>
+<td>条件写死为 <code>opcode[5] &amp; funct7[5]</code>（仅当确实是 R 型指令时才看 <code>funct7[5]</code>）</td>
+</tr>
+<tr>
+<td>单周期仿真里 <code>lw</code>/<code>sw</code> 读出了错位地址</td>
+<td>忘记 <code>IMem</code>/<code>DMem</code> 按字节编址而内部数组按 32 位字索引，把 <code>PC</code> 直接当数组下标</td>
+<td>传给字数组时使用 <code>addr[31:2]</code>（右移 2 位），并检查低 2 位是否为 <code>00</code></td>
+</tr>
+<tr>
+<td>多周期 CPU 执行 <code>beq</code> 时跳转目标算成 <code>PC+4+imm</code> 而非 <code>PC+imm</code></td>
+<td><code>S0_Fetch</code> 结束时已经把 <code>PC</code> 改写为 <code>PC+4</code>，<code>S1_Decode</code> 再用 <code>PC</code> 就多加了 4</td>
+<td>在 <code>S0</code> 额外用 <code>OldPC</code> 寄存器锁存原 <code>PC</code>，供 <code>S1</code> 计算分支目标</td>
+</tr>
+<tr>
+<td>多周期控制器 <code>IR</code> 在 <code>S3_MemRead</code> 阶段被读出来的内存数据冲掉</td>
+<td>忘记关闭 <code>IRWrite</code> 使能，数据存储器返回的值同时写进了 <code>IR</code> 与 <code>MDR</code></td>
+<td>严格保证 <code>IRWrite=1</code> <strong>仅</strong>在 <code>S0_Fetch</code> 状态有效</td>
+</tr>
+<tr>
+<td>盲目把“高主频”等同于“高性能”</td>
+<td>忽视 <code>CPI</code> 暴涨与非架构寄存器延迟开销，多周期反而输给单周期</td>
+<td>永远用 CPU 铁三角 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mrow><mi mathvariant="normal">e</mi><mi mathvariant="normal">x</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">c</mi></mrow></msub><mo>=</mo><mrow><mi mathvariant="normal">I</mi><mi mathvariant="normal">C</mi></mrow><mo>×</mo><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mo>×</mo><msub><mi>T</mi><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">k</mi></mrow></msub></mrow><annotation encoding="application/x-tex">T_{\mathrm{exec}} = \mathrm{IC} \times \mathrm{CPI} \times T_{\mathrm{clk}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">exec</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathrm">IC</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathrm">CPI</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">clk</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span> 做端到端算账</td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<ul>
+<li>单周期处理器靠“硬件复制”（分离 IMem/DMem、三个独立加法器）换取 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\mathrm{CPI}=1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">CPI</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span> 与极简控制，但被最慢的 <code>lw</code>（840 ps）拖累产生严重木桶效应。</li>
+<li>主控与 <code>ALUControl</code> 两级译码能显著精简逻辑；必须警惕 <code>opcode[5]</code> 与 <code>funct7[5]</code> 的联合判断。</li>
+<li>多周期处理器引入 <code>IR</code>/<code>MDR</code>/<code>A</code>/<code>B</code>/<code>ALUOut</code> 复用单一存储器与 ALU，将每拍压缩至 200~220 ps；但由于指令串行推进、<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mo>=</mo><mn>4.05</mn></mrow><annotation encoding="application/x-tex">\mathrm{CPI}=4.05</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">CPI</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4.05</span></span></span></span></span>，考虑寄存器开销后未必比单周期快。</li>
+<li>硬布线控制快而紧凑（RISC 主力），微程序控制易扩展易打补丁（复杂 CISC 指令救星）。</li>
+</ul>
+<p>下一章（第 5 章），我们终于要把多周期里那 5 个干瞪眼排队的阶段<strong>重叠起来</strong>——构建经典的 <strong>五段流水线</strong>，正面迎战结构、数据、控制三大冒险，推导前递（Forwarding）布尔方程、Load-Use 气泡检测与两位饱和分支预测器！</p>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<p><strong>练习 1（拓展 <code>jalr</code> 指令数据通路）</strong>：在图 4-1 的单周期数据通路中，如果要新增无条件间接跳转指令 <code>jalr rd, offset(rs1)</code>（语义：<code>R[rd] = PC + 4; PC = (R[rs1] + sext(imm)) &amp; ~1</code>），需要改动哪些多路选择器与控制连线？它能否复用主 ALU 算目标地址？</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
+<li><strong>完全可以复用主 ALU</strong>！<code>jalr</code> 的目标是 <code>R[rs1] + sext(imm)</code>，正好就是 <code>ALUSrc = 1</code>、<code>ALUOp = 00 (ADD)</code> 时的主 ALU 输出！</li>
+<li>只需在 <strong><code>PCSrc</code> 多路选择器</strong>上从 2:1 扩充为 <strong>3:1</strong>，新增第三路输入：<code>{ALU_Result[31:1], 1'b0}</code>（注意规范强制把最低位清零以保证 2 字节对齐）。</li>
+<li><code>ResultSrc</code> 继续选 <code>10</code>（<code>PC + 4</code>），<code>RegWrite = 1</code>，把返回地址写入 <code>rd</code>。因此新增 <code>jalr</code> 几乎零额外加法器成本！</li>
+</ol>
+</div></details>
+<p><strong>练习 2（多周期反超阈值计算）</strong>：在本章“真实多周期”假设下（<code>T_mc = 220 ps</code>，各指令拍数为 <code>lw=5, sw=4, R=4, beq=3, jal=3</code>，单周期 <code>T_sc = 840 ps</code>），如果一个程序没有 <code>lw</code> 和 <code>sw</code>，只包含 <code>R-type</code> 与条件分支 <code>beq</code>，那么 <code>beq</code> 占比至少达到多少时，真实多周期的平均每条指令耗时才能反超单周期？</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>设 <code>beq</code> 占比为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi></mrow><annotation encoding="application/x-tex">p</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span></span></span></span></span>，则 <code>R-type</code> 占比为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>−</mo><mi>p</mi></mrow><annotation encoding="application/x-tex">1 - p</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span></span></span></span></span>。多周期平均 CPI 为：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mo>=</mo><mn>3</mn><mi>p</mi><mo>+</mo><mn>4</mn><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false">)</mo><mo>=</mo><mn>4</mn><mo>−</mo><mi>p</mi></mrow><annotation encoding="application/x-tex">\mathrm{CPI} = 3p + 4(1 - p) = 4 - p</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">CPI</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">3</span><span class="mord mathnormal">p</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">4</span><span class="mopen">(</span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">p</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span></span></span></span></span></div>
+<p>要求多周期耗时低于单周期耗时：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mo stretchy="false">(</mo><mn>4</mn><mo>−</mo><mi>p</mi><mo stretchy="false">)</mo><mo>×</mo><mn>220</mn><mo>&lt;</mo><mn>840</mn><mtext>  </mtext><mo>⟹</mo><mtext>  </mtext><mn>4</mn><mo>−</mo><mi>p</mi><mo>&lt;</mo><mfrac><mn>840</mn><mn>220</mn></mfrac><mo>≈</mo><mn>3.818</mn><mtext>  </mtext><mo>⟹</mo><mtext>  </mtext><mi>p</mi><mo>&gt;</mo><mrow><mn mathvariant="bold">0.182</mn><mtext>  </mtext><mo stretchy="false">(</mo><mn mathvariant="bold">18.2</mn><mi mathvariant="bold">%</mi><mo stretchy="false">)</mo></mrow></mrow><annotation encoding="application/x-tex">(4 - p) \times 220 &lt; 840 \implies 4 - p &lt; \frac{840}{220} \approx 3.818 \implies p &gt; \mathbf{0.182\;(18.2\%)}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">p</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6835em;vertical-align:-0.0391em;"></span><span class="mord">220</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6684em;vertical-align:-0.024em;"></span><span class="mord">840</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⟹</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7335em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">220</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">840</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6684em;vertical-align:-0.024em;"></span><span class="mord">3.818</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⟹</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7335em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathbf">0.182</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mopen">(</span><span class="mord mathbf">18.2%</span><span class="mclose">)</span></span></span></span></span></span></div>
+<p>也就是说，只要 <code>beq</code> 占比超过 18.2%，多周期就能追平并反超单周期；反之，访存和算术密集型代码下，多周期的固定周期量化损耗会吞噬主频红利。</p>
+</div></details>
+<p><strong>练习 3（为什么单周期处理器中 <code>sw</code> 的关键路径是 720 ps 而非 640 ps）</strong>：如果把 <code>DMem</code> 的延迟从 200 ps 进一步拉长到 400 ps（例如模拟极慢的片外 SRAM），单周期时钟周期和多周期（保持寄存器开销 20 ps、ALU 为 180 ps）的平均每条指令耗时分别是多少？（仍用 25% <code>lw</code>, 10% <code>sw</code>, 45% <code>R</code>, 15% <code>beq</code>, 5% <code>jal</code>。）</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
+<li><strong>单周期</strong>：<code>IMem</code> 与 <code>DMem</code> 分别拉长 200 ps（若同材质），则 <code>lw</code> 关键路径 = <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>20</mn><mo>+</mo><mn>400</mn><mo>+</mo><mn>100</mn><mo>+</mo><mn>20</mn><mo>+</mo><mn>180</mn><mo>+</mo><mn>400</mn><mo>+</mo><mn>20</mn><mo>+</mo><mn>100</mn><mo>=</mo><mrow><mn mathvariant="bold">1240</mn><mtext> </mtext><mtext>ps</mtext></mrow></mrow><annotation encoding="application/x-tex">20 + 400 + 100 + 20 + 180 + 400 + 20 + 100 = \mathbf{1240\,\text{ps}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">400</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">100</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">180</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">400</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">100</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathbf">1240</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span></span>（仅 <code>DMem</code> 变慢 200 ps 则是 <code>1040 ps</code>）。</li>
+<li><strong>多周期</strong>：最慢单步变成 <code>Mem = 400 ps</code>（加 20 ps 开销为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">c</mi></mrow></msub><mo>=</mo><mn>420</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">T_{\mathrm{mc}} = 420\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">mc</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">420</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span>）。<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><annotation encoding="application/x-tex">\mathrm{CPI}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">CPI</span></span></span></span></span></span> 仍是 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4.05</mn></mrow><annotation encoding="application/x-tex">4.05</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4.05</span></span></span></span></span>，平均耗时 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>=</mo><mn>4.05</mn><mo>×</mo><mn>420</mn><mo>=</mo><mrow><mn mathvariant="bold">1701</mn><mtext> </mtext><mtext>ps</mtext></mrow></mrow><annotation encoding="application/x-tex">= 4.05 \times 420 = \mathbf{1701\,\text{ps}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4.05</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">420</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathbf">1701</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span></span>！</li>
+<li><strong>深刻结论</strong>：单拍等长多周期面对极慢内存时反而极其吃亏——连不碰内存的 <code>beq</code>/<code>R-type</code> 也被迫拖着 420 ps 的龟速拍子跑！真正解法是<strong>多拍等待握手</strong>（让 <code>S0/S3/S5</code> 在内存未返回前自旋停顿 <code>Ready</code> 信号，其余拍仍跑 220 ps），这就是现代 CPU 应对 Cache Miss 停顿（Stall）的真实机制。</li>
+</ol>
+</div></details>
+<p><strong>练习 4（把 <code>S1_Decode</code> 的投机分支目标计算算明白）</strong>：观察图 4-2 的 <code>S1_Decode</code> 状态——此时主控单元<strong>甚至还没有判断当前指令到底是不是 <code>beq</code></strong>，就已经顺手让闲着的 ALU 算出了 <code>ALUOut = OldPC + imm</code>！请问这样做会不会对 <code>lw</code>/<code>sw</code>/<code>R-type</code> 产生任何副作用？它又为 <code>beq</code> 省下了什么？</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
+<li><strong>零副作用</strong>：<code>ALUOut</code> 是一个<strong>非架构中间寄存器</strong>，且在 <code>S1_Decode</code> 中 <code>PCWrite=0</code>、<code>RegWrite=0</code>、<code>MemWrite=0</code>。如果译码后发现指令是 <code>lw</code> 或 <code>R-type</code>，下一步 <code>S2_MemAdr</code> 或 <code>S6_ExecuteR</code> 直接把 <code>ALUOut</code> 覆盖掉即可，完全不影响任何程序员可见状态！</li>
+<li><strong>省下整整 1 个时钟周期</strong>：如果等到 <code>S8_Branch</code> 才去算 <code>OldPC + imm</code>，而 ALU 同时还要做 <code>A - B</code> 判相等，单一 ALU 一拍干不了两件事，就必须把 <code>beq</code> 拆成 <strong>4 拍</strong>（多出一拍算跳转目标）！借助 <code>S1</code> 空闲 ALU <strong>提前投机计算</strong>，直接把 <code>beq</code> 压缩成 3 拍——在典型 15% 分支占比的程序中直接砍掉 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.15</mn></mrow><annotation encoding="application/x-tex">0.15</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.15</span></span></span></span></span> 的平均 CPI！</li>
+</ol>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="computer-organization-04-single-multi-cycle">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/computer-organization-03-isa-assembly/"><span class="pager-label">← 上一章</span><span class="pager-title">计算机组成原理 03 · 指令集架构：RISC-V 与 x86-64 深度剖析</span></a>
+  <a class="pager-card next" href="/posts/computer-organization-05-pipeline-hazards/"><span class="pager-label">下一章 →</span><span class="pager-title">计算机组成原理 05 · 五段流水线、冒险转发与分支预测</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#从零组装-risc-v-单周期处理器">从零组装 RISC-V 单周期处理器</a></li>
+    <li class="toc-h2"><a href="#主控单元与两级-alucontrol-真值表">主控单元与两级 ALUControl 真值表</a></li>
+    <li class="toc-h2"><a href="#关键路径延迟算账残酷的木桶效应">关键路径延迟算账：残酷的木桶效应</a></li>
+    <li class="toc-h2"><a href="#多周期处理器拆分与控制实现对比">多周期处理器拆分与控制实现对比</a></li>
+    <li class="toc-h3"><a href="#定量-cpi-计算多周期一定比单周期快吗">定量 CPI 计算：多周期一定比单周期快吗？</a></li>
+    <li class="toc-h3"><a href="#硬布线控制-vs-微程序控制">硬布线控制 vs 微程序控制</a></li>
+    <li class="toc-h2"><a href="#完整可运行-c-程序性能账本与微程序状态机仿真">完整可运行 C 程序：性能账本与微程序状态机仿真</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

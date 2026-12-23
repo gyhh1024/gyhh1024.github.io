@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="透视对象内存布局、对齐与空基类优化，解析 vtable/vptr 虚调用机制、多重继承与虚继承布局，讲清对象切片、RTTI 与 CRTP 静态多态。">
+<title>C++ 04 · 对象布局、vtable 与面向对象底层 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/cpp/">
+    <span class="course-badge" style="--course-color:#0891b2;width:28px;height:28px;font-size:0.7rem;border-radius:7px">C++</span>
+    <span>C++</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/cpp-01-translation-unit-odr/" data-slug="cpp-01-translation-unit-odr">
+      <span class="s-num">01</span>
+      <span>翻译单元、ODR 与编译链接模型</span>
+    </a></li>
+    <li><a href="/posts/cpp-02-raii-smart-pointers/" data-slug="cpp-02-raii-smart-pointers">
+      <span class="s-num">02</span>
+      <span>RAII 与智能指针：控制块内存布局</span>
+    </a></li>
+    <li><a href="/posts/cpp-03-value-categories-move/" data-slug="cpp-03-value-categories-move">
+      <span class="s-num">03</span>
+      <span>值类别、移动语义与完美转发</span>
+    </a></li>
+    <li><a href="/posts/cpp-04-classes-vtable-oop/" data-slug="cpp-04-classes-vtable-oop" class="active">
+      <span class="s-num">04</span>
+      <span>对象布局、vtable 与面向对象底层</span>
+    </a></li>
+    <li><a href="/posts/cpp-05-templates-concepts/" data-slug="cpp-05-templates-concepts">
+      <span class="s-num">05</span>
+      <span>模板元编程、SFINAE 与 Concepts</span>
+    </a></li>
+    <li><a href="/posts/cpp-06-stl-internals/" data-slug="cpp-06-stl-internals">
+      <span class="s-num">06</span>
+      <span>STL 容器内部结构与性能</span>
+    </a></li>
+    <li><a href="/posts/cpp-07-concurrency-memory-model/" data-slug="cpp-07-concurrency-memory-model">
+      <span class="s-num">07</span>
+      <span>并发编程与原子内存模型</span>
+    </a></li>
+    <li><a href="/posts/cpp-08-toolchain-sanitizers/" data-slug="cpp-08-toolchain-sanitizers">
+      <span class="s-num">08</span>
+      <span>工程化工具链与 Sanitizer 实战</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/cpp/">C++</a><span class="sep">/</span><span>第 04 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">C++ 04 · 对象布局、vtable 与面向对象底层</h1>
+        <p class="post-summary">透视对象内存布局、对齐与空基类优化，解析 vtable/vptr 虚调用机制、多重继承与虚继承布局，讲清对象切片、RTTI 与 CRTP 静态多态。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>6,118 字</span>
+          <span>·</span>
+          <span>约 30 min</span>
+          <a href="/categories/dev-ai/" class="cat">系统开发与人工智能</a>
+          <a href="/tags/C%2B%2B/" class="tag">C++</a><a href="/tags/%E7%8E%B0%E4%BB%A3C%2B%2B/" class="tag">现代C++</a><a href="/tags/%E7%B3%BB%E7%BB%9F%E7%BC%96%E7%A8%8B/" class="tag">系统编程</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>面向对象在语法层是“封装、继承、多态”，在机器层却是一组非常具体的布局与跳转：成员按什么顺序摆放、哪里插入 padding、对象里的隐藏指针指向什么、<code>Base*</code> 转成 <code>Derived*</code> 时地址要不要加减、<code>delete</code> 一个基类指针为什么会只析构一半。把这些问题看穿，才能解释对象为什么“变大”、虚调用为什么不能随意内联、对象切片为什么静默丢字段，以及 CRTP 为什么能在编译期完成多态。</p>
+<p>读完本章你应当能够：</p>
+<ul>
+<li>计算常见结构体的 <code>sizeof</code>、<code>alignof</code> 与成员偏移，解释 padding 的来源，并说明空基类优化与 <code>alignas</code> 的作用。</li>
+<li>画出 vptr → vtable → 虚函数的调用路径，解释虚调用开销、虚析构的必要性以及构造/析构期间虚调用的实际目标。</li>
+<li>说明多重继承下各基类子对象的布局、<code>this</code> 指针调整与 thunk，以及菱形继承与虚继承如何共享虚基类。</li>
+<li>识别对象切片，正确使用 <code>dynamic_cast</code>/<code>typeid</code>，并理解 RTTI 的运行时成本与限制。</li>
+<li>用 CRTP 实现静态多态，比较它与虚函数在对象大小、内联、扩展性上的取舍，正确使用 <code>override</code>/<code>final</code>。</li>
+</ul>
+<p><strong>前置知识</strong>：第 2 章的 RAII 与析构顺序；第 3 章的值类别与移动构造。本章布局数据以 x86-64 为准；除特别说明外，偏移与 vtable 细节采用 GCC/Clang 的 Itanium ABI，MSVC ABI 数值会不同但原理一致。</p>
+<h2 id="对象布局对齐padding-与空基类优化"><a class="heading-anchor" href="#对象布局对齐padding-与空基类优化" aria-hidden="true">#</a>对象布局：对齐、padding 与空基类优化</h2>
+<p>一个类对象在内存中至少包含：非静态数据成员、基类子对象；若类有虚函数，通常还会有一个隐藏的 <strong>vptr</strong>（虚表指针）。标准只规定成员的相对布局语义与可观察行为，并不规定 vptr 放在哪里、vtable 长什么样；但主流 ABI 都把 vptr 放在对象起始处（或各多态基类子对象起始处），以便通过基类指针访问时无需额外查找。</p>
+<h3 id="对齐偏移与-padding"><a class="heading-anchor" href="#对齐偏移与-padding" aria-hidden="true">#</a>对齐、偏移与 padding</h3>
+<p>每个类型有尺寸 <code>sizeof(T)</code> 与对齐 <code>alignof(T)</code>。成员按声明顺序依次放置；第 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>i</mi></mrow><annotation encoding="application/x-tex">i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6595em;"></span><span class="mord mathnormal">i</span></span></span></span></span> 个成员的偏移必须满足其对齐要求：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mtext>offset</mtext><mi>i</mi></msub><mo>=</mo><mrow><mo fence="true">⌈</mo><mfrac><mrow><msub><mtext>offset</mtext><mrow><mi>i</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>+</mo><msub><mtext>size</mtext><mrow><mi>i</mi><mo>−</mo><mn>1</mn></mrow></msub></mrow><msub><mtext>align</mtext><mi>i</mi></msub></mfrac><mo fence="true">⌉</mo></mrow><mo>×</mo><msub><mtext>align</mtext><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">\text{offset}_i = \left\lceil \frac{\text{offset}_{i-1} + \text{size}_{i-1}}{\text{align}_i} \right\rceil \times \text{align}_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord text"><span class="mord">offset</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">⌈</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3714em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord text"><span class="mord">align</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2175em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord text"><span class="mord">offset</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mbin mtight">−</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2083em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord"><span class="mord text"><span class="mord">size</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mbin mtight">−</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2083em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.9301em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">⌉</span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.9386em;vertical-align:-0.2441em;"></span><span class="mord"><span class="mord text"><span class="mord">align</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2175em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span></span></span></span></span></div>
+<p>放完最后一个成员后，对象总大小还要向上取整到最大成员/基类的对齐。因此<strong>声明顺序会影响对象大小</strong>：</p>
+<ul>
+<li><code>struct BadOrder { char c; double d; int i; };</code>：<code>c</code> 在 0，<code>d</code> 需要 8 字节对齐，于是 1–7 填充，<code>d</code> 在 8–15，<code>i</code> 在 16–19，末尾再填 4 字节到 24。<code>sizeof</code> 为 24。</li>
+<li><code>struct GoodOrder { double d; int i; char c; };</code>：<code>d</code> 在 0–7，<code>i</code> 在 8–11，<code>c</code> 在 12，末尾填 3 字节到 16。<code>sizeof</code> 为 16。</li>
+</ul>
+<p>两者字段完全相同，只因为排列顺序不同，体积相差 8 字节。若有 100 万个对象，差值就是 8 MB；遍历时浪费的缓存行也更多。把“大对齐成员放前面、小成员放后面”作为常用习惯，但不要为了省几个字节牺牲可读性；真正敏感时用 <code>sizeof</code>/<code>alignof</code> 实测。</p>
+<p><code>offsetof(T, member)</code> 可以取得成员偏移，但它只对<strong>标准布局类型</strong>有标准保证；带虚函数、多访问控制或复杂基类的类型使用 <code>offsetof</code> 属于条件支持。跨平台序列化/缓存行布局尤其不能假设成员偏移固定：编译器、ABI、<code>#pragma pack</code> 都会改变布局。</p>
+<h3 id="空基类优化ebo"><a class="heading-anchor" href="#空基类优化ebo" aria-hidden="true">#</a>空基类优化（EBO）</h3>
+<p>空类没有非静态数据成员，<code>sizeof(Empty)</code> 仍为 1，因为标准要求同一类型的两个对象地址不同。但当空类作为<strong>基类</strong>时，编译器可以让它不占空间，这就是空基类优化（Empty Base Optimization）：</p>
+<ul>
+<li><code>struct WithBase : Empty { int i; };</code>：<code>Empty</code> 基类子对象不占存储，<code>sizeof</code> 为 4。</li>
+<li><code>struct WithMember { Empty e; int i; };</code>：<code>e</code> 作为成员仍占 1 字节，随后 padding 到 <code>i</code> 的对齐，<code>sizeof</code> 为 8。</li>
+</ul>
+<p>C++20 的 <code>[[no_unique_address]]</code> 可以把类似 EBO 的能力扩展到成员；C++17 及以前若想让空成员不占空间，常用“继承空类”或特化技巧。EBO 广泛用于标准库：无状态分配器、无状态删除器、比较器作为基类时，对象大小不会因为空基类而膨胀；<code>unique_ptr&lt;T, EmptyDeleter&gt;</code> 能保持 8 字节，正依赖于此。</p>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="400" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">对象布局：成员顺序、padding 与 EBO（x86-64，每格 1 字节）</text>
+
+  <!-- BadOrder row -->
+  <text x="24" y="80" font-size="11" font-weight="700" fill="var(--svg-ink)">BadOrder</text>
+  <text x="24" y="96" font-size="10" fill="var(--svg-muted)">24 B</text>
+  <rect x="150" y="58" width="24" height="38" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.2"/>
+  <text x="162" y="82" text-anchor="middle" font-size="10" fill="var(--svg-amber)" font-family="var(--font-mono)">c</text>
+  <rect x="174" y="58" width="168" height="38" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="258" y="82" text-anchor="middle" font-size="10" fill="var(--svg-muted)">padding 7 B</text>
+  <rect x="342" y="58" width="192" height="38" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+  <text x="438" y="82" text-anchor="middle" font-size="10.5" fill="var(--svg-green)" font-family="var(--font-mono)">double d（8 B）</text>
+  <rect x="534" y="58" width="96" height="38" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.2"/>
+  <text x="582" y="82" text-anchor="middle" font-size="10.5" fill="var(--svg-teal)" font-family="var(--font-mono)">int i（4 B）</text>
+  <rect x="630" y="58" width="96" height="38" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="678" y="82" text-anchor="middle" font-size="10" fill="var(--svg-muted)">padding 4 B</text>
+  <text x="150" y="114" font-size="10" fill="var(--svg-muted)" font-family="var(--font-mono)">offset: c=0, d=8, i=16; align=8</text>
+
+  <!-- GoodOrder row -->
+  <text x="24" y="162" font-size="11" font-weight="700" fill="var(--svg-ink)">GoodOrder</text>
+  <text x="24" y="178" font-size="10" fill="var(--svg-muted)">16 B</text>
+  <rect x="150" y="140" width="192" height="38" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+  <text x="246" y="164" text-anchor="middle" font-size="10.5" fill="var(--svg-green)" font-family="var(--font-mono)">double d（8 B）</text>
+  <rect x="342" y="140" width="96" height="38" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.2"/>
+  <text x="390" y="164" text-anchor="middle" font-size="10.5" fill="var(--svg-teal)" font-family="var(--font-mono)">int i（4 B）</text>
+  <rect x="438" y="140" width="24" height="38" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.2"/>
+  <text x="450" y="164" text-anchor="middle" font-size="10" fill="var(--svg-amber)" font-family="var(--font-mono)">c</text>
+  <rect x="462" y="140" width="72" height="38" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="498" y="164" text-anchor="middle" font-size="10" fill="var(--svg-muted)">padding 3 B</text>
+  <text x="150" y="196" font-size="10" fill="var(--svg-muted)" font-family="var(--font-mono)">offset: d=0, i=8, c=12; align=8</text>
+
+  <!-- EBO panel -->
+  <rect x="24" y="216" width="752" height="128" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="400" y="238" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">空基类优化：继承不占空间，成员至少占 1 字节</text>
+
+  <rect x="44" y="252" width="338" height="62" rx="6" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.2"/>
+  <text x="60" y="272" font-size="10.5" font-weight="700" fill="var(--svg-green)" font-family="var(--font-mono)">struct WithBase : Empty { int i; };</text>
+  <rect x="60" y="282" width="60" height="22" rx="3" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="90" y="297" text-anchor="middle" font-size="10" fill="var(--svg-muted)">Empty 0 B</text>
+  <rect x="120" y="282" width="72" height="22" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1"/>
+  <text x="156" y="297" text-anchor="middle" font-size="10" fill="var(--svg-teal)" font-family="var(--font-mono)">int i</text>
+  <text x="208" y="297" font-size="10" fill="var(--svg-ink)">sizeof = 4</text>
+
+  <rect x="404" y="252" width="352" height="62" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.2"/>
+  <text x="420" y="272" font-size="10.5" font-weight="700" fill="var(--svg-amber)" font-family="var(--font-mono)">struct WithMember { Empty e; int i; };</text>
+  <rect x="420" y="282" width="36" height="22" rx="3" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="438" y="297" text-anchor="middle" font-size="10" fill="var(--svg-muted)">e 1 B</text>
+  <rect x="456" y="282" width="36" height="22" rx="3" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="3 2"/>
+  <text x="474" y="297" text-anchor="middle" font-size="10" fill="var(--svg-muted)">pad</text>
+  <rect x="492" y="282" width="60" height="22" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1"/>
+  <text x="522" y="297" text-anchor="middle" font-size="10" fill="var(--svg-teal)" font-family="var(--font-mono)">int i</text>
+  <text x="564" y="297" font-size="10" fill="var(--svg-ink)">sizeof = 8</text>
+
+  <text x="400" y="334" text-anchor="middle" font-size="10" fill="var(--svg-muted)">注：对象总大小需向上取整到 alignof(T)；成员可用 alignas 调高对齐，避免用 #pragma pack 破坏可移植性与性能</text>
+</svg><figcaption>图 4-1：BadOrder 与 GoodOrder 的 padding 对比，以及空基类优化的体积差异</figcaption></figure>
+<h3 id="用-sizeofalignof-与-offsetof-验证布局"><a class="heading-anchor" href="#用-sizeofalignof-与-offsetof-验证布局" aria-hidden="true">#</a>用 <code>sizeof</code>、<code>alignof</code> 与 <code>offsetof</code> 验证布局</h3>
+<p>下面的程序在 x86-64 上实测成员偏移、对象大小、EBO 与 <code>alignas</code> 效果；<code>offsetof</code> 仅用于标准布局类型。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;cstddef&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;type_traits&gt;</span></span>
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">BadOrder</span> { <span class="hljs-type">char</span> c; <span class="hljs-type">double</span> d; <span class="hljs-type">int</span> i; };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">GoodOrder</span> { <span class="hljs-type">double</span> d; <span class="hljs-type">int</span> i; <span class="hljs-type">char</span> c; };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Empty</span> {};
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">WithBase</span> : Empty { <span class="hljs-type">int</span> i; };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">WithMember</span> { Empty e; <span class="hljs-type">int</span> i; };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">alignas</span>(<span class="hljs-number">64</span>) CacheLine { <span class="hljs-type">int</span> value; };
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    std::cout &lt;&lt; <span class="hljs-string">&quot;BadOrder:  size=&quot;</span> &lt;&lt; <span class="hljs-built_in">sizeof</span>(BadOrder)
+              &lt;&lt; <span class="hljs-string">&quot;, align=&quot;</span> &lt;&lt; <span class="hljs-built_in">alignof</span>(BadOrder) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    std::cout &lt;&lt; <span class="hljs-string">&quot;  offsets c/d/i=&quot;</span> &lt;&lt; <span class="hljs-built_in">offsetof</span>(BadOrder, c) &lt;&lt; <span class="hljs-string">&#x27;/&#x27;</span>
+              &lt;&lt; <span class="hljs-built_in">offsetof</span>(BadOrder, d) &lt;&lt; <span class="hljs-string">&#x27;/&#x27;</span>
+              &lt;&lt; <span class="hljs-built_in">offsetof</span>(BadOrder, i) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    std::cout &lt;&lt; <span class="hljs-string">&quot;GoodOrder: size=&quot;</span> &lt;&lt; <span class="hljs-built_in">sizeof</span>(GoodOrder)
+              &lt;&lt; <span class="hljs-string">&quot;, align=&quot;</span> &lt;&lt; <span class="hljs-built_in">alignof</span>(GoodOrder) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    std::cout &lt;&lt; <span class="hljs-string">&quot;  offsets d/i/c=&quot;</span> &lt;&lt; <span class="hljs-built_in">offsetof</span>(GoodOrder, d) &lt;&lt; <span class="hljs-string">&#x27;/&#x27;</span>
+              &lt;&lt; <span class="hljs-built_in">offsetof</span>(GoodOrder, i) &lt;&lt; <span class="hljs-string">&#x27;/&#x27;</span>
+              &lt;&lt; <span class="hljs-built_in">offsetof</span>(GoodOrder, c) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    std::cout &lt;&lt; <span class="hljs-string">&quot;WithBase:   size=&quot;</span> &lt;&lt; <span class="hljs-built_in">sizeof</span>(WithBase)
+              &lt;&lt; <span class="hljs-string">&quot;, align=&quot;</span> &lt;&lt; <span class="hljs-built_in">alignof</span>(WithBase) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    std::cout &lt;&lt; <span class="hljs-string">&quot;WithMember: size=&quot;</span> &lt;&lt; <span class="hljs-built_in">sizeof</span>(WithMember)
+              &lt;&lt; <span class="hljs-string">&quot;, align=&quot;</span> &lt;&lt; <span class="hljs-built_in">alignof</span>(WithMember)
+              &lt;&lt; <span class="hljs-string">&quot;, offsetof(Empty)=&quot;</span> &lt;&lt; <span class="hljs-built_in">offsetof</span>(WithMember, e)
+              &lt;&lt; <span class="hljs-string">&quot;, offsetof(int)=&quot;</span> &lt;&lt; <span class="hljs-built_in">offsetof</span>(WithMember, i) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    std::cout &lt;&lt; <span class="hljs-string">&quot;CacheLine:  size=&quot;</span> &lt;&lt; <span class="hljs-built_in">sizeof</span>(CacheLine)
+              &lt;&lt; <span class="hljs-string">&quot;, align=&quot;</span> &lt;&lt; <span class="hljs-built_in">alignof</span>(CacheLine) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    std::cout &lt;&lt; <span class="hljs-string">&quot;BadOrder is standard-layout: &quot;</span> &lt;&lt; std::is_standard_layout_v&lt;BadOrder&gt; &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    std::cout &lt;&lt; <span class="hljs-string">&quot;1M objects bytes: BadOrder=&quot;</span> &lt;&lt; <span class="hljs-built_in">sizeof</span>(BadOrder) * <span class="hljs-number">1000000ULL</span>
+              &lt;&lt; <span class="hljs-string">&quot;, GoodOrder=&quot;</span> &lt;&lt; <span class="hljs-built_in">sizeof</span>(GoodOrder) * <span class="hljs-number">1000000ULL</span> &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">BadOrder:  size=24, align=8
+  offsets c/d/i=0/8/16
+GoodOrder: size=16, align=8
+  offsets d/i/c=0/8/12
+WithBase:   size=4, align=4
+WithMember: size=8, align=4, offsetof(Empty)=0, offsetof(int)=4
+CacheLine:  size=64, align=64
+BadOrder is standard-layout: 1
+1M objects bytes: BadOrder=24000000, GoodOrder=16000000</code></pre></div>
+<p>EBO 让 <code>WithBase</code> 只需 4 字节，而未优化的空成员让 <code>WithMember</code> 变成 8 字节；<code>alignas(64)</code> 把结构体对齐到缓存行边界，适合隔离并发热点，但也会增大数组占用。偏移与大小依赖 ABI 和编译选项，跨平台时应在目标平台上实测，不要凭“常识”硬编码。</p>
+<h3 id="对象的实际构成数据-vptr-padding"><a class="heading-anchor" href="#对象的实际构成数据-vptr-padding" aria-hidden="true">#</a>对象的实际构成：数据 + vptr + padding</h3>
+<p>非多态类通常只有数据成员与 padding；多态类会在每个多态基类子对象中放一个 vptr。以 <code>struct D : B1, B2 { int c; }</code>、两个基类都有虚函数为例，对象里出现两个 vptr：B1 子对象一个，B2 子对象一个，<code>c</code> 跟在后面。因此 <code>sizeof(D)</code> 不只是 <code>int</code> 的和，还包含 vptr、基类布局与对齐填充。下一节会看到，vptr 正是虚调用与 RTTI 的入口。</p>
+<h2 id="vtable-与-vptr虚调用如何发生"><a class="heading-anchor" href="#vtable-与-vptr虚调用如何发生" aria-hidden="true">#</a>vtable 与 vptr：虚调用如何发生</h2>
+<p>当类声明了至少一个虚函数（或继承了虚函数），编译器会为类生成一张<strong>虚函数表（vtable）</strong>，每个对象则含有一个指向该表的 <strong>vptr</strong>。典型布局中，vtable 包含：偏移到完整对象的 <code>offset-to-top</code>、RTTI 指针、各虚函数的地址（包括虚析构函数的 complete/deleting 两个入口）。同一类的所有对象共享同一张表；对象只多存一个 vptr，而不是每个对象一张表。</p>
+<p>一次 <code>p-&gt;speak()</code> 的机器级过程大致是：</p>
+<ol>
+<li>从 <code>p</code> 指向的对象中读取 vptr；</li>
+<li>根据 <code>speak</code> 在 vtable 中的固定槽位读取函数地址；</li>
+<li>以 <code>p</code> 作为 <code>this</code> 调用该地址，必要时先做 <code>this</code> 调整（多重继承/虚继承）。</li>
+</ol>
+<p>因此，虚调用是<strong>间接调用</strong>：编译器通常无法内联它（除非借助 <code>final</code>、LTO 或已知动态类型去虚化），间接跳转还会降低分支预测成功率。每个多态对象多出 8 字节 vptr（x86-64），每个类多一张表；对多数业务可接受，但在每帧数十万次的热点或对象体积敏感处，可考虑值语义、CRTP 或数据导向设计。</p>
+<h3 id="虚析构为什么基类必须考虑它"><a class="heading-anchor" href="#虚析构为什么基类必须考虑它" aria-hidden="true">#</a>虚析构：为什么基类必须考虑它</h3>
+<p>若通过基类指针删除派生类对象（<code>Base* p = new Derived(); delete p;</code>），<strong>如果 <code>Base</code> 的析构函数不是虚函数，行为是未定义的</strong>：通常只调用 <code>Base::~Base()</code>，<code>Derived</code> 的成员不会被析构，<code>Derived</code> 自己申请的堆内存泄漏，<code>operator delete</code> 还可能按错误的尺寸释放。若 <code>Base::~Base()</code> 是虚函数，删除表达式会通过 vtable 找到 <code>Derived</code> 的 deleting destructor：先执行 <code>~Derived()</code>（再自动调用 <code>~Base()</code>），再释放完整对象的内存。</p>
+<p>因此规则是：<strong>只要一个类会被用作多态基类、且可能通过基类指针 <code>delete</code>，其析构函数就应是 <code>public</code> 且 <code>virtual</code></strong>（<code>virtual ~Base() = default;</code>）。若基类不打算被多态删除，可以把析构函数设为 <code>protected</code> 非虚；现代 C++ 更推荐用 <code>unique_ptr&lt;Base&gt;</code> 且确保基类有虚析构。虚析构会引入 vptr，也会改变对象大小与是否可平凡复制，不能盲目给所有类加。</p>
+<h3 id="overridefinal-与纯虚函数"><a class="heading-anchor" href="#overridefinal-与纯虚函数" aria-hidden="true">#</a><code>override</code>、<code>final</code> 与纯虚函数</h3>
+<ul>
+<li><strong><code>override</code></strong>：派生类函数声明末尾写 <code>override</code>，编译器检查它确实覆盖了基类虚函数；签名不匹配（如漏了 <code>const</code>、参数类型不同）会编译报错，而不是悄悄变成一个新函数。</li>
+<li><strong><code>final</code></strong>：修饰虚函数表示禁止后续派生类覆盖；修饰类表示禁止继承。它能表达设计意图，并在已知类型时帮助编译器去虚化（例如 <code>Derived</code> 为 <code>final</code>，通过 <code>Derived</code> 调用虚函数可静态绑定）。</li>
+<li><strong>纯虚函数</strong> <code>virtual void f() = 0;</code>：使类成为抽象类；派生类必须实现所有纯虚函数才能实例化。构造函数/析构函数中调用纯虚函数是未定义行为（通常表现为链接到 <code>__cxa_pure_virtual</code> 后终止），不要在基类构造/析构里依赖派生实现。</li>
+<li><strong><code>override</code> 不改变函数语义</strong>，只是安全网；<strong><code>final</code> 不改变虚调用本身</strong>，只限制覆盖与继承；把类标 <code>final</code> 后，对象通常仍带 vptr，除非编译器能证明整个程序没有通过基类指针访问它。</li>
+</ul>
+<h3 id="构造析构期间的虚调用"><a class="heading-anchor" href="#构造析构期间的虚调用" aria-hidden="true">#</a>构造/析构期间的虚调用</h3>
+<p>构造与析构期间，对象的动态类型是“当前正在构造/析构的类”，而不是最终派生类：</p>
+<ul>
+<li>执行 <code>Base</code> 构造函数时，vptr 指向 <code>Base</code> 的 vtable；此时调用虚函数会分派到 <code>Base</code> 的版本，不会调用 <code>Derived</code> 的覆盖版本。</li>
+<li><code>Derived</code> 构造函数体执行前，vptr 被切换为 <code>Derived</code> 的 vtable；此后虚调用才分派到 <code>Derived</code>。</li>
+<li>析构时相反：先执行 <code>~Derived()</code>（vptr 为 <code>Derived</code>），进入 <code>~Base()</code> 后 vptr 切回 <code>Base</code>，再调用虚函数会分派到 <code>Base</code>。</li>
+</ul>
+<p>这也解释了为什么在基类构造函数里调用虚函数无法“让派生类先初始化”：派生类成员还没构造，调用其覆盖版本会访问未初始化状态。异常场景同理：若构造函数抛出，已完整构造的基类与成员会析构，派生类自身析构函数不执行；此时虚调用仍只到当前已构造的层次。析构函数默认 <code>noexcept</code>，在栈展开中抛出会直接终止程序；不要在析构函数中调用可能抛出或依赖派生对象的虚函数。</p>
+<p>下面的程序把构造/析构期虚调用、普通虚调用、RTTI、对象切片与虚析构放在一起。<code>Derived</code> 标记为 <code>final</code>，<code>override</code> 保证覆盖关系正确。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;memory&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;typeinfo&gt;</span></span>
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Base</span> {
+    <span class="hljs-built_in">Base</span>() {
+        std::cout &lt;&lt; <span class="hljs-string">&quot;Base() -&gt; &quot;</span>;
+        <span class="hljs-built_in">tag</span>();
+    }
+    <span class="hljs-keyword">virtual</span> ~<span class="hljs-built_in">Base</span>() {
+        std::cout &lt;&lt; <span class="hljs-string">&quot;~Base() -&gt; &quot;</span>;
+        <span class="hljs-built_in">tag</span>();
+    }
+    <span class="hljs-function"><span class="hljs-keyword">virtual</span> <span class="hljs-type">void</span> <span class="hljs-title">tag</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> </span>{ std::cout &lt;&lt; <span class="hljs-string">&quot;Base::tag\n&quot;</span>; }
+    <span class="hljs-function"><span class="hljs-keyword">virtual</span> <span class="hljs-type">void</span> <span class="hljs-title">speak</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> </span>{ std::cout &lt;&lt; <span class="hljs-string">&quot;Base::speak\n&quot;</span>; }
+};
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Derived</span> <span class="hljs-keyword">final</span> : Base {
+    <span class="hljs-type">int</span> payload = <span class="hljs-number">42</span>;
+    <span class="hljs-built_in">Derived</span>() { std::cout &lt;&lt; <span class="hljs-string">&quot;Derived()\n&quot;</span>; }
+    ~<span class="hljs-built_in">Derived</span>() <span class="hljs-keyword">override</span> { std::cout &lt;&lt; <span class="hljs-string">&quot;~Derived()\n&quot;</span>; }
+    <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">tag</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> <span class="hljs-keyword">override</span> </span>{ std::cout &lt;&lt; <span class="hljs-string">&quot;Derived::tag\n&quot;</span>; }
+    <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">speak</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> <span class="hljs-keyword">override</span> </span>{
+        std::cout &lt;&lt; <span class="hljs-string">&quot;Derived::speak payload=&quot;</span> &lt;&lt; payload &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    }
+};
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    std::cout &lt;&lt; <span class="hljs-string">&quot;[construct]\n&quot;</span>;
+    std::unique_ptr&lt;Base&gt; p = std::<span class="hljs-built_in">make_unique</span>&lt;Derived&gt;();
+
+    std::cout &lt;&lt; <span class="hljs-string">&quot;[dispatch]\n&quot;</span>;
+    p-&gt;<span class="hljs-built_in">speak</span>();
+    p-&gt;<span class="hljs-built_in">tag</span>();
+
+    std::cout &lt;&lt; <span class="hljs-string">&quot;[RTTI]\n&quot;</span>;
+    <span class="hljs-type">const</span> Base&amp; ref = *p;
+    std::cout &lt;&lt; <span class="hljs-string">&quot;typeid(ref)==typeid(Derived): &quot;</span>
+              &lt;&lt; (<span class="hljs-built_in">typeid</span>(ref) == <span class="hljs-built_in">typeid</span>(Derived)) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    <span class="hljs-keyword">if</span> (<span class="hljs-keyword">auto</span>* d = <span class="hljs-built_in">dynamic_cast</span>&lt;Derived*&gt;(p.<span class="hljs-built_in">get</span>())) {
+        std::cout &lt;&lt; <span class="hljs-string">&quot;dynamic_cast ok, payload=&quot;</span> &lt;&lt; d-&gt;payload &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    }
+
+    std::cout &lt;&lt; <span class="hljs-string">&quot;[slice]\n&quot;</span>;
+    {
+        Base sliced = *p;
+        sliced.<span class="hljs-built_in">speak</span>();
+    }
+
+    std::cout &lt;&lt; <span class="hljs-string">&quot;[destroy]\n&quot;</span>;
+}</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">[construct]
+Base() -&gt; Base::tag
+Derived()
+[dispatch]
+Derived::speak payload=42
+Derived::tag
+[RTTI]
+typeid(ref)==typeid(Derived): 1
+dynamic_cast ok, payload=42
+[slice]
+Base::speak
+~Base() -&gt; Base::tag
+[destroy]
+~Derived()
+~Base() -&gt; Base::tag</code></pre></div>
+<p>逐段解读：</p>
+<ul>
+<li><code>[construct]</code> 中 <code>Base()</code> 内调用 <code>tag()</code> 输出 <code>Base::tag</code>：派生部分尚未构造，vptr 还指向 <code>Base</code> 的 vtable。</li>
+<li><code>[dispatch]</code> 中 <code>p-&gt;speak()</code> 走虚表，输出 <code>Derived::speak</code>；<code>p</code> 本身是 <code>unique_ptr&lt;Base&gt;</code>，但删除时因 <code>Base</code> 有虚析构，能正确执行 <code>~Derived()</code>。</li>
+<li><code>[slice]</code> 中 <code>Base sliced = *p;</code> 发生<strong>对象切片</strong>：只拷贝 <code>Base</code> 子对象，vptr 指向 <code>Base</code> 的 vtable，<code>payload</code> 丢失；<code>sliced.speak()</code> 调用 <code>Base::speak</code>。离开作用域时 <code>~Base()</code> 调用 <code>tag()</code> 仍分派到 <code>Base::tag</code>。</li>
+<li><code>[destroy]</code> 先输出 <code>~Derived()</code>，再进入 <code>~Base()</code>；进入基类析构后虚调用恢复到 <code>Base</code> 层次。若这里把 <code>~Base()</code> 改成非虚，<code>delete p</code> 通常不会调用 <code>~Derived()</code>，<code>payload</code> 与派生资源即泄漏/未定义行为。</li>
+</ul>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="400" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">vptr → vtable 的虚调用，以及多重继承的 this 调整</text>
+
+  <!-- Left panel: dispatch -->
+  <rect x="18" y="46" width="376" height="184" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="206" y="68" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">虚调用：对象里只存 vptr，函数表按类共享</text>
+
+  <rect x="36" y="84" width="150" height="88" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.4"/>
+  <text x="111" y="102" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-accent)">Derived 对象</text>
+  <rect x="46" y="110" width="56" height="26" rx="3" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.2"/>
+  <text x="74" y="127" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-rose)" font-family="var(--font-mono)">vptr</text>
+  <rect x="112" y="110" width="64" height="26" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.2"/>
+  <text x="144" y="127" text-anchor="middle" font-size="10" fill="var(--svg-teal)" font-family="var(--font-mono)">payload</text>
+  <text x="111" y="158" text-anchor="middle" font-size="10" fill="var(--svg-muted)">offset 0 起为 vptr（典型实现）</text>
+
+  <rect x="252" y="78" width="126" height="146" rx="6" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="315" y="96" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-ink)">vtable for Derived</text>
+  <rect x="260" y="104" width="110" height="24" rx="3" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="315" y="120" text-anchor="middle" font-size="10" fill="var(--svg-muted)">RTTI / offset-to-top</text>
+  <rect x="260" y="132" width="110" height="24" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1"/>
+  <text x="315" y="148" text-anchor="middle" font-size="10" fill="var(--svg-green)" font-family="var(--font-mono)">speak → D::speak</text>
+  <rect x="260" y="160" width="110" height="24" rx="3" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1"/>
+  <text x="315" y="176" text-anchor="middle" font-size="10" fill="var(--svg-green)" font-family="var(--font-mono)">tag → D::tag</text>
+  <rect x="260" y="188" width="110" height="24" rx="3" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1"/>
+  <text x="315" y="204" text-anchor="middle" font-size="10" fill="var(--svg-amber)" font-family="var(--font-mono)">~Derived (complete/deleting)</text>
+
+  <line x1="102" y1="123" x2="250" y2="123" stroke="var(--svg-rose)" stroke-width="1.5"/>
+  <polygon points="244,118 252,123 244,128" fill="var(--svg-rose)"/>
+  <text x="176" y="115" text-anchor="middle" font-size="10" fill="var(--svg-rose)">读 vptr</text>
+  <text x="206" y="220" text-anchor="middle" font-size="10" fill="var(--svg-muted)">p->speak()：取 vptr → 索引槽位 → 以 p 为 this 间接调用</text>
+
+  <!-- Right panel: multiple inheritance -->
+  <rect x="406" y="46" width="376" height="184" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="594" y="68" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">多重继承：每个多态基类子对象各有一个 vptr</text>
+
+  <text x="424" y="94" font-size="10" fill="var(--svg-muted)">D : B1, B2</text>
+  <rect x="460" y="84" width="180" height="122" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.4"/>
+  <rect x="470" y="92" width="160" height="32" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1"/>
+  <text x="550" y="112" text-anchor="middle" font-size="10" fill="var(--svg-green)" font-family="var(--font-mono)">B1: vptr1 | a  (offset 0)</text>
+  <rect x="470" y="128" width="160" height="32" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1"/>
+  <text x="550" y="148" text-anchor="middle" font-size="10" fill="var(--svg-amber)" font-family="var(--font-mono)">B2: vptr2 | b  (offset 16)</text>
+  <rect x="470" y="164" width="160" height="30" rx="4" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1"/>
+  <text x="550" y="184" text-anchor="middle" font-size="10" fill="var(--svg-teal)" font-family="var(--font-mono)">int c (offset 28)</text>
+
+  <line x1="650" y1="144" x2="700" y2="144" stroke="var(--svg-amber)" stroke-width="1.6"/>
+  <polygon points="694,139 702,144 694,149" fill="var(--svg-amber)"/>
+  <text x="704" y="132" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-amber)">B2*</text>
+  <text x="704" y="160" text-anchor="middle" font-size="10" fill="var(--svg-ink)">指向 +16</text>
+  <text x="594" y="224" text-anchor="middle" font-size="10" fill="var(--svg-muted)">B2*→D*：编译器把 this 减去 16；反过来 D*→B2* 加 16</text>
+
+  <!-- Bottom note -->
+  <rect x="18" y="246" width="764" height="96" rx="8" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="400" y="268" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">虚继承与 ABI 提醒</text>
+  <text x="40" y="290" font-size="10.5" fill="var(--svg-ink)">• 菱形继承中，虚基类 VBase 在完整对象里只保留一份；VB1*/VB2* 转 VBase* 需从 vtable 读取虚基偏移，偏移随完整对象变化。</text>
+  <text x="40" y="312" font-size="10.5" fill="var(--svg-ink)">• vptr 位置、vtable 槽位、虚基偏移都由 ABI 规定：x86-64 Itanium 与 MSVC 的数值不同，不能跨编译器硬编码。</text>
+  <text x="40" y="332" font-size="10" fill="var(--svg-muted)">• 通过 B2* 调用 D::g 时，vtable 中的 thunk 先调整 this，再跳转；这就是“虚调用开销”中的隐藏成本。</text>
+</svg><figcaption>图 4-2：vptr 到 vtable 的虚调用通路，以及多重继承下 B2* 到 D* 的 this 指针调整</figcaption></figure>
+<h2 id="多重继承虚继承与-this-指针调整"><a class="heading-anchor" href="#多重继承虚继承与-this-指针调整" aria-hidden="true">#</a>多重继承、虚继承与 <code>this</code> 指针调整</h2>
+<p>单继承时，派生类对象通常把基类子对象放在偏移 0，<code>Derived*</code> 与 <code>Base*</code> 的地址常常相同，<code>this</code> 几乎不用调整。多重继承打破了这个便利：<code>struct D : B1, B2</code> 的对象里既有 B1 子对象也有 B2 子对象，二者不可能都位于偏移 0；指向 B2 子对象的 <code>B2*</code> 与指向完整对象的 <code>D*</code> 地址不同。于是：</p>
+<ul>
+<li><code>D*</code> → <code>B1*</code>：通常加 0；</li>
+<li><code>D*</code> → <code>B2*</code>：加上 B2 子对象的偏移（上例为 16）；</li>
+<li><code>B2*</code> → <code>D*</code>：减去该偏移（<code>static_cast</code> 会做这个调整）；</li>
+<li>通过 <code>B2*</code> 调用 <code>D</code> 覆盖的虚函数 <code>g</code> 时，调用点拿到的是“B2 子对象地址”，而函数体需要“D 完整对象地址”；vtable 中放的不是直接的 <code>D::g</code> 地址，而是一个 <strong>thunk</strong>：先 <code>this -= 16</code>，再跳到 <code>D::g</code>。</li>
+</ul>
+<p>这就是为什么“基类指针调虚函数”在多重继承下比单继承更贵：除了间接调用，还可能多一次地址调整。<code>dynamic_cast</code> 在跨越继承图时也需要类似调整与运行时类型检查，成本更高；能静态确定转换关系时优先 <code>static_cast</code>。</p>
+<h3 id="菱形继承与虚继承"><a class="heading-anchor" href="#菱形继承与虚继承" aria-hidden="true">#</a>菱形继承与虚继承</h3>
+<p>设 <code>B</code> 与 <code>C</code> 都继承 <code>A</code>，<code>D</code> 同时继承 <code>B</code>、<code>C</code>。若使用普通继承，<code>D</code> 中会有两份 <code>A</code> 子对象：<code>D</code> 访问 <code>A</code> 的成员时产生歧义，<code>B*</code> 与 <code>C*</code> 看到的 “A” 也不是同一个对象。<strong>虚继承</strong>用 <code>virtual</code> 声明共享：<code>struct B : virtual A</code>、<code>struct C : virtual A</code>、<code>struct D : B, C</code>，此时 <code>D</code> 中只保留一份 <code>A</code> 子对象，但访问 <code>A</code> 的成员需要通过虚基偏移间接寻址，布局与构造顺序也更复杂。</p>
+<p>下面的程序用两组继承验证布局：<code>D : B1, B2</code> 的 B2 子对象偏移 16；<code>VD : VB1, VB2</code> 中 <code>VBase</code> 只保留一份，位于偏移 32。<code>standalone</code> 的 <code>VB1</code> 中 <code>VBase</code> 在 12，而在 <code>VD</code> 中 <code>VB1</code> 的虚基偏移变成 32——<strong>虚基偏移取决于完整对象</strong>，因此不能把某个偏移写死。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;cstddef&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">B1</span> {
+    <span class="hljs-keyword">virtual</span> ~<span class="hljs-built_in">B1</span>() = <span class="hljs-keyword">default</span>;
+    <span class="hljs-function"><span class="hljs-keyword">virtual</span> <span class="hljs-type">void</span> <span class="hljs-title">f</span><span class="hljs-params">()</span> </span>{ std::cout &lt;&lt; <span class="hljs-string">&quot;B1::f\n&quot;</span>; }
+    <span class="hljs-type">int</span> a = <span class="hljs-number">1</span>;
+};
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">B2</span> {
+    <span class="hljs-keyword">virtual</span> ~<span class="hljs-built_in">B2</span>() = <span class="hljs-keyword">default</span>;
+    <span class="hljs-function"><span class="hljs-keyword">virtual</span> <span class="hljs-type">void</span> <span class="hljs-title">g</span><span class="hljs-params">()</span> </span>{ std::cout &lt;&lt; <span class="hljs-string">&quot;B2::g\n&quot;</span>; }
+    <span class="hljs-type">int</span> b = <span class="hljs-number">2</span>;
+};
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">D</span> : B1, B2 {
+    <span class="hljs-type">int</span> c = <span class="hljs-number">3</span>;
+    <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">f</span><span class="hljs-params">()</span> <span class="hljs-keyword">override</span> </span>{ std::cout &lt;&lt; <span class="hljs-string">&quot;D::f\n&quot;</span>; }
+    <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">g</span><span class="hljs-params">()</span> <span class="hljs-keyword">override</span> </span>{ std::cout &lt;&lt; <span class="hljs-string">&quot;D::g\n&quot;</span>; }
+};
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">VBase</span> { <span class="hljs-type">int</span> v = <span class="hljs-number">10</span>; };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">VB1</span> : <span class="hljs-keyword">virtual</span> VBase { <span class="hljs-type">int</span> x = <span class="hljs-number">11</span>; };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">VB2</span> : <span class="hljs-keyword">virtual</span> VBase { <span class="hljs-type">int</span> y = <span class="hljs-number">12</span>; };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">VD</span> : VB1, VB2 { <span class="hljs-type">int</span> z = <span class="hljs-number">13</span>; };
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">typename</span> To, <span class="hljs-keyword">typename</span> From&gt;
+<span class="hljs-function">std::<span class="hljs-type">ptrdiff_t</span> <span class="hljs-title">offset_of</span><span class="hljs-params">(<span class="hljs-type">const</span> From&amp; obj)</span> </span>{
+    <span class="hljs-keyword">return</span> <span class="hljs-built_in">reinterpret_cast</span>&lt;<span class="hljs-type">const</span> <span class="hljs-type">char</span>*&gt;(<span class="hljs-built_in">static_cast</span>&lt;<span class="hljs-type">const</span> To*&gt;(&amp;obj))
+         - <span class="hljs-built_in">reinterpret_cast</span>&lt;<span class="hljs-type">const</span> <span class="hljs-type">char</span>*&gt;(&amp;obj);
+}
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    std::cout &lt;&lt; <span class="hljs-string">&quot;sizeof(B1)=&quot;</span> &lt;&lt; <span class="hljs-built_in">sizeof</span>(B1)
+              &lt;&lt; <span class="hljs-string">&quot;, sizeof(B2)=&quot;</span> &lt;&lt; <span class="hljs-built_in">sizeof</span>(B2)
+              &lt;&lt; <span class="hljs-string">&quot;, sizeof(D)=&quot;</span> &lt;&lt; <span class="hljs-built_in">sizeof</span>(D) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+
+    D d;
+    std::cout &lt;&lt; <span class="hljs-string">&quot;D: B1 offset=&quot;</span> &lt;&lt; <span class="hljs-built_in">offset_of</span>&lt;B1&gt;(d)
+              &lt;&lt; <span class="hljs-string">&quot;, B2 offset=&quot;</span> &lt;&lt; <span class="hljs-built_in">offset_of</span>&lt;B2&gt;(d) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    B2* b2 = &amp;d;
+    D* back = <span class="hljs-built_in">static_cast</span>&lt;D*&gt;(b2);
+    std::cout &lt;&lt; <span class="hljs-string">&quot;B2* -&gt; D*: from=&quot;</span>
+              &lt;&lt; <span class="hljs-built_in">reinterpret_cast</span>&lt;<span class="hljs-type">const</span> <span class="hljs-type">char</span>*&gt;(b2) - <span class="hljs-built_in">reinterpret_cast</span>&lt;<span class="hljs-type">const</span> <span class="hljs-type">char</span>*&gt;(&amp;d)
+              &lt;&lt; <span class="hljs-string">&quot; to=&quot;</span>
+              &lt;&lt; <span class="hljs-built_in">reinterpret_cast</span>&lt;<span class="hljs-type">const</span> <span class="hljs-type">char</span>*&gt;(back) - <span class="hljs-built_in">reinterpret_cast</span>&lt;<span class="hljs-type">const</span> <span class="hljs-type">char</span>*&gt;(&amp;d)
+              &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+
+    std::cout &lt;&lt; <span class="hljs-string">&quot;sizeof(VBase)=&quot;</span> &lt;&lt; <span class="hljs-built_in">sizeof</span>(VBase)
+              &lt;&lt; <span class="hljs-string">&quot;, sizeof(VB1)=&quot;</span> &lt;&lt; <span class="hljs-built_in">sizeof</span>(VB1)
+              &lt;&lt; <span class="hljs-string">&quot;, sizeof(VD)=&quot;</span> &lt;&lt; <span class="hljs-built_in">sizeof</span>(VD) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    VD vd;
+    VB1* vb1 = &amp;vd;
+    std::cout &lt;&lt; <span class="hljs-string">&quot;VD: VB1 offset=&quot;</span> &lt;&lt; <span class="hljs-built_in">offset_of</span>&lt;VB1&gt;(vd)
+              &lt;&lt; <span class="hljs-string">&quot;, VB2 offset=&quot;</span> &lt;&lt; <span class="hljs-built_in">offset_of</span>&lt;VB2&gt;(vd)
+              &lt;&lt; <span class="hljs-string">&quot;, VBase offset=&quot;</span> &lt;&lt; <span class="hljs-built_in">offset_of</span>&lt;VBase&gt;(vd) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    (<span class="hljs-type">void</span>)vb1;
+    VB1 standalone;
+    std::cout &lt;&lt; <span class="hljs-string">&quot;standalone VB1: VBase offset=&quot;</span>
+              &lt;&lt; <span class="hljs-built_in">offset_of</span>&lt;VBase&gt;(standalone) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}</code></pre></div>
+<p>在 x86-64 Itanium ABI（GCC/Clang）下输出为：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">sizeof(B1)=16, sizeof(B2)=16, sizeof(D)=32
+D: B1 offset=0, B2 offset=16
+B2* -&gt; D*: from=16 to=0
+sizeof(VBase)=4, sizeof(VB1)=16, sizeof(VD)=40
+VD: VB1 offset=0, VB2 offset=16, VBase offset=32
+standalone VB1: VBase offset=12</code></pre></div>
+<p>注意 <code>offset_of</code> 通过 <code>reinterpret_cast&lt;const char*&gt;</code> 做字节地址差，这是查看 ABI 布局的常用手段，但对非标准布局/不相关指针做减法属于实现相关行为；生产代码不要依赖这种偏移，跨平台通信更不能直接 <code>memcpy</code> 对象或假定 vtable 地址。MSVC x64 的布局会不同（例如本机 VS2022 下 <code>sizeof(D)=40</code>、<code>sizeof(VD)=48</code>、<code>VBase</code> 在 <code>VD</code> 中偏移 40）；原理仍是“多态基类各有 vptr、虚基类共享一份、指针转换需调整”。这也提醒我们：<strong>ABI 是编译器与平台的契约，不是 C++ 标准规定的对象二进制格式</strong>。</p>
+<h3 id="虚继承的构造顺序与菱形陷阱"><a class="heading-anchor" href="#虚继承的构造顺序与菱形陷阱" aria-hidden="true">#</a>虚继承的构造顺序与菱形陷阱</h3>
+<p>虚基类由<strong>最派生类</strong>负责初始化：在 <code>VD</code> 的构造函数中，<code>VBase</code> 的虚基类子对象先于 <code>VB1</code>、<code>VB2</code> 构造；<code>VB1</code>、<code>VB2</code> 的构造函数中若在初始化列表写了 <code>VBase(...)</code>，编译器会忽略它们对虚基类的初始化（因为不是最派生类）。析构顺序相反：先 <code>VD</code> 自身，再 <code>VB2</code>、<code>VB1</code>，最后 <code>VBase</code>。若菱形结构中每层都需要访问 <code>VBase</code>，要清楚“谁负责初始化”“谁负责清理”，否则容易出现重复初始化或资源所有权混乱。</p>
+<p>多重继承还常带来名称歧义：<code>D</code> 同时继承两个都有 <code>foo()</code> 的基类时，<code>d.foo()</code> 编译报歧义，需要在 <code>D</code> 中重写 <code>foo()</code> 或显式写 <code>b1.foo()</code>。虚继承不能消除名称歧义，只消除对象重复；若 <code>B</code> 与 <code>C</code> 都覆盖了 <code>A</code> 的虚函数且 <code>D</code> 不覆盖，<code>D</code> 调用该函数仍可能有歧义（取决于继承路径）。设计接口时优先单继承 + 组合，只有在确实需要“接口混入”或菱形共享状态时才使用多重/虚继承。</p>
+<h2 id="对象切片rtti-与运行时分派"><a class="heading-anchor" href="#对象切片rtti-与运行时分派" aria-hidden="true">#</a>对象切片、RTTI 与运行时分派</h2>
+<h3 id="对象切片值语义与多态不可兼得"><a class="heading-anchor" href="#对象切片值语义与多态不可兼得" aria-hidden="true">#</a>对象切片：值语义与多态不可兼得</h3>
+<p><strong>对象切片（object slicing）</strong> 指把派生类对象按值赋给基类对象（或按值传参、按值返回），编译器只拷贝基类子对象，派生类新增的成员与 vptr 被截掉：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp">Derived d;
+Base b = d;          <span class="hljs-comment">// 切片：b 的 vptr 指向 Base 的 vtable，payload 丢失</span>
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">take</span><span class="hljs-params">(Base b)</span></span>;   <span class="hljs-comment">// 按值传参同样切片</span>
+<span class="hljs-built_in">take</span>(d);             <span class="hljs-comment">// 内部调用 Base 的虚函数</span></code></pre></div>
+<p>切片不是未定义行为，而是值语义的必然结果：<code>Base</code> 的拷贝构造只知道自己有哪些成员；它不会、也无法复制派生部分。要保留多态，必须传引用/指针，或使用 <code>unique_ptr&lt;Base&gt;</code>/<code>shared_ptr&lt;Base&gt;</code>（配合虚析构）管理堆对象。标准容器 <code>std::vector&lt;Base&gt;</code> 会切片，应改为 <code>std::vector&lt;std::unique_ptr&lt;Base&gt;&gt;</code>；若确实需要值语义的多态，可考虑类型擦除（type erasure）或 variant，而不是继承值类型。</p>
+<h3 id="rttidynamic_cast-与-typeid"><a class="heading-anchor" href="#rttidynamic_cast-与-typeid" aria-hidden="true">#</a>RTTI：<code>dynamic_cast</code> 与 <code>typeid</code></h3>
+<p>C++ 运行时类型信息（RTTI）主要提供两种能力：</p>
+<ul>
+<li><strong><code>dynamic_cast&lt;T*&gt;(p)</code> / <code>dynamic_cast&lt;T&amp;&gt;(r)</code></strong>：在继承层次中做安全的向下转换、交叉转换或向上转换。源类型必须是多态类型（至少有一个虚函数），因为需要 vtable 中的 RTTI 指针来判断动态类型。指针转换失败返回 <code>nullptr</code>；引用转换失败抛出 <code>std::bad_cast</code>。向上转换（派生→基类）通常可直接 <code>static_cast</code>，无需 RTTI；向下转换失败若用 <code>static_cast</code> 则是未定义行为。</li>
+<li><strong><code>typeid(expr)</code></strong>：返回 <code>const std::type_info&amp;</code>。若 <code>expr</code> 是多态类型的 glvalue，得到<strong>动态类型</strong>；否则得到静态类型。<code>typeid(*p)</code> 当 <code>p</code> 为空指针时抛 <code>std::bad_typeid</code>；<code>typeid</code> 需要完整类型（除多态 glvalue 外）。<code>type_info::name()</code> 的字符串是实现相关的（常为 mangled name），不要用于跨平台展示；比较应使用 <code>==</code>/<code>hash_code</code>。</li>
+</ul>
+<p>RTTI 的成本主要在 <code>dynamic_cast</code>：它需要遍历继承图/读取 vtable 中的类型信息，通常远慢于一次虚调用，热路径上应避免频繁使用；<code>typeid</code> 比较也需读取 RTTI 指针。若编译时关闭 RTTI（如 <code>-fno-rtti</code>），<code>dynamic_cast</code>/<code>typeid</code> 对多态类型的使用会受限，设计接口时应先明确是否需要运行时反射。前面 <code>dispatch</code> 程序演示了 <code>typeid(ref) == typeid(Derived)</code> 与 <code>dynamic_cast&lt;Derived*&gt;(p.get())</code> 的成功路径；若基类没有虚函数，<code>dynamic_cast</code> 根本无法通过编译。</p>
+<p><strong>替代方案</strong>：若派生类数量固定且可枚举，用 <code>enum class Kind</code> + <code>switch</code> 或 <code>std::variant</code> 做静态分派，往往比 RTTI 更快、更可控；若必须跨模块扩展插件，RTTI/虚接口更合适。不要把 <code>dynamic_cast</code> 当作“类型检查的万能胶”；每增加一个派生类型都去 <code>if (auto* p = dynamic_cast&lt;Derived*&gt;(base))</code> 往往意味着多态接口设计不完整。</p>
+<h2 id="crtp-与静态多态"><a class="heading-anchor" href="#crtp-与静态多态" aria-hidden="true">#</a>CRTP 与静态多态</h2>
+<p><strong>CRTP（Curiously Recurring Template Pattern，奇异递归模板模式）</strong> 让基类以派生类为模板参数，例如 <code>template &lt;typename Derived&gt; struct Shape</code>，在成员里通过 <code>static_cast&lt;const Derived*&gt;(this)-&gt;area_impl()</code> 调用派生实现，派生类再写 <code>struct Circle : Shape&lt;Circle&gt;</code>。</p>
+<p><code>Shape&lt;Circle&gt;::area()</code> 在编译期知道 <code>Derived = Circle</code>，直接静态调用 <code>Circle::area_impl()</code>，通常能内联，不需要 vptr/vtable，也没有间接调用；如果派生类忘了实现 <code>area_impl</code>，编译期直接报错。对象大小也体现差异：<code>Shape&lt;Circle&gt;</code> 是空基类，<code>sizeof(Circle)</code> 只包含 <code>double r</code>；而 <code>VShape</code> 有 vptr，<code>sizeof(VCircle)</code> 多一个指针。下面的完整程序同时对比 CRTP 与虚函数。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">typename</span> Derived&gt;
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Shape</span> {
+    <span class="hljs-function"><span class="hljs-type">double</span> <span class="hljs-title">area</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> </span>{
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">static_cast</span>&lt;<span class="hljs-type">const</span> Derived*&gt;(<span class="hljs-keyword">this</span>)-&gt;<span class="hljs-built_in">area_impl</span>();
+    }
+    <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">describe</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> </span>{
+        std::cout &lt;&lt; <span class="hljs-string">&quot;area=&quot;</span> &lt;&lt; <span class="hljs-built_in">area</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    }
+};
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Circle</span> : Shape&lt;Circle&gt; {
+    <span class="hljs-type">double</span> r = <span class="hljs-number">2.0</span>;
+    <span class="hljs-function"><span class="hljs-type">double</span> <span class="hljs-title">area_impl</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> </span>{ <span class="hljs-keyword">return</span> <span class="hljs-number">3.14159</span> * r * r; }
+};
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Square</span> <span class="hljs-keyword">final</span> : Shape&lt;Square&gt; {
+    <span class="hljs-type">double</span> side = <span class="hljs-number">3.0</span>;
+    <span class="hljs-function"><span class="hljs-type">double</span> <span class="hljs-title">area_impl</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> </span>{ <span class="hljs-keyword">return</span> side * side; }
+};
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">VShape</span> {
+    <span class="hljs-keyword">virtual</span> ~<span class="hljs-built_in">VShape</span>() = <span class="hljs-keyword">default</span>;
+    <span class="hljs-function"><span class="hljs-keyword">virtual</span> <span class="hljs-type">double</span> <span class="hljs-title">area</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> </span>= <span class="hljs-number">0</span>;
+};
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">VCircle</span> <span class="hljs-keyword">final</span> : VShape {
+    <span class="hljs-type">double</span> r = <span class="hljs-number">2.0</span>;
+    <span class="hljs-function"><span class="hljs-type">double</span> <span class="hljs-title">area</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> <span class="hljs-keyword">override</span> </span>{ <span class="hljs-keyword">return</span> <span class="hljs-number">3.14159</span> * r * r; }
+};
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    std::cout &lt;&lt; <span class="hljs-string">&quot;sizeof(Shape&lt;Circle&gt;)=&quot;</span> &lt;&lt; <span class="hljs-built_in">sizeof</span>(Shape&lt;Circle&gt;)
+              &lt;&lt; <span class="hljs-string">&quot;, sizeof(Circle)=&quot;</span> &lt;&lt; <span class="hljs-built_in">sizeof</span>(Circle) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    std::cout &lt;&lt; <span class="hljs-string">&quot;sizeof(VShape)=&quot;</span> &lt;&lt; <span class="hljs-built_in">sizeof</span>(VShape)
+              &lt;&lt; <span class="hljs-string">&quot;, sizeof(VCircle)=&quot;</span> &lt;&lt; <span class="hljs-built_in">sizeof</span>(VCircle) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+
+    Circle c;
+    c.<span class="hljs-built_in">describe</span>();
+    Square s;
+    s.<span class="hljs-built_in">describe</span>();
+
+    VCircle vc;
+    VShape&amp; ref = vc;
+    std::cout &lt;&lt; <span class="hljs-string">&quot;VCircle virtual area=&quot;</span> &lt;&lt; ref.<span class="hljs-built_in">area</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">sizeof(Shape&lt;Circle&gt;)=1, sizeof(Circle)=8
+sizeof(VShape)=8, sizeof(VCircle)=16
+area=12.5664
+area=9
+VCircle virtual area=12.5664</code></pre></div>
+<p>CRTP 适合编译期多态（运算符重载、比较/哈希混入、对象计数、访问者）、需要强制内联的热点与零 vptr 开销的库组件。它的代价：</p>
+<ul>
+<li><strong>不能异构存放</strong>：<code>Shape&lt;Circle&gt;</code> 与 <code>Shape&lt;Square&gt;</code> 没有公共基类，不能放进 <code>vector&lt;Shape*&gt;</code>；需要异构时仍要虚接口、<code>variant</code> 或类型擦除。</li>
+<li><strong>模板实例化膨胀</strong>：每个派生类生成一套基类代码，编译时间与二进制体积可能上升。</li>
+<li><strong>约束与转换靠约定</strong>：派生类只需“碰巧”有 <code>area_impl</code>，错误信息可能很长；<code>static_cast</code> 向下转换也依赖正确继承，可用 Concepts 或 <code>static_assert</code> 加强约束。</li>
+<li><strong>无法运行时切换</strong>：CRTP 在编译期固定；虚函数可按动态类型分派。</li>
+</ul>
+<p><code>final</code> 与 CRTP 常配合使用：<code>struct Square final : Shape&lt;Square&gt;</code> 明确不再派生，便于编译器优化；虚函数体系的 <code>final</code> 则用于封住覆盖或类继承。两者都服务于“把运行期决策提前到编译期”的设计目标，但 <code>final</code> 只是限制与优化提示，不会让所有虚调用自动消失。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>虚函数</th>
+<th>CRTP</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>分派时机</td>
+<td>运行期，按动态类型</td>
+<td>编译期，按模板实参</td>
+</tr>
+<tr>
+<td>对象开销</td>
+<td>每个多态子对象一个 vptr</td>
+<td>通常零额外存储（空基类）</td>
+</tr>
+<tr>
+<td>调用开销</td>
+<td>间接调用；可能无法内联</td>
+<td>直接调用，易于内联</td>
+</tr>
+<tr>
+<td>异构容器</td>
+<td>支持 <code>Base*</code>/<code>Base&amp;</code></td>
+<td>不支持，需 <code>variant</code>/类型擦除</td>
+</tr>
+<tr>
+<td>扩展方式</td>
+<td>新增派生类即可，接口稳定</td>
+<td>新增派生类会实例化模板；接口需编译期可见</td>
+</tr>
+<tr>
+<td>编译成本</td>
+<td>较低</td>
+<td>每实例化一份，可能膨胀</td>
+</tr>
+<tr>
+<td>典型用途</td>
+<td>插件、框架接口、运行时多态</td>
+<td>运算符混入、静态接口、热点数值组件</td>
+</tr>
+</tbody></table></div>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根因</th>
+<th>排查与修复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>delete Base*</code> 时派生类析构函数没执行，内存泄漏或崩溃</td>
+<td>基类析构函数非虚；通过基类指针删除派生对象是 UB</td>
+<td>多态基类声明 <code>public virtual ~Base() = default;</code>；不打算多态删除则用 <code>protected</code> 非虚析构</td>
+</tr>
+<tr>
+<td>按值传参后虚函数调用总是走到基类</td>
+<td>对象切片：只拷贝了基类子对象，vptr 也变成基类 vtable</td>
+<td>改为 <code>const Base&amp;</code>/<code>Base*</code>；容器用 <code>vector&lt;unique_ptr&lt;Base&gt;&gt;</code>；避免按值存派生对象</td>
+</tr>
+<tr>
+<td>派生类函数签名写错，虚调用静默走到基类</td>
+<td>漏 <code>const</code>/参数类型不一致，派生函数成了新函数而非覆盖</td>
+<td>所有覆盖函数加 <code>override</code>；打开 <code>-Wsuggest-override</code>/<code>-Woverloaded-virtual</code></td>
+</tr>
+<tr>
+<td>多重继承下 <code>B2*</code> 与 <code>D*</code> 地址不同，强转后崩溃</td>
+<td>指针转换需要偏移调整；用 <code>reinterpret_cast</code> 绕过基类转换规则</td>
+<td>用 <code>static_cast</code>（有继承关系）或 <code>dynamic_cast</code>（需检查）；不要用 <code>reinterpret_cast</code> 跨继承层次</td>
+</tr>
+<tr>
+<td>虚继承下把 <code>VB1*</code> 的虚基偏移当成固定常量</td>
+<td>虚基偏移取决于完整对象，不同派生层次/ABI 不同</td>
+<td>通过语言转换让编译器读 vtable 的 vbase offset；不要硬编码字节偏移</td>
+</tr>
+<tr>
+<td>在基类构造函数/析构函数里调用虚函数，结果不是派生版本</td>
+<td>构造/析构期间动态类型是当前层次，vptr 尚未/已经切回基类</td>
+<td>不要在构造/析构中依赖派生实现；用两阶段初始化或工厂函数</td>
+</tr>
+<tr>
+<td><code>dynamic_cast</code> 编译失败</td>
+<td>源类型不是多态类型（没有虚函数）；或目标不完整</td>
+<td>为基类加虚函数/虚析构；保证类型完整；必要时改用 <code>static_cast</code> 并自行保证正确性</td>
+</tr>
+<tr>
+<td>开启 <code>-fno-rtti</code> 后 <code>dynamic_cast</code>/<code>typeid</code> 报错</td>
+<td>RTTI 被关闭</td>
+<td>确认构建选项；跨模块接口避免依赖 RTTI；用显式类型标签/虚接口替代</td>
+</tr>
+<tr>
+<td>空基类优化后误以为空基类对象地址唯一</td>
+<td>空基类为省空间可与派生对象首地址重合</td>
+<td>需要唯一地址时改用成员或加 <code>[[no_unique_address]]</code> 之外的显式字段；不要用地址判等区分空基类子对象</td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<ul>
+<li>对象布局由成员顺序、对齐、padding 与基类/虚表隐藏成员共同决定；调整声明顺序有时可显著缩小对象。EBO 让空基类不占空间，<code>[[no_unique_address]]</code>（C++20）可把类似优化用于成员。</li>
+<li>多态对象通过 vptr 指向按类共享的 vtable，虚调用是“读 vptr → 取槽位 → 间接调用”；它带来间接跳转与无法内联的成本。多态基类若会被 <code>delete</code>，必须有虚析构。</li>
+<li>构造/析构期间虚调用只分派到当前构造/析构层次；派生类构造抛异常时，已完整构造的基类/成员会析构，派生类析构函数不执行；析构函数不应抛出。</li>
+<li>多重继承中每个多态基类子对象有独立 vptr，基类指针与完整对象指针之间需要偏移调整，虚函数调用可能经过 thunk；虚继承让虚基类只保留一份，但虚基偏移依赖完整对象与 ABI。</li>
+<li>对象切片会丢失派生部分与动态类型；<code>dynamic_cast</code>/<code>typeid</code> 依赖 RTTI，成本高于虚调用；CRTP 以编译期静态分派替代 vptr，适合可内联、无异构需求的组件，代价是实例化膨胀与异构容器不友好。</li>
+</ul>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<p><strong>练习 1（布局计算）</strong>：在 x86-64（<code>sizeof(int)=4</code>、<code>sizeof(double)=8</code>、<code>sizeof(void*)=8</code>）下，计算：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-keyword">struct</span> <span class="hljs-title class_">A</span> { <span class="hljs-type">char</span> c; <span class="hljs-type">int</span> i; <span class="hljs-type">double</span> d; };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">B</span> { <span class="hljs-type">char</span> c; <span class="hljs-type">double</span> d; <span class="hljs-type">int</span> i; };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">C</span> : A { <span class="hljs-type">char</span> e; };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">D</span> : <span class="hljs-keyword">virtual</span> A { <span class="hljs-type">int</span> x; };</code></pre></div>
+<p><code>sizeof(A)</code>、<code>sizeof(B)</code>、<code>sizeof(C)</code> 分别是多少？<code>C</code> 中 <code>A</code> 子对象的偏移是多少？若把 <code>A</code> 的析构函数改为 <code>virtual</code>，<code>sizeof(A)</code> 与 <code>sizeof(C)</code> 会如何变化？（只做定性说明，不要求虚继承的具体数值。）</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ul>
+<li><code>A</code>：<code>c</code> 在 0，<code>i</code> 需要 4 字节对齐，放在 4–7，<code>d</code> 需要 8 字节对齐，放在 8–15；<code>sizeof(A)=16</code>，<code>alignof=8</code>。</li>
+<li><code>B</code>：<code>c</code> 在 0，<code>d</code> 需对齐到 8，放在 8–15，<code>i</code> 在 16–19，末尾填 4 字节；<code>sizeof(B)=24</code>。这再次说明顺序影响 padding。</li>
+<li><code>C : A</code>：先放 <code>A</code> 子对象（16 字节），<code>e</code> 在偏移 16，末尾填 7 字节到 24；<code>sizeof(C)=24</code>；<code>A</code> 子对象偏移 0。</li>
+<li>若 <code>A</code> 的析构函数改为 <code>virtual</code>，<code>A</code> 会多一个 vptr（8 字节），<code>sizeof(A)</code> 通常从 16 变为 24；<code>C</code> 继承该 vptr，<code>sizeof(C)</code> 通常从 24 变为 32。具体 vptr 是否位于偏移 0 由 ABI 决定；虚继承的 <code>D</code> 布局还涉及 vbase offset，不能仅靠手工相加。</li>
+</ul>
+</div></details>
+<p><strong>练习 2（虚析构与切片）</strong>：某代码这样管理对象：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;string&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;utility&gt;</span></span>
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Animal</span> { ~<span class="hljs-built_in">Animal</span>() = <span class="hljs-keyword">default</span>; <span class="hljs-function"><span class="hljs-keyword">virtual</span> <span class="hljs-type">void</span> <span class="hljs-title">speak</span><span class="hljs-params">()</span> <span class="hljs-type">const</span></span>; };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Dog</span> : Animal {
+    std::string name;
+    <span class="hljs-function"><span class="hljs-keyword">explicit</span> <span class="hljs-title">Dog</span><span class="hljs-params">(std::string n)</span> : name(std::move(n)) {</span>}
+    <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">speak</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> <span class="hljs-keyword">override</span></span>;
+};
+<span class="hljs-function">Animal* <span class="hljs-title">make</span><span class="hljs-params">()</span> </span>{ <span class="hljs-keyword">return</span> <span class="hljs-keyword">new</span> <span class="hljs-built_in">Dog</span>(<span class="hljs-string">&quot;Rex&quot;</span>); }</code></pre></div>
+<ol>
+<li>通过 <code>Animal*</code> 删除 <code>Dog</code> 对象会发生什么？如何修复？</li>
+<li><code>void f(Animal a); f(Dog{&quot;Rex&quot;});</code> 中 <code>a.speak()</code> 调用哪个版本？为什么？</li>
+<li>若把 <code>Animal</code> 改为 <code>struct Animal { virtual ~Animal() = default; ... };</code>，还能否把 <code>Dog</code> 放进 <code>std::vector&lt;Animal&gt;</code> 并保留多态？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
+<li><code>Animal</code> 析构函数非虚，<code>delete</code> 一个指向 <code>Dog</code> 的 <code>Animal*</code> 是未定义行为；通常只调用 <code>~Animal()</code>，<code>Dog::name</code> 的析构函数不执行，导致资源泄漏，且按错误大小释放内存。修复：<code>virtual ~Animal() = default;</code>，并确保通过 <code>Animal*</code> 删除时走虚析构；更好的做法是用 <code>std::unique_ptr&lt;Animal&gt;</code> 接管 <code>make()</code> 的返回值。</li>
+<li>按值传参发生对象切片，<code>a</code> 的动态类型是 <code>Animal</code>，vptr 指向 <code>Animal</code> 的 vtable，<code>a.speak()</code> 调用 <code>Animal::speak</code>。<code>Dog</code> 的 <code>name</code> 与覆盖函数都不会被复制。应改为 <code>void f(const Animal&amp; a)</code> 或 <code>void f(const Animal* a)</code>。</li>
+<li>仍然不能：<code>vector&lt;Animal&gt;</code> 按值存储，元素类型固定为 <code>Animal</code>，插入 <code>Dog</code> 时发生切片；虚析构只解决“通过基类指针删除”的问题，不改变值语义。应使用 <code>std::vector&lt;std::unique_ptr&lt;Animal&gt;&gt;</code>（或 <code>shared_ptr</code>）。若必须值语义，可用 <code>std::variant&lt;Dog, Cat, ...&gt;</code> 或类型擦除。</li>
+</ol>
+</div></details>
+<p><strong>练习 3（this 调整）</strong>：<code>struct B1 { virtual void f(); int a; }; struct B2 { virtual void g(); int b; }; struct D : B1, B2 { void g() override; int c; };</code>。在 x86-64 Itanium ABI 下，<code>D* p = new D; B2* q = p;</code> 后，<code>q</code> 与 <code>p</code> 的地址关系是什么？通过 <code>q-&gt;g()</code> 调用 <code>D::g</code> 时，为什么需要 thunk？若把 <code>B2</code> 改为 <code>virtual B2</code>，又有什么变化？</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p><code>B2</code> 子对象位于 <code>D</code> 中偏移 16 处（B1 子对象 16 字节，含 vptr 与 <code>int a</code>）；<code>q</code> 的地址比 <code>p</code> 大 16。<code>B2*</code> 的静态类型只知道自己指向 B2 子对象，而 <code>D::g</code> 的函数体期望 <code>this</code> 指向完整 <code>D</code> 对象（以访问 <code>c</code> 或作为 <code>D*</code> 使用），因此 <code>B2</code> 的 vtable 中 <code>g</code> 槽位需要放一个 thunk：先把 <code>this</code> 减去 16，再跳到 <code>D::g</code>。若调用方已持有 <code>D*</code>，编译器可直接调整后调用，省去 thunk；开销差异正来自静态类型信息。</p>
+<p>若 <code>B2</code> 改为虚继承（通常写成 <code>struct D : B1, virtual B2</code> 或 <code>D : virtual B1, virtual B2</code>），<code>B2</code> 子对象与完整对象之间不再能用一个固定偏移描述；偏移取决于完整对象，编译器需从 vtable 读取虚基偏移。虚继承通常还会改变对象大小、构造顺序与指针转换成本；<code>this</code> 调整由 thunk 或 vbase offset 完成，不能硬编码。</p>
+</div></details>
+<p><strong>练习 4（CRTP 设计）</strong>：为一个 <code>Counter</code> 混入类实现“统计当前存活对象数”，要求：</p>
+<ul>
+<li><code>Counter</code> 作为 CRTP 基类，构造时加 1、析构时减 1；</li>
+<li>提供 <code>static long alive()</code> 返回当前数量；</li>
+<li>派生类 <code>Widget</code> 与 <code>Gadget</code> 各自独立计数（不是共享一个全局计数）；</li>
+<li>说明为什么这种写法比虚函数更适合该场景，以及它不能做什么。</li>
+</ul>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">typename</span> Derived&gt;
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Counter</span> {
+    <span class="hljs-built_in">Counter</span>() { ++<span class="hljs-built_in">count</span>(); }
+    <span class="hljs-built_in">Counter</span>(<span class="hljs-type">const</span> Counter&amp;) { ++<span class="hljs-built_in">count</span>(); }
+    ~<span class="hljs-built_in">Counter</span>() { --<span class="hljs-built_in">count</span>(); }
+    <span class="hljs-function"><span class="hljs-type">static</span> <span class="hljs-type">long</span> <span class="hljs-title">alive</span><span class="hljs-params">()</span> </span>{ <span class="hljs-keyword">return</span> <span class="hljs-built_in">count</span>(); }
+<span class="hljs-keyword">private</span>:
+    <span class="hljs-function"><span class="hljs-type">static</span> <span class="hljs-type">long</span>&amp; <span class="hljs-title">count</span><span class="hljs-params">()</span> </span>{ <span class="hljs-type">static</span> <span class="hljs-type">long</span> n = <span class="hljs-number">0</span>; <span class="hljs-keyword">return</span> n; }
+};
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Widget</span> : Counter&lt;Widget&gt; { };
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Gadget</span> : Counter&lt;Gadget&gt; { };</code></pre></div>
+<p>关键点：<code>Counter&lt;Widget&gt;</code> 与 <code>Counter&lt;Gadget&gt;</code> 是两个不同实例化，<code>count()</code> 里的局部静态变量各自独立，因此分别计数；构造/析构自动维护。上面的简化版只处理了拷贝构造，拷贝赋值/移动构造/移动赋值仍需补全，或明确禁用拷贝。</p>
+<p>比虚函数更适合，是因为计数是编译期固定的静态行为，不需要运行时多态，也避免 vptr 与虚调用开销；它不能把 <code>Widget</code>、<code>Gadget</code> 通过共同的 <code>Counter*</code> 管理（两个实例化没有公共基类），需要运行时遍历时仍要虚接口、注册表或类型擦除。</p>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="cpp-04-classes-vtable-oop">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/cpp-03-value-categories-move/"><span class="pager-label">← 上一章</span><span class="pager-title">C++ 03 · 值类别、移动语义与完美转发</span></a>
+  <a class="pager-card next" href="/posts/cpp-05-templates-concepts/"><span class="pager-label">下一章 →</span><span class="pager-title">C++ 05 · 模板元编程、SFINAE 与 Concepts</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#对象布局对齐padding-与空基类优化">对象布局：对齐、padding 与空基类优化</a></li>
+    <li class="toc-h3"><a href="#对齐偏移与-padding">对齐、偏移与 padding</a></li>
+    <li class="toc-h3"><a href="#空基类优化ebo">空基类优化（EBO）</a></li>
+    <li class="toc-h3"><a href="#用-sizeofalignof-与-offsetof-验证布局">用 sizeof、alignof 与 offsetof 验证布局</a></li>
+    <li class="toc-h3"><a href="#对象的实际构成数据-vptr-padding">对象的实际构成：数据 + vptr + padding</a></li>
+    <li class="toc-h2"><a href="#vtable-与-vptr虚调用如何发生">vtable 与 vptr：虚调用如何发生</a></li>
+    <li class="toc-h3"><a href="#虚析构为什么基类必须考虑它">虚析构：为什么基类必须考虑它</a></li>
+    <li class="toc-h3"><a href="#overridefinal-与纯虚函数">override、final 与纯虚函数</a></li>
+    <li class="toc-h3"><a href="#构造析构期间的虚调用">构造/析构期间的虚调用</a></li>
+    <li class="toc-h2"><a href="#多重继承虚继承与-this-指针调整">多重继承、虚继承与 this 指针调整</a></li>
+    <li class="toc-h3"><a href="#菱形继承与虚继承">菱形继承与虚继承</a></li>
+    <li class="toc-h3"><a href="#虚继承的构造顺序与菱形陷阱">虚继承的构造顺序与菱形陷阱</a></li>
+    <li class="toc-h2"><a href="#对象切片rtti-与运行时分派">对象切片、RTTI 与运行时分派</a></li>
+    <li class="toc-h3"><a href="#对象切片值语义与多态不可兼得">对象切片：值语义与多态不可兼得</a></li>
+    <li class="toc-h3"><a href="#rttidynamic_cast-与-typeid">RTTI：dynamic_cast 与 typeid</a></li>
+    <li class="toc-h2"><a href="#crtp-与静态多态">CRTP 与静态多态</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

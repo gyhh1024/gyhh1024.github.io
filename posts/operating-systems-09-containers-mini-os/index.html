@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="拆解 Linux Namespace、cgroup v2 与 OverlayFS 如何无虚拟机开销构建容器，串联从敲下 ls 到像素上屏全链路，并用 Python 集成迷你 OS 实验。">
+<title>操作系统 09 · 现代 OS 隔离与全景串联：Namespace/Cgroup 与迷你内核实验 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/operating-systems/">
+    <span class="course-badge" style="--course-color:#0284c7;width:28px;height:28px;font-size:0.7rem;border-radius:7px">OS</span>
+    <span>操作系统</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 9 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/operating-systems-01-boot-protected-mode/" data-slug="operating-systems-01-boot-protected-mode">
+      <span class="s-num">01</span>
+      <span>开机启动、Multiboot 契约与保护模式 GDT</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-02-process-threads/" data-slug="operating-systems-02-process-threads">
+      <span class="s-num">02</span>
+      <span>进程、线程、PCB 与上下文切换汇编</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-03-interrupt-syscall/" data-slug="operating-systems-03-interrupt-syscall">
+      <span class="s-num">03</span>
+      <span>中断、异常、IDT 与系统调用机制</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-04-cpu-scheduling/" data-slug="operating-systems-04-cpu-scheduling">
+      <span class="s-num">04</span>
+      <span>CPU 调度算法、MLFQ 与 Linux CFS</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-05-concurrency-locks/" data-slug="operating-systems-05-concurrency-locks">
+      <span class="s-num">05</span>
+      <span>并发同步、原子指令、锁与死锁</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-06-paging-vm/" data-slug="operating-systems-06-paging-vm">
+      <span class="s-num">06</span>
+      <span>物理内存管理、多级页表与 TLB</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-07-page-replacement-mmap/" data-slug="operating-systems-07-page-replacement-mmap">
+      <span class="s-num">07</span>
+      <span>页面置换、工作集、mmap 与 OOM</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-08-filesystem-io/" data-slug="operating-systems-08-filesystem-io">
+      <span class="s-num">08</span>
+      <span>文件系统、inode、日志崩溃一致性与块 I/O</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-09-containers-mini-os/" data-slug="operating-systems-09-containers-mini-os" class="active">
+      <span class="s-num">09</span>
+      <span>现代 OS 隔离与全景串联：Namespace/Cgroup 与迷你内核实验</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/operating-systems/">操作系统</a><span class="sep">/</span><span>第 09 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">操作系统 09 · 现代 OS 隔离与全景串联：Namespace/Cgroup 与迷你内核实验</h1>
+        <p class="post-summary">拆解 Linux Namespace、cgroup v2 与 OverlayFS 如何无虚拟机开销构建容器，串联从敲下 ls 到像素上屏全链路，并用 Python 集成迷你 OS 实验。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>3,785 字</span>
+          <span>·</span>
+          <span>约 20 min</span>
+          <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+          <a href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" class="tag">操作系统</a><a href="/tags/%E5%AE%B9%E5%99%A8%E5%8E%9F%E7%90%86/" class="tag">容器原理</a><a href="/tags/%E5%86%85%E6%A0%B8%E5%AE%9E%E9%AA%8C/" class="tag">内核实验</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>阅读并完成本章练习后，你应当能够：</p>
+<ul>
+<li>解释容器并非“轻量级虚拟机”，而是<strong>共享同一个宿主内核</strong>、依靠 <strong>Namespace（视图隔离）+ cgroup v2（资源配额）+ OverlayFS（分层镜像）</strong> 三项 OS 机制组合而成的受限进程。</li>
+<li>说清 PID/MNT/NET/USER/UTS/IPC 六大 Namespace 的隔离边界，计算 cgroup v2 <code>cpu.max</code> 限流与 <code>memory.max</code> 触发 OOM 的机制。</li>
+<li>画出 OverlayFS 的 <code>lowerdir</code>/<code>upperdir</code>/<code>merged</code> 三层结构与 <code>copy-up</code> 写时复制代价。</li>
+<li>串联并讲透全系列最高频的综合问题：“在终端敲下 <code>ls</code> 回车后，操作系统各子系统依次协作了哪些步骤直到像素出现在屏幕上？”</li>
+<li>运行并扩展集成了<strong>进程轮转调度 + 两级页表地址翻译 + 简单 inode 文件系统</strong>的迷你内核实验模拟器。</li>
+</ul>
+<p><strong>前置知识</strong>：本章是 <a href="operating-systems-01-boot-protected-mode.md">操作系统系列</a> 的收官全景章，融合了前面第 1–8 章的进程、中断、调度、锁、虚拟内存分页与文件系统全部核心概念。</p>
+<h2 id="容器的底层真相namespacecgroup-v2-与-overlayfs"><a class="heading-anchor" href="#容器的底层真相namespacecgroup-v2-与-overlayfs" aria-hidden="true">#</a>容器的底层真相：Namespace、cgroup v2 与 OverlayFS</h2>
+<p>虚拟机（VM）依靠 Hypervisor 虚拟出一套完整硬件再跑一个独立的 Guest OS 内核，隔离极强但启动需数秒、内存开销动辄几百 MB。<strong>Linux 容器（Docker / containerd）</strong>则走了一条完全不同的路：<strong>宿主机上依然只有一个 Linux 内核</strong>，容器里的 1 号进程本质上就是宿主机上的一个普通进程（例如 PID 18423），只是内核给它戴上了三副“滤镜”：</p>
+<h3 id="1-namespaces视图隔离让你以为独占整台机器"><a class="heading-anchor" href="#1-namespaces视图隔离让你以为独占整台机器" aria-hidden="true">#</a>1. Namespaces（视图隔离：让你以为独占整台机器）</h3>
+<p>通过 <code>clone(flags)</code> 或 <code>unshare(flags)</code> 系统调用，内核为进程挂上独立的命名空间指针（存于 <code>task_struct-&gt;nsproxy</code>）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Namespace</th>
+<th>标志位</th>
+<th>隔离了什么内核全局资源</th>
+<th>容器内观察现象</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>PID</strong></td>
+<td><code>CLONE_NEWPID</code></td>
+<td>进程号空间（可嵌套）</td>
+<td>容器主进程自认 <code>PID = 1</code>；宿主机看它是 <code>18423</code></td>
+</tr>
+<tr>
+<td><strong>MNT</strong></td>
+<td><code>CLONE_NEWNS</code></td>
+<td>文件系统挂载点树</td>
+<td>配合 <code>pivot_root</code> 切换根 <code>/</code>，看不到宿主机 <code>/home</code></td>
+</tr>
+<tr>
+<td><strong>NET</strong></td>
+<td><code>CLONE_NEWNET</code></td>
+<td>网卡、IP、路由表、端口</td>
+<td>独立 <code>eth0</code>/<code>lo</code>（靠 <code>veth pair</code> + Bridge 联网）</td>
+</tr>
+<tr>
+<td><strong>UTS</strong></td>
+<td><code>CLONE_NEWUTS</code></td>
+<td>主机名与域名</td>
+<td><code>hostname</code> 可独立修改而不影响宿主机</td>
+</tr>
+<tr>
+<td><strong>IPC</strong></td>
+<td><code>CLONE_NEWIPC</code></td>
+<td>SysV 消息队列与共享内存</td>
+<td>跨容器不可随意 <code>shmget</code> 互通</td>
+</tr>
+<tr>
+<td><strong>USER</strong></td>
+<td><code>CLONE_NEWUSER</code></td>
+<td>UID / GID 映射表</td>
+<td>容器内是 <code>root (0)</code>，宿主机实际是普通用户 <code>100000</code></td>
+</tr>
+</tbody></table></div>
+<h3 id="2-cgroup-v2资源配额防止单个容器吃光整台机器"><a class="heading-anchor" href="#2-cgroup-v2资源配额防止单个容器吃光整台机器" aria-hidden="true">#</a>2. cgroup v2（资源配额：防止单个容器吃光整台机器）</h3>
+<p>Namespace 解决“<strong>看不见</strong>”，<strong>cgroup（Control Groups）v2</strong> 解决“<strong>用不超</strong>”。它在 <code>/sys/fs/cgroup/</code> 下表现为一棵统一层级目录树，向控制器文件写入数值即可直接约束该组下全部进程：</p>
+<ul>
+<li><strong>CPU 硬限流 <code>cpu.max</code></strong>：写成 <code>50000 100000</code> 表示每 <code>100 ms</code> 周期最多允许消耗 <code>50 ms</code> CPU 时间（即 <strong>0.5 核</strong>），用完即被 CFS 挂起等待下个周期；若写 <code>cpu.weight</code>（默认 100），则在竞争时按比例分配权重：</li>
+</ul>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Share</mtext><mo stretchy="false">(</mo><msub><mi>G</mi><mi>i</mi></msub><mo stretchy="false">)</mo><mo>=</mo><mfrac><msub><mtext>weight</mtext><mi>i</mi></msub><mrow><munder><mo>∑</mo><mi>j</mi></munder><msub><mtext>weight</mtext><mi>j</mi></msub></mrow></mfrac></mrow><annotation encoding="application/x-tex">\text{Share}(G_i) = \frac{\text{weight}_i}{\sum_j \text{weight}_j}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">Share</span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">G</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4933em;vertical-align:-1.1218em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3714em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mop"><span class="mop op-symbol small-op" style="position:relative;top:0em;">∑</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.162em;"><span style="top:-2.4003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0572em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.4358em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord text"><span class="mord">weight</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2175em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0572em;">j</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3802em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord text"><span class="mord">weight</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2175em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.1218em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+<p>举一个直观的配额手算例子：设宿主机有 1 个满载物理核，运行三个容器组 <code>web</code>（<code>cpu.weight = 300</code>）、<code>worker</code>（<code>cpu.weight = 100</code>）和 <code>batch</code>（<code>cpu.weight = 100</code>），总权重为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>500</mn></mrow><annotation encoding="application/x-tex">500</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">500</span></span></span></span></span>。当三者同时满载争抢时，它们分别获得 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mn>300</mn><mn>500</mn></mfrac><mo>=</mo><mn>60</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">\frac{300}{500} = 60\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.1901em;vertical-align:-0.345em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">500</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">300</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">60%</span></span></span></span></span>、<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>20</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">20\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">20%</span></span></span></span></span> 与 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>20</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">20\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">20%</span></span></span></span></span> 的 CPU 时间；一旦 <code>web</code> 空闲无请求，剩余的 <code>worker</code> 和 <code>batch</code> 则<strong>自动弹性平分 100% 算力</strong>（各 50%），不会像 <code>cpu.max</code> 硬限流那样白白浪费闲置算力！这种“闲时借用、忙时保底”正是生产环境混部在线与离线业务的标准配置策略。</p>
+<ul>
+<li><strong>内存上限 <code>memory.max</code> 与 <code>memory.high</code></strong>：例如 <code>memory.max = 536870912</code>（<code>512 MB</code>）。<code>memory.high</code> 是柔性节流线——越线后内核迫使组内进程积极回收自身冷页并适当降速，尽量避免突然死亡；一旦组内匿名页 + 不可回收页 Cache 最终撞穿硬上限 <code>memory.max</code>，内核才<strong>仅在该 cgroup 内触发 OOM Killer</strong>，绝不波及宿主机其他容器！</li>
+<li><strong>进程数炸弹防护 <code>pids.max</code></strong>：限制该容器最多只能 <code>fork</code>/<code>clone</code> 派生多少个进程与线程，彻底根治单容器内恶意或 Bug 导致的 Fork Bomb（<code>:(){ :|:&amp; };:</code>）耗尽宿主机全局进程表槽位。</li>
+<li><strong>统一层级树约束</strong>：与混乱的 cgroup v1（每个控制器挂一棵独立树，同一进程可能分属不同组导致记账冲突）不同，cgroup v2 强制所有资源控制器共用<strong>唯一一棵树</strong>，并规定“非叶子节点不能同时直接挂载进程和启用子组控制器（No Internal Processes 规则）”，彻底消除了内存回写等异步操作归属不明的记账死角。</li>
+</ul>
+<h3 id="3-overlayfs联合分层文件系统"><a class="heading-anchor" href="#3-overlayfs联合分层文件系统" aria-hidden="true">#</a>3. OverlayFS（联合分层文件系统）</h3>
+<p>若启动 100 个基于 <code>ubuntu:24.04</code>（~80 MB）的容器，傻瓜式拷贝镜像要白白耗掉 8 GB 磁盘。<strong>OverlayFS</strong> 利用类似虚拟内存 COW 的思想将多层目录叠加成一个统一的 <code>merged</code> 视图：</p>
+<ul>
+<li><strong><code>lowerdir</code></strong>：若干只读镜像层，100 个容器<strong>共享同一份物理磁盘与 Page Cache 内存</strong>！</li>
+<li><strong><code>upperdir</code></strong>：每个容器独有的极薄可写层（初始为空）。</li>
+<li><strong><code>workdir</code></strong>：供内核执行原子 <code>copy-up</code> 和 <code>rename</code> 的内部工作目录。</li>
+</ul>
+<p>读文件时从上到下查找命中即返；一旦要修改 <code>lowerdir</code> 里的旧文件，内核触发 <strong><code>copy-up</code></strong> 把该文件完整拷进 <code>upperdir</code> 再修改（注意：首次修改一个 2 GB 的只读层大文件会引发瞬间复制延迟！数据库数据卷务必绕过 OverlayFS 挂载 Volume）；删除 <code>lowerdir</code> 文件则是在 <code>upperdir</code> 里创建一个字符设备 <code>0/0</code> 的 <strong><code>whiteout</code> 遮蔽标记</strong>。</p>
+<p>细化一下容器镜像多层合并的三个运行时场景，能帮你迅速排查线上磁盘与性能谜题：</p>
+<ol>
+<li><strong>目录合并与 <code>opaque</code> 标记</strong>：当容器删掉一个旧目录并在同名位置新建空目录时，OverlayFS 会在 <code>upperdir</code> 新目录上设置扩展属性 <code>trusted.overlay.opaque=&quot;y&quot;</code>，告诉内核停止向 <code>lowerdir</code> 继续遍历旧目录项，避免已删文件“死而复生”。</li>
+<li><strong>文件级 <code>copy-up</code> 的 inode 编号变化</strong>：由于 <code>copy-up</code> 会把文件复制进可写层，同一个文件在首次被写入前后其底层 <code>st_ino</code> 会短暂变化（Linux 4.13+ 引入 <code>xino</code> 元数据选项尝试保持一致性）。</li>
+<li><strong>只读打开无需复制，但写打开（<code>O_RDWR</code>/<code>O_WRONLY</code>）即刻触发</strong>：哪怕程序只 <code>open(&quot;big.db&quot;, O_RDWR)</code> 还没写入一个字节，OverlayFS 也必须在 <code>open</code> 阶段就执行整文件 <code>copy-up</code>！这就是容器启动慢或可写层暴涨的常见隐形杀手。</li>
+</ol>
+<figure class="diagram"><svg viewBox="0 0 760 248" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="760" height="248" rx="10" fill="var(--svg-bg)"/>
+  <text x="380" y="25" text-anchor="middle" font-size="14" font-weight="700" fill="var(--svg-ink)">容器本质 = 共享宿主内核 + Namespace + cgroup v2 + OverlayFS</text>
+
+  <!-- Panel 1: Namespaces -->
+  <rect x="22" y="44" width="224" height="148" rx="8" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.4"/>
+  <text x="134" y="66" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--svg-ink)">① Namespaces (隔离视图)</text>
+  <rect x="38" y="78" width="90" height="28" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="83" y="96" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">PID (1 vs 18423)</text>
+  <rect x="138" y="78" width="90" height="28" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="183" y="96" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">MNT (pivot_root)</text>
+  <rect x="38" y="114" width="90" height="28" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="83" y="132" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">NET (veth pair)</text>
+  <rect x="138" y="114" width="90" height="28" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="183" y="132" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">USER (uid map)</text>
+  <rect x="38" y="150" width="90" height="28" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="83" y="168" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">UTS (hostname)</text>
+  <rect x="138" y="150" width="90" height="28" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="183" y="168" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">IPC (shm/sem)</text>
+
+  <!-- Panel 2: cgroup v2 -->
+  <rect x="268" y="44" width="224" height="148" rx="8" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.4"/>
+  <text x="380" y="66" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--svg-ink)">② cgroup v2 (资源配额)</text>
+  <rect x="290" y="80" width="180" height="28" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="380" y="98" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-ink)">cpu.max = "50000 100000"</text>
+  <rect x="290" y="116" width="180" height="28" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="380" y="134" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-ink)">memory.max = 512 MB</text>
+  <rect x="290" y="152" width="180" height="28" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="380" y="170" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-ink)">io.max / pids.max = 256</text>
+
+  <!-- Panel 3: OverlayFS -->
+  <rect x="514" y="44" width="224" height="148" rx="8" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.4"/>
+  <text x="626" y="66" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--svg-ink)">③ OverlayFS (联合挂载)</text>
+  <rect x="534" y="78" width="184" height="28" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.2"/>
+  <text x="626" y="96" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-ink)">merged（容器统一根目录视图）</text>
+  <rect x="534" y="114" width="184" height="28" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.2"/>
+  <text x="626" y="132" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">upperdir（RW 可写 + whiteout）</text>
+  <rect x="534" y="150" width="184" height="28" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="626" y="168" text-anchor="middle" font-size="10.5" fill="var(--svg-muted)">lowerdir（RO 共享镜像层）</text>
+
+  <!-- Shared Host Kernel Foundation -->
+  <rect x="22" y="204" width="716" height="32" rx="6" fill="var(--svg-surface-alt)" stroke="var(--svg-ink)" stroke-width="1.5"/>
+  <text x="380" y="225" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">唯一共享的宿主机 Linux 内核（CFS 调度器 · MMU/TLB/Buddy · VFS/ext4 · 网络协议栈 · 系统调用）</text>
+</svg><figcaption>图 9-1：现代 Linux 容器三大底层支柱：Namespace 视图隔离、cgroup v2 资源树与 OverlayFS 分层联合挂载</figcaption></figure>
+<h2 id="全景串联从敲下-ls-回车到像素上屏"><a class="heading-anchor" href="#全景串联从敲下-ls-回车到像素上屏" aria-hidden="true">#</a>全景串联：从敲下 <code>ls</code> 回车到像素上屏</h2>
+<p>学完 9 章操作系统，我们终于拥有俯瞰全局的 X 光视角！当你在终端里输入 <code>ls</code> 并按下回车，底层八大子系统在几毫秒内上演了一场精密交响（如图 9-2）：</p>
+<ol>
+<li><strong>硬件中断</strong>：键盘控制器拉高 IRQ（如 PS/2 IRQ1 或 USB 中断），CPU 查 IDT 切换至内核态并调用上半部读出扫描码；经下半部与 <code>evdev</code> 译码为 ASCII 字符 <code>l</code>, <code>s</code>, <code>\n</code>，写入伪终端（PTY）主端并唤醒阻塞的 Shell。</li>
+<li><strong>进程创建（<code>fork</code>）</strong>：Shell 解析出命令 <code>ls</code>，调用 <code>clone()</code>/<code>fork()</code> 创建子进程——内核仅复制页表并标 <code>R/W=0</code>（<strong>COW 写时复制</strong>），子进程 <code>eax=0</code> 返回。</li>
+<li><strong>程序装载（<code>execve</code>）</strong>：子进程沿 <code>PATH</code> 找到 <code>/bin/ls</code>（查 <code>dentry</code> 缓存与 inode），调用 <code>execve</code> 替换自身虚拟地址空间：解析 ELF64 文件头，用 <code>mmap</code> 按需建立 <code>.text</code>/<code>.data</code>/共享库 <code>libc.so</code> 的 VMA，修改 <code>trapframe</code> 的 <code>RIP = e_entry</code> 后 <code>iret</code>/<code>sysret</code> 跳入新程序。</li>
+<li><strong>缺页与按需加载</strong>：CPU 执行 <code>/bin/ls</code> 第一条指令立刻触发 <code>#PF</code>！内核分配物理页帧、经块 I/O/DMA 从磁盘把代码页读入 Page Cache 并填入页表，刷新 TLB 后重试指令。</li>
+<li><strong>系统调用读目录</strong>：<code>ls</code> 通过 <code>syscall</code>（<code>IA32_LSTAR</code>）调用 <code>openat(&quot;.&quot;)</code> 和 <code>getdents64()</code>，穿过 VFS 读取目录项 <code>dirent</code>；此时若时间片耗尽，PIT/APIC 时钟中断将驱动 <strong>CFS 红黑树</strong>在多核间调度切换上下文。</li>
+<li><strong>并发与终端输出</strong>：<code>ls</code> 调 <code>write(1, ...)</code> 将结果写入 PTY 从端环形缓冲区（内部受自旋锁/WaitQueue 保护）；终端模拟器（如 GNOME Terminal）被唤醒读出字符串，经字体光栅化写入显存帧缓冲（Framebuffer/GPU），显示器按 60–144 Hz 刷新出你眼前的像素！</li>
+</ol>
+<figure class="diagram"><svg viewBox="0 0 760 220" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="ar9" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="ar9g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-green)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="760" height="220" rx="10" fill="var(--svg-bg)"/>
+  <text x="380" y="25" text-anchor="middle" font-size="14" font-weight="700" fill="var(--svg-ink)">从敲下 `ls` 回车到像素上屏：全系列知识点端到端闭环</text>
+
+  <!-- Row 1: left to right -->
+  <rect x="24" y="48" width="150" height="58" rx="7" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.3"/>
+  <text x="99" y="70" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-ink)">1. 键盘中断 (Ch03)</text>
+  <text x="99" y="88" text-anchor="middle" font-size="10" fill="var(--svg-muted)">IRQ1→IDT→环形缓冲→PTY</text>
+
+  <line x1="174" y1="77" x2="206" y2="77" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#ar9)"/>
+
+  <rect x="210" y="48" width="150" height="58" rx="7" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.3"/>
+  <text x="285" y="70" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-ink)">2. fork + COW (Ch02)</text>
+  <text x="285" y="88" text-anchor="middle" font-size="10" fill="var(--svg-muted)">Shell 派生子进程，页标只读</text>
+
+  <line x1="360" y1="77" x2="392" y2="77" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#ar9)"/>
+
+  <rect x="396" y="48" width="158" height="58" rx="7" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.3"/>
+  <text x="475" y="70" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-ink)">3. execve ELF (Ch01/02)</text>
+  <text x="475" y="88" text-anchor="middle" font-size="10" fill="var(--svg-muted)">mmap VMA，改 RIP 跳入口</text>
+
+  <line x1="554" y1="77" x2="586" y2="77" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#ar9)"/>
+
+  <rect x="590" y="48" width="146" height="58" rx="7" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.3"/>
+  <text x="663" y="70" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-ink)">4. #PF 懒加载 (Ch06/07)</text>
+  <text x="663" y="88" text-anchor="middle" font-size="10" fill="var(--svg-muted)">Buddy 分配页，DMA 读代码</text>
+
+  <!-- Connector down -->
+  <path d="M 663 106 L 663 128 L 663 136" fill="none" stroke="var(--svg-green)" stroke-width="1.8" marker-end="url(#ar9g)"/>
+
+  <!-- Row 2: right to left -->
+  <rect x="590" y="140" width="146" height="58" rx="7" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.3"/>
+  <text x="663" y="162" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-ink)">5. VFS / ext4 (Ch08)</text>
+  <text x="663" y="180" text-anchor="middle" font-size="10" fill="var(--svg-muted)">getdents64 查 dentry/inode</text>
+
+  <line x1="590" y1="169" x2="558" y2="169" stroke="var(--svg-green)" stroke-width="1.8" marker-end="url(#ar9g)"/>
+
+  <rect x="396" y="140" width="158" height="58" rx="7" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.3"/>
+  <text x="475" y="162" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-ink)">6. CFS + 锁 (Ch04/05)</text>
+  <text x="475" y="180" text-anchor="middle" font-size="10" fill="var(--svg-muted)">vruntime 调度，自旋锁护缓冲</text>
+
+  <line x1="396" y1="169" x2="364" y2="169" stroke="var(--svg-green)" stroke-width="1.8" marker-end="url(#ar9g)"/>
+
+  <rect x="210" y="140" width="150" height="58" rx="7" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.3"/>
+  <text x="285" y="162" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-ink)">7. write→PTY (Ch03)</text>
+  <text x="285" y="180" text-anchor="middle" font-size="10" fill="var(--svg-muted)">syscall 写从端唤醒终端</text>
+
+  <line x1="210" y1="169" x2="178" y2="169" stroke="var(--svg-green)" stroke-width="1.8" marker-end="url(#ar9g)"/>
+
+  <rect x="24" y="140" width="150" height="58" rx="7" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.8"/>
+  <text x="99" y="162" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-ink)">8. 渲染像素上屏</text>
+  <text x="99" y="180" text-anchor="middle" font-size="10" fill="var(--svg-muted)">字形光栅化→GPU Framebuffer</text>
+</svg><figcaption>图 9-2：在终端敲下 ls 回车到像素上屏的完整操作系统全链路串联图（贯穿本书第 1–9 章全部机制）</figcaption></figure>
+<h3 id="对照-32-位教学内核全景图os-tutorial-第-14-章"><a class="heading-anchor" href="#对照-32-位教学内核全景图os-tutorial-第-14-章" aria-hidden="true">#</a>对照 32 位教学内核全景图（<code>os-tutorial</code> 第 14 章）</h3>
+<p>我们在本系列参考的 32 位自制内核中，所有抽象都已经落在了精确的物理/虚拟地址、中断向量与系统调用号上。下表把整个教学内核的 ABI 契约汇总在一处，方便你与真实 Linux x86-64 一一对照：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>编号</th>
+<th>系统调用</th>
+<th>参数寄存器（<code>ebx, ecx, edx</code>）</th>
+<th>返回值（<code>eax</code>）</th>
+<th>背后协作的核心子系统</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>1</code></td>
+<td><code>write</code></td>
+<td><code>fd, buf, len</code></td>
+<td>写入字节数</td>
+<td>VFS/Console/COM1 + 用户指针检查</td>
+</tr>
+<tr>
+<td><code>2</code></td>
+<td><code>fork</code></td>
+<td>—</td>
+<td>父=<code>child_pid</code>，子=<code>0</code></td>
+<td>独立页目录拷贝 + 栈帧预埋 <code>eax=0</code></td>
+</tr>
+<tr>
+<td><code>3</code></td>
+<td><code>exit</code></td>
+<td><code>code</code></td>
+<td>不返回</td>
+<td>释放用户页 + 状态置 <code>ZOMBIE</code> 唤醒父</td>
+</tr>
+<tr>
+<td><code>4</code></td>
+<td><code>wait</code></td>
+<td><code>&amp;code</code></td>
+<td>已回收子 PID</td>
+<td>阻塞等待子 <code>ZOMBIE</code> 并清槽位</td>
+</tr>
+<tr>
+<td><code>5</code></td>
+<td><code>exec</code></td>
+<td><code>name</code></td>
+<td>成功不返 / 失败 <code>-1</code></td>
+<td>解析 ELF <code>PT_LOAD</code> 映射 + 改 <code>eip</code></td>
+</tr>
+<tr>
+<td><code>6</code></td>
+<td><code>read</code></td>
+<td><code>fd, buf, len</code></td>
+<td>读入字节数</td>
+<td>键盘环形缓冲 / 文件块读取</td>
+</tr>
+<tr>
+<td><code>7–9</code></td>
+<td><code>open/close/ls</code></td>
+<td><code>name</code> / <code>fd</code> / —</td>
+<td><code>fd</code> / <code>0</code></td>
+<td>磁盘 <code>inode</code> + <code>dirent</code> 目录表</td>
+</tr>
+<tr>
+<td><code>10–11</code></td>
+<td><code>getpid/sleep</code></td>
+<td>— / <code>ticks</code></td>
+<td><code>pid</code> / <code>0</code></td>
+<td>PCB 标识 + PIT 时钟节拍阻塞唤醒</td>
+</tr>
+</tbody></table></div>
+<p>同时记住它的四段关键地址地图：<code>0x00100000</code> 内核镜像 → <code>0x00130000 (_end)</code> 起的 <code>kalloc</code> 空闲页池 → <code>0x01000000</code> 用户 ELF 加载区 → <code>0x20000000</code> 用户栈 → <code>0xFF800000 + i*0x8000</code> 每进程内核栈虚拟槽；中断向量 <code>0–31</code> 异常、<code>32</code> PIT 时钟（100 Hz）、<code>33</code> 键盘、<code>128 (0x80)</code> 系统调用。</p>
+<h3 id="动手实操不用-docker徒手用-linux-原语搭一个容器"><a class="heading-anchor" href="#动手实操不用-docker徒手用-linux-原语搭一个容器" aria-hidden="true">#</a>动手实操：不用 Docker，徒手用 Linux 原语搭一个容器！</h3>
+<p>为了亲眼证实“容器就是受限进程”，在任意 Linux 终端上无需安装 Docker，仅靠 <code>unshare</code> 与 cgroup v2 目录文件就能在 5 行命令里创建出拥有独立 PID、主机名与文件系统挂载树的微容器：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># 1. 创建隔离的 PID / MNT / UTS / IPC Namespace 并运行新 Shell</span>
+<span class="hljs-built_in">sudo</span> unshare --pid --fork --mount --uts --ipc --mount-proc bash
+<span class="hljs-comment"># 2. 在“容器”内验证：自己就是 PID 1，改主机名不影响宿主机！</span>
+<span class="hljs-built_in">echo</span> <span class="hljs-string">&quot;My PID=$$&quot;</span>          <span class="hljs-comment"># 输出 My PID=1</span>
+hostname mini-container
+<span class="hljs-comment"># 3. 限制整个 cgroup v2 组的内存上限为 64 MB 与 0.5 核 CPU（宿主机终端执行）</span>
+<span class="hljs-built_in">sudo</span> <span class="hljs-built_in">mkdir</span> -p /sys/fs/cgroup/demo
+<span class="hljs-built_in">echo</span> <span class="hljs-string">&quot;50000 100000&quot;</span> | <span class="hljs-built_in">sudo</span> <span class="hljs-built_in">tee</span> /sys/fs/cgroup/demo/cpu.max
+<span class="hljs-built_in">echo</span> <span class="hljs-string">&quot;67108864&quot;</span>     | <span class="hljs-built_in">sudo</span> <span class="hljs-built_in">tee</span> /sys/fs/cgroup/demo/memory.max</code></pre></div>
+<p>此外，<strong>容器网络与纵深防御</strong>也完全基于传统 OS 积木：<code>veth pair</code>（成对虚拟网线）一头塞进容器 <code>NET Namespace</code> 当作 <code>eth0</code>，另一头挂在宿主机网桥 <code>docker0</code> 上并配合内核 <code>iptables/nftables</code> 做 NAT 端口映射；生产环境为了弥补“共享内核攻击面较大”的短板，还会叠加 <strong>Capabilities 降权</strong>（剥离 <code>CAP_SYS_ADMIN</code> 等危险特权）、<strong>Seccomp-BPF 系统调用白名单</strong>（只放行几十个必要调用，拦住高危内核接口），乃至像 AWS Lambda 使用的 <strong>MicroVM（Firecracker / Kata Containers）</strong>——用极简 KVM 硬件虚拟化给每个不可信租户补上独立内核边界。</p>
+<h3 id="跨层学习路线接下来还能往哪深挖"><a class="heading-anchor" href="#跨层学习路线接下来还能往哪深挖" aria-hidden="true">#</a>跨层学习路线：接下来还能往哪深挖？</h3>
+<p>完成这 9 章内核与系统全景串联后，你已经能无缝阅读三本殿堂级源码与教材：其一是 MIT <strong>xv6</strong>（约 6,000 行干净 ANSI C，几乎每一处锁、页表与日志都在本系列里建立了心智模型）；其二是 <strong>OSTEP</strong>（<em>Operating Systems: Three Easy Pieces</em>，将虚拟化、并发与持久化讲得透彻淋漓）；其三是实际动手改写本机 <strong><code>E:\Project\os-tutorial\</code></strong> 的 32 位内核实验，例如挑战把第 9 章逐页拷贝的 <code>fork</code> 升级为带引用计数的 COW、把单层 <code>ata_read_sector</code> 改造成中断驱动 DMA，或在 <code>mini_fs</code> 里加上一级间接指针块突破 <code>6 KB</code> 文件大小上限！</p>
+<h2 id="综合实验python-迷你操作系统全景模拟器"><a class="heading-anchor" href="#综合实验python-迷你操作系统全景模拟器" aria-hidden="true">#</a>综合实验：Python 迷你操作系统全景模拟器</h2>
+<p>下面这段自包含的 Python 程序把全系列最核心的三块硬件与内核逻辑融为一体：<strong>① 32 位两级页表 + <code>#PF</code> 懒分配、② 极简 <code>inode</code> + 目录项文件系统、③ 时钟时间片轮转（RR）多进程调度</strong>。你可以亲手运行它，观察进程 A 和进程 B 各自用<strong>相同虚拟地址 <code>0x01000000</code></strong> 读写独立物理页并访问共享磁盘文件的完整过程！</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-comment"># mini_os_integrated.py —— 综合实验：两级页表 + inode 文件系统 + RR 调度器</span>
+<span class="hljs-keyword">from</span> collections <span class="hljs-keyword">import</span> deque
+
+PAGE_SIZE = <span class="hljs-number">4096</span>
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">PhysMem</span>:
+    <span class="hljs-string">&quot;&quot;&quot;物理页帧池（模拟 kalloc，按帧号分配 4 KB 清零页）&quot;&quot;&quot;</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, nframes=<span class="hljs-number">16</span></span>):
+        <span class="hljs-variable language_">self</span>.free = deque(<span class="hljs-built_in">range</span>(nframes))
+        <span class="hljs-variable language_">self</span>.ram = {i: <span class="hljs-built_in">bytearray</span>(PAGE_SIZE) <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(nframes)}
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">kalloc</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> <span class="hljs-variable language_">self</span>.free:
+            <span class="hljs-keyword">raise</span> MemoryError(<span class="hljs-string">&quot;OOM: no free physical frame!&quot;</span>)
+        pfn = <span class="hljs-variable language_">self</span>.free.popleft()
+        <span class="hljs-variable language_">self</span>.ram[pfn][:] = <span class="hljs-string">b&quot;\x00&quot;</span> * PAGE_SIZE
+        <span class="hljs-keyword">return</span> pfn
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">TwoLevelMMU</span>:
+    <span class="hljs-string">&quot;&quot;&quot;x86-32 两级页表：10 位 PDX | 10 位 PTX | 12 位 Offset&quot;&quot;&quot;</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, pmem</span>):
+        <span class="hljs-variable language_">self</span>.pmem = pmem
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">split</span>(<span class="hljs-params">self, vaddr</span>):
+        <span class="hljs-keyword">return</span> (vaddr &gt;&gt; <span class="hljs-number">22</span>) &amp; <span class="hljs-number">0x3FF</span>, (vaddr &gt;&gt; <span class="hljs-number">12</span>) &amp; <span class="hljs-number">0x3FF</span>, vaddr &amp; <span class="hljs-number">0xFFF</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">map_page</span>(<span class="hljs-params">self, pgdir, vaddr, pfn</span>):
+        pdx, ptx, _ = <span class="hljs-variable language_">self</span>.split(vaddr)
+        pgdir.setdefault(pdx, {})[ptx] = pfn
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">translate_or_fault</span>(<span class="hljs-params">self, proc, vaddr</span>):
+        pdx, ptx, off = <span class="hljs-variable language_">self</span>.split(vaddr)
+        pt = proc.pgdir.get(pdx)
+        <span class="hljs-keyword">if</span> pt <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">or</span> ptx <span class="hljs-keyword">not</span> <span class="hljs-keyword">in</span> pt:
+            <span class="hljs-comment"># 模拟 #PF 按需分配物理页帧（Demand Paging）</span>
+            pfn = <span class="hljs-variable language_">self</span>.pmem.kalloc()
+            <span class="hljs-variable language_">self</span>.map_page(proc.pgdir, vaddr, pfn)
+            <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;  [#PF] pid=<span class="hljs-subst">{proc.pid}</span> va=0x<span class="hljs-subst">{vaddr:08x}</span> -&gt; alloc pfn=<span class="hljs-subst">{pfn}</span> (pdx=<span class="hljs-subst">{pdx}</span>,ptx=<span class="hljs-subst">{ptx}</span>)&quot;</span>)
+            <span class="hljs-keyword">return</span> pfn, off
+        <span class="hljs-keyword">return</span> pt[ptx], off
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">write_bytes</span>(<span class="hljs-params">self, proc, vaddr, data</span>):
+        pfn, off = <span class="hljs-variable language_">self</span>.translate_or_fault(proc, vaddr)
+        <span class="hljs-variable language_">self</span>.pmem.ram[pfn][off:off + <span class="hljs-built_in">len</span>(data)] = data
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">read_bytes</span>(<span class="hljs-params">self, proc, vaddr, n</span>):
+        pfn, off = <span class="hljs-variable language_">self</span>.translate_or_fault(proc, vaddr)
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">bytes</span>(<span class="hljs-variable language_">self</span>.pmem.ram[pfn][off:off + n])
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MiniFS</span>:
+    <span class="hljs-string">&quot;&quot;&quot;极简 inode 文件系统：根目录 dentry + inode 数据块&quot;&quot;&quot;</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-variable language_">self</span>.next_inum = <span class="hljs-number">1</span>
+        <span class="hljs-variable language_">self</span>.inodes = {}      <span class="hljs-comment"># inum -&gt; {&quot;data&quot;: bytearray}</span>
+        <span class="hljs-variable language_">self</span>.root_dir = {}    <span class="hljs-comment"># name -&gt; inum</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">write_file</span>(<span class="hljs-params">self, name, payload</span>):
+        inum = <span class="hljs-variable language_">self</span>.root_dir.get(name)
+        <span class="hljs-keyword">if</span> inum <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+            inum = <span class="hljs-variable language_">self</span>.next_inum
+            <span class="hljs-variable language_">self</span>.next_inum += <span class="hljs-number">1</span>
+            <span class="hljs-variable language_">self</span>.root_dir[name] = inum
+            <span class="hljs-variable language_">self</span>.inodes[inum] = {<span class="hljs-string">&quot;data&quot;</span>: <span class="hljs-built_in">bytearray</span>()}
+        <span class="hljs-variable language_">self</span>.inodes[inum][<span class="hljs-string">&quot;data&quot;</span>] = <span class="hljs-built_in">bytearray</span>(payload)
+        <span class="hljs-keyword">return</span> inum
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">read_file</span>(<span class="hljs-params">self, name</span>):
+        inum = <span class="hljs-variable language_">self</span>.root_dir[name]
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">bytes</span>(<span class="hljs-variable language_">self</span>.inodes[inum][<span class="hljs-string">&quot;data&quot;</span>])
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">PCB</span>:
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, pid, name, steps</span>):
+        <span class="hljs-variable language_">self</span>.pid = pid
+        <span class="hljs-variable language_">self</span>.name = name
+        <span class="hljs-variable language_">self</span>.pgdir = {}          <span class="hljs-comment"># 每进程独立页目录（CR3）</span>
+        <span class="hljs-variable language_">self</span>.steps = deque(steps) <span class="hljs-comment"># 微指令队列（模拟用户态代码流）</span>
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">main</span>():
+    pmem = PhysMem(nframes=<span class="hljs-number">8</span>)
+    mmu = TwoLevelMMU(pmem)
+    fs = MiniFS()
+    fs.write_file(<span class="hljs-string">&quot;banner.txt&quot;</span>, <span class="hljs-string">b&quot;Hello MiniOS!&quot;</span>)
+
+    <span class="hljs-comment"># 两个进程刻意读写**完全相同的虚拟地址 0x01000000**，验证地址空间隔离！</span>
+    p1 = PCB(<span class="hljs-number">1</span>, <span class="hljs-string">&quot;procA&quot;</span>, [
+        (<span class="hljs-string">&quot;write_va&quot;</span>, <span class="hljs-number">0x01000000</span>, <span class="hljs-string">b&quot;ALPHA&quot;</span>),
+        (<span class="hljs-string">&quot;read_fs&quot;</span>,  <span class="hljs-string">&quot;banner.txt&quot;</span>),
+        (<span class="hljs-string">&quot;read_va&quot;</span>,  <span class="hljs-number">0x01000000</span>, <span class="hljs-number">5</span>),
+    ])
+    p2 = PCB(<span class="hljs-number">2</span>, <span class="hljs-string">&quot;procB&quot;</span>, [
+        (<span class="hljs-string">&quot;write_va&quot;</span>, <span class="hljs-number">0x01000000</span>, <span class="hljs-string">b&quot;BETA!&quot;</span>),
+        (<span class="hljs-string">&quot;read_va&quot;</span>,  <span class="hljs-number">0x01000000</span>, <span class="hljs-number">5</span>),
+        (<span class="hljs-string">&quot;write_fs&quot;</span>, <span class="hljs-string">&quot;log.txt&quot;</span>, <span class="hljs-string">b&quot;done_by_B&quot;</span>),
+    ])
+
+    runq = deque([p1, p2])
+    tick = <span class="hljs-number">0</span>
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;=== MiniOS Booted (quantum=1 tick) ===&quot;</span>)
+    <span class="hljs-keyword">while</span> runq:
+        cur = runq.popleft()
+        op = cur.steps.popleft()
+        tick += <span class="hljs-number">1</span>
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;[tick=<span class="hljs-subst">{tick}</span>] sched -&gt; <span class="hljs-subst">{cur.name}</span> (pid=<span class="hljs-subst">{cur.pid}</span>) op=<span class="hljs-subst">{op[<span class="hljs-number">0</span>]}</span>&quot;</span>)
+        <span class="hljs-keyword">if</span> op[<span class="hljs-number">0</span>] == <span class="hljs-string">&quot;write_va&quot;</span>:
+            mmu.write_bytes(cur, op[<span class="hljs-number">1</span>], op[<span class="hljs-number">2</span>])
+        <span class="hljs-keyword">elif</span> op[<span class="hljs-number">0</span>] == <span class="hljs-string">&quot;read_va&quot;</span>:
+            val = mmu.read_bytes(cur, op[<span class="hljs-number">1</span>], op[<span class="hljs-number">2</span>])
+            <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;  [MEM] <span class="hljs-subst">{cur.name}</span> read 0x<span class="hljs-subst">{op[<span class="hljs-number">1</span>]:08x}</span> -&gt; <span class="hljs-subst">{val!r}</span>&quot;</span>)
+        <span class="hljs-keyword">elif</span> op[<span class="hljs-number">0</span>] == <span class="hljs-string">&quot;read_fs&quot;</span>:
+            <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;  [FS ] <span class="hljs-subst">{cur.name}</span> read &#x27;<span class="hljs-subst">{op[<span class="hljs-number">1</span>]}</span>&#x27; -&gt; <span class="hljs-subst">{fs.read_file(op[<span class="hljs-number">1</span>])!r}</span>&quot;</span>)
+        <span class="hljs-keyword">elif</span> op[<span class="hljs-number">0</span>] == <span class="hljs-string">&quot;write_fs&quot;</span>:
+            inum = fs.write_file(op[<span class="hljs-number">1</span>], op[<span class="hljs-number">2</span>])
+            <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;  [FS ] <span class="hljs-subst">{cur.name}</span> wrote &#x27;<span class="hljs-subst">{op[<span class="hljs-number">1</span>]}</span>&#x27; (inode=<span class="hljs-subst">{inum}</span>)&quot;</span>)
+        <span class="hljs-keyword">if</span> cur.steps:
+            runq.append(cur)
+
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;=== All done | root_dir=<span class="hljs-subst">{fs.root_dir}</span> | free_frames=<span class="hljs-subst">{<span class="hljs-built_in">len</span>(pmem.free)}</span> ===&quot;</span>)
+
+<span class="hljs-keyword">if</span> __name__ == <span class="hljs-string">&quot;__main__&quot;</span>:
+    main()</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">=== MiniOS Booted (quantum=1 tick) ===
+[tick=1] sched -&gt; procA (pid=1) op=write_va
+  [#PF] pid=1 va=0x01000000 -&gt; alloc pfn=0 (pdx=4,ptx=0)
+[tick=2] sched -&gt; procB (pid=2) op=write_va
+  [#PF] pid=2 va=0x01000000 -&gt; alloc pfn=1 (pdx=4,ptx=0)
+[tick=3] sched -&gt; procA (pid=1) op=read_fs
+  [FS ] procA read 'banner.txt' -&gt; b'Hello MiniOS!'
+[tick=4] sched -&gt; procB (pid=2) op=read_va
+  [MEM] procB read 0x01000000 -&gt; b'BETA!'
+[tick=5] sched -&gt; procA (pid=1) op=read_va
+  [MEM] procA read 0x01000000 -&gt; b'ALPHA'
+[tick=6] sched -&gt; procB (pid=2) op=write_fs
+  [FS ] procB wrote 'log.txt' (inode=2)
+=== All done | root_dir={'banner.txt': 1, 'log.txt': 2} | free_frames=6 ===</code></pre></div>
+<p>注意 <code>[tick=4]</code> 和 <code>[tick=5]</code>：<code>procA</code> 与 <code>procB</code> 访问的是完全相同的虚拟地址 <code>0x01000000</code>（<code>pdx=4, ptx=0</code>），却经各自独立页目录分别落入 <code>pfn=0</code> 和 <code>pfn=1</code>，互不干扰地读回了 <code>b'ALPHA'</code> 和 <code>b'BETA!'</code>——整个现代操作系统的灵魂浓缩在这短短几行输出之中。</p>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根本原因</th>
+<th>排查与修复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>容器内运行 <code>top</code> 或 JVM <code>-XX:MaxRAMPercentage</code>，却误按宿主机 <code>128 GB</code> 分配内存并被秒杀</td>
+<td>旧版工具只读 <code>/proc/meminfo</code>（未虚拟化），忽视了 cgroup 限额</td>
+<td>升级现代运行时以识别 <code>/sys/fs/cgroup/memory.max</code>，或安装 <code>lxcfs</code> 挂接虚拟 <code>/proc</code></td>
+</tr>
+<tr>
+<td>容器里第一次修改某大日志/模型文件时突然卡顿数秒，磁盘飙高</td>
+<td>OverlayFS 触发 <strong><code>copy-up</code></strong>，把 <code>lowerdir</code> 整文件拷贝进 <code>upperdir</code></td>
+<td>将高频写数据目录通过 Bind Mount / Volume 直接挂在宿主原生 ext4/XFS 上</td>
+</tr>
+<tr>
+<td>以为 <code>PID 1</code> 在容器内也能像宿主机 <code>systemd</code> 一样自动回收孤儿进程，结果僵尸进程暴涨</td>
+<td>容器主进程若是普通 Python/Node/Java 应用，<strong>并不自带 <code>wait()</code> 循环</strong></td>
+<td>使用 <code>tini</code> 或 <code>docker run --init</code> 担任容器 <code>PID 1</code> 专门负责收尸与信号转发</td>
+</tr>
+<tr>
+<td>宿主机内核出现提权漏洞时，多个容器同时沦陷</td>
+<td>所有容器<strong>共享同一份宿主机内核</strong>，没有独立 Guest 内核边界</td>
+<td>强多租户场景叠加 User Namespace 非特权映射、Seccomp 白名单或微虚机（Firecracker/Kata）</td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<p>回望整个 9 章操作系统教程，我们沿着真实硬件与代码的脉络走完了一条完整的闭环：从上电复位、Multiboot 契约与 GDT 接管（第 1 章），到进程双栈、<code>ctx_switch</code> 与 <code>fork</code>/<code>exec</code>（第 2 章），到 IDT 门、PIC/PIT 与 <code>syscall</code>/<code>sysret</code>（第 3 章），再到 MLFQ 与 Linux CFS 红黑树调度（第 4 章）、原子指令/锁/死锁（第 5 章）、Buddy/Slab/多级页表/TLB（第 6 章）、页面置换/双链表 LRU/<code>mmap</code>/OOM（第 7 章）、磁盘 ext4/inode/Journaling/零拷贝 <code>sendfile</code>（第 8 章），最后在容器三支柱（Namespace / cgroup v2 / OverlayFS）与 <code>ls</code> 全链路串联中收官。</p>
+<p>读完原理的最好检验方式是<strong>动手修改并跑起来</strong>：你可以从 <code>mini_os_integrated.py</code> 出发，给它加上 <code>fork</code> COW 引用计数与 <code>Clock</code> 页面置换，或者在 QEMU 里对照参考代码逐章点亮自己的 32 位内核。</p>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<ol>
+<li><strong>cgroup v2 CPU 限流计算</strong>：某容器的 <code>cpu.max</code> 配置为 <code>25000 100000</code>（单位微秒），宿主机为 8 核机器。请问该容器最多能持续跑满多少核的算力？如果在某 100 ms 窗口内它启动了 4 个满载线程，大约多少毫秒后会被内核节流（Throttle）？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>限流额度为每周期 <code>100,000 μs</code>（100 ms）内所有线程合计最多消耗 <code>25,000 μs</code>（25 ms）CPU 时间，即等价于 <strong><code>0.25</code> 核</strong>（无论宿主机有 8 核还是 64 核）。</p>
+<p>若 4 个线程同时在 4 个物理核上并行满载跑，只需：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mfrac><mrow><mn>25</mn><mtext> ms</mtext></mrow><mn>4</mn></mfrac><mo>=</mo><mrow><mn mathvariant="bold">6.25</mn><mtext> ms</mtext></mrow></mrow><annotation encoding="application/x-tex">\frac{25\text{ ms}}{4} = \mathbf{6.25\text{ ms}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">4</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">25</span><span class="mord text"><span class="mord"> ms</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord"><span class="mord mathbf">6.25</span><span class="mord text"><span class="mord"> ms</span></span></span></span></span></span></span></div>
+<p>就会把整个 100 ms 周期的配额彻底烧光！随后这 4 个线程都会被强制冻结休眠约 <code>93.75 ms</code>，造成典型的高尾延迟（Tail Latency）毛刺——这就是线上微服务给低配容器开太多工作线程后 P99 突然飙升的常见根源。</p>
+</div></details>
+<ol start="2">
+<li><strong>OverlayFS 磁盘开销与 <code>copy-up</code> 分析</strong>：假设基础镜像 <code>lowerdir</code> 里有一个 <code>100 MB</code> 的配置文件包 <code>data.bin</code>。启动 5 个容器：其中 4 个只读它，第 5 个仅向该文件末尾追加了 <code>1</code> 个字节。忽略元数据，这 5 个容器在宿主磁盘上为 <code>data.bin</code> 总共占用了多少 MB？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ul>
+<li>前 4 个只读容器<strong>零额外复制</strong>，共享 <code>lowerdir</code> 里的唯一一份 <code>100 MB</code>。</li>
+<li>第 5 个容器触发 <strong>文件级 <code>copy-up</code></strong>（注意：OverlayFS 是文件级而非块级 COW！），即使只改了 1 字节，内核也会把整个 <code>100 MB</code> 拷贝到第 5 个容器的 <code>upperdir</code> 再追加 1 字节。</li>
+</ul>
+<p>因此总磁盘占用约为 <strong><code>200 MB</code></strong>（基础镜像 <code>100 MB</code> + 第 5 容器 <code>upperdir</code> 副本 <code>100 MB</code>）。</p>
+</div></details>
+<ol start="3">
+<li><strong>为什么容器内的 <code>PID 1</code> 不能轻易被 <code>kill -9 1</code> 杀死？</strong> 假设你在 Linux 宿主机和容器内分别执行 <code>kill -9 1</code>，会发生什么？为什么按 <code>Ctrl+C</code> 有时候停不掉 <code>Dockerfile</code> 用 shell/exec 模式误配的进程？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>Linux 内核对每个 PID Namespace 里的 <strong><code>PID 1</code> 赋予了特殊信号保护规则</strong>：内核会屏蔽掉所有<strong>未显式注册处理函数</strong>的默认终止信号（包括 <code>SIGTERM</code> 15、<code>SIGINT</code> 2），且从<strong>同一 PID Namespace 内</strong>发出的 <code>SIGKILL</code> (9) 也无法杀死 <code>PID 1</code>！（但从<strong>宿主机外层 Namespace</strong> 向容器主进程的宿主 PID 如 <code>18423</code> 发 <code>SIGKILL</code> 可以瞬间强制终止它。）</p>
+<p>因此若容器内的 <code>PID 1</code> 是普通应用且没有捕获 <code>SIGTERM</code>，执行 <code>docker stop</code> 时它直接无视 <code>SIGTERM</code>，直到苦等 10 秒超时才被宿主机强杀。</p>
+</div></details>
+<ol start="4">
+<li><strong>全链路扩展编程思考</strong>：在本章 <code>mini_os_integrated.py</code> 中，如果 <code>procA</code> 想执行 <code>fork()</code> 派生 <code>procC</code> 并实现写时复制（COW），你需要给 <code>PhysMem</code>、<code>TwoLevelMMU</code> 与 <code>PCB</code> 增加哪三个最小数据结构或字段？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>只需增加三处极小改动即可升级出完整 COW：</p>
+<ol>
+<li><strong><code>PhysMem.refcnt</code> 字典</strong>：记录每个物理页帧 <code>pfn</code> 的引用计数（<code>kalloc</code> 时设为 <code>1</code>，<code>fork</code> 共享时 <code>refcnt[pfn] += 1</code>）。</li>
+<li><strong>页表项改为 <code>(pfn, writable)</code> 元组</strong>：在 <code>fork</code> 时浅拷贝父进程 <code>pgdir</code> 并把双方原本可写页全改成 <code>writable=False</code>（对应硬件 <code>R/W = 0</code>）。</li>
+<li><strong><code>write_bytes()</code> 检测到 <code>writable == False</code> 时触发 COW 分支</strong>：若 <code>refcnt[pfn] &gt; 1</code>，新分配 <code>new_pfn</code>、拷贝 4 KB 字节、将当前进程 PTE 更新为 <code>(new_pfn, True)</code> 并令 <code>refcnt[pfn] -= 1</code>；若 <code>refcnt[pfn] == 1</code>，直接原页恢复 <code>writable=True</code>（零拷贝）。</li>
+</ol>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="operating-systems-09-containers-mini-os">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/operating-systems-08-filesystem-io/"><span class="pager-label">← 上一章</span><span class="pager-title">操作系统 08 · 文件系统、inode、日志崩溃一致性与块 I/O</span></a>
+  <div class="pager-empty"></div>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#容器的底层真相namespacecgroup-v2-与-overlayfs">容器的底层真相：Namespace、cgroup v2 与 OverlayFS</a></li>
+    <li class="toc-h3"><a href="#1-namespaces视图隔离让你以为独占整台机器">1. Namespaces（视图隔离：让你以为独占整台机器）</a></li>
+    <li class="toc-h3"><a href="#2-cgroup-v2资源配额防止单个容器吃光整台机器">2. cgroup v2（资源配额：防止单个容器吃光整台机器）</a></li>
+    <li class="toc-h3"><a href="#3-overlayfs联合分层文件系统">3. OverlayFS（联合分层文件系统）</a></li>
+    <li class="toc-h2"><a href="#全景串联从敲下-ls-回车到像素上屏">全景串联：从敲下 ls 回车到像素上屏</a></li>
+    <li class="toc-h3"><a href="#对照-32-位教学内核全景图os-tutorial-第-14-章">对照 32 位教学内核全景图（os-tutorial 第 14 章）</a></li>
+    <li class="toc-h3"><a href="#动手实操不用-docker徒手用-linux-原语搭一个容器">动手实操：不用 Docker，徒手用 Linux 原语搭一个容器！</a></li>
+    <li class="toc-h3"><a href="#跨层学习路线接下来还能往哪深挖">跨层学习路线：接下来还能往哪深挖？</a></li>
+    <li class="toc-h2"><a href="#综合实验python-迷你操作系统全景模拟器">综合实验：Python 迷你操作系统全景模拟器</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

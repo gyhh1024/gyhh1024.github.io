@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="拆解 DNS 递归/迭代解析与 RFC 1035 指针压缩，沿着队头阻塞主线穿透 HTTP/1.1→HTTP/2（分帧/HPACK）→HTTP/3（QUIC/0-RTT/连接迁移），并对比 WebSocket 与 gRPC。">
+<title>计算机网络 07 · 应用层核心：DNS、HTTP/1.1→2→3 与 QUIC — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/computer-networks/">
+    <span class="course-badge" style="--course-color:#0d9488;width:28px;height:28px;font-size:0.7rem;border-radius:7px">NET</span>
+    <span>计算机网络</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/computer-networks-01-architecture-delay/" data-slug="computer-networks-01-architecture-delay">
+      <span class="s-num">01</span>
+      <span>网络分层、封装解封装与时延带宽数学</span>
+    </a></li>
+    <li><a href="/posts/computer-networks-02-physical-link/" data-slug="computer-networks-02-physical-link">
+      <span class="s-num">02</span>
+      <span>物理层与数据链路层：编码、CRC 与以太网</span>
+    </a></li>
+    <li><a href="/posts/computer-networks-03-ip-subnetting/" data-slug="computer-networks-03-ip-subnetting">
+      <span class="s-num">03</span>
+      <span>网络层核心：IPv4/IPv6、CIDR 子网划分与 NAT</span>
+    </a></li>
+    <li><a href="/posts/computer-networks-04-routing-as/" data-slug="computer-networks-04-routing-as">
+      <span class="s-num">04</span>
+      <span>路由算法与自治系统：OSPF 与 BGP</span>
+    </a></li>
+    <li><a href="/posts/computer-networks-05-udp-tcp-handshake/" data-slug="computer-networks-05-udp-tcp-handshake">
+      <span class="s-num">05</span>
+      <span>传输层：UDP 与 TCP 状态机/建连断连</span>
+    </a></li>
+    <li><a href="/posts/computer-networks-06-tcp-reliability-cc/" data-slug="computer-networks-06-tcp-reliability-cc">
+      <span class="s-num">06</span>
+      <span>TCP 可靠传输、流量控制与拥塞控制</span>
+    </a></li>
+    <li><a href="/posts/computer-networks-07-dns-http-quic/" data-slug="computer-networks-07-dns-http-quic" class="active">
+      <span class="s-num">07</span>
+      <span>应用层核心：DNS、HTTP/1.1→2→3 与 QUIC</span>
+    </a></li>
+    <li><a href="/posts/computer-networks-08-tls-diagnostics/" data-slug="computer-networks-08-tls-diagnostics">
+      <span class="s-num">08</span>
+      <span>网络安全、TLS 1.3 推导与抓包排障实战</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/computer-networks/">计算机网络</a><span class="sep">/</span><span>第 07 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">计算机网络 07 · 应用层核心：DNS、HTTP/1.1→2→3 与 QUIC</h1>
+        <p class="post-summary">拆解 DNS 递归/迭代解析与 RFC 1035 指针压缩，沿着队头阻塞主线穿透 HTTP/1.1→HTTP/2（分帧/HPACK）→HTTP/3（QUIC/0-RTT/连接迁移），并对比 WebSocket 与 gRPC。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>3,699 字</span>
+          <span>·</span>
+          <span>约 19 min</span>
+          <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+          <a href="/tags/DNS%E8%A7%A3%E6%9E%90/" class="tag">DNS解析</a><a href="/tags/HTTP%2F2/" class="tag">HTTP/2</a><a href="/tags/QUIC/" class="tag">QUIC</a><a href="/tags/HTTP%2F3/" class="tag">HTTP/3</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>第 1~6 章搭建好了从比特波形到可靠字节流的整套基础设施，本章站到协议栈顶端——<strong>应用层</strong>。理解现代 Web 协议演进不需要死记几十条特性清单，只需紧扣一条主线：<strong>如何干掉每一代协议里的延迟与队头阻塞（Head-of-Line Blocking）</strong>。读完本章后你应当能够：</p>
+<ul>
+<li>清晰区分 DNS 的<strong>递归查询与迭代查询</strong>，掌握核心记录类型、UDP 512 B 回退 TCP 条件以及 CDN GeoDNS/CNAME 调度链路。</li>
+<li>读懂 HTTP/1.1 <code>Keep-Alive</code> 仍无法避免的<strong>应用层队头阻塞</strong>，以及浏览器域名分片等历史妥协。</li>
+<li>掌握 <strong>HTTP/2 二进制分帧层</strong>（9 B 帧头、Stream ID 奇偶规则）与 <strong>HPACK 头部压缩</strong>原理，并用概率公式量化<strong>单 TCP 连接层队头阻塞</strong>。</li>
+<li>阐述 <strong>QUIC / HTTP/3</strong> 为何基于 UDP、如何实现独立流消除跨流阻塞、<strong>Connection ID 连接迁移</strong>、<strong>0-RTT/1-RTT</strong> 握手及重放风险、QPACK 设计与单调包号。</li>
+<li>从全双工、消息格式、流模型等维度准确选型 <strong>HTTP/REST、WebSocket 与 gRPC</strong>。</li>
+</ul>
+<p><strong>前置知识</strong>：第 5 章 TCP 三次握手与 UDP 无连接特性、第 6 章 RTO 与重传二义性概念。</p>
+<h2 id="dns-分层架构查询链路与-cdn-调度"><a class="heading-anchor" href="#dns-分层架构查询链路与-cdn-调度" aria-hidden="true">#</a>DNS 分层架构、查询链路与 CDN 调度</h2>
+<p>人类记不住 <code>93.184.216.34</code>，却记得住 <code>www.example.com</code>。<strong>DNS（Domain Name System）</strong>是一个全球分布式、层级缓存的键值数据库，运行在端口 <strong><code>53</code></strong> 上。</p>
+<figure class="diagram"><svg viewBox="0 0 760 282" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arr7" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="arr7t" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-teal)"/>
+    </marker>
+    <marker id="arr7g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-green)"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="760" height="282" rx="10" fill="var(--svg-bg)"/>
+
+  <!-- Client -->
+  <rect x="24" y="106" width="110" height="66" rx="8" fill="var(--svg-surface)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="79" y="132" fill="var(--svg-accent)" font-size="12" font-weight="bold" text-anchor="middle">浏览器 / OS</text>
+  <text x="79" y="150" fill="var(--svg-muted)" font-size="10" text-anchor="middle">查缓存 / hosts</text>
+
+  <!-- Local Resolver -->
+  <rect x="206" y="96" width="136" height="86" rx="8" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="274" y="124" fill="var(--svg-accent)" font-size="12" font-weight="bold" text-anchor="middle">本地递归解析器</text>
+  <text x="274" y="142" fill="var(--svg-ink)" font-size="10.5" text-anchor="middle">Local DNS / 1.1.1.1</text>
+  <text x="274" y="160" fill="var(--svg-muted)" font-size="9.5" text-anchor="middle">按 TTL 缓存减轻根压力</text>
+
+  <!-- Recursive query arrow -->
+  <line x1="134" y1="128" x2="202" y2="128" stroke="var(--svg-accent)" stroke-width="2" marker-end="url(#arr7)"/>
+  <text x="168" y="118" fill="var(--svg-accent)" font-size="10" font-weight="bold" text-anchor="middle">① 递归查询</text>
+  <line x1="202" y1="152" x2="138" y2="152" stroke="var(--svg-green)" stroke-width="1.8" stroke-dasharray="4 2" marker-end="url(#arr7g)"/>
+  <text x="168" y="168" fill="var(--svg-green)" font-size="9.5" text-anchor="middle">⑧ 最终 IP</text>
+
+  <!-- Iterative targets on right -->
+  <rect x="444" y="28" width="150" height="48" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.3"/>
+  <text x="519" y="49" fill="var(--svg-amber)" font-size="11.5" font-weight="bold" text-anchor="middle">根域名服务器 (.)</text>
+  <text x="519" y="65" fill="var(--svg-muted)" font-size="9.5" text-anchor="middle">全球 13 组 Anycast 集群</text>
+
+  <rect x="444" y="114" width="150" height="48" rx="6" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.3"/>
+  <text x="519" y="135" fill="var(--svg-teal)" font-size="11.5" font-weight="bold" text-anchor="middle">顶级域 TLD (.com)</text>
+  <text x="519" y="151" fill="var(--svg-muted)" font-size="9.5" text-anchor="middle">指向 example.com 权威 NS</text>
+
+  <rect x="444" y="200" width="150" height="54" rx="6" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.5"/>
+  <text x="519" y="222" fill="var(--svg-green)" font-size="11.5" font-weight="bold" text-anchor="middle">权威 DNS / CDN GSLB</text>
+  <text x="519" y="240" fill="var(--svg-muted)" font-size="9.5" text-anchor="middle">CNAME + 按源IP/ECS调度</text>
+
+  <!-- Iterative arrows -->
+  <line x1="342" y1="112" x2="440" y2="52" stroke="var(--svg-teal)" stroke-width="1.7" marker-end="url(#arr7t)"/>
+  <text x="384" y="70" fill="var(--svg-teal)" font-size="9.5" text-anchor="middle">② 问根 ③ 回 TLD</text>
+
+  <line x1="342" y1="138" x2="440" y2="138" stroke="var(--svg-teal)" stroke-width="1.7" marker-end="url(#arr7t)"/>
+  <text x="392" y="130" fill="var(--svg-teal)" font-size="9.5" text-anchor="middle">④ 问 TLD ⑤ 回 NS</text>
+
+  <line x1="342" y1="164" x2="440" y2="224" stroke="var(--svg-teal)" stroke-width="1.7" marker-end="url(#arr7t)"/>
+  <text x="386" y="210" fill="var(--svg-teal)" font-size="9.5" text-anchor="middle">⑥ 问权威 ⑦ 回 A</text>
+
+  <!-- CDN Edge Nodes -->
+  <rect x="630" y="176" width="108" height="36" rx="6" fill="var(--svg-surface)" stroke="var(--svg-green)"/>
+  <text x="684" y="198" fill="var(--svg-green)" font-size="10.5" font-weight="bold" text-anchor="middle">华东 CDN 边缘 ✓</text>
+  <rect x="630" y="224" width="108" height="36" rx="6" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="684" y="246" fill="var(--svg-muted)" font-size="10.5" text-anchor="middle">北美 CDN 边缘</text>
+  <line x1="594" y1="220" x2="626" y2="196" stroke="var(--svg-green)" stroke-width="1.6" marker-end="url(#arr7g)"/>
+</svg><figcaption>图 7-1：DNS 递归 + 迭代混合解析全链路与 CDN（GSLB/CNAME）就近调度流程</figcaption></figure>
+<h3 id="递归-vs-迭代记录类型与-udptcp-分工"><a class="heading-anchor" href="#递归-vs-迭代记录类型与-udptcp-分工" aria-hidden="true">#</a>递归 vs 迭代、记录类型与 UDP/TCP 分工</h3>
+<ul>
+<li><strong>递归查询（主机 → Local DNS）</strong>：客户端只发 1 次请求，要求 Local DNS 替它跑完所有腿直到给出最终答案（或 NXDOMAIN）。</li>
+<li><strong>迭代查询（Local DNS → 根/TLD/权威）</strong>：根服务器绝不会替你逐层代查——它只返回下一级 <code>.com</code> 的地址，由 Local DNS 依次迭代问下去。同时各级解析器把结果按 <strong>TTL（生存时间）</strong>缓存，使互联网超过 90% 的域名请求在 Local DNS 缓存中直接命中。</li>
+<li><strong>常见记录类型</strong>：<code>A</code>（IPv4）、<code>AAAA</code>（IPv6）、<code>CNAME</code>（域名别名，常指向 CDN 调度域）、<code>NS</code>（子域授权权威服务器）、<code>MX</code>（邮件交换与优先级）、<code>TXT</code>（域名归属验证、SPF/DKIM 反垃圾邮件）、<code>SOA</code>（区域起始授权与缓存刷新参数）、<code>PTR</code>（反向 IP→域名解析）、<code>SRV</code>（微服务/端口发现）。</li>
+<li><strong>UDP 53 与 TCP 53</strong>：常规 DNS 报文短小，直接用 <strong>UDP 53</strong> 零握手开销最快。但 RFC 1035 限制经典 UDP 响应不超过 <strong>512 B</strong>（扩展 EDNS0 后通常放宽至 1232 B 防分片）；一旦响应置位截断标志 <code>TC = 1</code>（如包含大量记录或 DNSSEC 签名）或进行主从区域传送（AXFR），客户端立即自动回退 <strong>TCP 53</strong>。</li>
+<li><strong>CDN 调度链路</strong>：企业把 <code>img.example.com</code> 的 <code>CNAME</code> 指向 CDN 服务商域名；当 Local DNS 迭代到达 CDN 的权威 GSLB 时，GSLB 根据 <strong>Local DNS 的来源 IP</strong>（或 <strong>EDNS Client Subnet, ECS</strong> 附带的用户子网前缀）判断运营商与地理位置，返回延迟最低、负载健康的那台边缘节点 IP。</li>
+</ul>
+<h2 id="从-http11-到-http2-与-http3消灭队头阻塞的三场战役"><a class="heading-anchor" href="#从-http11-到-http2-与-http3消灭队头阻塞的三场战役" aria-hidden="true">#</a>从 HTTP/1.1 到 HTTP/2 与 HTTP/3：消灭队头阻塞的三场战役</h2>
+<figure class="diagram"><svg viewBox="0 0 760 286" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="760" height="286" rx="10" fill="var(--svg-bg)"/>
+
+  <!-- 3 Columns -->
+  <!-- Col 1: HTTP/1.1 -->
+  <rect x="20" y="20" width="224" height="248" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.3"/>
+  <text x="132" y="44" fill="var(--svg-rose)" font-size="13" font-weight="bold" text-anchor="middle">HTTP/1.1（Keep-Alive）</text>
+  <text x="132" y="62" fill="var(--svg-muted)" font-size="10" text-anchor="middle">单连接串行 FIFO · 应用层队头阻塞</text>
+
+  <rect x="38" y="80" width="188" height="44" rx="5" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)"/>
+  <text x="132" y="100" fill="var(--svg-rose)" font-size="11" font-weight="bold" text-anchor="middle">请求 A（慢查询堵死队首）</text>
+  <text x="132" y="116" fill="var(--svg-muted)" font-size="9.5" text-anchor="middle">B、C 即使已算完也只能排队干等！</text>
+  <rect x="38" y="132" width="188" height="30" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="132" y="151" fill="var(--svg-muted)" font-size="10.5" text-anchor="middle">请求 B（阻塞中...）</text>
+  <rect x="38" y="170" width="188" height="30" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="132" y="189" fill="var(--svg-muted)" font-size="10.5" text-anchor="middle">请求 C（阻塞中...）</text>
+
+  <rect x="38" y="216" width="188" height="34" rx="5" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="132" y="237" fill="var(--svg-ink)" font-size="10.5" text-anchor="middle">浏览器被迫开 6 条并行 TCP 凑合</text>
+
+  <!-- Col 2: HTTP/2 -->
+  <rect x="268" y="20" width="224" height="248" rx="8" fill="var(--svg-surface)" stroke="var(--svg-amber)" stroke-width="1.4"/>
+  <text x="380" y="44" fill="var(--svg-amber)" font-size="13" font-weight="bold" text-anchor="middle">HTTP/2（多路复用）</text>
+  <text x="380" y="62" fill="var(--svg-muted)" font-size="10" text-anchor="middle">二进制分帧交错 · 仍有 TCP 队头阻塞</text>
+
+  <!-- Interleaved frames -->
+  <g font-size="9.5" font-weight="bold" font-family="monospace" text-anchor="middle">
+    <rect x="286" y="82" width="42" height="28" rx="3" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="307" y="100" fill="var(--svg-accent)">S1</text>
+    <rect x="334" y="82" width="42" height="28" rx="3" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.6"/><text x="355" y="100" fill="var(--svg-rose)">S3✗</text>
+    <rect x="382" y="82" width="42" height="28" rx="3" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/><text x="403" y="100" fill="var(--svg-teal)">S5</text>
+    <rect x="430" y="82" width="42" height="28" rx="3" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/><text x="451" y="100" fill="var(--svg-accent)">S1</text>
+  </g>
+  <text x="380" y="128" fill="var(--svg-muted)" font-size="9.8" text-anchor="middle">所有 Stream 共享同一条 TCP 字节流</text>
+
+  <rect x="286" y="140" width="188" height="60" rx="5" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="380" y="162" fill="var(--svg-amber)" font-size="11" font-weight="bold" text-anchor="middle">TCP 内核接收缓冲卡死！</text>
+  <text x="380" y="180" fill="var(--svg-ink)" font-size="9.8" text-anchor="middle">只丢了 Stream 3 的一个包</text>
+  <text x="380" y="194" fill="var(--svg-rose)" font-size="9.8" font-weight="bold" text-anchor="middle">却冻结了 S1 和 S5 等重传！</text>
+
+  <rect x="286" y="216" width="188" height="34" rx="5" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="380" y="237" fill="var(--svg-ink)" font-size="10.5" text-anchor="middle">单 TCP + TLS 1.3 + HPACK 压缩</text>
+
+  <!-- Col 3: HTTP/3 (QUIC) -->
+  <rect x="516" y="20" width="224" height="248" rx="8" fill="var(--svg-surface)" stroke="var(--svg-green)" stroke-width="1.5"/>
+  <text x="628" y="44" fill="var(--svg-green)" font-size="13" font-weight="bold" text-anchor="middle">HTTP/3（基于 QUIC）</text>
+  <text x="628" y="62" fill="var(--svg-muted)" font-size="10" text-anchor="middle">UDP 独立流 · 彻底消灭跨流阻塞</text>
+
+  <!-- 3 independent lanes -->
+  <rect x="534" y="82" width="188" height="32" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/>
+  <text x="628" y="102" fill="var(--svg-green)" font-size="10.5" font-weight="bold" text-anchor="middle">Stream 1：完整交付 ✓ 不受影响</text>
+
+  <rect x="534" y="122" width="188" height="32" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-dasharray="4 2"/>
+  <text x="628" y="142" fill="var(--svg-rose)" font-size="10.5" font-weight="bold" text-anchor="middle">Stream 3：丢包✗ 仅本流重传</text>
+
+  <rect x="534" y="162" width="188" height="32" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/>
+  <text x="628" y="182" fill="var(--svg-green)" font-size="10.5" font-weight="bold" text-anchor="middle">Stream 5：完整交付 ✓ 不受影响</text>
+
+  <rect x="534" y="216" width="188" height="34" rx="5" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+  <text x="628" y="237" fill="var(--svg-teal)" font-size="10.5" font-weight="bold" text-anchor="middle">UDP + 内置 TLS 1.3 + CID 迁移</text>
+</svg><figcaption>图 7-2：HTTP/1.1、HTTP/2（单 TCP 多路复用）与 HTTP/3（QUIC 独立流）架构与队头阻塞对比</figcaption></figure>
+<h3 id="http11-的痛点无状态会话与历史妥协"><a class="heading-anchor" href="#http11-的痛点无状态会话与历史妥协" aria-hidden="true">#</a>HTTP/1.1 的痛点、无状态会话与历史妥协</h3>
+<p>HTTP/1.1 是纯文本协议，由“起始行 + 键值对首部（以 <code>\r\n</code> 换行）+ 空行 <code>\r\n</code> + 可选报文体”组成；因为 HTTP 本身是<strong>无状态（Stateless）</strong>协议，服务器默认不记得前后两次请求是否来自同一用户，工业界才在其上叠加出三条经典会话方案：</p>
+<ul>
+<li><strong>Cookie + 服务端 Session</strong>：浏览器通过 <code>Set-Cookie</code> 自动携带随机 <code>session_id</code>，服务器在 Redis/内存中查找用户态上下文（易即时吊销，但需集中式存储）。</li>
+<li><strong>JWT（JSON Web Token）</strong>：服务端用私钥对 <code>Header.Payload</code> 做 HMAC/ECDSA 签名发给客户端，后续每次请求自带令牌自证身份，服务端无状态校验即可放行（缺点是一旦签发在过期前难以强制吊销，且体积较大容易加重 HTTP 头部负担）。</li>
+</ul>
+<p>在性能层面，HTTP/1.1 默认开启 <code>Connection: keep-alive</code> 复用底层 TCP 连接，省去了反复三次握手的开销。但它依然是严格的“一问一答 FIFO 队列”：哪怕浏览器先用 Pipelining 一口气发出了 A、B、C 三个请求，服务器也必须<strong>先完整吐出 A 的响应，才能吐出 B 和 C</strong>。这种<strong>应用层队头阻塞</strong>加上文本头部反复冗余传输（每次都带几百字节 <code>Cookie</code> / <code>User-Agent</code>），逼得前端工程师发明了“每域名 6 条并行连接、雪碧图、域名分片（Domain Sharding）”等畸形优化。</p>
+<h3 id="http2二进制分帧多路复用与-hpack-压缩"><a class="heading-anchor" href="#http2二进制分帧多路复用与-hpack-压缩" aria-hidden="true">#</a>HTTP/2：二进制分帧、多路复用与 HPACK 压缩</h3>
+<p>HTTP/2（RFC 9113）在不改变 <code>GET/POST</code>/状态码语义的前提下，在应用层与 TCP 之间插入了<strong>二进制分帧层（Binary Framing Layer）</strong>：</p>
+<ul>
+<li><strong>9 字节固定帧头</strong>：<code>Length (24b)</code> + <code>Type (8b: DATA/HEADERS/RST_STREAM/SETTINGS/PING...)</code> + <code>Flags (8b)</code> + <code>R (1b)</code> + <code>Stream ID (31b)</code>。客户端发起的流必须用<strong>奇数 ID</strong>，服务端发起的用<strong>偶数 ID</strong>。</li>
+<li><strong>真正多路复用</strong>：一个页面上百张图片、CSS、JS 请求被切成带不同 <code>Stream ID</code> 的小帧，在<strong>同一条 TCP 连接</strong>上交错收发，谁先准备好就先回谁，彻底终结应用层队头阻塞！</li>
+<li><strong>HPACK 头部压缩（RFC 7541）</strong>：由三件套构成——<strong>(1) 61 项预置静态表</strong>（如 <code>:method: GET</code> 编码为 <code>1 B</code> 索引 <code>2</code>）；<strong>(2) 按连接维护的 FIFO 动态表</strong>（首次出现的 <code>cookie</code> / <code>user-agent</code> 写入动态表，后续同连接请求只需发 <code>1~2 B</code> 索引编号！）；<strong>(3) 静态规范霍夫曼编码</strong>进一步压缩字面值。典型效果是第二次同类请求头从 <strong><code>281 B</code> 骤降到约 <code>29 B</code>（压缩率近 90%）</strong>。</li>
+<li><strong>注</strong>：HTTP/2 曾寄予厚望的 <em>Server Push</em>（服务端推送资源）因难以判断浏览器缓存命中率且常浪费带宽，已被 Chrome 等主流浏览器默认移除，实践中改用 <code>103 Early Hints</code> 预加载。</li>
+</ul>
+<h3 id="http2-的阿喀琉斯之踵tcp-层队头阻塞"><a class="heading-anchor" href="#http2-的阿喀琉斯之踵tcp-层队头阻塞" aria-hidden="true">#</a>HTTP/2 的阿喀琉斯之踵：TCP 层队头阻塞</h3>
+<p>图 7-2 中间栏揭露了 HTTP/2 在弱网下的尴尬：虽然应用层互不等待，但底层的 <strong>TCP 内核协议栈只认一条连续有序字节流</strong>！假设并发 10 条流、每条流各占 10 个数据包（共 100 包），随机丢包率为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi></mrow><annotation encoding="application/x-tex">p</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span></span></span></span></span>：</p>
+<ul>
+<li>在 <strong>HTTP/2 单 TCP</strong> 上，只要这 100 包里<strong>任意 1 个包</strong>丢失，整个连接在内核态都会冻结等待重传，阻塞全部 10 条流！受波及概率为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>−</mo><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><msup><mo stretchy="false">)</mo><mn>100</mn></msup></mrow><annotation encoding="application/x-tex">1 - (1 - p)^{100}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal">p</span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">100</span></span></span></span></span></span></span></span></span></span></span></span></span>。</li>
+<li>而在 <strong>HTTP/3 独立流</strong>上，每条流只受自己那 10 个包影响，波及概率仅为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>−</mo><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><msup><mo stretchy="false">)</mo><mn>10</mn></msup></mrow><annotation encoding="application/x-tex">1 - (1 - p)^{10}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal">p</span><span class="mclose"><span class="mclose">)</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">10</span></span></span></span></span></span></span></span></span></span></span></span></span>。</li>
+</ul>
+<p>代入数值对比非常惊人：当移动弱网丢包率 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>=</mo><mn>1</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">p = 1\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">1%</span></span></span></span></span> 时，单条 TCP 被卡住的概率高达 <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>63.4</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">63.4\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">63.4%</span></span></span></span></span></strong>，而单流被卡仅 <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>9.6</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">9.6\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">9.6%</span></span></span></span></span></strong>；到了 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>=</mo><mn>2</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">p = 2\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">2%</span></span></span></span></span> 时，HTTP/2 更是有 <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>86.7</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">86.7\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">86.7%</span></span></span></span></span></strong> 的概率整条连接停摆，实测加载速度甚至比开 6 条 TCP 的 HTTP/1.1 还慢！</p>
+<h3 id="http3-与-quicrfc-9000-9114彻底重构传输层"><a class="heading-anchor" href="#http3-与-quicrfc-9000-9114彻底重构传输层" aria-hidden="true">#</a>HTTP/3 与 QUIC（RFC 9000 / 9114）：彻底重构传输层</h3>
+<p>既然问题出在操作系统内核里的 TCP，为什么不直接改 TCP？答案是残酷的现实——<strong>协议僵化（Ossification）</strong>：全球互联网横亘着无数写死老旧固件的防火墙、NAT 和负载均衡器（中间盒 Middlebox），任何不认识的新 TCP 选项或扩展都会被直接丢包。因此 <strong>QUIC 选择构建在 UDP 之上，在用户态重造一套更现代的可靠加密传输层</strong>：</p>
+<ol>
+<li><strong>流级独立可靠传输</strong>：丢包只阻塞丢失帧所属的那个 <code>Stream ID</code>，其余并行流照常立即向上交付给浏览器解析。</li>
+<li><strong>原生内置 TLS 1.3，实现 1-RTT 与 0-RTT 建连</strong>：经典 HTTPS（TCP + TLS 1.2）建连要 3 RTT，TCP + TLS 1.3 也要 2 RTT；QUIC 把传输参数协商与 TLS 1.3 加密握手合二为一，<strong>首次建连只需 1 RTT</strong>；对曾经连过的服务器，更是能在第 1 个包里直接带上缓存的 PSK 密钥与幂等请求数据，实现 <strong>0-RTT 闪电直达</strong>！<ul>
+<li><aside class="callout callout-caution"><div class="callout-title">警告</div><p><strong>0-RTT 存在重放攻击（Replay Attack）风险！</strong> 攻击者截获该首包并重复发送给服务端时，服务端在握手完成前可能重复执行该请求。因此 <strong>0-RTT 只允许用于幂等、无副作用的请求（如只读 <code>GET</code>）</strong>，严禁携带支付/转账/修改状态的操作。</p>
+</aside>
+</li>
+</ul>
+</li>
+<li><strong>Connection ID（CID）实现无缝连接迁移与防放大保护</strong>：TCP 用 <code>(源IP, 源端口, 目的IP, 目的端口)</code> 绑死连接，手机从 Wi-Fi 走出电梯切到 5G 时 IP 一变，所有 TCP 瞬间断开重连！QUIC 用随机 64~160 位 <strong>CID</strong> 标识连接，换 IP 换端口后只要 CID 匹配即可维持同一会话。不过为了防止攻击者伪造源 IP 诱使服务端把大包流量反射砸向受害者，QUIC 在新路径上强制执行两项安全设计：一是<strong>未验证地址前的 3 倍放大上限</strong>（服务端发出字节数不得超过从该新地址收到字节数的 3 倍），二是交换 <strong><code>PATH_CHALLENGE</code> / <code>PATH_RESPONSE</code></strong> 随机令牌帧确认客户端确实持有新 IP，验证通过后视频通话与大文件下载才丝滑切换、毫不卡顿。</li>
+<li><strong>QPACK 替代 HPACK</strong>：如果继续沿用 HTTP/2 的 HPACK，一旦 Stream 1 的新动态表更新包丢了，Stream 2 引用该动态表下标时依然会发生跨流阻塞！QPACK 专门拆分了单向控制流（Encoder/Decoder Stream）并允许在未确认条目时退回字面编码，彻底堵死最后一块队头阻塞隐患。</li>
+<li><strong>单调递增 Packet Number 根除重传二义性</strong>：QUIC 每次重传都换一个全新的、严格递增的包号（帧内另带逻辑流偏移），从源头消灭了第 6 章提到的 TCP 重传 RTT 二义性，让丢包探测与恢复大幅加速。</li>
+</ol>
+<h2 id="应用层协议选型httprest-vs-websocket-vs-grpc"><a class="heading-anchor" href="#应用层协议选型httprest-vs-websocket-vs-grpc" aria-hidden="true">#</a>应用层协议选型：HTTP/REST vs WebSocket vs gRPC</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>HTTP/1.1 &amp; 2 (REST)</th>
+<th>WebSocket（RFC 6455）</th>
+<th>gRPC</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>底层传输</td>
+<td>TCP（HTTP/3 为 QUIC）</td>
+<td>借 HTTP <code>101 Switching Protocols</code> 升级为 TCP 全双工</td>
+<td>基于 <strong>HTTP/2</strong>（多路复用单连接）</td>
+</tr>
+<tr>
+<td>通信模式</td>
+<td>请求-响应（单向发起）</td>
+<td>真正的双向实时推送</td>
+<td>一元、服务端流、客户端流、双向流</td>
+</tr>
+<tr>
+<td>数据格式</td>
+<td>JSON 文本（可读、体积大）</td>
+<td>文本或自定义二进制帧</td>
+<td><strong>Protobuf</strong> 强类型二进制（省体积、快序列化）</td>
+</tr>
+<tr>
+<td>典型场景</td>
+<td>浏览器/对外开放 API</td>
+<td>在线聊天、协同编辑、行情实时推送</td>
+<td>后端微服务内部高吞吐 RPC</td>
+</tr>
+</tbody></table></div>
+<h2 id="可运行代码dns-二进制报文编解码hpack-压缩与-hol-量化"><a class="heading-anchor" href="#可运行代码dns-二进制报文编解码hpack-压缩与-hol-量化" aria-hidden="true">#</a>可运行代码：DNS 二进制报文编解码、HPACK 压缩与 HOL 量化</h2>
+<div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-keyword">import</span> struct
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">build_dns_query</span>(<span class="hljs-params">domain: <span class="hljs-built_in">str</span>, tx_id: <span class="hljs-built_in">int</span> = <span class="hljs-number">0x1A2B</span></span>) -&gt; <span class="hljs-built_in">bytes</span>:
+    <span class="hljs-string">&quot;&quot;&quot;按 RFC 1035 构造标准 DNS A 记录查询报文（UDP 载荷）。&quot;&quot;&quot;</span>
+    <span class="hljs-comment"># 头部 12B: ID, Flags(RD=1 -&gt; 0x0100), QDCOUNT=1, AN/NS/AR=0</span>
+    header = struct.pack(<span class="hljs-string">&quot;!HHHHHH&quot;</span>, tx_id, <span class="hljs-number">0x0100</span>, <span class="hljs-number">1</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>)
+    qname = <span class="hljs-string">b&quot;&quot;</span>.join(<span class="hljs-built_in">bytes</span>([<span class="hljs-built_in">len</span>(label)]) + label.encode(<span class="hljs-string">&quot;ascii&quot;</span>) <span class="hljs-keyword">for</span> label <span class="hljs-keyword">in</span> domain.split(<span class="hljs-string">&quot;.&quot;</span>)) + <span class="hljs-string">b&quot;\x00&quot;</span>
+    qtail = struct.pack(<span class="hljs-string">&quot;!HH&quot;</span>, <span class="hljs-number">1</span>, <span class="hljs-number">1</span>)  <span class="hljs-comment"># QTYPE=A(1), QCLASS=IN(1)</span>
+    <span class="hljs-keyword">return</span> header + qname + qtail
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">read_dns_name</span>(<span class="hljs-params">packet: <span class="hljs-built_in">bytes</span>, offset: <span class="hljs-built_in">int</span></span>) -&gt; <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">int</span>]:
+    <span class="hljs-string">&quot;&quot;&quot;解析域名，完整支持 RFC 1035 0xC0 指针压缩跳转。&quot;&quot;&quot;</span>
+    labels = []
+    jumped = <span class="hljs-literal">False</span>
+    next_offset = offset
+    <span class="hljs-keyword">while</span> <span class="hljs-literal">True</span>:
+        length = packet[offset]
+        <span class="hljs-keyword">if</span> length == <span class="hljs-number">0</span>:
+            <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> jumped:
+                next_offset = offset + <span class="hljs-number">1</span>
+            <span class="hljs-keyword">break</span>
+        <span class="hljs-keyword">if</span> (length &amp; <span class="hljs-number">0xC0</span>) == <span class="hljs-number">0xC0</span>:  <span class="hljs-comment"># 指针: 高2位为11，低14位为跳转偏移</span>
+            ptr = ((length &amp; <span class="hljs-number">0x3F</span>) &lt;&lt; <span class="hljs-number">8</span>) | packet[offset + <span class="hljs-number">1</span>]
+            <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> jumped:
+                next_offset = offset + <span class="hljs-number">2</span>
+                jumped = <span class="hljs-literal">True</span>
+            offset = ptr
+        <span class="hljs-keyword">else</span>:
+            offset += <span class="hljs-number">1</span>
+            labels.append(packet[offset : offset + length].decode(<span class="hljs-string">&quot;ascii&quot;</span>))
+            offset += length
+    <span class="hljs-keyword">return</span> <span class="hljs-string">&quot;.&quot;</span>.join(labels), next_offset
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">parse_dns_response</span>(<span class="hljs-params">packet: <span class="hljs-built_in">bytes</span></span>) -&gt; <span class="hljs-literal">None</span>:
+    <span class="hljs-string">&quot;&quot;&quot;解析 DNS 响应头与第一条 A 记录答案（含指针压缩验证）。&quot;&quot;&quot;</span>
+    tx_id, flags, qd, an, _, _ = struct.unpack(<span class="hljs-string">&quot;!HHHHHH&quot;</span>, packet[:<span class="hljs-number">12</span>])
+    pos = <span class="hljs-number">12</span>
+    qname, pos = read_dns_name(packet, pos)
+    pos += <span class="hljs-number">4</span>  <span class="hljs-comment"># 跳过 QTYPE(2) + QCLASS(2)</span>
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;  ID=0x<span class="hljs-subst">{tx_id:04x}</span> Flags=0x<span class="hljs-subst">{flags:04x}</span> 查询=<span class="hljs-subst">{qname}</span> 回答数=<span class="hljs-subst">{an}</span>&quot;</span>)
+    <span class="hljs-keyword">for</span> _ <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(an):
+        name, pos = read_dns_name(packet, pos)
+        rtype, rclass, ttl, rdlen = struct.unpack(<span class="hljs-string">&quot;!HHIH&quot;</span>, packet[pos : pos + <span class="hljs-number">10</span>])
+        pos += <span class="hljs-number">10</span>
+        rdata = packet[pos : pos + rdlen]
+        pos += rdlen
+        <span class="hljs-keyword">if</span> rtype == <span class="hljs-number">1</span> <span class="hljs-keyword">and</span> rdlen == <span class="hljs-number">4</span>:
+            ip = <span class="hljs-string">&quot;.&quot;</span>.join(<span class="hljs-built_in">str</span>(b) <span class="hljs-keyword">for</span> b <span class="hljs-keyword">in</span> rdata)
+            <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;  Answer: <span class="hljs-subst">{name}</span> -&gt; A <span class="hljs-subst">{ip}</span> (TTL=<span class="hljs-subst">{ttl}</span>s)&quot;</span>)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">hpack_demo</span>() -&gt; <span class="hljs-literal">None</span>:
+    <span class="hljs-string">&quot;&quot;&quot;简化 HPACK 编解码字节测算：静态表 + 动态表索引复用。&quot;&quot;&quot;</span>
+    static_table = {(<span class="hljs-string">&quot;:method&quot;</span>, <span class="hljs-string">&quot;GET&quot;</span>), (<span class="hljs-string">&quot;:scheme&quot;</span>, <span class="hljs-string">&quot;https&quot;</span>), (<span class="hljs-string">&quot;accept-encoding&quot;</span>, <span class="hljs-string">&quot;gzip, deflate, br&quot;</span>)}
+    dyn_table: <span class="hljs-built_in">list</span>[<span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">str</span>]] = []
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">encode</span>(<span class="hljs-params">headers: <span class="hljs-built_in">list</span>[<span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">str</span>]]</span>) -&gt; <span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">int</span>, <span class="hljs-built_in">int</span>]:
+        raw = <span class="hljs-built_in">sum</span>(<span class="hljs-built_in">len</span>(k) + <span class="hljs-built_in">len</span>(v) + <span class="hljs-number">4</span> <span class="hljs-keyword">for</span> k, v <span class="hljs-keyword">in</span> headers)  <span class="hljs-comment"># &quot;k: v\r\n&quot;</span>
+        comp = <span class="hljs-number">0</span>
+        <span class="hljs-keyword">for</span> kv <span class="hljs-keyword">in</span> headers:
+            <span class="hljs-keyword">if</span> kv <span class="hljs-keyword">in</span> static_table <span class="hljs-keyword">or</span> kv <span class="hljs-keyword">in</span> dyn_table:
+                comp += <span class="hljs-number">1</span>  <span class="hljs-comment"># 命中静态/动态表：仅 1B 索引</span>
+            <span class="hljs-keyword">else</span>:
+                comp += <span class="hljs-number">3</span> + <span class="hljs-built_in">len</span>(kv[<span class="hljs-number">0</span>]) + <span class="hljs-built_in">len</span>(kv[<span class="hljs-number">1</span>])  <span class="hljs-comment"># 简化字面量入表开销</span>
+                dyn_table.insert(<span class="hljs-number">0</span>, kv)
+        <span class="hljs-keyword">return</span> raw, comp
+
+    req1 = [
+        (<span class="hljs-string">&quot;:method&quot;</span>, <span class="hljs-string">&quot;GET&quot;</span>), (<span class="hljs-string">&quot;:scheme&quot;</span>, <span class="hljs-string">&quot;https&quot;</span>), (<span class="hljs-string">&quot;:authority&quot;</span>, <span class="hljs-string">&quot;www.example.com&quot;</span>),
+        (<span class="hljs-string">&quot;:path&quot;</span>, <span class="hljs-string">&quot;/api/v1/profile&quot;</span>),
+        (<span class="hljs-string">&quot;user-agent&quot;</span>, <span class="hljs-string">&quot;Mozilla/5.0 (Linux; x86_64) DemoBrowser/120.0&quot;</span>),
+        (<span class="hljs-string">&quot;accept-encoding&quot;</span>, <span class="hljs-string">&quot;gzip, deflate, br&quot;</span>),
+        (<span class="hljs-string">&quot;accept-language&quot;</span>, <span class="hljs-string">&quot;zh-CN,zh;q=0.9,en;q=0.8&quot;</span>),
+        (<span class="hljs-string">&quot;cookie&quot;</span>, <span class="hljs-string">&quot;session=9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c; theme=dark&quot;</span>),
+    ]
+    req2 = [(k, <span class="hljs-string">&quot;/api/v1/orders&quot;</span> <span class="hljs-keyword">if</span> k == <span class="hljs-string">&quot;:path&quot;</span> <span class="hljs-keyword">else</span> v) <span class="hljs-keyword">for</span> k, v <span class="hljs-keyword">in</span> req1]
+    r1, c1 = encode(req1)
+    r2, c2 = encode(req2)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;  请求1: HTTP/1.1=<span class="hljs-subst">{r1}</span>B -&gt; HPACK=<span class="hljs-subst">{c1}</span>B (压缩 <span class="hljs-subst">{(<span class="hljs-number">1</span> - c1 / r1) * <span class="hljs-number">100</span>:<span class="hljs-number">.1</span>f}</span>%)&quot;</span>)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;  请求2: HTTP/1.1=<span class="hljs-subst">{r2}</span>B -&gt; HPACK=<span class="hljs-subst">{c2}</span>B (压缩 <span class="hljs-subst">{(<span class="hljs-number">1</span> - c2 / r2) * <span class="hljs-number">100</span>:<span class="hljs-number">.1</span>f}</span>%)&quot;</span>)
+
+
+<span class="hljs-keyword">if</span> __name__ == <span class="hljs-string">&quot;__main__&quot;</span>:
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;=== 1. DNS 二进制查询报文构造与指针压缩响应解析 ===&quot;</span>)
+    query = build_dns_query(<span class="hljs-string">&quot;example.com&quot;</span>, <span class="hljs-number">0x1A2B</span>)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;  查询报文 (<span class="hljs-subst">{<span class="hljs-built_in">len</span>(query)}</span>B): <span class="hljs-subst">{query.<span class="hljs-built_in">hex</span>()}</span>&quot;</span>)
+    <span class="hljs-comment"># 模拟服务端响应：包含 0xC00C 指针指向偏移 12 处的 example.com，A = 93.184.216.34, TTL = 300</span>
+    resp_hex = <span class="hljs-string">&quot;1a2b81800001000100000000076578616d706c6503636f6d0000010001c00c000100010000012c00045db8d822&quot;</span>
+    parse_dns_response(<span class="hljs-built_in">bytes</span>.fromhex(resp_hex))
+
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;\n=== 2. HTTP/2 HPACK 动态表头部压缩测算 ===&quot;</span>)
+    hpack_demo()
+
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;\n=== 3. 10 条并发流(各 10 包)受丢包队头阻塞波及概率 ===&quot;</span>)
+    <span class="hljs-keyword">for</span> p <span class="hljs-keyword">in</span> [<span class="hljs-number">0.001</span>, <span class="hljs-number">0.01</span>, <span class="hljs-number">0.02</span>]:
+        h2 = (<span class="hljs-number">1</span> - (<span class="hljs-number">1</span> - p) ** <span class="hljs-number">100</span>) * <span class="hljs-number">100</span>
+        h3 = (<span class="hljs-number">1</span> - (<span class="hljs-number">1</span> - p) ** <span class="hljs-number">10</span>) * <span class="hljs-number">100</span>
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;  丢包率 p=<span class="hljs-subst">{p*<span class="hljs-number">100</span>:<span class="hljs-number">4.1</span>f}</span>% | HTTP/2 整连接冻结=<span class="hljs-subst">{h2:<span class="hljs-number">5.1</span>f}</span>% | HTTP/3 单流受影响=<span class="hljs-subst">{h3:<span class="hljs-number">4.1</span>f}</span>%&quot;</span>)</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">=== 1. DNS 二进制查询报文构造与指针压缩响应解析 ===
+  查询报文 (29B): 1a2b01000001000000000000076578616d706c6503636f6d0000010001
+  ID=0x1a2b Flags=0x8180 查询=example.com 回答数=1
+  Answer: example.com -&gt; A 93.184.216.34 (TTL=300s)
+
+=== 2. HTTP/2 HPACK 动态表头部压缩测算 ===
+  请求1: HTTP/1.1=282B -&gt; HPACK=214B (压缩 24.1%)
+  请求2: HTTP/1.1=281B -&gt; HPACK=29B (压缩 89.7%)
+
+=== 3. 10 条并发流(各 10 包)受丢包队头阻塞波及概率 ===
+  丢包率 p= 0.1% | HTTP/2 整连接冻结=  9.5% | HTTP/3 单流受影响= 1.0%
+  丢包率 p= 1.0% | HTTP/2 整连接冻结= 63.4% | HTTP/3 单流受影响= 9.6%
+  丢包率 p= 2.0% | HTTP/2 整连接冻结= 86.7% | HTTP/3 单流受影响=18.3%</code></pre></div>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状或误区</th>
+<th>根本原因</th>
+<th>排查与修复方向</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>修改 DNS 解析切换服务器 IP 后，部分用户半天仍连向旧机房</td>
+<td>忽略了旧记录的 <strong>TTL 缓存</strong>以及某些运营商 Local DNS 强制拉长最低 TTL（甚至无视小 TTL）</td>
+<td>变更前提前 24 小时调低 TTL（如 60 s），切流期保留旧服务器双活运行或配负载均衡兜底</td>
+</tr>
+<tr>
+<td>K8s/微服务用 HTTP/2（gRPC）对接后端 10 个 Pod，发现流量全打在 1 台 Pod 上</td>
+<td>HTTP/2 单条长连接多路复用，传统的 L4 四层负载均衡（按连接分发）只会选定一个后端</td>
+<td>改用 L7 七层代理（如 Envoy/Nginx gRPC 代理）或客户端负载均衡（Headless Service + round_robin）</td>
+</tr>
+<tr>
+<td>线上强开 HTTP/3 (QUIC)，部分企业内网用户完全打不开页面</td>
+<td>企业防火墙常粗暴封禁外部 <code>UDP 443</code> 端口，或对大包 UDP 执行严重 QoS 限速</td>
+<td>服务端通过 <code>Alt-Svc</code> 响应头渐进协商 HTTP/3，确保浏览器在 QUIC 超时时能快速回退至 TCP HTTP/2</td>
+</tr>
+<tr>
+<td>误以为开了 HTTP/2 就能放纵无限制的 <code>0-RTT</code> POST 下单请求</td>
+<td>0-RTT 首包不防重放攻击，中间人重放可能导致重复扣款或发券</td>
+<td>严格限制仅对幂等只读请求放行 <code>Early-Data</code>（服务端需校验并拒绝非幂等 0-RTT 请求，回 <code>425 Too Early</code>）</td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<ul>
+<li>DNS 通过<strong>客户端递归 + 解析器迭代 + TTL 缓存</strong>撑起全球寻址，并借 CNAME/GSLB/ECS 成为 CDN 就近调度的总阀门。</li>
+<li>现代 HTTP 的三代演进是对<strong>队头阻塞</strong>的层层围剿：HTTP/2 用二进制多路复用与 HPACK 消灭了<strong>应用层</strong>队头阻塞；HTTP/3 (QUIC) 移步 UDP 用户态，以独立流、QPACK、CID 连接迁移与内置 TLS 1.3（1-RTT/0-RTT）消灭了<strong>传输层</strong>跨流队头阻塞。</li>
+<li>选型应回归场景：对外 Web/API 首选 HTTP/2+3，双向低延迟浏览器推送选 WebSocket，内部高吞吐强契约微服务选 gRPC。</li>
+</ul>
+<p>到本章为止，我们已经学会了“怎么快、怎么稳地把数据送到全球任意进程”。最后一章第 8 章，我们将解决最后一个核心命题：<strong>怎么防窃听、防篡改、防伪造并定位真实故障？</strong> 我们将推导 Diffie-Hellman 与椭圆曲线 ECDHE、画出 TLS 1.2 vs 1.3 握手时序，并交付一份硬核的 <code>tcpdump</code>/<code>ss</code>/<code>mtr</code>/Python 抓包排障手册。</p>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<ol>
+<li><strong>CDN 调度失真分析</strong>：某用户身处成都，却把电脑 DNS 手动改成了海外的公共 DNS（如 <code>8.8.8.8</code>），结果访问国内某支持 CDN 的网站时速度骤降、延迟从 20 ms 暴增到 200 ms。请从图 7-1 链路分析原因，以及 <strong>ECS（EDNS Client Subnet）</strong> 是如何部分修复这个问题的？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>CDN 权威 DNS（GSLB）看到的查询源 IP <strong>不是用户自己的成都 IP</strong>，而是<strong>本地递归解析器 <code>8.8.8.8</code> 出口节点的 IP</strong>！如果该出口位于新加坡或美国，GSLB 就会误判“用户在海外”，从而返回一个远在海外的 CDN 边缘节点 IP，导致流量绕地球半圈。</p>
+<p><strong>ECS（RFC 7871）</strong>让递归解析器在向上游权威 DNS 发查询时，主动附带用户真实 IP 的截断网段前缀（如 IPv4 <code>/24</code>，保留地域精度又隐藏具体个人 IP），使 GSLB 得以正确调度回成都/西南节点。注：部分注重极端隐私的公共解析器（如 <code>1.1.1.1</code>）默认不发 ECS。</p>
+</div></details>
+<ol start="2">
+<li><strong>DNS 指针压缩解码练习</strong>：若一个 DNS 响应报文的偏移 <code>0x0C</code>（12）处存的是 <code>03 77 77 77 07 65 78 61 6d 70 6c 65 03 63 6f 6d 00</code>（即 <code>www.example.com</code>）。现在另一条 Answer 记录的 Name 字段写着两个字节 <strong><code>0xC0 0x10</code></strong>，请问它解码出来的域名是什么？为什么不是 <code>www.example.com</code>？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>按 RFC 1035 规则，<code>0xC0 0x10</code> 的高 2 位是 <code>11</code> 表示压缩指针，低 14 位偏移值为 <code>0x0010</code>（即十进制 <strong>16</strong>）。</p>
+<p>我们从 <code>0x0C = 12</code> 开始逐字节数：</p>
+<ul>
+<li><code>12</code>: <code>03</code>（长度 3）</li>
+<li><code>13, 14, 15</code>: <code>77 77 77</code>（<code>www</code>）</li>
+<li><strong><code>16 (0x10)</code></strong>: <code>07</code>（长度 7）→ <code>example</code> → <code>03</code> → <code>com</code> → <code>00</code>！</li>
+</ul>
+<p>因此它解码出的是 <strong><code>example.com</code></strong>（巧妙复用了前一个域名的<strong>后缀</strong>！），这正是 DNS 报文压缩节省字节的经典技巧。</p>
+</div></details>
+<ol start="3">
+<li><strong>HTTP/2 多路复用失效条件分析</strong>：在完全无丢包的实验室光纤网络中，把原来 HTTP/1.1 拆在 4 个子域名（<code>cdn1</code>~<code>cdn4</code>）上的静态资源合并到一个 HTTP/2 域名后，首屏加载快了 35%；但随后在 <strong>3% 丢包的弱网蜂窝模拟器</strong>下测试，合并后的 HTTP/2 却比 HTTP/1.1 <strong>慢了 20%</strong>！请定量解释这一反转现象。</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>无丢包时，HTTP/2 赢在只做 1 次 TCP+TLS 握手、共享更大拥塞窗口、且 HPACK 节省头部带宽。但在 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>=</mo><mn>3</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">p = 3\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">3%</span></span></span></span></span> 随机丢包下，HTTP/1.1 的 4<del>6 条独立 TCP 连接起到了类似“简陋多流隔离”的作用：某条连接丢 1 个包只阻塞该连接上的资源，另外 3</del>5 条连接依然全速下载，而且整体并发丢包回退窗口的冲击也仅影响单连接！相反，HTTP/2 的<strong>单条 TCP 连接</strong>在 3% 丢包下既频繁遭遇全局内核态队头阻塞，又因 Mathis 公式上限（单流 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>∝</mo><mn>1</mn><mi mathvariant="normal">/</mi><msqrt><mi>p</mi></msqrt></mrow><annotation encoding="application/x-tex">\propto 1/\sqrt{p}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mrel">∝</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.0869em;vertical-align:-0.3369em;"></span><span class="mord">1/</span><span class="mord sqrt"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.7031em;"><span class="svg-align" style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord" style="padding-left:0.833em;"><span class="mord mathnormal">p</span></span></span><span style="top:-2.6631em;"><span class="pstrut" style="height:3em;"></span><span class="hide-tail" style="min-width:0.853em;height:1.08em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="1.08em" viewBox="0 0 400000 1080" preserveAspectRatio="xMinYMin slice"><path d="M95,702
+c-2.7,0,-7.17,-2.7,-13.5,-8c-5.8,-5.3,-9.5,-10,-9.5,-14
+c0,-2,0.3,-3.3,1,-4c1.3,-2.7,23.83,-20.7,67.5,-54
+c44.2,-33.3,65.8,-50.3,66.5,-51c1.3,-1.3,3,-2,5,-2c4.7,0,8.7,3.3,12,10
+s173,378,173,378c0.7,0,35.3,-71,104,-213c68.7,-142,137.5,-285,206.5,-429
+c69,-144,104.5,-217.7,106.5,-221
+l0 -0
+c5.3,-9.3,12,-14,20,-14
+H400000v40H845.2724
+s-225.272,467,-225.272,467s-235,486,-235,486c-2.7,4.7,-9,7,-19,7
+c-6,0,-10,-1,-12,-3s-194,-422,-194,-422s-65,47,-65,47z
+M834 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3369em;"><span></span></span></span></span></span></span></span></span></span>）被压死总吞吐（HTTP/1.1 的 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span></span></span> 条连接合计近似 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span></span></span> 倍单流窗口）。<strong>唯有升级 HTTP/3 (QUIC)</strong> 才能既享单连接省握手优势，又不受跨流阻塞拖累。</p>
+</div></details>
+<ol start="4">
+<li><strong>QUIC 为什么不能解决一切延迟问题？</strong> 假设用户请求的是一个需要后端数据库执行 3 秒慢 SQL 才能返回的动态 API，把底层从 HTTP/1.1 换成 HTTP/3，这个接口响应时间会变成几毫秒吗？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>当然不会！HTTP/3 / QUIC 优化的是<strong>建连 RTT、跨流队头阻塞、连接迁移与传输层丢包恢复</strong>，它管不到应用后端的计算/IO 耗时（那 3 秒慢 SQL）。QUIC 真正能帮上忙的是：当这个慢 API 正在等数据库的 3 秒里，页面上<strong>并发发起的其他静态资源、图片或快接口请求</strong>绝不会再被这个慢请求或它的丢包拖慢！优化性能永远先测端到端分阶段耗时（DNS/建连/TLS/TTFB/传输）。</p>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="computer-networks-07-dns-http-quic">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/computer-networks-06-tcp-reliability-cc/"><span class="pager-label">← 上一章</span><span class="pager-title">计算机网络 06 · TCP 可靠传输、流量控制与拥塞控制</span></a>
+  <a class="pager-card next" href="/posts/computer-networks-08-tls-diagnostics/"><span class="pager-label">下一章 →</span><span class="pager-title">计算机网络 08 · 网络安全、TLS 1.3 推导与抓包排障实战</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#dns-分层架构查询链路与-cdn-调度">DNS 分层架构、查询链路与 CDN 调度</a></li>
+    <li class="toc-h3"><a href="#递归-vs-迭代记录类型与-udptcp-分工">递归 vs 迭代、记录类型与 UDP/TCP 分工</a></li>
+    <li class="toc-h2"><a href="#从-http11-到-http2-与-http3消灭队头阻塞的三场战役">从 HTTP/1.1 到 HTTP/2 与 HTTP/3：消灭队头阻塞的三场战役</a></li>
+    <li class="toc-h3"><a href="#http11-的痛点无状态会话与历史妥协">HTTP/1.1 的痛点、无状态会话与历史妥协</a></li>
+    <li class="toc-h3"><a href="#http2二进制分帧多路复用与-hpack-压缩">HTTP/2：二进制分帧、多路复用与 HPACK 压缩</a></li>
+    <li class="toc-h3"><a href="#http2-的阿喀琉斯之踵tcp-层队头阻塞">HTTP/2 的阿喀琉斯之踵：TCP 层队头阻塞</a></li>
+    <li class="toc-h3"><a href="#http3-与-quicrfc-9000-9114彻底重构传输层">HTTP/3 与 QUIC（RFC 9000 / 9114）：彻底重构传输层</a></li>
+    <li class="toc-h2"><a href="#应用层协议选型httprest-vs-websocket-vs-grpc">应用层协议选型：HTTP/REST vs WebSocket vs gRPC</a></li>
+    <li class="toc-h2"><a href="#可运行代码dns-二进制报文编解码hpack-压缩与-hol-量化">可运行代码：DNS 二进制报文编解码、HPACK 压缩与 HOL 量化</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

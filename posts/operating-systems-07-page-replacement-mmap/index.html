@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="用逐步演示表剖析 OPT/FIFO/LRU/Clock 与 Belady 异常，讲透工作集抖动、Linux 双链表 LRU、mmap 按需分页与 OOM Killer 打分逻辑，附 Python 对比实验。">
+<title>操作系统 07 · 页面置换、工作集、mmap 与 OOM — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/operating-systems/">
+    <span class="course-badge" style="--course-color:#0284c7;width:28px;height:28px;font-size:0.7rem;border-radius:7px">OS</span>
+    <span>操作系统</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 9 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/operating-systems-01-boot-protected-mode/" data-slug="operating-systems-01-boot-protected-mode">
+      <span class="s-num">01</span>
+      <span>开机启动、Multiboot 契约与保护模式 GDT</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-02-process-threads/" data-slug="operating-systems-02-process-threads">
+      <span class="s-num">02</span>
+      <span>进程、线程、PCB 与上下文切换汇编</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-03-interrupt-syscall/" data-slug="operating-systems-03-interrupt-syscall">
+      <span class="s-num">03</span>
+      <span>中断、异常、IDT 与系统调用机制</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-04-cpu-scheduling/" data-slug="operating-systems-04-cpu-scheduling">
+      <span class="s-num">04</span>
+      <span>CPU 调度算法、MLFQ 与 Linux CFS</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-05-concurrency-locks/" data-slug="operating-systems-05-concurrency-locks">
+      <span class="s-num">05</span>
+      <span>并发同步、原子指令、锁与死锁</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-06-paging-vm/" data-slug="operating-systems-06-paging-vm">
+      <span class="s-num">06</span>
+      <span>物理内存管理、多级页表与 TLB</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-07-page-replacement-mmap/" data-slug="operating-systems-07-page-replacement-mmap" class="active">
+      <span class="s-num">07</span>
+      <span>页面置换、工作集、mmap 与 OOM</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-08-filesystem-io/" data-slug="operating-systems-08-filesystem-io">
+      <span class="s-num">08</span>
+      <span>文件系统、inode、日志崩溃一致性与块 I/O</span>
+    </a></li>
+    <li><a href="/posts/operating-systems-09-containers-mini-os/" data-slug="operating-systems-09-containers-mini-os">
+      <span class="s-num">09</span>
+      <span>现代 OS 隔离与全景串联：Namespace/Cgroup 与迷你内核实验</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/operating-systems/">操作系统</a><span class="sep">/</span><span>第 07 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">操作系统 07 · 页面置换、工作集、mmap 与 OOM</h1>
+        <p class="post-summary">用逐步演示表剖析 OPT/FIFO/LRU/Clock 与 Belady 异常，讲透工作集抖动、Linux 双链表 LRU、mmap 按需分页与 OOM Killer 打分逻辑，附 Python 对比实验。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>3,945 字</span>
+          <span>·</span>
+          <span>约 21 min</span>
+          <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+          <a href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" class="tag">操作系统</a><a href="/tags/%E9%A1%B5%E9%9D%A2%E7%BD%AE%E6%8D%A2/" class="tag">页面置换</a><a href="/tags/%E8%99%9A%E6%8B%9F%E5%86%85%E5%AD%98/" class="tag">虚拟内存</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>阅读并完成本章练习后，你应当能够：</p>
+<ul>
+<li>用统一引用串逐步手算 OPT、FIFO、LRU 与 Clock（二次机会）四种页面置换算法的缺页次数，解释为何 LRU 满足栈属性（Stack Property）绝不出现 Belady 异常而 FIFO 和 Clock 会。</li>
+<li>区分局部性原理下的工作集（Working Set）模型与抖动（Thrashing）成因，解释 Linux 为何采用“活跃/非活跃双链表 LRU”近似而非精确时间戳 LRU。</li>
+<li>说明 <code>mmap</code> 文件映射与匿名映射如何配合 Demand Paging 实现懒加载、共享库代码复用以及 <code>MAP_SHARED</code> vs <code>MAP_PRIVATE</code> 的语义差异。</li>
+<li>计算 Linux OOM Killer 的核心评分逻辑，知道如何排查与防止容器/服务器被 OOM 误杀。</li>
+<li>运行完整的 Python 页面置换对比实验，量化评估不同内存帧数与 LRU-K（抗全表扫描污染）的效果。</li>
+</ul>
+<p><strong>前置知识</strong>：已掌握 <a href="operating-systems-06-paging-vm.md">第 6 章</a> 的多级页表、PTE <code>P</code>/<code>A</code>/<code>D</code> 标志位、<code>#PF</code> 缺页异常与物理页框分配。</p>
+<h2 id="页面置换算法与-belady-异常"><a class="heading-anchor" href="#页面置换算法与-belady-异常" aria-hidden="true">#</a>页面置换算法与 Belady 异常</h2>
+<p>当进程访问 <code>P=0</code> 的虚拟页触发 <code>#PF</code> 缺页异常，而内核物理页帧池已经耗尽时，操作系统必须在当前常驻内存的页中挑选一个<strong>牺牲页（Victim Page）</strong>：如果该页的 <code>D</code>（Dirty 脏位）为 <code>1</code>，先异步/同步写回磁盘或 Swap 分区；然后清零旧 PTE、装入新页数据并置新 PTE <code>P=1</code>、刷新 TLB。</p>
+<p>评估置换算法的核心目标只有一个：<strong>在物理帧数 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi></mrow><annotation encoding="application/x-tex">m</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">m</span></span></span></span></span> 固定的前提下，尽量压低缺页率（Page Fault Rate）</strong>。</p>
+<h3 id="四大算法与-lru-k-思想"><a class="heading-anchor" href="#四大算法与-lru-k-思想" aria-hidden="true">#</a>四大算法与 LRU-K 思想</h3>
+<ol>
+<li><strong>OPT（Belady 最优理论算法）</strong>：淘汰<strong>未来最长时间不会再被访问</strong>的页。它需要预知未来，工程上不可实现，仅作为衡量其他算法的理论下界。</li>
+<li><strong>FIFO（先进先出）</strong>：按页装入内存的先后排队，淘汰队头最老的页。实现最简单，但完全忽视访问热点，可能刚把循环体里高频使用的代码页踢出去。</li>
+<li><strong>LRU（最近最少使用）</strong>：淘汰<strong>过去最长时间未被访问</strong>的页，用历史局部性预测未来。虽然命中率极接近 OPT，但在每次内存读指令时更新全局链表或时间戳的硬件代价太高！</li>
+<li><strong>Clock（二次机会算法）</strong>：工程界对 LRU 的精妙硬件近似。将物理帧串成环形表并配一根时钟指针 <code>hand</code>，直接利用 CPU 硬件自动置位的 PTE <strong><code>A</code>（Accessed）标志位</strong>：<ul>
+<li>缺页找牺牲者时顺时针扫描：若 <code>A == 1</code>，给它“第二次机会”，把 <code>A</code> 清 <code>0</code> 并继续前移；若遇到 <code>A == 0</code>，立刻淘汰并填入新页、<code>A</code> 置 <code>1</code>、<code>hand</code> 移向下一槽。</li>
+<li><strong>增强型 Clock（考虑脏位）</strong>：优先淘汰 <code>(A=0, D=0)</code>（既没用过也不用写回磁盘，代价最小），其次 <code>(A=0, D=1)</code>。</li>
+</ul>
+</li>
+<li><strong>LRU-K</strong>：为解决数据库全表扫描等<strong>一次性顺序读冲刷热点缓存（Cache Pollution）</strong>的问题，要求页至少被访问 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi></mrow><annotation encoding="application/x-tex">K</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">K</span></span></span></span></span> 次（常用 LRU-2）后才晋升入热点主队列，把只路过一次的冷数据拦在门外。</li>
+</ol>
+<h3 id="逐步手算演练经典-20-次引用串m-3-帧"><a class="heading-anchor" href="#逐步手算演练经典-20-次引用串m-3-帧" aria-hidden="true">#</a>逐步手算演练：经典 20 次引用串（<code>m = 3</code> 帧）</h3>
+<p>考察教材经典引用串 <code>7, 0, 1, 2, 0, 3, 0, 4, 2, 3, 0, 3, 2, 1, 2, 0, 1, 7, 0, 1</code>（共 20 次访问，分配 3 个物理页帧）。下表完整展示了 <strong>Clock 算法</strong>的每一步变化（括号内为 <code>A</code> 访问位，<code>hand</code> 指向下次开始扫描的槽位下标）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>步</th>
+<th>引用页</th>
+<th>命中?</th>
+<th>帧 0</th>
+<th>帧 1</th>
+<th>帧 2</th>
+<th><code>hand</code></th>
+<th>动作说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1–3</td>
+<td><code>7, 0, 1</code></td>
+<td>缺/缺/缺</td>
+<td><code>7(1)</code></td>
+<td><code>0(1)</code></td>
+<td><code>1(1)</code></td>
+<td><code>0</code></td>
+<td>冷启动依次填满 3 帧</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>2</code></td>
+<td><strong>缺</strong></td>
+<td><strong><code>2(1)</code></strong></td>
+<td><code>0(0)</code></td>
+<td><code>1(0)</code></td>
+<td><code>1</code></td>
+<td>扫完一圈清零 <code>7,0,1</code>，替换 <code>7</code></td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>0</code></td>
+<td>命中</td>
+<td><code>2(1)</code></td>
+<td><code>0(1)</code></td>
+<td><code>1(0)</code></td>
+<td><code>1</code></td>
+<td><code>0</code> 硬件置 <code>A=1</code></td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>3</code></td>
+<td><strong>缺</strong></td>
+<td><code>2(1)</code></td>
+<td><code>0(0)</code></td>
+<td><strong><code>3(1)</code></strong></td>
+<td><code>0</code></td>
+<td>跳过 <code>0</code>(清0)，替换 <code>A=0</code> 的 <code>1</code></td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>0</code></td>
+<td>命中</td>
+<td><code>2(1)</code></td>
+<td><code>0(1)</code></td>
+<td><code>3(1)</code></td>
+<td><code>0</code></td>
+<td><code>0</code> 重新置 <code>A=1</code></td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>4</code></td>
+<td><strong>缺</strong></td>
+<td><strong><code>4(1)</code></strong></td>
+<td><code>0(0)</code></td>
+<td><code>3(0)</code></td>
+<td><code>1</code></td>
+<td>清零一圈后替换 <code>2</code></td>
+</tr>
+<tr>
+<td>9</td>
+<td><code>2</code></td>
+<td><strong>缺</strong></td>
+<td><code>4(1)</code></td>
+<td><strong><code>2(1)</code></strong></td>
+<td><code>3(0)</code></td>
+<td><code>2</code></td>
+<td>直接替换 <code>A=0</code> 的 <code>0</code></td>
+</tr>
+<tr>
+<td>10</td>
+<td><code>3</code></td>
+<td>命中</td>
+<td><code>4(1)</code></td>
+<td><code>2(1)</code></td>
+<td><code>3(1)</code></td>
+<td><code>2</code></td>
+<td><code>3</code> 置 <code>A=1</code></td>
+</tr>
+<tr>
+<td>11</td>
+<td><code>0</code></td>
+<td><strong>缺</strong></td>
+<td><code>4(0)</code></td>
+<td><code>2(0)</code></td>
+<td><strong><code>0(1)</code></strong></td>
+<td><code>0</code></td>
+<td>从槽 2 扫一圈清零，替换 <code>3</code></td>
+</tr>
+<tr>
+<td>12</td>
+<td><code>3</code></td>
+<td><strong>缺</strong></td>
+<td><strong><code>3(1)</code></strong></td>
+<td><code>2(0)</code></td>
+<td><code>0(1)</code></td>
+<td><code>1</code></td>
+<td>直接替换槽 0 的 <code>4</code></td>
+</tr>
+<tr>
+<td>13</td>
+<td><code>2</code></td>
+<td>命中</td>
+<td><code>3(1)</code></td>
+<td><code>2(1)</code></td>
+<td><code>0(1)</code></td>
+<td><code>1</code></td>
+<td><code>2</code> 置 <code>A=1</code></td>
+</tr>
+<tr>
+<td>14</td>
+<td><code>1</code></td>
+<td><strong>缺</strong></td>
+<td><code>3(0)</code></td>
+<td><strong><code>1(1)</code></strong></td>
+<td><code>0(0)</code></td>
+<td><code>2</code></td>
+<td>扫过 <code>2,0,3</code> 全清零，替换 <code>2</code></td>
+</tr>
+<tr>
+<td>15</td>
+<td><code>2</code></td>
+<td><strong>缺</strong></td>
+<td><code>3(0)</code></td>
+<td><code>1(1)</code></td>
+<td><strong><code>2(1)</code></strong></td>
+<td><code>0</code></td>
+<td>直接替换槽 2 的 <code>0</code></td>
+</tr>
+<tr>
+<td>16</td>
+<td><code>0</code></td>
+<td><strong>缺</strong></td>
+<td><strong><code>0(1)</code></strong></td>
+<td><code>1(1)</code></td>
+<td><code>2(1)</code></td>
+<td><code>1</code></td>
+<td>直接替换槽 0 的 <code>3</code></td>
+</tr>
+<tr>
+<td>17</td>
+<td><code>1</code></td>
+<td>命中</td>
+<td><code>0(1)</code></td>
+<td><code>1(1)</code></td>
+<td><code>2(1)</code></td>
+<td><code>1</code></td>
+<td><code>1</code> 维持 <code>A=1</code></td>
+</tr>
+<tr>
+<td>18</td>
+<td><code>7</code></td>
+<td><strong>缺</strong></td>
+<td><code>0(0)</code></td>
+<td><strong><code>7(1)</code></strong></td>
+<td><code>2(0)</code></td>
+<td><code>2</code></td>
+<td>扫一圈清零后替换槽 1 的 <code>1</code></td>
+</tr>
+<tr>
+<td>19</td>
+<td><code>0</code></td>
+<td>命中</td>
+<td><code>0(1)</code></td>
+<td><code>7(1)</code></td>
+<td><code>2(0)</code></td>
+<td><code>2</code></td>
+<td><code>0</code> 置 <code>A=1</code></td>
+</tr>
+<tr>
+<td>20</td>
+<td><code>1</code></td>
+<td><strong>缺</strong></td>
+<td><code>0(1)</code></td>
+<td><code>7(1)</code></td>
+<td><strong><code>1(1)</code></strong></td>
+<td><code>0</code></td>
+<td>直接替换槽 2 的 <code>2</code></td>
+</tr>
+</tbody></table></div>
+<p>统计结果：<strong>Clock 缺页 <code>14</code> 次</strong>；同一序列上 <strong>FIFO 缺页 <code>15</code> 次</strong>，<strong>LRU 缺页 <code>12</code> 次</strong>，<strong>OPT 理论下界 <code>9</code> 次</strong>。</p>
+<h3 id="belady-异常给更多内存缺页反而更多"><a class="heading-anchor" href="#belady-异常给更多内存缺页反而更多" aria-hidden="true">#</a>Belady 异常：给更多内存，缺页反而更多？</h3>
+<p>直觉上物理内存越多缺页越少，但 <strong>FIFO</strong>（以及上面朴素的 <strong>Clock</strong>）却违背直觉！在引用串 <code>[1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5]</code> 上：</p>
+<ul>
+<li>分配 <code>3</code> 帧时：FIFO 缺页 <strong><code>9</code></strong> 次（Clock 也是 <code>9</code> 次），LRU 缺页 <code>10</code> 次。</li>
+<li>分配 <code>4</code> 帧时：FIFO 缺页竟暴涨到 <strong><code>10</code></strong> 次（Clock 也是 <code>10</code> 次）！而 LRU 严格下降为 <strong><code>8</code></strong> 次！</li>
+</ul>
+<p>下表并排展示 <code>m = 3</code> 与 <code>m = 4</code> 的 FIFO 队列演化，让你亲眼看见第 7–12 步的多米诺连环缺页：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>步</th>
+<th>引用页</th>
+<th><code>m = 3</code> FIFO 队列（缺=×, 中=✓）</th>
+<th><code>m = 4</code> FIFO 队列（缺=×, 中=✓）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1–4</td>
+<td><code>1, 2, 3, 4</code></td>
+<td>×× × <code>[2,3,4]</code>（4 次缺页）</td>
+<td>×××× <code>[1,2,3,4]</code>（4 次缺页）</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>1</code></td>
+<td>× <code>[3,4,1]</code></td>
+<td>✓ <code>[1,2,3,4]</code>（此时领先 2 次！）</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>2</code></td>
+<td>× <code>[4,1,2]</code></td>
+<td>✓ <code>[1,2,3,4]</code></td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>5</code></td>
+<td>× <code>[1,2,5]</code>（淘汰最老 <code>4</code>）</td>
+<td>× <code>[2,3,4,5]</code>（<strong>致命错误：淘汰 <code>1</code>！</strong>）</td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>1</code></td>
+<td>✓ <code>[1,2,5]</code></td>
+<td>× <code>[3,4,5,1]</code>（连环缺页开始）</td>
+</tr>
+<tr>
+<td>9</td>
+<td><code>2</code></td>
+<td>✓ <code>[1,2,5]</code></td>
+<td>× <code>[4,5,1,2]</code></td>
+</tr>
+<tr>
+<td>10</td>
+<td><code>3</code></td>
+<td>× <code>[2,5,3]</code></td>
+<td>× <code>[5,1,2,3]</code></td>
+</tr>
+<tr>
+<td>11</td>
+<td><code>4</code></td>
+<td>× <code>[5,3,4]</code></td>
+<td>× <code>[1,2,3,4]</code></td>
+</tr>
+<tr>
+<td>12</td>
+<td><code>5</code></td>
+<td>✓ <code>[5,3,4]</code>（<strong>合计 9 次</strong>）</td>
+<td>× <code>[2,3,4,5]</code>（<strong>合计 10 次！</strong>）</td>
+</tr>
+</tbody></table></div>
+<p>数学根源在于<strong>栈属性（Inclusion / Stack Property）</strong>：任意时刻 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi></mrow><annotation encoding="application/x-tex">t</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span></span></span></span></span>，在容量 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi></mrow><annotation encoding="application/x-tex">m</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">m</span></span></span></span></span> 下驻留内存的集合 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo stretchy="false">(</mo><mi>t</mi><mo separator="true">,</mo><mi>m</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">S(t, m)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mopen">(</span><span class="mord mathnormal">t</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">m</span><span class="mclose">)</span></span></span></span></span> 总是满足 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo stretchy="false">(</mo><mi>t</mi><mo separator="true">,</mo><mi>m</mi><mo stretchy="false">)</mo><mo>⊆</mo><mi>S</mi><mo stretchy="false">(</mo><mi>t</mi><mo separator="true">,</mo><mi>m</mi><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">S(t, m) \subseteq S(t, m+1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mopen">(</span><span class="mord mathnormal">t</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">m</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⊆</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mopen">(</span><span class="mord mathnormal">t</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">m</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span>。LRU 与 OPT 满足栈属性，因此增加内存绝不可能导致额外缺页；而 FIFO 和单圈 Clock 破坏了该包含关系，便可能发生 Belady 异常。</p>
+<h3 id="生产系统进阶pff-调控swapzram-与-mglru"><a class="heading-anchor" href="#生产系统进阶pff-调控swapzram-与-mglru" aria-hidden="true">#</a>生产系统进阶：PFF 调控、Swap/zRAM 与 MGLRU</h3>
+<p>为了把工作集理论真正落地为可运行的反馈控制系统，现代内核围绕三项技术持续迭代：</p>
+<ul>
+<li><strong>缺页率频率反馈（PFF, Page Fault Frequency）</strong>：实时监测每个进程的缺页率曲线——若超过上限阈值，说明分配的物理帧数小于工作集，立刻增配帧数（或挂起部分低优先级进程缓解全局压力）；若低于下限阈值，说明分配过剩，回收部分冷帧腾给他人。</li>
+<li><strong>Swap、<code>swappiness</code> 与 zRAM</strong>：在无硬盘移动设备或高密容器节点上，直接把匿名页写到 SSD 会严重磨损闪存且延迟偏高。Linux 支持 <strong>zRAM</strong>（在 RAM 里划分压缩块设备，用 LZ4/ZSTD 以 2:1~3:1 压缩冷匿名页），并用 <code>/proc/sys/vm/swappiness</code>（默认 <code>60</code>）调节内核在“丢弃/回收文件 Page Cache”与“交换匿名页”之间的倾向权衡。</li>
+<li><strong>MGLRU（Multi-Gen LRU，Linux 6.1+）</strong>：经典双链表只有两代（<code>active</code>/<code>inactive</code>），面对超大内存（数百 GB）上的复杂多周期访问模式时容易发生过早回收或无效扫描；MGLRU 将页面按访问新旧划分为多代（Generation，如 4 代），周期性扫描页表 <code>A</code> 位将活跃页晋升到最新代，大幅降低了缺页次数与 <code>kswapd</code> 的 CPU 开销（在 Android 与大型数据中心广泛实测降低 30%+ 后台被杀率）。</li>
+</ul>
+<h2 id="工作集模型抖动与-linux-双链表-lru"><a class="heading-anchor" href="#工作集模型抖动与-linux-双链表-lru" aria-hidden="true">#</a>工作集模型、抖动与 Linux 双链表 LRU</h2>
+<h3 id="工作集working-set与抖动thrashing"><a class="heading-anchor" href="#工作集working-set与抖动thrashing" aria-hidden="true">#</a>工作集（Working Set）与抖动（Thrashing）</h3>
+<p>一个程序在某段时间窗口 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi></mrow><annotation encoding="application/x-tex">\Delta</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Δ</span></span></span></span></span> 内真正活跃访问的不重复页面集合称为<strong>工作集 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>W</mi><mo stretchy="false">(</mo><mi>t</mi><mo separator="true">,</mo><mi mathvariant="normal">Δ</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">W(t, \Delta)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">W</span><span class="mopen">(</span><span class="mord mathnormal">t</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">Δ</span><span class="mclose">)</span></span></span></span></span></strong>，其大小为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>W</mi><mi>S</mi><msub><mi>S</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">WSS_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">W</span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>。设机器总可用物理页帧数为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi></mrow><annotation encoding="application/x-tex">M</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">M</span></span></span></span></span>，当并发进程的工作集总和超出物理内存时：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>N</mi></munderover><mi>W</mi><mi>S</mi><msub><mi>S</mi><mi>i</mi></msub><mo>&gt;</mo><mi>M</mi></mrow><annotation encoding="application/x-tex">\sum_{i=1}^{N} WSS_i &gt; M</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:3.106em;vertical-align:-1.2777em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.8283em;"><span style="top:-1.8723em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mrel mtight">=</span><span class="mord mtight">1</span></span></span></span><span style="top:-3.05em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span><span style="top:-4.3em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.109em;">N</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.2777em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">W</span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">M</span></span></span></span></span></div>
+<p>灾难性的<strong>抖动（Thrashing）</strong>立刻爆发：每个进程都在疯狂缺页、把刚换进来的页又挤回磁盘；由于几乎所有进程都堵在磁盘 I/O 队列里，CPU 利用率反而暴跌到接近 0%，调度器若不知情又盲目拉起更多进程，系统彻底瘫痪！</p>
+<figure class="diagram"><svg viewBox="0 0 760 232" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="760" height="232" rx="10" fill="var(--svg-bg)"/>
+  <line x1="395" y1="18" x2="395" y2="214" stroke="var(--svg-border)" stroke-width="1" stroke-dasharray="4 4"/>
+
+  <!-- Left: Thrashing curve -->
+  <text x="195" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">抖动（Thrashing）相变曲线</text>
+  <!-- Axes -->
+  <line x1="56" y1="184" x2="360" y2="184" stroke="var(--svg-ink)" stroke-width="1.5"/>
+  <line x1="56" y1="184" x2="56" y2="48" stroke="var(--svg-ink)" stroke-width="1.5"/>
+  <text x="208" y="206" text-anchor="middle" font-size="11" fill="var(--svg-muted)">并发进程数（多道程序度 N）</text>
+  <text x="24" y="116" text-anchor="middle" font-size="11" fill="var(--svg-muted)" transform="rotate(-90 24 116)">CPU 利用率</text>
+
+  <!-- Safe vs Thrash shaded zone -->
+  <rect x="234" y="50" width="124" height="134" fill="var(--svg-rose-soft)" opacity="0.65"/>
+  <line x1="234" y1="50" x2="234" y2="184" stroke="var(--svg-rose)" stroke-width="1.3" stroke-dasharray="4 3"/>
+  <text x="296" y="70" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-rose)">抖动区</text>
+  <text x="296" y="86" text-anchor="middle" font-size="10" fill="var(--svg-muted)">ΣWSS &gt; M</text>
+
+  <!-- Curve -->
+  <path d="M 56 184 Q 110 100 185 78 Q 222 68 234 74 Q 252 94 274 150 Q 306 174 352 178" fill="none" stroke="var(--svg-accent)" stroke-width="2.6"/>
+  <circle cx="234" cy="74" r="4.5" fill="var(--svg-green)"/>
+  <text x="150" y="64" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-green)">最优负载甜点</text>
+
+  <!-- Right: Working set window -->
+  <text x="578" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">工作集滑动窗口 W(t, Δ=5)</text>
+
+  <!-- Reference string boxes -->
+  <g transform="translate(420, 74)">
+    <rect x="0" y="0" width="38" height="32" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+    <text x="19" y="21" text-anchor="middle" font-size="12" fill="var(--svg-muted)">1</text>
+    <rect x="40" y="0" width="38" height="32" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+    <text x="59" y="21" text-anchor="middle" font-size="12" fill="var(--svg-muted)">2</text>
+    <rect x="80" y="0" width="38" height="32" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+    <text x="99" y="21" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">5</text>
+    <rect x="120" y="0" width="38" height="32" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+    <text x="139" y="21" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">3</text>
+    <rect x="160" y="0" width="38" height="32" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+    <text x="179" y="21" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">5</text>
+    <rect x="200" y="0" width="38" height="32" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+    <text x="219" y="21" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">4</text>
+    <rect x="240" y="0" width="38" height="32" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+    <text x="259" y="21" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">3</text>
+    <rect x="280" y="0" width="38" height="32" rx="4" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-dasharray="3 2"/>
+    <text x="299" y="21" text-anchor="middle" font-size="12" fill="var(--svg-muted)">…</text>
+  </g>
+  <rect x="498" y="68" width="202" height="44" rx="6" fill="none" stroke="var(--svg-accent)" stroke-width="2" stroke-dasharray="5 3"/>
+  <text x="599" y="130" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-accent)">Δ = 5 个最近访问 → 当前时刻 t</text>
+  <rect x="434" y="148" width="286" height="50" rx="6" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.2"/>
+  <text x="577" y="170" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">W(t, 5) = { 3, 4, 5 }  ⇒  WSS = 3 帧</text>
+  <text x="577" y="188" text-anchor="middle" font-size="10.5" fill="var(--svg-muted)">只要挂起部分进程使 ΣWSS ≤ M，即可消除抖动</text>
+</svg><figcaption>图 7-1：系统吞吐/CPU 利用率随多道程序度攀升的抖动（Thrashing）相变曲线（左）与工作集窗口模型（右）</figcaption></figure>
+<h3 id="linux-活跃非活跃双链表-lru本质是-lru-2-clock"><a class="heading-anchor" href="#linux-活跃非活跃双链表-lru本质是-lru-2-clock" aria-hidden="true">#</a>Linux 活跃/非活跃双链表 LRU（本质是 LRU-2 + Clock）</h3>
+<p>真实 Linux 内核（<code>mm/vmscan.c</code>）并不维护一条精确的全排序 LRU，而是把<strong>匿名页（Anon，如堆/栈，无后备文件，只能换入 Swap）</strong>和<strong>文件页（File，如可执行代码与 Page Cache，可直接丢弃或回写）</strong>各自拆成两张链表：<code>active_list</code> 与 <code>inactive_list</code>（如图 7-2）：</p>
+<ul>
+<li>刚读入的新文件页先放到 <strong><code>inactive_list</code> 头部</strong>，避免顺序大文件扫描把热页挤出内存！</li>
+<li>若某页在 <code>inactive_list</code> 期间再次被访问（<code>PG_referenced</code> / PTE <code>A=1</code>），它才会被<strong>晋升</strong>至 <code>active_list</code> 头部；</li>
+<li>当 <code>kswapd</code> 内核线程发现空闲内存低于低水位线（<code>WMARK_LOW</code>）时，从 <code>active_list</code> 尾部把冷掉的页降级回 <code>inactive_list</code> 头部，并从 <code>inactive_list</code> 尾部真正回收释放（脏页先异步回写）。</li>
+</ul>
+<figure class="diagram"><svg viewBox="0 0 760 220" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="ar7g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-green)"/>
+    </marker>
+    <marker id="ar7a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-amber)"/>
+    </marker>
+    <marker id="ar7r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="760" height="220" rx="10" fill="var(--svg-bg)"/>
+  <text x="380" y="26" text-anchor="middle" font-size="14" font-weight="700" fill="var(--svg-ink)">Linux Active / Inactive 双链表 LRU（近似 LRU-2 + 硬件 A 位扫描）</text>
+
+  <!-- Active list -->
+  <rect x="52" y="54" width="290" height="58" rx="8" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.5"/>
+  <text x="197" y="75" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">Active List（热页保护区）</text>
+  <text x="197" y="96" text-anchor="middle" font-size="10.5" fill="var(--svg-muted)">Head（最热） ← [P4] [P8] [P2] [P7] → Tail</text>
+
+  <!-- Inactive list -->
+  <rect x="408" y="54" width="290" height="58" rx="8" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.5"/>
+  <text x="553" y="75" text-anchor="middle" font-size="12" font-weight="700" fill="var(--svg-ink)">Inactive List（新入/候选淘汰）</text>
+  <text x="553" y="96" text-anchor="middle" font-size="10.5" fill="var(--svg-muted)">Head ← [P9] [P3] [P1] [P6] → Tail（先回收）</text>
+
+  <!-- Promote arrow: Inactive -> Active -->
+  <path d="M 424 112 Q 375 150 326 112" fill="none" stroke="var(--svg-green)" stroke-width="2" marker-end="url(#ar7g)"/>
+  <text x="375" y="150" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-green)">再次访问 (A=1) → 晋升</text>
+
+  <!-- Demote arrow: Active -> Inactive -->
+  <path d="M 326 54 Q 375 26 424 54" fill="none" stroke="var(--svg-amber)" stroke-width="2" marker-end="url(#ar7a)"/>
+  <text x="375" y="42" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-amber)">变冷降级</text>
+
+  <!-- New page entry -->
+  <rect x="444" y="160" width="128" height="36" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.3"/>
+  <text x="508" y="182" text-anchor="middle" font-size="11" font-weight="600" fill="var(--svg-ink)">新文件页 / 顺序扫描</text>
+  <line x1="508" y1="160" x2="508" y2="116" stroke="var(--svg-accent)" stroke-width="1.6" marker-end="url(#ar7a)"/>
+
+  <!-- Reclaim output -->
+  <rect x="614" y="160" width="120" height="36" rx="6" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.3"/>
+  <text x="674" y="182" text-anchor="middle" font-size="11" font-weight="600" fill="var(--svg-rose)">kswapd 回收/Swap</text>
+  <line x1="664" y1="112" x2="664" y2="156" stroke="var(--svg-rose)" stroke-width="1.8" marker-end="url(#ar7r)"/>
+
+  <text x="197" y="180" text-anchor="middle" font-size="11" fill="var(--svg-muted)">单次全表扫描仅在 Inactive 头尾穿行，不污染 Active 热页</text>
+</svg><figcaption>图 7-2：Linux 活跃/非活跃双链表 LRU 页面回收机制与抗顺序扫描污染路径</figcaption></figure>
+<h2 id="mmap-按需分页与-oom-killer-打分逻辑"><a class="heading-anchor" href="#mmap-按需分页与-oom-killer-打分逻辑" aria-hidden="true">#</a><code>mmap</code> 按需分页与 OOM Killer 打分逻辑</h2>
+<h3 id="mmap将文件与内存统一为同一种抽象"><a class="heading-anchor" href="#mmap将文件与内存统一为同一种抽象" aria-hidden="true">#</a><code>mmap</code>：将文件与内存统一为同一种抽象</h3>
+<p>调用 <code>mmap(addr, len, prot, flags, fd, offset)</code> <strong>并不会立刻把文件读进内存，也不会立刻分配物理页！</strong> 它仅仅在进程地址空间里登记一条新的 <code>vm_area_struct</code>（VMA）记录。直到程序首次解引用其中某个字节时，才触发 <code>#PF</code> <strong>按需分页（Demand Paging）</strong>：</p>
+<ul>
+<li><strong>匿名映射（<code>MAP_ANONYMOUS</code>）</strong>：<code>malloc()</code> 大于 <code>128 KB</code>（glibc <code>MMAP_THRESHOLD</code>）时底层调用它；首次写入时内核分配一页清零物理页填进 PTE。注意 Linux 还有一个极巧的<strong>零页共享优化（Zero Page）</strong>：如果进程 <code>mmap</code> 了 <code>1 GB</code> 匿名内存但<strong>只读不写</strong>，内核甚至不分配 1 GB 物理 RAM，而是让全部 PTE 共享指向同一张只读全零物理页；直到写入瞬间才触发 COW 分配真实物理页。</li>
+<li><strong>文件映射（<code>MAP_SHARED</code> vs <code>MAP_PRIVATE</code>）</strong>：共享动态库 <code>.so</code>（如 <code>libc.so</code>）被 100 个进程以 <code>MAP_PRIVATE | PROT_READ | PROT_EXEC</code> 映射，物理内存中只需留存<strong>一份</strong>只读代码页；若某进程写入 <code>MAP_PRIVATE</code> 页，则触发 COW 私有复制而不修改磁盘文件；若是 <code>MAP_SHARED</code>，修改会直接反映在 Page Cache 中供其他进程立即可见并最终回写磁盘。</li>
+</ul>
+<p><strong><code>mmap</code> 真的总是比 <code>read</code>/<code>write</code> 更快吗？</strong> 这是系统面试中的经典陷阱。对于<strong>随机频繁访问热文件且单次读取很小</strong>的场景，<code>mmap</code> 省掉了“内核缓冲 → 用户缓冲”的 <code>memcpy</code> 与 <code>syscall</code> 切换开销，性能确实更优；但在<strong>大文件一次性顺序读取</strong>或者<strong>高并发频繁映射/解除映射（<code>munmap</code>）</strong>时，<code>mmap</code> 每跨过一个 4 KB 边界就要触发一次昂贵的 <code>#PF</code> 异常（比批量 <code>read(fd, buf, 1MB)</code> 一次陷入内核搬回 256 页反而慢！），且多线程 <code>munmap</code> 会引发沉重的 <strong><code>mmap_lock</code> 写锁争抢与跨核 TLB Shootdown IPI</strong>。此外，用 <code>mmap</code> 写文件若遇到磁盘 I/O 错误无法像 <code>write()</code> 那样干净返回 <code>-EIO</code>，而会直接向进程投递难以优雅捕获的 <code>SIGBUS</code> 信号。因此大型数据库（如 PostgreSQL、MySQL InnoDB）仍倾向于自行管理用户态缓冲池 + 异步直接 I/O（<code>O_DIRECT</code>）。</p>
+<h3 id="oom-killer绝境下的弃车保帅"><a class="heading-anchor" href="#oom-killer绝境下的弃车保帅" aria-hidden="true">#</a>OOM Killer：绝境下的“弃车保帅”</h3>
+<p>当物理 RAM 和 Swap 双双耗尽、且 <code>kswapd</code> 回收不到足够页帧时，Linux 启动 <strong>OOM Killer（Out-of-Memory Killer）</strong>，遍历所有进程计算灾难得分 <code>oom_badness</code>（大致按总物理内存与 Swap 占用比例归一到 <code>[0, 1000]</code>，再加上管理员配置的微调项 <code>oom_score_adj ∈ [-1000, +1000]</code>）：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Score</mtext><mo stretchy="false">(</mo><mi>p</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><mrow><mtext>RSS</mtext><mo stretchy="false">(</mo><mi>p</mi><mo stretchy="false">)</mo><mo>+</mo><mtext>Swap</mtext><mo stretchy="false">(</mo><mi>p</mi><mo stretchy="false">)</mo><mo>+</mo><mtext>PGT</mtext><mo stretchy="false">(</mo><mi>p</mi><mo stretchy="false">)</mo></mrow><mrow><mtext>Total_RAM</mtext><mo>+</mo><mtext>Total_Swap</mtext></mrow></mfrac><mo>×</mo><mn>1000</mn><mo>+</mo><mtext>oom_score_adj</mtext><mo stretchy="false">(</mo><mi>p</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{Score}(p) = \frac{\text{RSS}(p) + \text{Swap}(p) + \text{PGT}(p)}{\text{Total\_RAM} + \text{Total\_Swap}} \times 1000 + \text{oom\_score\_adj}(p)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">Score</span></span><span class="mopen">(</span><span class="mord mathnormal">p</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.423em;vertical-align:-0.996em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.427em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord">Total_RAM</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord text"><span class="mord">Total_Swap</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord">RSS</span></span><span class="mopen">(</span><span class="mord mathnormal">p</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord text"><span class="mord">Swap</span></span><span class="mopen">(</span><span class="mord mathnormal">p</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord text"><span class="mord">PGT</span></span><span class="mopen">(</span><span class="mord mathnormal">p</span><span class="mclose">)</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.996em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1000</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.06em;vertical-align:-0.31em;"></span><span class="mord text"><span class="mord">oom_score_adj</span></span><span class="mopen">(</span><span class="mord mathnormal">p</span><span class="mclose">)</span></span></span></span></span></div>
+<p>其中 <code>oom_score_adj = -1000</code>（如 <code>sshd</code>、<code>systemd</code> 或核心监控代理）表示免疫被杀；得分最高者将收到不可捕获的 <strong><code>SIGKILL (9)</code></strong>，在几毫秒内归还巨量物理页救活整台主机。</p>
+<aside class="callout callout-note"><div class="callout-title">说明</div><p><strong>为何 <code>malloc(10GB)</code> 成功返回后程序却在半小时后被 OOM 杀掉？</strong> Linux 默认开启 <strong>Memory Overcommit（超额承诺）</strong>——只要虚拟地址空间够用，<code>malloc</code> 只是记账画大饼；直到真正逐页写入触发 <code>#PF</code> 时内核才兑现物理帧，一旦透支超出总内存，就会唤醒 OOM Killer。</p>
+</aside>
+<h3 id="内存映射的工程诊断mincore-与-pagefault-指标"><a class="heading-anchor" href="#内存映射的工程诊断mincore-与-pagefault-指标" aria-hidden="true">#</a>内存映射的工程诊断：<code>mincore</code> 与 <code>pagefault</code> 指标</h3>
+<p>排查线上程序是否因为缺页引发延迟毛刺时，务必区分两种本质不同的缺页事件（可用 <code>/usr/bin/time -v</code> 或 <code>ps -o min_flt,maj_flt</code> 观察）：</p>
+<ul>
+<li><strong>次要缺页（Minor Page Fault / Soft Fault）</strong>：目标物理页其实<strong>已经在内存中</strong>（例如 <code>fork</code> 后的 COW 写入、共享库 <code>.so</code> 已在 Page Cache、或匿名零页初次兑现），内核仅需改写 PTE 建立映射即可完成，耗时通常在微秒级；</li>
+<li><strong>主要缺页（Major Page Fault / Hard Fault）</strong>：目标页不在物理内存中，内核必须挂起线程发起<strong>真正的磁盘/Swap I/O</strong> 把数据读回 RAM，耗时飙升至毫秒级（慢 3–4 个数量级！）。生产服务若持续出现高 <code>maj_flt</code>，基本等同于正在遭受工作集溢出或抖动攻击。</li>
+</ul>
+<h2 id="完整可运行代码python-页面置换算法与-belady-异常实验"><a class="heading-anchor" href="#完整可运行代码python-页面置换算法与-belady-异常实验" aria-hidden="true">#</a>完整可运行代码：Python 页面置换算法与 Belady 异常实验</h2>
+<p>下面的脚本零依赖运行，同时对比 <code>FIFO</code>、<code>LRU</code>、<code>Clock</code>、<code>OPT</code> 以及简化版 <code>LRU-2</code> 在 Belady 反例、经典 20 次访问串以及模拟“全表扫描污染热点”场景下的缺页率。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-comment"># page_replace_sim.py —— FIFO/LRU/Clock/OPT/LRU-2 与 Belady 异常对比实验</span>
+<span class="hljs-keyword">from</span> collections <span class="hljs-keyword">import</span> deque
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">fifo</span>(<span class="hljs-params">seq, cap</span>):
+    frames, q, faults = [], deque(), <span class="hljs-number">0</span>
+    <span class="hljs-keyword">for</span> p <span class="hljs-keyword">in</span> seq:
+        <span class="hljs-keyword">if</span> p <span class="hljs-keyword">not</span> <span class="hljs-keyword">in</span> frames:
+            faults += <span class="hljs-number">1</span>
+            <span class="hljs-keyword">if</span> <span class="hljs-built_in">len</span>(frames) &lt; cap:
+                frames.append(p)
+                q.append(p)
+            <span class="hljs-keyword">else</span>:
+                victim = q.popleft()
+                frames[frames.index(victim)] = p
+                q.append(p)
+    <span class="hljs-keyword">return</span> faults
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">lru</span>(<span class="hljs-params">seq, cap</span>):
+    frames, faults = [], <span class="hljs-number">0</span>
+    <span class="hljs-keyword">for</span> p <span class="hljs-keyword">in</span> seq:
+        <span class="hljs-keyword">if</span> p <span class="hljs-keyword">in</span> frames:
+            frames.remove(p)
+            frames.append(p)
+        <span class="hljs-keyword">else</span>:
+            faults += <span class="hljs-number">1</span>
+            <span class="hljs-keyword">if</span> <span class="hljs-built_in">len</span>(frames) &gt;= cap:
+                frames.pop(<span class="hljs-number">0</span>)
+            frames.append(p)
+    <span class="hljs-keyword">return</span> faults
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">clock</span>(<span class="hljs-params">seq, cap</span>):
+    frames, ref, hand, faults = [], [], <span class="hljs-number">0</span>, <span class="hljs-number">0</span>
+    <span class="hljs-keyword">for</span> p <span class="hljs-keyword">in</span> seq:
+        <span class="hljs-keyword">if</span> p <span class="hljs-keyword">in</span> frames:
+            ref[frames.index(p)] = <span class="hljs-number">1</span>
+        <span class="hljs-keyword">else</span>:
+            faults += <span class="hljs-number">1</span>
+            <span class="hljs-keyword">if</span> <span class="hljs-built_in">len</span>(frames) &lt; cap:
+                frames.append(p)
+                ref.append(<span class="hljs-number">1</span>)
+            <span class="hljs-keyword">else</span>:
+                <span class="hljs-keyword">while</span> ref[hand] == <span class="hljs-number">1</span>:
+                    ref[hand] = <span class="hljs-number">0</span>
+                    hand = (hand + <span class="hljs-number">1</span>) % cap
+                frames[hand] = p
+                ref[hand] = <span class="hljs-number">1</span>
+                hand = (hand + <span class="hljs-number">1</span>) % cap
+    <span class="hljs-keyword">return</span> faults
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">opt</span>(<span class="hljs-params">seq, cap</span>):
+    frames, faults = [], <span class="hljs-number">0</span>
+    <span class="hljs-keyword">for</span> i, p <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(seq):
+        <span class="hljs-keyword">if</span> p <span class="hljs-keyword">not</span> <span class="hljs-keyword">in</span> frames:
+            faults += <span class="hljs-number">1</span>
+            <span class="hljs-keyword">if</span> <span class="hljs-built_in">len</span>(frames) &lt; cap:
+                frames.append(p)
+            <span class="hljs-keyword">else</span>:
+                <span class="hljs-keyword">def</span> <span class="hljs-title function_">next_use</span>(<span class="hljs-params">x</span>):
+                    <span class="hljs-keyword">try</span>:
+                        <span class="hljs-keyword">return</span> seq.index(x, i + <span class="hljs-number">1</span>)
+                    <span class="hljs-keyword">except</span> ValueError:
+                        <span class="hljs-keyword">return</span> <span class="hljs-built_in">float</span>(<span class="hljs-string">&quot;inf&quot;</span>)
+                victim = <span class="hljs-built_in">max</span>(frames, key=next_use)
+                frames[frames.index(victim)] = p
+    <span class="hljs-keyword">return</span> faults
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">lru2_active_inactive</span>(<span class="hljs-params">seq, cap</span>):
+    <span class="hljs-comment"># 模拟 Linux 双链表：新页入 inactive，二次命中晋升 active</span>
+    active_cap = <span class="hljs-built_in">max</span>(<span class="hljs-number">1</span>, cap // <span class="hljs-number">2</span>)
+    inactive_cap = cap - active_cap
+    active, inactive, faults = [], [], <span class="hljs-number">0</span>
+    <span class="hljs-keyword">for</span> p <span class="hljs-keyword">in</span> seq:
+        <span class="hljs-keyword">if</span> p <span class="hljs-keyword">in</span> active:
+            active.remove(p); active.append(p)
+        <span class="hljs-keyword">elif</span> p <span class="hljs-keyword">in</span> inactive:
+            inactive.remove(p); active.append(p)
+            <span class="hljs-keyword">if</span> <span class="hljs-built_in">len</span>(active) &gt; active_cap:
+                inactive.append(active.pop(<span class="hljs-number">0</span>))
+        <span class="hljs-keyword">else</span>:
+            faults += <span class="hljs-number">1</span>
+            <span class="hljs-keyword">if</span> <span class="hljs-built_in">len</span>(active) + <span class="hljs-built_in">len</span>(inactive) &gt;= cap:
+                <span class="hljs-keyword">if</span> inactive: inactive.pop(<span class="hljs-number">0</span>)
+                <span class="hljs-keyword">else</span>: active.pop(<span class="hljs-number">0</span>)
+            inactive.append(p)
+            <span class="hljs-keyword">if</span> <span class="hljs-built_in">len</span>(inactive) &gt; inactive_cap <span class="hljs-keyword">and</span> <span class="hljs-built_in">len</span>(active) &lt; active_cap:
+                active.append(inactive.pop(<span class="hljs-number">0</span>))
+    <span class="hljs-keyword">return</span> faults
+
+<span class="hljs-keyword">if</span> __name__ == <span class="hljs-string">&quot;__main__&quot;</span>:
+    belady = [<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>, <span class="hljs-number">4</span>, <span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">5</span>, <span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>, <span class="hljs-number">4</span>, <span class="hljs-number">5</span>]
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;=== Belady 异常验证 [1,2,3,4,1,2,5,1,2,3,4,5] ===&quot;</span>)
+    <span class="hljs-keyword">for</span> cap <span class="hljs-keyword">in</span> (<span class="hljs-number">3</span>, <span class="hljs-number">4</span>):
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;  帧数=<span class="hljs-subst">{cap}</span>: FIFO=<span class="hljs-subst">{fifo(belady,cap):2d}</span>  Clock=<span class="hljs-subst">{clock(belady,cap):2d}</span>  LRU=<span class="hljs-subst">{lru(belady,cap):2d}</span>  OPT=<span class="hljs-subst">{opt(belady,cap):2d}</span>&quot;</span>)
+
+    classic = [<span class="hljs-number">7</span>,<span class="hljs-number">0</span>,<span class="hljs-number">1</span>,<span class="hljs-number">2</span>,<span class="hljs-number">0</span>,<span class="hljs-number">3</span>,<span class="hljs-number">0</span>,<span class="hljs-number">4</span>,<span class="hljs-number">2</span>,<span class="hljs-number">3</span>,<span class="hljs-number">0</span>,<span class="hljs-number">3</span>,<span class="hljs-number">2</span>,<span class="hljs-number">1</span>,<span class="hljs-number">2</span>,<span class="hljs-number">0</span>,<span class="hljs-number">1</span>,<span class="hljs-number">7</span>,<span class="hljs-number">0</span>,<span class="hljs-number">1</span>]
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;\n=== 经典 20 次引用串 (帧数=3) ===&quot;</span>)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;  FIFO=<span class="hljs-subst">{fifo(classic,<span class="hljs-number">3</span>)}</span>  Clock=<span class="hljs-subst">{clock(classic,<span class="hljs-number">3</span>)}</span>  LRU=<span class="hljs-subst">{lru(classic,<span class="hljs-number">3</span>)}</span>  OPT=<span class="hljs-subst">{opt(classic,<span class="hljs-number">3</span>)}</span>&quot;</span>)
+
+    <span class="hljs-comment"># 抗全表扫描污染实验：热点 {1,2} 交替，中间穿插一次性顺序扫描 100..105</span>
+    scan = [<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">100</span>, <span class="hljs-number">101</span>, <span class="hljs-number">102</span>, <span class="hljs-number">103</span>, <span class="hljs-number">104</span>, <span class="hljs-number">105</span>, <span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">1</span>, <span class="hljs-number">2</span>]
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;\n=== 顺序扫描污染对比 (帧数=4) ===&quot;</span>)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;  纯 LRU=<span class="hljs-subst">{lru(scan,<span class="hljs-number">4</span>)}</span>  双链表 LRU-2=<span class="hljs-subst">{lru2_active_inactive(scan,<span class="hljs-number">4</span>)}</span>  OPT=<span class="hljs-subst">{opt(scan,<span class="hljs-number">4</span>)}</span>&quot;</span>)</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">=== Belady 异常验证 [1,2,3,4,1,2,5,1,2,3,4,5] ===
+  帧数=3: FIFO= 9  Clock= 9  LRU=10  OPT= 7
+  帧数=4: FIFO=10  Clock=10  LRU= 8  OPT= 6
+
+=== 经典 20 次引用串 (帧数=3) ===
+  FIFO=15  Clock=14  LRU=12  OPT= 9
+
+=== 顺序扫描污染对比 (帧数=4) ===
+  纯 LRU=10  双链表 LRU-2= 8  OPT= 8</code></pre></div>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根本原因</th>
+<th>排查与修复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>服务器内存刚满但 <code>free</code> 显示 <code>buff/cache</code> 很高，误以为发生内存泄漏</td>
+<td>Linux 会把空闲物理页积极用作 Page Cache 加速文件读写，随时可无痛回收</td>
+<td>看 <code>free -h</code> 中的 <strong><code>available</code></strong> 列而非 <code>free</code> 列；必要时用 <code>smem</code> / <code>slabtop</code> 细分匿名页与内核 Slab</td>
+</tr>
+<tr>
+<td>磁盘 I/O 飙到 100%、系统 SSH 都敲不进字，CPU 却显示很闲</td>
+<td>典型内存抖动（Thrashing）：工作集大于物理内存，全员卡在 Swap 换入换出</td>
+<td>用 <code>vmstat 1</code> 检查 <code>si</code>/<code>so</code>（swap in/out）；扩容内存、下调 <code>vm.swappiness</code> 或限流并发度</td>
+</tr>
+<tr>
+<td>机器重启/半夜服务突然消失，应用日志没有任何异常报错</td>
+<td>被内核 <strong>OOM Killer</strong> 发出 <code>SIGKILL</code> 瞬间杀灭</td>
+<td>排查 <code>dmesg -T \| grep -i &quot;killed process&quot;</code>；给关键服务设置适当 <code>oom_score_adj</code> 或启用 cgroup 内存限额</td>
+</tr>
+<tr>
+<td><code>mmap</code> 文件后超过文件当前长度访问报 <strong><code>SIGBUS</code></strong> 而非 <code>SIGSEGV</code></td>
+<td>地址落在合法 VMA 内但磁盘文件本身没有对应的后备块（与未映射的 <code>SIGSEGV</code> 不同）</td>
+<td>写 <code>MAP_SHARED</code> 文件前务必先 <code>ftruncate()</code> 扩充文件大小</td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<p>本章回答了物理内存耗尽时的“取舍与生存”难题：经典置换算法中 OPT 给出理论下界，LRU 满足栈属性免疫 Belady 异常，而硬件友好的 Clock（利用 <code>A</code> 位）与 Linux 活跃/非活跃双链表 LRU（抗顺序扫描污染）奠定了现代系统的页面回收基石；工作集模型精准刻画了抖动相变点；<code>mmap</code> 与按需分页让内存与文件合二为一，最后 OOM Killer 在极端超卖场景下保住系统全局可用。</p>
+<p>我们已经深入聊到“缺页要从磁盘读入文件页、<code>mmap</code> 映射磁盘文件”。磁盘上的文件到底是怎么从一块扁平的 0/1 扇区组织成目录与文件的？宕机断电会不会把文件系统写坏？这就是 <strong>第 8 章（文件系统、inode、日志崩溃一致性与块 I/O）</strong> 的核心内容。</p>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<ol>
+<li><strong>Belady 异常的直觉判定</strong>：为什么 <strong>LRU</strong> 和 <strong>OPT</strong> 绝不会出现 Belady 异常，而 <strong>FIFO</strong> 和朴素 <strong>Clock</strong> 却可能出现？请用集合包含关系严格说明。</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>判断准则为<strong>栈属性（Stack Property）</strong>：对于任意引用序列与任意时刻 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi></mrow><annotation encoding="application/x-tex">t</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span></span></span></span></span>，若容量为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi></mrow><annotation encoding="application/x-tex">m</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">m</span></span></span></span></span> 时驻留内存的页集合 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mo stretchy="false">(</mo><mi>t</mi><mo separator="true">,</mo><mi>m</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">M(t, m)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">M</span><span class="mopen">(</span><span class="mord mathnormal">t</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">m</span><span class="mclose">)</span></span></span></span></span> 始终满足 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mo stretchy="false">(</mo><mi>t</mi><mo separator="true">,</mo><mi>m</mi><mo stretchy="false">)</mo><mo>⊆</mo><mi>M</mi><mo stretchy="false">(</mo><mi>t</mi><mo separator="true">,</mo><mi>m</mi><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">M(t, m) \subseteq M(t, m+1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">M</span><span class="mopen">(</span><span class="mord mathnormal">t</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">m</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⊆</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">M</span><span class="mopen">(</span><span class="mord mathnormal">t</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">m</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span>，则增加帧数只能让原本缺页的访问变成命中，绝不可能增加缺页。</p>
+<p>LRU 总是保留“最近访问过的 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi></mrow><annotation encoding="application/x-tex">m</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">m</span></span></span></span></span> 个不同页面”，它显然是“最近访问过的 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">m+1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal">m</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span> 个不同页面”的子集；OPT 总是保留“未来最早会被再次访问的 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi></mrow><annotation encoding="application/x-tex">m</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">m</span></span></span></span></span> 个页面”，也是 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">m+1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal">m</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span> 集合的子集。而 FIFO（按装入时间）和单圈 Clock（取决于指针扫描时序与清零相位）都不满足该包含性质，故均存在增加帧数反而多缺页的反例。</p>
+</div></details>
+<ol start="2">
+<li><strong>增强型 Clock 优先级判断</strong>：在考虑脏位 <code>D</code> 的增强型 Clock 算法中，当前有 4 个候选页：<code>A(A=0, D=1)</code>、<code>B(A=1, D=0)</code>、<code>C(A=0, D=0)</code>、<code>D(A=1, D=1)</code>。请写出它们的合理淘汰优先级顺序并说明理由。</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>淘汰优先级从最优先到最后：</p>
+<ol>
+<li><strong><code>C (A=0, D=0)</code></strong>：近期未访问且<strong>干净</strong>——直接丢弃无需磁盘写回，代价最低。</li>
+<li><strong><code>A (A=0, D=1)</code></strong>：近期未访问但为<strong>脏页</strong>——需写回磁盘，但至少近期不热。</li>
+<li><strong><code>B (A=1, D=0)</code></strong>：近期用过但干净——经第一圈清零 <code>A</code> 后可免回写淘汰。</li>
+<li><strong><code>D (A=1, D=1)</code></strong>：近期既用过又是脏页——代价最高，最有可能马上再被访问并再次变脏，应最后淘汰。</li>
+</ol>
+</div></details>
+<ol start="3">
+<li><strong>Page Fault 服务耗时对整体性能的影响</strong>：某系统正常内存访问（含 TLB）平均耗时 <code>100 ns</code>；若发生一次从 SSD 换入的缺页中断，服务耗时为 <code>200 μs</code>（<code>200,000 ns</code>）。若要求缺页带来的平均减速不超过 <code>10%</code>（即有效访问时间 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≤</mo><mn>110</mn><mtext> ns</mtext></mrow><annotation encoding="application/x-tex">\le 110\text{ ns}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7719em;vertical-align:-0.136em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">110</span><span class="mord text"><span class="mord"> ns</span></span></span></span></span></span>），最大可容忍的缺页率 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi></mrow><annotation encoding="application/x-tex">p</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span></span></span></span></span> 是多少？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>列式：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>EAT</mtext><mo>=</mo><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false">)</mo><mo>×</mo><mn>100</mn><mo>+</mo><mi>p</mi><mo>×</mo><mn>200,000</mn><mo>≤</mo><mn>110</mn></mrow><annotation encoding="application/x-tex">\text{EAT} = (1 - p) \times 100 + p \times 200{,}000 \le 110</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">EAT</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">p</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">100</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7778em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">200</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">000</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">110</span></span></span></span></span></div>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mn>199,900</mn><mtext> </mtext><mi>p</mi><mo>≤</mo><mn>10</mn><mtext>  </mtext><mo>⟹</mo><mtext>  </mtext><mi>p</mi><mo>≤</mo><mfrac><mn>10</mn><mn>199,900</mn></mfrac><mo>≈</mo><mrow><mn mathvariant="bold">5.0</mn><mo>×</mo><msup><mn mathvariant="bold">10</mn><mrow><mo>−</mo><mn mathvariant="bold">5</mn></mrow></msup></mrow></mrow><annotation encoding="application/x-tex">199{,}900 \, p \le 10 \implies p \le \frac{10}{199{,}900} \approx \mathbf{5.0 \times 10^{-5}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">199</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">900</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">p</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6684em;vertical-align:-0.024em;"></span><span class="mord">10</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⟹</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8304em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.2019em;vertical-align:-0.8804em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">199</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">900</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">10</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.8804em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.9474em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathbf">5.0</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathbf">1</span><span class="mord"><span class="mord mathbf">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8641em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mathbf mtight">5</span></span></span></span></span></span></span></span></span></span></span></span></span></span></div>
+<p>也就是说，<strong>每 20,000 次内存访问最多只能出现 1 次缺页</strong>！一旦缺页率升至 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">1\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">1%</span></span></span></span></span>，有效访问时间就会暴涨 20 倍变为 <code>2,099 ns</code>——这就是抖动灾难的可怕量化体现。</p>
+</div></details>
+<ol start="4">
+<li><strong><code>mmap</code> <code>MAP_PRIVATE</code> 与 <code>fork</code> 的共通点</strong>：如果进程 A 用 <code>mmap(..., MAP_PRIVATE, fd, 0)</code> 映射了一个 100 MB 的只读数据文件并修改了其中 1 个字节，磁盘上的原文件会被改动吗？内核在这个写入瞬间动用了哪项和 <code>fork()</code> 完全相同的机制？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>磁盘上的原文件<strong>完全不会被改动</strong>。这动用的正是我们在 <a href="operating-systems-02-process-threads.md">第 2 章</a> 讲透的<strong>写时复制（COW）</strong>：初始映射到进程页表时内核把 <code>R/W</code> 位清零，共享只读的 Page Cache 物理页；写入那 1 个字节的瞬间触发 <code>#PF</code>，内核新分配一页匿名物理页并拷贝原页内容、改写该进程 PTE 指向新匿名页并置 <code>R/W=1</code>，此后该页脱离原文件并可在必要时换出至 Swap。</p>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="operating-systems-07-page-replacement-mmap">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/operating-systems-06-paging-vm/"><span class="pager-label">← 上一章</span><span class="pager-title">操作系统 06 · 物理内存管理、多级页表与 TLB</span></a>
+  <a class="pager-card next" href="/posts/operating-systems-08-filesystem-io/"><span class="pager-label">下一章 →</span><span class="pager-title">操作系统 08 · 文件系统、inode、日志崩溃一致性与块 I/O</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#页面置换算法与-belady-异常">页面置换算法与 Belady 异常</a></li>
+    <li class="toc-h3"><a href="#四大算法与-lru-k-思想">四大算法与 LRU-K 思想</a></li>
+    <li class="toc-h3"><a href="#逐步手算演练经典-20-次引用串m-3-帧">逐步手算演练：经典 20 次引用串（m = 3 帧）</a></li>
+    <li class="toc-h3"><a href="#belady-异常给更多内存缺页反而更多">Belady 异常：给更多内存，缺页反而更多？</a></li>
+    <li class="toc-h3"><a href="#生产系统进阶pff-调控swapzram-与-mglru">生产系统进阶：PFF 调控、Swap/zRAM 与 MGLRU</a></li>
+    <li class="toc-h2"><a href="#工作集模型抖动与-linux-双链表-lru">工作集模型、抖动与 Linux 双链表 LRU</a></li>
+    <li class="toc-h3"><a href="#工作集working-set与抖动thrashing">工作集（Working Set）与抖动（Thrashing）</a></li>
+    <li class="toc-h3"><a href="#linux-活跃非活跃双链表-lru本质是-lru-2-clock">Linux 活跃/非活跃双链表 LRU（本质是 LRU-2 + Clock）</a></li>
+    <li class="toc-h2"><a href="#mmap-按需分页与-oom-killer-打分逻辑">mmap 按需分页与 OOM Killer 打分逻辑</a></li>
+    <li class="toc-h3"><a href="#mmap将文件与内存统一为同一种抽象">mmap：将文件与内存统一为同一种抽象</a></li>
+    <li class="toc-h3"><a href="#oom-killer绝境下的弃车保帅">OOM Killer：绝境下的“弃车保帅”</a></li>
+    <li class="toc-h3"><a href="#内存映射的工程诊断mincore-与-pagefault-指标">内存映射的工程诊断：mincore 与 pagefault 指标</a></li>
+    <li class="toc-h2"><a href="#完整可运行代码python-页面置换算法与-belady-异常实验">完整可运行代码：Python 页面置换算法与 Belady 异常实验</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

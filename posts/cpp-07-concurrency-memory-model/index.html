@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="系统掌握 std::thread 生命周期、锁与条件变量，深入 atomic 内存序与 happens-before，手写无锁栈并用 TSan 捕捉数据竞争。">
+<title>C++ 07 · 并发编程与原子内存模型 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/cpp/">
+    <span class="course-badge" style="--course-color:#0891b2;width:28px;height:28px;font-size:0.7rem;border-radius:7px">C++</span>
+    <span>C++</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/cpp-01-translation-unit-odr/" data-slug="cpp-01-translation-unit-odr">
+      <span class="s-num">01</span>
+      <span>翻译单元、ODR 与编译链接模型</span>
+    </a></li>
+    <li><a href="/posts/cpp-02-raii-smart-pointers/" data-slug="cpp-02-raii-smart-pointers">
+      <span class="s-num">02</span>
+      <span>RAII 与智能指针：控制块内存布局</span>
+    </a></li>
+    <li><a href="/posts/cpp-03-value-categories-move/" data-slug="cpp-03-value-categories-move">
+      <span class="s-num">03</span>
+      <span>值类别、移动语义与完美转发</span>
+    </a></li>
+    <li><a href="/posts/cpp-04-classes-vtable-oop/" data-slug="cpp-04-classes-vtable-oop">
+      <span class="s-num">04</span>
+      <span>对象布局、vtable 与面向对象底层</span>
+    </a></li>
+    <li><a href="/posts/cpp-05-templates-concepts/" data-slug="cpp-05-templates-concepts">
+      <span class="s-num">05</span>
+      <span>模板元编程、SFINAE 与 Concepts</span>
+    </a></li>
+    <li><a href="/posts/cpp-06-stl-internals/" data-slug="cpp-06-stl-internals">
+      <span class="s-num">06</span>
+      <span>STL 容器内部结构与性能</span>
+    </a></li>
+    <li><a href="/posts/cpp-07-concurrency-memory-model/" data-slug="cpp-07-concurrency-memory-model" class="active">
+      <span class="s-num">07</span>
+      <span>并发编程与原子内存模型</span>
+    </a></li>
+    <li><a href="/posts/cpp-08-toolchain-sanitizers/" data-slug="cpp-08-toolchain-sanitizers">
+      <span class="s-num">08</span>
+      <span>工程化工具链与 Sanitizer 实战</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/cpp/">C++</a><span class="sep">/</span><span>第 07 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">C++ 07 · 并发编程与原子内存模型</h1>
+        <p class="post-summary">系统掌握 std::thread 生命周期、锁与条件变量，深入 atomic 内存序与 happens-before，手写无锁栈并用 TSan 捕捉数据竞争。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>5,449 字</span>
+          <span>·</span>
+          <span>约 29 min</span>
+          <a href="/categories/dev-ai/" class="cat">系统开发与人工智能</a>
+          <a href="/tags/C%2B%2B/" class="tag">C++</a><a href="/tags/%E7%8E%B0%E4%BB%A3C%2B%2B/" class="tag">现代C++</a><a href="/tags/%E7%B3%BB%E7%BB%9F%E7%BC%96%E7%A8%8B/" class="tag">系统编程</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>第 2 章的 RAII 解决了“资源何时释放”，但默认只有一个线程在跑。多线程把问题变成三层：<strong>线程与锁</strong>决定谁在何时执行，<strong>条件变量</strong>决定线程等什么、何时被唤醒，<strong>原子与内存模型</strong>决定一个线程的写入何时对另一个线程可见。前两层写错通常表现为死锁或崩溃，第三层写错却可能在 x86 上“测了没问题”，一换 ARM 或一开优化就出错。</p>
+<p>读完本章你应当能够：</p>
+<ul>
+<li>管理 <code>std::thread</code> 的生命周期，说明 <code>join</code>/<code>detach</code> 的行为与析构陷阱，并用 C++20 <code>jthread</code> 与 <code>stop_token</code> 做协作取消。</li>
+<li>用 <code>mutex</code>、<code>lock_guard</code>、<code>unique_lock</code>、<code>scoped_lock</code> 保护共享状态，按加锁顺序与 <code>std::lock</code> 消除死锁。</li>
+<li>用 <code>condition_variable</code> 实现生产者-消费者与线程池，处理虚假唤醒、丢失唤醒与关停排空。</li>
+<li>用 <code>atomic</code> 与 <code>memory_order</code> 建立 happens-before 关系，解释 <code>relaxed</code>、<code>acquire</code>、<code>release</code>、<code>seq_cst</code> 与 store buffering。</li>
+<li>手写 Treiber 无锁栈，说清 ABA 的成因、危害与带标签指针/hazard pointer 等解法。</li>
+<li>用 ThreadSanitizer 定位数据竞争、读懂报告，并区分 data race 与 race condition。</li>
+</ul>
+<p><strong>前置知识</strong>：第 2 章 RAII 与异常安全、第 5 章模板、第 6 章容器；熟悉 lambda、<code>std::function</code> 与 C++17 线程库。<code>jthread</code> 与 <code>stop_token</code> 需要 C++20（GCC 10+、Clang 12+、MSVC 19.28+）；TSan 需要 GCC/Clang（MSVC 不提供），在 Linux/macOS 上最方便，Windows 可用 WSL 或 Clang。示例在 4 核以上机器上更容易观察到并发效果。</p>
+<h2 id="stdthread-的生命周期joindetach-与-jthread"><a class="heading-anchor" href="#stdthread-的生命周期joindetach-与-jthread" aria-hidden="true">#</a>std::thread 的生命周期：join、detach 与 jthread</h2>
+<p><code>std::thread</code> 对象只是操作系统线程的句柄：构造时新线程开始执行，对象不可拷贝、只能移动。只要线程尚未 <code>join</code> 或 <code>detach</code>，它就是 <strong>joinable</strong> 的；而 joinable 的 <code>thread</code> 析构时，标准调用 <code>std::terminate()</code>——很多“程序莫名 abort”的根源就在这里。<code>join()</code> 阻塞到线程结束并回收资源；<code>detach()</code> 让线程脱离句柄在后台继续，之后既无法等待它，也无法知道它何时结束。两者都只能对 joinable 线程调用一次，再次调用会抛 <code>std::system_error</code>。</p>
+<p>传参时，<code>std::thread</code> 默认把实参<strong>拷贝或移动</strong>到线程内部存储，要传引用必须用 <code>std::ref</code>。最常见的悬垂是 lambda 按引用捕获局部变量再 <code>detach</code>：函数返回后栈帧销毁，线程还在读写那些已经失效的对象。若 <code>join</code> 之前抛了异常，<code>thread</code> 的析构同样会 <code>terminate</code>；正确做法是用 RAII 包装（析构时 join），或者直接用 C++20 的 <code>std::jthread</code>。</p>
+<p><code>jthread</code> 在析构时自动执行“请求停止 + join”：它把 <code>stop_token</code> 传给可调用对象，线程通过轮询 <code>st.stop_requested()</code> 或等待 <code>condition_variable_any</code> 来响应取消。取消是<strong>协作式</strong>的——<code>jthread</code> 不会强行杀死线程，卡在不响应停止信号的循环里的线程仍会拖住析构。<code>std::thread::hardware_concurrency()</code> 给出 CPU 核数提示（可能为 0，需要兜底），CPU 密集型任务开到核数附近即可；线程创建要付出栈、调度和 TLS 的成本，大量短任务应交给线程池。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;array&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;chrono&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stop_token&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;thread&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;vector&gt;</span></span>
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-keyword">constexpr</span> <span class="hljs-type">int</span> N = <span class="hljs-number">3</span>;
+    std::array&lt;<span class="hljs-type">char</span>, N&gt; stopped{};       <span class="hljs-comment">// 每个线程写独立元素；不要用 vector&lt;bool&gt;</span>
+    std::vector&lt;std::jthread&gt; workers;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> id = <span class="hljs-number">0</span>; id &lt; N; ++id) {
+        workers.<span class="hljs-built_in">emplace_back</span>([id, &amp;stopped](std::stop_token st) {
+            <span class="hljs-keyword">while</span> (!st.<span class="hljs-built_in">stop_requested</span>())
+                std::this_thread::<span class="hljs-built_in">sleep_for</span>(std::chrono::<span class="hljs-built_in">milliseconds</span>(<span class="hljs-number">10</span>));
+            stopped[id] = <span class="hljs-number">1</span>;
+        });
+    }
+    std::this_thread::<span class="hljs-built_in">sleep_for</span>(std::chrono::<span class="hljs-built_in">milliseconds</span>(<span class="hljs-number">35</span>));
+    <span class="hljs-keyword">for</span> (<span class="hljs-keyword">auto</span>&amp; w : workers) w.<span class="hljs-built_in">request_stop</span>();
+    <span class="hljs-keyword">for</span> (<span class="hljs-keyword">auto</span>&amp; w : workers) w.<span class="hljs-built_in">join</span>();    <span class="hljs-comment">// 也可省略：jthread 析构时自动 request_stop + join</span>
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> id = <span class="hljs-number">0</span>; id &lt; N; ++id)
+        std::cout &lt;&lt; <span class="hljs-string">&quot;worker &quot;</span> &lt;&lt; id &lt;&lt; <span class="hljs-string">&quot; stopped=&quot;</span> &lt;&lt; <span class="hljs-built_in">int</span>(stopped[id]) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}</code></pre></div>
+<p>预期输出（若省略显式 <code>join</code> 与 <code>request_stop</code>，结果相同）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">worker 0 stopped=1
+worker 1 stopped=1
+worker 2 stopped=1</code></pre></div>
+<p>字符串输出顺序由主线程在 join 后统一打印，因此是确定的；若让子线程直接 <code>std::cout</code>，行序就会随调度变化。<code>stopped</code> 用 <code>std::array&lt;char, N&gt;</code> 而不是 <code>vector&lt;bool&gt;</code>，也是因为后者的位压缩会让不同线程写同一机器字里的不同位，既不安全也不符合“不同元素是不同内存位置”的常规假设。</p>
+<h2 id="互斥锁与死锁从-lock_guard-到-scoped_lock"><a class="heading-anchor" href="#互斥锁与死锁从-lock_guard-到-scoped_lock" aria-hidden="true">#</a>互斥锁与死锁：从 lock_guard 到 scoped_lock</h2>
+<p>先厘清两个概念。<strong>数据竞争（data race）</strong>是语言层面的未定义行为：两个线程并发访问同一内存位置，至少一个是写，且两者之间没有 happens-before 关系。<strong>竞态条件（race condition）</strong>是逻辑层面的问题：结果依赖线程交错，即使每次访问都被锁保护，仍可能因为“检查—修改”不是原子操作而算错。互斥锁消除数据竞争，但不会自动消除竞态条件——加锁的粒度必须覆盖整个不变量。</p>
+<p><code>std::mutex</code> 提供 <code>lock</code>/<code>unlock</code>/<code>try_lock</code>；手动配对容易在异常路径漏掉 <code>unlock</code>，所以用 RAII：<code>std::lock_guard</code> 构造即加锁、析构即解锁，不可移动，适合简单临界区；<code>std::unique_lock</code> 更灵活，可延迟加锁、提前解锁、转移所有权，也是 <code>condition_variable::wait</code> 的必需类型；<code>std::scoped_lock</code>（C++17）可一次锁住多个 mutex，内部使用避免死锁的算法。读多写少时可用 <code>std::shared_mutex</code> 配 <code>std::shared_lock</code>；<code>std::recursive_mutex</code> 允许同一线程重复加锁，但往往意味着设计里出现了意外的重入，应优先重构。</p>
+<p>死锁的经典场景是加锁顺序不一致：线程 1 先锁 A 再锁 B，线程 2 先锁 B 再锁 A。若两者各自拿到第一把锁后再申请第二把，就形成循环等待。死锁的四个必要条件——互斥、持有并等待、不可抢占、循环等待——只要破坏其一即可：最实用的是<strong>全局加锁顺序</strong>（按地址、按 id 或按固定层级，总是先锁小号再锁大号），或直接用 <code>std::scoped_lock</code>/<code>std::lock</code> 让标准库做“尝试加锁 + 回退”的死锁规避。另一个常见来源是持锁调用外部代码：回调、日志、<code>operator new</code>、甚至 <code>std::cout</code> 都可能再次加锁或阻塞，临界区里应只做必要的数据操作，不在锁内做 I/O 与回调。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;mutex&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;thread&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;vector&gt;</span></span>
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Bank</span> {
+    std::mutex m;
+    <span class="hljs-type">long</span> total = <span class="hljs-number">0</span>;
+
+    <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">transfer</span><span class="hljs-params">(Bank&amp; to, <span class="hljs-type">long</span> amount)</span> </span>{
+        <span class="hljs-function">std::scoped_lock <span class="hljs-title">lock</span><span class="hljs-params">(m, to.m)</span></span>;   <span class="hljs-comment">// 同时锁两个账户，内部避免死锁</span>
+        total -= amount;
+        to.total += amount;
+    }
+};
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    Bank a, b;
+    a.total = <span class="hljs-number">1000</span>;
+    b.total = <span class="hljs-number">1000</span>;
+    std::vector&lt;std::thread&gt; ts;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">4</span>; ++i) {
+        ts.<span class="hljs-built_in">emplace_back</span>([&amp;a, &amp;b] {
+            <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> k = <span class="hljs-number">0</span>; k &lt; <span class="hljs-number">10000</span>; ++k) {
+                a.<span class="hljs-built_in">transfer</span>(b, <span class="hljs-number">1</span>);
+                b.<span class="hljs-built_in">transfer</span>(a, <span class="hljs-number">1</span>);
+            }
+        });
+    }
+    <span class="hljs-keyword">for</span> (<span class="hljs-keyword">auto</span>&amp; t : ts) t.<span class="hljs-built_in">join</span>();
+    std::cout &lt;&lt; <span class="hljs-string">&quot;sum=&quot;</span> &lt;&lt; (a.total + b.total) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">sum=2000</code></pre></div>
+<p>四个线程各做 2 万次双向转账，总额始终为 2000；若把 <code>scoped_lock</code> 换成“先锁 <code>m</code>，再手动锁 <code>to.m</code>”，当两个线程同时执行 <code>a.transfer(b)</code> 与 <code>b.transfer(a)</code> 时就会撞上相反顺序，程序有概率卡死。注意 <code>scoped_lock</code> 是“全有或全无”地锁住两个 mutex，锁的粒度比单账户操作大，但换来的是不会死锁；若不同账户的并发度更重要，可以给每个账户单独加锁并把转账拆成“先锁小号账户、再锁大号账户”，本质仍是固定顺序。</p>
+<h2 id="condition_variable-与线程池骨架"><a class="heading-anchor" href="#condition_variable-与线程池骨架" aria-hidden="true">#</a>condition_variable 与线程池骨架</h2>
+<p>条件变量解决“线程要等某个条件成立才继续”的问题。它必须配合 <code>std::unique_lock</code> 使用：<code>wait(lock, pred)</code> 会原子地释放锁并阻塞，被唤醒后重新加锁，再检查 <code>pred</code>；谓词为假就继续等。<strong>必须用谓词或 <code>while</code> 循环</strong>，因为存在<strong>虚假唤醒</strong>（操作系统或运行时可能无故唤醒等待者）；只写 <code>if (!ready) cv.wait(lock);</code> 的单次检查会被虚假唤醒击穿。另一个坑是<strong>丢失唤醒</strong>：若修改条件时没持有同一把 mutex，或在线程进入 <code>wait</code> 之前就 <code>notify_one()</code>，等待者可能永久睡眠。标准模式是：在 mutex 保护下修改条件，释放锁后再 <code>notify_one()</code>/<code>notify_all()</code>。</p>
+<p>线程池把“任务提交”和“线程执行”解耦。它维护一个任务队列、一个 mutex、一个条件变量、若干 worker 和一个停止标志；<code>submit</code> 把可调用对象包进 <code>std::packaged_task</code>，用 <code>get_future()</code> 取出结果，再把任务入队并 <code>notify_one</code>；worker 循环等待“停止或队列非空”，取出任务、解锁、执行。析构时先置停止标志、<code>notify_all</code>，再 join 所有 worker；worker 在停止且队列为空时才退出，从而把已提交的任务排空。<code>std::future</code>、<code>std::packaged_task</code> 与 <code>std::promise</code> 是这条链上的三件套：<code>promise</code> 是手动写结果的端点，<code>packaged_task</code> 把“调用 + 写结果”包成任务，<code>future</code> 是读结果的端点；<code>std::async</code> 是更上层的封装。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;condition_variable&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;functional&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;future&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;memory&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;mutex&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;queue&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;thread&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;vector&gt;</span></span>
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">ThreadPool</span> {
+<span class="hljs-keyword">public</span>:
+    <span class="hljs-function"><span class="hljs-keyword">explicit</span> <span class="hljs-title">ThreadPool</span><span class="hljs-params">(<span class="hljs-type">int</span> n)</span> </span>{
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n; ++i)
+            workers_.<span class="hljs-built_in">emplace_back</span>([<span class="hljs-keyword">this</span>] { <span class="hljs-built_in">workerLoop</span>(); });
+    }
+    ~<span class="hljs-built_in">ThreadPool</span>() {
+        {
+            <span class="hljs-function">std::lock_guard&lt;std::mutex&gt; <span class="hljs-title">lk</span><span class="hljs-params">(m_)</span></span>;
+            stop_ = <span class="hljs-literal">true</span>;
+        }
+        cv_.<span class="hljs-built_in">notify_all</span>();
+        <span class="hljs-keyword">for</span> (<span class="hljs-keyword">auto</span>&amp; t : workers_) t.<span class="hljs-built_in">join</span>();
+    }
+    <span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">F</span>&gt;
+    <span class="hljs-function"><span class="hljs-keyword">auto</span> <span class="hljs-title">submit</span><span class="hljs-params">(F f)</span> -&gt; std::future&lt;<span class="hljs-title">decltype</span><span class="hljs-params">(f())</span>&gt; </span>{
+        <span class="hljs-keyword">using</span> R = <span class="hljs-keyword">decltype</span>(<span class="hljs-built_in">f</span>());
+        <span class="hljs-keyword">auto</span> task = std::make_shared&lt;std::packaged_task&lt;<span class="hljs-built_in">R</span>()&gt;&gt;(std::<span class="hljs-built_in">move</span>(f));
+        std::future&lt;R&gt; fut = task-&gt;<span class="hljs-built_in">get_future</span>();
+        {
+            <span class="hljs-function">std::lock_guard&lt;std::mutex&gt; <span class="hljs-title">lk</span><span class="hljs-params">(m_)</span></span>;
+            tasks_.<span class="hljs-built_in">push</span>([task] { (*task)(); });
+        }
+        cv_.<span class="hljs-built_in">notify_one</span>();
+        <span class="hljs-keyword">return</span> fut;
+    }
+
+<span class="hljs-keyword">private</span>:
+    <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">workerLoop</span><span class="hljs-params">()</span> </span>{
+        <span class="hljs-keyword">for</span> (;;) {
+            std::function&lt;<span class="hljs-type">void</span>()&gt; task;
+            {
+                <span class="hljs-function">std::unique_lock&lt;std::mutex&gt; <span class="hljs-title">lk</span><span class="hljs-params">(m_)</span></span>;
+                cv_.<span class="hljs-built_in">wait</span>(lk, [<span class="hljs-keyword">this</span>] { <span class="hljs-keyword">return</span> stop_ || !tasks_.<span class="hljs-built_in">empty</span>(); });
+                <span class="hljs-keyword">if</span> (stop_ &amp;&amp; tasks_.<span class="hljs-built_in">empty</span>()) <span class="hljs-keyword">return</span>;
+                task = std::<span class="hljs-built_in">move</span>(tasks_.<span class="hljs-built_in">front</span>());
+                tasks_.<span class="hljs-built_in">pop</span>();
+            }
+            <span class="hljs-built_in">task</span>();
+        }
+    }
+    std::mutex m_;
+    std::condition_variable cv_;
+    std::queue&lt;std::function&lt;<span class="hljs-type">void</span>()&gt;&gt; tasks_;
+    std::vector&lt;std::thread&gt; workers_;
+    <span class="hljs-type">bool</span> stop_ = <span class="hljs-literal">false</span>;
+};
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-function">ThreadPool <span class="hljs-title">pool</span><span class="hljs-params">(<span class="hljs-number">4</span>)</span></span>;
+    std::vector&lt;std::future&lt;<span class="hljs-type">long</span> <span class="hljs-type">long</span>&gt;&gt; results;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">1</span>; i &lt;= <span class="hljs-number">16</span>; ++i)
+        results.<span class="hljs-built_in">push_back</span>(pool.<span class="hljs-built_in">submit</span>([i] { <span class="hljs-keyword">return</span> <span class="hljs-number">1LL</span> * i * i; }));
+    <span class="hljs-type">long</span> <span class="hljs-type">long</span> sum = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-keyword">auto</span>&amp; f : results) sum += f.<span class="hljs-built_in">get</span>();
+    std::cout &lt;&lt; <span class="hljs-string">&quot;sum=&quot;</span> &lt;&lt; sum &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}</code></pre></div>
+<p>预期输出（任务由哪个线程执行、完成顺序都不固定，求和结果是确定的）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">sum=1496</code></pre></div>
+<p>16 个任务分别计算 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>1</mn><mn>2</mn></msup><mo separator="true">,</mo><msup><mn>2</mn><mn>2</mn></msup><mo separator="true">,</mo><mo>…</mo><mo separator="true">,</mo><msup><mn>16</mn><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">1^2, 2^2, \dots, 16^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0085em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord">1</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner">…</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">1</span><span class="mord"><span class="mord">6</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span></span>，和为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mrow><mn>16</mn><mo>⋅</mo><mn>17</mn><mo>⋅</mo><mn>33</mn></mrow><mn>6</mn></mfrac><mo>=</mo><mn>1496</mn></mrow><annotation encoding="application/x-tex">\frac{16 \cdot 17 \cdot 33}{6} = 1496</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.1901em;vertical-align:-0.345em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">6</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">16</span><span class="mbin mtight">⋅</span><span class="mord mtight">17</span><span class="mbin mtight">⋅</span><span class="mord mtight">33</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1496</span></span></span></span></span>。<code>packaged_task</code> 把异常也存进共享状态：任务抛异常时，<code>future::get()</code> 会重新抛出，而不是让 worker 线程终止。<code>std::async(std::launch::async, f)</code> 也能拿到 <code>future</code>，但它每次调用可能新建线程；更隐蔽的是，以 <code>launch::async</code> 启动时，返回的 <code>future</code> 在析构时会等待任务完成，若把 <code>future</code> 临时对象直接丢弃，<code>async</code> 可能退化成同步执行。需要“发后不管”时应显式保存 <code>future</code> 或使用线程池。<code>std::promise</code> 则适合把“异步回调式”的结果桥接成 <code>future</code>，例如网络线程收到响应后调用 <code>promise.set_value()</code>。</p>
+<h2 id="atomic-与内存模型happens-before-与内存序"><a class="heading-anchor" href="#atomic-与内存模型happens-before-与内存序" aria-hidden="true">#</a>atomic 与内存模型：happens-before 与内存序</h2>
+<p><code>std::atomic&lt;T&gt;</code> 保证对该对象的读写是原子的、不会与同一对象的其他原子操作产生数据竞争，并允许指定内存序。常用操作有 <code>load</code>、<code>store</code>、<code>exchange</code>、<code>fetch_add</code>/<code>fetch_sub</code>、<code>compare_exchange_weak/strong</code>；<code>is_always_lock_free</code> 可在编译期判断该类型是否无锁。原子性只保证“不会读到半个值”，<strong>不保证</strong>它前后的普通内存访问按你想要的顺序对其他线程可见——后者由内存序和 happens-before 决定。</p>
+<p>C++ 内存模型用三层关系描述可见性：同一线程内，语句按 <strong>sequenced-before</strong> 排列；若线程 A 的 <code>release</code> 写被线程 B 的 <code>acquire</code> 读读到，则两者建立 <strong>synchronizes-with</strong>；把线程内顺序与 sync-with 传递闭包起来就是 <strong>happens-before</strong>。用符号表示，若同一线程中先后执行 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mo>→</mo><mi>B</mi></mrow><annotation encoding="application/x-tex">A \to B</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">A</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span></span></span></span></span>、跨线程有 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>B</mi><mover><mo stretchy="true" minsize="3.0em">→</mo><mpadded width="+0.6em" lspace="0.3em"><mtext>sw</mtext></mpadded></mover><mi>C</mi></mrow><annotation encoding="application/x-tex">B \xrightarrow{\text{sw}} C</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9344em;vertical-align:-0.011em;"></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel x-arrow"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.9234em;"><span style="top:-3.322em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight x-arrow-pad"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">sw</span></span></span></span></span><span class="svg-align" style="top:-2.689em;"><span class="pstrut" style="height:2.7em;"></span><span class="hide-tail" style="height:0.522em;min-width:1.469em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="0.522em" viewBox="0 0 400000 522" preserveAspectRatio="xMaxYMin slice"><path d="M0 241v40h399891c-47.3 35.3-84 78-110 128
+-16.7 32-27.7 63.7-33 95 0 1.3-.2 2.7-.5 4-.3 1.3-.5 2.3-.5 3 0 7.3 6.7 11 20
+ 11 8 0 13.2-.8 15.5-2.5 2.3-1.7 4.2-5.5 5.5-11.5 2-13.3 5.7-27 11-41 14.7-44.7
+ 39-84.5 73-119.5s73.7-60.2 119-75.5c6-2 9-5.7 9-11s-3-9-9-11c-45.3-15.3-85
+-40.5-119-75.5s-58.3-74.8-73-119.5c-4.7-14-8.3-27.3-11-40-1.3-6.7-3.2-10.8-5.5
+-12.5-2.3-1.7-7.5-2.5-15.5-2.5-14 0-21 3.7-21 11 0 2 2 10.3 6 25 20.7 83.3 67
+ 151.7 139 205zm0 0v40h399900v-40z"/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.011em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span></span></span></span></span>、之后同线程有 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mo>→</mo><mi>D</mi></mrow><annotation encoding="application/x-tex">C \to D</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span></span></span></span></span>，则可推出 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>A</mi><mover><mo stretchy="true" minsize="3.0em">→</mo><mpadded width="+0.6em" lspace="0.3em"><mtext>hb</mtext></mpadded></mover><mi>D</mi></mrow><annotation encoding="application/x-tex">A \xrightarrow{\text{hb}} D</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.1191em;vertical-align:-0.011em;"></span><span class="mord mathnormal">A</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel x-arrow"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.1081em;"><span style="top:-3.322em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight x-arrow-pad"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">hb</span></span></span></span></span><span class="svg-align" style="top:-2.689em;"><span class="pstrut" style="height:2.7em;"></span><span class="hide-tail" style="height:0.522em;min-width:1.469em;"><svg xmlns="http://www.w3.org/2000/svg" width="400em" height="0.522em" viewBox="0 0 400000 522" preserveAspectRatio="xMaxYMin slice"><path d="M0 241v40h399891c-47.3 35.3-84 78-110 128
+-16.7 32-27.7 63.7-33 95 0 1.3-.2 2.7-.5 4-.3 1.3-.5 2.3-.5 3 0 7.3 6.7 11 20
+ 11 8 0 13.2-.8 15.5-2.5 2.3-1.7 4.2-5.5 5.5-11.5 2-13.3 5.7-27 11-41 14.7-44.7
+ 39-84.5 73-119.5s73.7-60.2 119-75.5c6-2 9-5.7 9-11s-3-9-9-11c-45.3-15.3-85
+-40.5-119-75.5s-58.3-74.8-73-119.5c-4.7-14-8.3-27.3-11-40-1.3-6.7-3.2-10.8-5.5
+-12.5-2.3-1.7-7.5-2.5-15.5-2.5-14 0-21 3.7-21 11 0 2 2 10.3 6 25 20.7 83.3 67
+ 151.7 139 205zm0 0v40h399900v-40z"/></svg></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.011em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span></span></span></span></span>。若两个冲突的普通访问之间没有 happens-before，就是数据竞争；有 happens-before，则前者对后者可见。下面的消息传递是理解内存序的最小样板：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;atomic&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;thread&gt;</span></span>
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-type">int</span> data = <span class="hljs-number">0</span>;                                    <span class="hljs-comment">// 普通变量</span>
+    std::atomic&lt;<span class="hljs-type">bool</span>&gt; ready{<span class="hljs-literal">false</span>};
+    std::atomic&lt;<span class="hljs-type">int</span>&gt; counter{<span class="hljs-number">0</span>};
+
+    <span class="hljs-function">std::thread <span class="hljs-title">producer</span><span class="hljs-params">([&amp;] {
+        data = <span class="hljs-number">42</span>;                                   <span class="hljs-comment">// 普通写</span>
+        ready.store(<span class="hljs-literal">true</span>, std::memory_order_release); <span class="hljs-comment">// 发布</span>
+    })</span></span>;
+    <span class="hljs-function">std::thread <span class="hljs-title">consumer</span><span class="hljs-params">([&amp;] {
+        <span class="hljs-keyword">while</span> (!ready.load(std::memory_order_acquire)) {} <span class="hljs-comment">// 获取</span>
+        std::cout &lt;&lt; <span class="hljs-string">&quot;data=&quot;</span> &lt;&lt; data &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;        <span class="hljs-comment">// 一定看到 42</span>
+    })</span></span>;
+    producer.<span class="hljs-built_in">join</span>();
+    consumer.<span class="hljs-built_in">join</span>();
+
+    <span class="hljs-keyword">constexpr</span> <span class="hljs-type">int</span> N = <span class="hljs-number">100000</span>;
+    <span class="hljs-function">std::thread <span class="hljs-title">t1</span><span class="hljs-params">([&amp;] {
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; N; ++i) counter.fetch_add(<span class="hljs-number">1</span>, std::memory_order_relaxed);
+    })</span></span>;
+    <span class="hljs-function">std::thread <span class="hljs-title">t2</span><span class="hljs-params">([&amp;] {
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; N; ++i) counter.fetch_add(<span class="hljs-number">1</span>, std::memory_order_relaxed);
+    })</span></span>;
+    t<span class="hljs-number">1.</span><span class="hljs-built_in">join</span>();
+    t<span class="hljs-number">2.</span><span class="hljs-built_in">join</span>();
+    std::cout &lt;&lt; <span class="hljs-string">&quot;counter=&quot;</span> &lt;&lt; counter.<span class="hljs-built_in">load</span>(std::memory_order_relaxed) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">data=42
+counter=200000</code></pre></div>
+<p><code>producer</code> 中 <code>data = 42</code> 在 <code>ready.store(release)</code> 之前；<code>consumer</code> 的 <code>acquire</code> 读到了 <code>true</code>，于是 <code>data</code> 的写 happens-before 读，<code>data</code> 必然为 42。若把两处都改成 <code>relaxed</code>，<code>ready</code> 仍是原子的、不会发生数据竞争，但 <code>data</code> 的写与 <code>ready</code> 的写之间没有发布关系，消费者可能看到 <code>ready == true</code> 却读到旧的 <code>data</code>（在允许重排的架构上，或编译器把 <code>data</code> 的写挪到 store 之后）。<code>counter</code> 的累加不需要发布其他数据，<code>relaxed</code> 足以保证原子性，最终恰为 20 万；若用普通 <code>int</code> 自增，两个线程的读—改—写会交错丢失更新，结果小于 20 万且每次不同。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>内存序</th>
+<th>语义</th>
+<th>典型用途</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>memory_order_relaxed</code></td>
+<td>只保证原子性与该对象修改顺序的一致性，不建立跨线程顺序</td>
+<td>统计计数、自增、标志位之外无依赖的场景</td>
+</tr>
+<tr>
+<td><code>memory_order_acquire</code></td>
+<td>读操作；读到 release 写的值后，与之同步，之后的本线程读写不被重排到它前面</td>
+<td>消费者读取“发布标志”、锁的获取、引用计数增加</td>
+</tr>
+<tr>
+<td><code>memory_order_release</code></td>
+<td>写操作；之前的读写不会被重排到它之后，读者 acquire 到它即同步</td>
+<td>生产者发布数据、锁的释放、引用计数减少</td>
+</tr>
+<tr>
+<td><code>memory_order_acq_rel</code></td>
+<td>读—改—写操作兼具 acquire 与 release</td>
+<td>CAS 成功路径、引用计数递减</td>
+</tr>
+<tr>
+<td><code>memory_order_seq_cst</code></td>
+<td>默认；在 acquire/release 之上，所有 seq_cst 操作存在单一全局总序</td>
+<td>需要“所有线程看到同一顺序”的算法、简单正确优先</td>
+</tr>
+<tr>
+<td><code>memory_order_consume</code></td>
+<td>依赖顺序；实践中几乎被编译器提升为 acquire</td>
+<td>已被 C++26 弃用，不建议使用</td>
+</tr>
+</tbody></table></div>
+<p>一个经典反例是 <strong>store buffering</strong>：初始 <code>x = y = 0</code>；线程 1 执行 <code>x = 1; r1 = y;</code>，线程 2 执行 <code>y = 1; r2 = x;</code>。在 <code>relaxed</code> 下，<code>r1 == 0 &amp;&amp; r2 == 0</code> 是允许的结果——每个线程都先把自己的写放入 store buffer，再从内存读对方变量。x86 的 TSO 模型允许 store-load 重排，因此这个结果在 x86 上也能出现；<code>seq_cst</code> 通过全局总序禁止它。x86 上 acquire/release 大多“免费”（普通 load 带 acquire、普通 store 带 release），<code>seq_cst</code> 的 store 则要 <code>xchg</code> 或 <code>mfence</code>；ARM/POWER 的弱内存序需要显式屏障，所以只在 x86 上测试过的无锁代码并不可靠。</p>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="400" y="24" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">release / acquire：用 ready 发布 data，建立跨线程 happens-before</text>
+
+  <!-- thread A lane -->
+  <rect x="24" y="42" width="752" height="96" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="40" y="62" font-size="11" font-weight="700" fill="var(--svg-teal)">线程 A（生产者）</text>
+  <rect x="52" y="76" width="184" height="46" rx="6" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.4"/>
+  <text x="144" y="97" text-anchor="middle" font-size="11" fill="var(--svg-ink)" font-family="var(--font-mono)">data = 42</text>
+  <text x="144" y="113" text-anchor="middle" font-size="10" fill="var(--svg-muted)">普通写（非原子）</text>
+  <line x1="236" y1="99" x2="296" y2="99" stroke="var(--svg-muted)" stroke-width="1.5"/>
+  <polygon points="290,94 300,99 290,104" fill="var(--svg-muted)"/>
+  <text x="266" y="90" text-anchor="middle" font-size="10" fill="var(--svg-muted)">sb</text>
+  <rect x="300" y="76" width="254" height="46" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.4"/>
+  <text x="427" y="97" text-anchor="middle" font-size="11" fill="var(--svg-ink)" font-family="var(--font-mono)">ready.store(true, release)</text>
+  <text x="427" y="113" text-anchor="middle" font-size="10" fill="var(--svg-accent)">发布：之前的写不得重排到它之后</text>
+  <text x="574" y="90" font-size="10" fill="var(--svg-muted)">release 像“盖章”：</text>
+  <text x="574" y="105" font-size="10" fill="var(--svg-muted)">盖章前的写随值一起</text>
+  <text x="574" y="120" font-size="10" fill="var(--svg-muted)">被 acquire 的读者看到</text>
+
+  <!-- sync-with arrow -->
+  <line x1="427" y1="124" x2="427" y2="182" stroke="var(--svg-accent)" stroke-width="2"/>
+  <polygon points="420,176 427,186 434,176" fill="var(--svg-accent)"/>
+  <text x="440" y="158" font-size="10" font-weight="700" fill="var(--svg-accent)">synchronizes-with（读者读到 true）</text>
+
+  <!-- thread B lane -->
+  <rect x="24" y="164" width="752" height="96" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="40" y="184" font-size="11" font-weight="700" fill="var(--svg-teal)">线程 B（消费者）</text>
+  <rect x="300" y="190" width="254" height="46" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.4"/>
+  <text x="427" y="211" text-anchor="middle" font-size="11" fill="var(--svg-ink)" font-family="var(--font-mono)">ready.load(acquire) == true</text>
+  <text x="427" y="227" text-anchor="middle" font-size="10" fill="var(--svg-accent)">获取：之后的读写不得重排到它之前</text>
+  <text x="256" y="212" text-anchor="end" font-size="10" fill="var(--svg-muted)">自旋直到读到 true</text>
+  <line x1="554" y1="213" x2="604" y2="213" stroke="var(--svg-muted)" stroke-width="1.5"/>
+  <polygon points="598,208 608,213 598,218" fill="var(--svg-muted)"/>
+  <rect x="608" y="190" width="154" height="46" rx="6" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.4"/>
+  <text x="685" y="211" text-anchor="middle" font-size="11" fill="var(--svg-ink)" font-family="var(--font-mono)">读 data → 42</text>
+  <text x="685" y="227" text-anchor="middle" font-size="10" fill="var(--svg-green)">一定可见</text>
+
+  <!-- bottom panel -->
+  <rect x="24" y="276" width="752" height="72" rx="7" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="40" y="296" font-size="10" fill="var(--svg-ink)">happens-before：data 写 ─sb→ store(release) ─sw→ load(acquire) ─sb→ 读 data，所以 B 一定读到 42</text>
+  <text x="40" y="315" font-size="10" fill="var(--svg-rose)">若两处都改为 relaxed：没有 sw 关系，编译器/CPU 可重排，B 可能看到 ready=true 而 data 仍为旧值</text>
+  <text x="40" y="334" font-size="10" fill="var(--svg-muted)">store buffering：x=y=0，两线程各写一个变量再读对方；relaxed 允许 r1=r2=0，seq_cst 禁止</text>
+</svg><figcaption>图 7-1：release/acquire 消息传递建立 happens-before，relaxed 则缺少同步关系</figcaption></figure>
+<h2 id="无锁栈cas-与-aba"><a class="heading-anchor" href="#无锁栈cas-与-aba" aria-hidden="true">#</a>无锁栈、CAS 与 ABA</h2>
+<p>无锁栈的经典实现是 <strong>Treiber stack</strong>：链表头用 <code>std::atomic&lt;Node*&gt;</code> 保存，<code>push</code> 先让新节点的 <code>next</code> 指向当前 head，再用 CAS 把 head 从旧值换成新节点；失败就重读 head 重试。<code>pop</code> 先读 head 与 <code>head-&gt;next</code>，再用 CAS 把 head 从旧 head 换成 <code>head-&gt;next</code>。整个结构没有 mutex，因此一个线程挂起不会阻塞其他线程；但 CAS 可能反复失败，所以它是 <strong>lock-free</strong> 而非 <strong>wait-free</strong>（后者要求每一步都在有限步内完成）。<code>push</code> 用 <code>release</code> 发布节点内容，<code>pop</code> 用 <code>acquire</code> 读取，才能保证弹出的节点里看到完整的 <code>value</code> 与 <code>next</code>。</p>
+<p>ABA 是 CAS 的经典陷阱：线程 1 读到 <code>head = A</code>、<code>A-&gt;next = B</code>，准备执行 <code>CAS(head, A, B)</code>；此时线程 2 连续执行 <code>pop A</code>、<code>pop B</code>、再把 A（或复用了 A 地址的新节点）压回栈顶，head 又从 A 变成了 A。线程 1 的 CAS 比较“当前值是否等于 A”，看到相等便成功，把 head 改成 B——但 B 已经不在栈里（甚至已被释放），真正的栈顶 C 丢失，head 指向悬垂内存。ABA 的本质是“值相同不代表版本相同”，CAS 只比较地址，看不出中间发生过变化。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;array&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;atomic&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;thread&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;vector&gt;</span></span>
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Node</span> {
+    <span class="hljs-type">int</span> value;
+    Node* next;
+};
+
+std::atomic&lt;Node*&gt; head{<span class="hljs-literal">nullptr</span>};
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">push</span><span class="hljs-params">(Node* n)</span> </span>{
+    n-&gt;next = head.<span class="hljs-built_in">load</span>(std::memory_order_relaxed);
+    <span class="hljs-keyword">while</span> (!head.<span class="hljs-built_in">compare_exchange_weak</span>(n-&gt;next, n,
+                std::memory_order_release, std::memory_order_relaxed)) {}
+}
+
+<span class="hljs-function">Node* <span class="hljs-title">pop</span><span class="hljs-params">()</span> </span>{
+    Node* old = head.<span class="hljs-built_in">load</span>(std::memory_order_acquire);
+    <span class="hljs-keyword">while</span> (old &amp;&amp; !head.<span class="hljs-built_in">compare_exchange_weak</span>(old, old-&gt;next,
+                std::memory_order_acquire, std::memory_order_relaxed)) {}
+    <span class="hljs-keyword">return</span> old;
+}
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-keyword">constexpr</span> <span class="hljs-type">int</span> T = <span class="hljs-number">2</span>, N = <span class="hljs-number">50000</span>;
+    <span class="hljs-type">static</span> std::array&lt;std::array&lt;Node, N&gt;, T&gt; pool{};   <span class="hljs-comment">// 预分配节点，运行期不 new/delete</span>
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> t = <span class="hljs-number">0</span>; t &lt; T; ++t)
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; N; ++i) pool[t][i].value = t * N + i;
+
+    std::atomic&lt;<span class="hljs-type">long</span> <span class="hljs-type">long</span>&gt; sum{<span class="hljs-number">0</span>};
+    std::vector&lt;std::thread&gt; ts;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> t = <span class="hljs-number">0</span>; t &lt; T; ++t) {
+        ts.<span class="hljs-built_in">emplace_back</span>([&amp;, t] {
+            <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; N; ++i) <span class="hljs-built_in">push</span>(&amp;pool[t][i]);
+            <span class="hljs-type">long</span> <span class="hljs-type">long</span> local = <span class="hljs-number">0</span>;
+            <span class="hljs-keyword">while</span> (Node* n = <span class="hljs-built_in">pop</span>()) local += n-&gt;value;
+            sum.<span class="hljs-built_in">fetch_add</span>(local, std::memory_order_relaxed);
+        });
+    }
+    <span class="hljs-keyword">for</span> (<span class="hljs-keyword">auto</span>&amp; th : ts) th.<span class="hljs-built_in">join</span>();
+    std::cout &lt;&lt; <span class="hljs-string">&quot;pushed=&quot;</span> &lt;&lt; (T * N) &lt;&lt; <span class="hljs-string">&quot; popped_sum=&quot;</span> &lt;&lt; sum.<span class="hljs-built_in">load</span>()
+              &lt;&lt; <span class="hljs-string">&quot; empty=&quot;</span> &lt;&lt; (head.<span class="hljs-built_in">load</span>() == <span class="hljs-literal">nullptr</span>) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">pushed=100000 popped_sum=4999950000 empty=1</code></pre></div>
+<p>两个线程各 push 5 万个节点，再从栈里弹出全部节点；所有值之和为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>0</mn></mrow><mn>99999</mn></msubsup><mi>i</mi><mo>=</mo><mn>4,999,950,000</mn></mrow><annotation encoding="application/x-tex">\sum_{i=0}^{99999} i = 4{,}999{,}950{,}000</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.2537em;vertical-align:-0.2997em;"></span><span class="mop"><span class="mop op-symbol small-op" style="position:relative;top:0em;">∑</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.954em;"><span style="top:-2.4003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mrel mtight">=</span><span class="mord mtight">0</span></span></span></span><span style="top:-3.2029em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">99999</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2997em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">i</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">4</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">999</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">950</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">000</span></span></span></span></span>，最终栈空。这个示例特意用预分配的 <code>pool</code> 且<strong>节点出栈后不再复用</strong>，所以不会触发 ABA；若把节点改为 <code>new</code>/<code>delete</code> 或在出栈后重新 <code>push</code>，ABA 与 use-after-free 都会出现——而且 TSan 不会报告 ABA，因为它本质是算法协议错误，不是数据竞争。工程上的解法有几类：给 head 加版本号做 <strong>tagged pointer</strong>（x86-64 可用 128 位 CAS，例如 <code>cmpxchg16b</code> 指令及借助编译器扩展/内建封装的实现，需 16 字节对齐）；用 <strong>hazard pointer</strong> 声明“我正在读哪个节点”，回收方等所有 hazard 清除后再释放；用 <strong>epoch/RCU</strong> 批量延迟回收；C++20 的 <code>std::atomic&lt;std::shared_ptr&lt;T&gt;&gt;</code> 则把引用计数纳入原子协议。无锁结构写对极难，业务里优先用有锁队列、<code>std::atomic</code> 计数或无锁环形缓冲；只有性能剖析证明锁是瓶颈时，才值得引入这些机制。</p>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="400" y="24" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">ABA 时序：地址从 A 变回 A，CAS 却以为“栈没变”</text>
+
+  <!-- step 1 -->
+  <text x="30" y="58" font-size="10.5" font-weight="700" fill="var(--svg-muted)">① 初始</text>
+  <rect x="112" y="46" width="52" height="28" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.3"/>
+  <text x="138" y="65" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-green)" font-family="var(--font-mono)">A</text>
+  <rect x="190" y="46" width="52" height="28" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="216" y="65" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)" font-family="var(--font-mono)">B</text>
+  <rect x="268" y="46" width="52" height="28" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="294" y="65" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)" font-family="var(--font-mono)">C</text>
+  <line x1="164" y1="60" x2="186" y2="60" stroke="var(--svg-muted)" stroke-width="1.3"/>
+  <polygon points="181,55 191,60 181,65" fill="var(--svg-muted)"/>
+  <line x1="242" y1="60" x2="264" y2="60" stroke="var(--svg-muted)" stroke-width="1.3"/>
+  <polygon points="259,55 269,60 259,65" fill="var(--svg-muted)"/>
+  <text x="86" y="65" text-anchor="end" font-size="10" fill="var(--svg-muted)" font-family="var(--font-mono)">head →</text>
+  <text x="344" y="65" font-size="10" fill="var(--svg-muted)">栈顶 A，A-&gt;next = B</text>
+
+  <!-- step 2 -->
+  <text x="30" y="112" font-size="10.5" font-weight="700" fill="var(--svg-muted)">② 线程 1 读取</text>
+  <rect x="150" y="100" width="150" height="28" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.3"/>
+  <text x="225" y="119" text-anchor="middle" font-size="10" fill="var(--svg-ink)" font-family="var(--font-mono)">old = A，old-&gt;next = B</text>
+  <text x="322" y="119" font-size="10" fill="var(--svg-amber)">准备 CAS：head 从 A 换成 B（尚未执行）</text>
+
+  <!-- step 3 -->
+  <text x="30" y="168" font-size="10.5" font-weight="700" fill="var(--svg-muted)">③ 线程 2 操作</text>
+  <text x="150" y="168" font-size="10" fill="var(--svg-muted)">pop A（head=B）→ pop B（head=C）→ 把 A 重新压栈（复用同一地址）</text>
+  <rect x="112" y="180" width="52" height="28" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.3"/>
+  <text x="138" y="199" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-rose)" font-family="var(--font-mono)">A</text>
+  <rect x="190" y="180" width="52" height="28" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="216" y="199" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)" font-family="var(--font-mono)">C</text>
+  <line x1="164" y1="194" x2="186" y2="194" stroke="var(--svg-muted)" stroke-width="1.3"/>
+  <polygon points="181,189 191,194 181,199" fill="var(--svg-muted)"/>
+  <text x="86" y="199" text-anchor="end" font-size="10" fill="var(--svg-muted)" font-family="var(--font-mono)">head →</text>
+  <text x="268" y="199" font-size="10" fill="var(--svg-rose)">head 又等于 A，但 A-&gt;next 已是 C</text>
+
+  <!-- step 4 -->
+  <text x="30" y="250" font-size="10.5" font-weight="700" fill="var(--svg-muted)">④ 线程 1 的 CAS</text>
+  <text x="150" y="250" font-size="10" fill="var(--svg-ink)">CAS(head, A, B) 比较“当前值 == A”成立 → head 被写成 B</text>
+  <rect x="112" y="262" width="52" height="28" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="138" y="281" text-anchor="middle" font-size="10.5" fill="var(--svg-muted)" font-family="var(--font-mono)">B</text>
+  <line x1="118" y1="266" x2="158" y2="286" stroke="var(--svg-rose)" stroke-width="1.6"/>
+  <line x1="158" y1="266" x2="118" y2="286" stroke="var(--svg-rose)" stroke-width="1.6"/>
+  <rect x="190" y="262" width="52" height="28" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="216" y="281" text-anchor="middle" font-size="10.5" fill="var(--svg-muted)" font-family="var(--font-mono)">C</text>
+  <text x="260" y="280" font-size="10" fill="var(--svg-rose)">→ head 指向已出栈的 B；B 可能已释放，C 丢失，形成悬垂</text>
+
+  <!-- bottom panel -->
+  <rect x="24" y="302" width="752" height="48" rx="7" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.2"/>
+  <text x="40" y="322" font-size="10" fill="var(--svg-ink)">ABA 条件：A 被弹出后，又以“同一地址”回到栈顶；CAS 只比较地址，不比较版本。</text>
+  <text x="40" y="340" font-size="10" fill="var(--svg-muted)">解法：带版本号的 tagged pointer（双字 CAS）｜hazard pointer｜epoch/RCU 延迟回收｜C++20 atomic&lt;shared_ptr&gt;</text>
+</svg><figcaption>图 7-2：ABA 时序——head 从 A 变回 A，CAS 误以为栈未变化</figcaption></figure>
+<h2 id="threadsanitizer用运行时工具捕捉数据竞争"><a class="heading-anchor" href="#threadsanitizer用运行时工具捕捉数据竞争" aria-hidden="true">#</a>ThreadSanitizer：用运行时工具捕捉数据竞争</h2>
+<p>ThreadSanitizer（TSan）通过给每个内存访问记录“哪个线程、在什么同步关系下访问”，在运行时检测数据竞争。编译时加 <code>-fsanitize=thread -g -O1 -pthread</code>（<code>-O1</code> 保留足够调试信息又不至于过度内联），运行程序即可；GCC/Clang 都支持，MSVC 不支持。TSan 的典型报告会指出读写位置、两个线程的调用栈、变量地址以及创建线程的位置，最后给出 <code>SUMMARY</code>。它能识别 <code>std::atomic</code>、mutex、<code>std::condition_variable</code> 等同步，所以不会把规范使用原子变量的代码误报为竞争；它还会报告锁序反转类的潜在死锁。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-type">int</span> counter = <span class="hljs-number">0</span>;   <span class="hljs-comment">// 非原子全局变量</span>
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">work</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">100000</span>; ++i) ++counter;
+}
+
+<span class="hljs-comment">// main 中：std::thread t1(work), t2(work); t1.join(); t2.join();</span>
+<span class="hljs-comment">// 编译：g++ -std=c++20 -g -O1 -fsanitize=thread -pthread race.cpp -o race</span></code></pre></div>
+<p>预期报告（地址、线程号与行号随构建变化）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">WARNING: ThreadSanitizer: data race (pid=27431)
+  Write of size 4 at 0x7b0c00000000 by thread T2:
+    #0 work() race.cpp:4 (race+0x…)
+  Previous write of size 4 at 0x7b0c00000000 by thread T1:
+    #0 work() race.cpp:4 (race+0x…)
+  Location is global 'counter' of size 4 at 0x7b0c00000000 (race+0x…)
+  Thread T2 (tid=27434, running) created by main thread at:
+    #0 pthread_create …
+    #1 std::thread::_M_start_thread …
+    #2 main race.cpp:9 (race+0x…)
+  Thread T1 (tid=27433, running) created by main thread at:
+    #0 pthread_create …
+    #1 std::thread::_M_start_thread …
+    #2 main race.cpp:9 (race+0x…)
+SUMMARY: ThreadSanitizer: data race race.cpp:4 in work()</code></pre></div>
+<p>把 <code>counter</code> 改成 <code>std::atomic&lt;int&gt;</code> 并用 <code>fetch_add(1, std::memory_order_relaxed)</code>，TSan 不再报告；若这里还存在“先读标志、再写数据”的发布关系，则要把 <code>relaxed</code> 换成 <code>release</code>/<code>acquire</code>，否则 TSan 也不会替你检查可见性顺序。TSan 的局限要认清：它只检查<strong>实际执行到</strong>的交错，低概率路径可能漏报；它检测的是语言层面的数据竞争，不是所有逻辑竞态；它不能与 ASan 同时开启（两套运行时冲突），且通常带来 5–15 倍性能开销与 5–10 倍内存开销。正确用法是在测试与 CI 中单独跑一组 TSan 构建，而不是把它当日常运行配置。<code>volatile</code> 不是同步原语：它只阻止编译器优化掉访问，不提供原子性与 happens-before，用它“修”竞争是错的。</p>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根因</th>
+<th>排查与修复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>程序在 <code>main</code> 返回或局部对象析构时 <code>std::terminate</code></td>
+<td>joinable 的 <code>std::thread</code> 析构时没有 <code>join</code>/<code>detach</code></td>
+<td>所有路径都 <code>join</code>；用 RAII 包装或 <code>std::jthread</code>；不要在异常路径遗漏</td>
+</tr>
+<tr>
+<td><code>detach</code> 后线程访问已销毁的局部变量，崩溃或读到垃圾</td>
+<td>线程按引用捕获局部变量，函数返回后引用悬垂</td>
+<td>避免 <code>detach</code>；必须后台运行时改为值捕获或转移所有权，并保证对象生命周期</td>
+</tr>
+<tr>
+<td>两个线程交替转账时程序卡死</td>
+<td>加锁顺序相反，形成循环等待</td>
+<td>固定全局加锁顺序；用 <code>std::scoped_lock</code>/<code>std::lock</code> 同时加锁；<code>try_lock</code> 回退</td>
+</tr>
+<tr>
+<td>条件变量偶尔永久卡住，或醒来后状态不对</td>
+<td>丢失唤醒（未持锁修改谓词/过早 notify）或虚假唤醒（单次 <code>if</code>）</td>
+<td>谓词在 mutex 保护下修改；<code>wait(lock, pred)</code> 或 <code>while</code> 循环；释放锁后再通知</td>
+</tr>
+<tr>
+<td>用 <code>relaxed</code> 的 <code>ready</code> 发布 <code>data</code>，消费者偶尔读到旧数据</td>
+<td>没有 release/acquire 建立 happens-before</td>
+<td>发布标志用 <code>release</code>、读取用 <code>acquire</code>；或用 <code>seq_cst</code>；不要用 <code>volatile</code></td>
+</tr>
+<tr>
+<td>很“正确”的自旋锁/无锁队列偶尔崩溃，TSan 却无报告</td>
+<td>ABA、内存回收顺序或缺失屏障，属于协议错误而非数据竞争</td>
+<td>用 tagged pointer/hazard pointer/epoch；先用 ASan 查悬垂；必要时退回有锁实现</td>
+</tr>
+<tr>
+<td>多线程各加一个 <code>atomic&lt;int&gt;</code> 却越跑越慢</td>
+<td>计数器位于同一缓存行，核间反复争抢同一缓存行（伪共享）</td>
+<td>每线程独立计数、按 64 字节对齐或用 <code>alignas(64)</code>；最后汇总；减少共享写</td>
+</tr>
+<tr>
+<td><code>std::async</code> 的结果 <code>future</code> 被丢弃后，调用变成同步阻塞</td>
+<td>以 <code>launch::async</code> 启动时，<code>future</code> 析构会等待任务结束</td>
+<td>显式保存 <code>future</code>；需要后台执行时用线程池或 <code>std::thread</code></td>
+</tr>
+<tr>
+<td>单线程逻辑正确、多线程偶发算错，加锁后仍偶发</td>
+<td>竞态条件：检查与修改不在同一临界区，或锁未覆盖全部不变量</td>
+<td>扩大临界区覆盖不变量；用 <code>atomic</code> 的 CAS 表达复合操作；用 TSan 找数据竞争</td>
+</tr>
+<tr>
+<td>TSan 与 ASan 同时开启时报运行时冲突</td>
+<td>两套 sanitizer 不能同时链接</td>
+<td>分开构建：TSan 构建跑并发测试，ASan/UBSan 构建跑内存测试</td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<ul>
+<li><code>std::thread</code> 是句柄而非线程本身，joinable 对象析构不 join 会 <code>terminate</code>；<code>join</code> 等待、<code>detach</code> 放任，二者只能做一次；<code>jthread</code> 析构自动请求停止并 join，<code>stop_token</code> 提供协作取消。</li>
+<li>互斥锁消除数据竞争，但不会自动消除竞态条件；<code>lock_guard</code> 管简单临界区，<code>unique_lock</code> 配条件变量，<code>scoped_lock</code> 多锁防死锁；固定加锁顺序或 <code>std::lock</code> 破坏循环等待，别在锁内调用不可控代码。</li>
+<li><code>condition_variable</code> 必须配 mutex 与谓词，<code>wait(lock, pred)</code> 同时处理虚假唤醒与条件检查；线程池 = 任务队列 + worker + 停止标志，<code>packaged_task</code>/<code>promise</code>/<code>future</code> 负责结果与异常传递；<code>async</code> 的 <code>future</code> 析构可能阻塞。</li>
+<li>原子性不等于可见性：<code>release</code> 写与 <code>acquire</code> 读建立 synchronizes-with，进而形成 happens-before；<code>relaxed</code> 只保证原子性，适合计数；<code>seq_cst</code> 提供全局总序但代价更高；store buffering 说明弱内存序下“先写后读”可被重排。</li>
+<li>Treiber 无锁栈用 CAS 维护 head，是 lock-free 而非 wait-free；ABA 源于“地址复用 + 只比较值”，需 tagged pointer、hazard pointer 或 epoch 回收解决；无锁代码正确性极难，优先有锁方案与性能证据。</li>
+<li>TSan 用运行期记录发现数据竞争与锁序问题，需单独构建、不能与 ASan 合用；它不替代对 happens-before 的推理，也不会报告所有逻辑竞态。</li>
+</ul>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<p><strong>练习 1（线程生命周期）</strong>：下面程序想在新线程里打印局部字符串，指出问题并给出两种修法（至少一种不用 <code>detach</code>）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">run</span><span class="hljs-params">()</span> </span>{
+    std::string msg = <span class="hljs-string">&quot;hello&quot;</span>;
+    <span class="hljs-function">std::thread <span class="hljs-title">t</span><span class="hljs-params">([&amp;] { std::cout &lt;&lt; msg &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>; })</span></span>;
+    t.<span class="hljs-built_in">detach</span>();
+}
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{ <span class="hljs-built_in">run</span>(); std::this_thread::<span class="hljs-built_in">sleep_for</span>(std::chrono::<span class="hljs-built_in">seconds</span>(<span class="hljs-number">1</span>)); }</code></pre></div>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p><code>run()</code> 返回后局部 <code>std::string msg</code> 已析构，新线程按引用捕获 <code>msg</code>，<code>detach</code> 后仍在后台运行，访问的是悬垂引用，属于未定义行为；<code>sleep_for</code> 不能保证线程在 <code>msg</code> 生命周期内完成，只是把问题变得“偶尔不崩”。<code>detach</code> 还让线程无法被等待，程序退出时可能被直接终止。</p>
+<p>修法一（推荐）：不 detach，让 <code>run</code> 等待线程结束：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">run</span><span class="hljs-params">()</span> </span>{
+    std::string msg = <span class="hljs-string">&quot;hello&quot;</span>;
+    <span class="hljs-function">std::jthread <span class="hljs-title">t</span><span class="hljs-params">([msg] { std::cout &lt;&lt; msg &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>; })</span></span>;  <span class="hljs-comment">// 值捕获 + 自动 join</span>
+    <span class="hljs-comment">// 或 std::thread t([msg] { ... }); t.join();</span>
+}</code></pre></div>
+<p>修法二：必须后台运行时，把数据所有权移入线程，例如 <code>auto p = std::make_shared&lt;std::string&gt;(&quot;hello&quot;); std::thread([p]{ std::cout &lt;&lt; *p &lt;&lt; '\n'; }).detach();</code>，并接受“无法等待、进程退出可能截断”的语义。通常应优先 <code>join</code>/<code>jthread</code>，只有在生命周期与关停策略都明确时才 <code>detach</code>。</p>
+</div></details>
+<p><strong>练习 2（条件变量修复）</strong>：下面等待队列的代码可能永久阻塞或在虚假唤醒后处理空队列，指出问题并修正：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp">std::mutex m;
+std::condition_variable cv;
+std::queue&lt;<span class="hljs-type">int</span>&gt; q;
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">consume</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-function">std::unique_lock&lt;std::mutex&gt; <span class="hljs-title">lk</span><span class="hljs-params">(m)</span></span>;
+    <span class="hljs-keyword">if</span> (q.<span class="hljs-built_in">empty</span>()) cv.<span class="hljs-built_in">wait</span>(lk);
+    <span class="hljs-type">int</span> x = q.<span class="hljs-built_in">front</span>(); q.<span class="hljs-built_in">pop</span>();
+}
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">produce</span><span class="hljs-params">(<span class="hljs-type">int</span> x)</span> </span>{
+    <span class="hljs-function">std::lock_guard&lt;std::mutex&gt; <span class="hljs-title">lk</span><span class="hljs-params">(m)</span></span>;
+    q.<span class="hljs-built_in">push</span>(x);
+    cv.<span class="hljs-built_in">notify_one</span>();       <span class="hljs-comment">// 在锁内通知</span>
+}</code></pre></div>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>两个问题：其一，<code>wait</code> 只检查一次 <code>q.empty()</code>，虚假唤醒后会跳过等待直接访问空队列，<code>q.front()</code> 是未定义行为；其二，虽然这里在锁内 <code>notify_one</code> 不会造成“通知丢失”，但被唤醒的线程重新拿锁后仍应与谓词配合。正确写法是用带谓词的 <code>wait</code>：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">consume</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-function">std::unique_lock&lt;std::mutex&gt; <span class="hljs-title">lk</span><span class="hljs-params">(m)</span></span>;
+    cv.<span class="hljs-built_in">wait</span>(lk, [] { <span class="hljs-keyword">return</span> !q.<span class="hljs-built_in">empty</span>(); });
+    <span class="hljs-type">int</span> x = q.<span class="hljs-built_in">front</span>();
+    q.<span class="hljs-built_in">pop</span>();
+}
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">produce</span><span class="hljs-params">(<span class="hljs-type">int</span> x)</span> </span>{
+    {
+        <span class="hljs-function">std::lock_guard&lt;std::mutex&gt; <span class="hljs-title">lk</span><span class="hljs-params">(m)</span></span>;
+        q.<span class="hljs-built_in">push</span>(x);
+    }
+    cv.<span class="hljs-built_in">notify_one</span>();       <span class="hljs-comment">// 释放锁后通知，减少唤醒者的无效等待</span>
+}</code></pre></div>
+<p><code>wait(lk, pred)</code> 等价于 <code>while (!pred()) wait(lk);</code>，虚假唤醒时谓词仍为假就继续睡。若队列有容量上限，还需第二个条件变量 <code>not_full</code>，<code>produce</code> 在满时等待、<code>consume</code> 在取走后 <code>notify_one</code>；关闭时用 <code>notify_all</code> 唤醒所有等待者，并用带谓词的 <code>wait_for</code> 配合停止标志。锁内 <code>notify_one</code> 本身合法，但会增加“被唤醒线程抢不到锁”的调度开销，释放锁后再通知更常见。</p>
+</div></details>
+<p><strong>练习 3（TSan 报错解读）</strong>：用 TSan 编译运行下面的程序，说明报告会指出什么、为什么会发生，并给出两种修复（一种用 <code>atomic</code>，一种用 <code>mutex</code>）；再解释为什么把 <code>counter</code> 声明为 <code>volatile int</code> 不能解决问题。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;thread&gt;</span></span>
+
+<span class="hljs-type">int</span> counter = <span class="hljs-number">0</span>;
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-keyword">auto</span> work = [&amp;] { <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">100000</span>; ++i) ++counter; };
+    <span class="hljs-function">std::thread <span class="hljs-title">t1</span><span class="hljs-params">(work)</span>, <span class="hljs-title">t2</span><span class="hljs-params">(work)</span></span>;
+    t<span class="hljs-number">1.</span><span class="hljs-built_in">join</span>();
+    t<span class="hljs-number">2.</span><span class="hljs-built_in">join</span>();
+    std::cout &lt;&lt; counter &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}</code></pre></div>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>TSan 会报 <code>WARNING: ThreadSanitizer: data race</code>，指出某个线程对全局 <code>counter</code> 的写与另一个线程此前的写冲突，并给出两边的调用栈与线程创建位置。根因：<code>counter</code> 是非原子变量，<code>++counter</code> 是“读—改—写”三步；两个线程的读与写之间没有 happens-before，构成数据竞争，属于未定义行为，最终值小于 200000 且不可预测。</p>
+<p>修复一（原子）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp">std::atomic&lt;<span class="hljs-type">int</span>&gt; counter{<span class="hljs-number">0</span>};
+<span class="hljs-keyword">auto</span> work = [&amp;] { <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">100000</span>; ++i) counter.<span class="hljs-built_in">fetch_add</span>(<span class="hljs-number">1</span>, std::memory_order_relaxed); };
+std::cout &lt;&lt; counter.<span class="hljs-built_in">load</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;   <span class="hljs-comment">// 200000</span></code></pre></div>
+<p>修复二（互斥）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-type">int</span> counter = <span class="hljs-number">0</span>;
+std::mutex m;
+<span class="hljs-keyword">auto</span> work = [&amp;] {
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">100000</span>; ++i) { std::lock_guard&lt;std::mutex&gt; <span class="hljs-built_in">lk</span>(m); ++counter; }
+};</code></pre></div>
+<p><code>volatile</code> 只告诉编译器“每次都真的读写内存、不要缓存到寄存器”，它不提供原子性（读—改—写仍可能被打断），也不建立任何 happens-before；C++ 的 <code>volatile</code> 不是线程同步工具。若计数器只是统计，用 <code>atomic</code> 的 <code>relaxed</code> 即可；若自增代表“发布其他数据”，则要在前后加入 <code>release</code>/<code>acquire</code> 或改用锁。</p>
+</div></details>
+<p><strong>练习 4（无锁栈与性能取舍）</strong>：8 个线程各执行 100 万次自增，比较“所有线程共享一个 <code>atomic&lt;int&gt;</code>”与“每线程一个按 64 字节对齐的计数器，最后求和”两种方案，说明哪一种更快、为什么；再说明为什么无锁栈通常不满足 wait-free，以及什么情况下应当放弃无锁改用 mutex。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>共享一个 <code>atomic&lt;int&gt;</code> 时，8 个线程的 <code>fetch_add</code> 都落在一个缓存行上；每次原子 RMW 需要独占该缓存行，核心之间不断把缓存行“抢来抢去”（cache-line bouncing / 伪共享），吞吐被串行化。总自增量固定为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8</mn><mo>×</mo><msup><mn>10</mn><mn>6</mn></msup></mrow><annotation encoding="application/x-tex">8 \times 10^6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">6</span></span></span></span></span></span></span></span></span></span></span></span>，但每次操作的有效延迟被核间一致性协议放大，线程越多越明显。每线程一个 <code>alignas(64) std::atomic&lt;long long&gt;</code> 计数器时，各线程写各自缓存行，无核间争抢，最后把 8 个值相加；总工作量相同，吞吐通常高出一个量级（具体倍数取决于核数、NUMA 与实现，应在目标机器上实测）。注意“每次自增都是全局可见的单一计数”才必须共享，若只需要最终总数，分片计数是标准优化。</p>
+<p>无锁栈不满足 wait-free，因为 <code>push</code>/<code>pop</code> 的 CAS 在竞争下可能反复失败，线程要重试任意多次才能完成一次操作；它只保证系统整体在推进（lock-free）。若某个线程被调度器挂起并持有“旧 head”，其他线程仍可推进，所以不是 wait-free。放弃无锁的情形：竞争激烈导致 CAS 重试成本超过 mutex；需要复杂的 ABA/回收协议而团队难以验证；业务对尾部延迟有硬性上界（可考虑有界队列 + 批处理）；或剖析显示锁不是瓶颈。工程上先用简单正确的有锁结构，再用 <code>perf</code>/benchmark 证明临界区是热点，才值得换成无锁，并用 TSan + 压力测试验证。</p>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="cpp-07-concurrency-memory-model">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/cpp-06-stl-internals/"><span class="pager-label">← 上一章</span><span class="pager-title">C++ 06 · STL 容器内部结构与性能</span></a>
+  <a class="pager-card next" href="/posts/cpp-08-toolchain-sanitizers/"><span class="pager-label">下一章 →</span><span class="pager-title">C++ 08 · 工程化工具链与 Sanitizer 实战</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#stdthread-的生命周期joindetach-与-jthread">std::thread 的生命周期：join、detach 与 jthread</a></li>
+    <li class="toc-h2"><a href="#互斥锁与死锁从-lock_guard-到-scoped_lock">互斥锁与死锁：从 lock_guard 到 scoped_lock</a></li>
+    <li class="toc-h2"><a href="#condition_variable-与线程池骨架">condition_variable 与线程池骨架</a></li>
+    <li class="toc-h2"><a href="#atomic-与内存模型happens-before-与内存序">atomic 与内存模型：happens-before 与内存序</a></li>
+    <li class="toc-h2"><a href="#无锁栈cas-与-aba">无锁栈、CAS 与 ABA</a></li>
+    <li class="toc-h2"><a href="#threadsanitizer用运行时工具捕捉数据竞争">ThreadSanitizer：用运行时工具捕捉数据竞争</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

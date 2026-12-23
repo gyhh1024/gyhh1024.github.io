@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="梳理四类硬件异常与进程生命周期，剖析 Linux 信号位图与非排队特性、异步信号安全准则、sigprocmask 竞态修复及非局部跳转。">
+<title>计算机系统原理 06 · 异常控制流、进程控制与信号机制 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/computer-systems/">
+    <span class="course-badge" style="--course-color:#2563eb;width:28px;height:28px;font-size:0.7rem;border-radius:7px">CS</span>
+    <span>计算机系统原理</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/computer-systems-01-bits-encoding/" data-slug="computer-systems-01-bits-encoding">
+      <span class="s-num">01</span>
+      <span>信息表示与位级运算艺术</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-02-machine-code/" data-slug="computer-systems-02-machine-code">
+      <span class="s-num">02</span>
+      <span>x86-64 机器级表示与栈帧剖析</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-03-linking-elf/" data-slug="computer-systems-03-linking-elf">
+      <span class="s-num">03</span>
+      <span>编译流水线、ELF 结构与动态链接</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-04-cpu-performance/" data-slug="computer-systems-04-cpu-performance">
+      <span class="s-num">04</span>
+      <span>程序性能优化与关键路径分析</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-05-cache-roofline/" data-slug="computer-systems-05-cache-roofline">
+      <span class="s-num">05</span>
+      <span>存储器山、Cache 分块与 Roofline 模型</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-06-ecf-signals/" data-slug="computer-systems-06-ecf-signals" class="active">
+      <span class="s-num">06</span>
+      <span>异常控制流、进程控制与信号机制</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-07-vm-malloc/" data-slug="computer-systems-07-vm-malloc">
+      <span class="s-num">07</span>
+      <span>虚拟内存地址翻译与手写动态分配器</span>
+    </a></li>
+    <li><a href="/posts/computer-systems-08-io-network-concurrency/" data-slug="computer-systems-08-io-network-concurrency">
+      <span class="s-num">08</span>
+      <span>系统级 I/O、并发与高并发网络编程</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/computer-systems/">计算机系统原理</a><span class="sep">/</span><span>第 06 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">计算机系统原理 06 · 异常控制流、进程控制与信号机制</h1>
+        <p class="post-summary">梳理四类硬件异常与进程生命周期，剖析 Linux 信号位图与非排队特性、异步信号安全准则、sigprocmask 竞态修复及非局部跳转。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>3,811 字</span>
+          <span>·</span>
+          <span>约 20 min</span>
+          <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+          <a href="/tags/%E8%BF%9B%E7%A8%8B/" class="tag">进程</a><a href="/tags/%E4%BF%A1%E5%8F%B7/" class="tag">信号</a><a href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" class="tag">操作系统</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>前五章里，控制流只因 <code>jmp</code>、<code>call</code>、<code>ret</code> 这类程序内部指令而改变。但在真实系统中，网卡突然收到数据包、用户按下 <code>Ctrl+C</code>、指令触发缺页异常、或者子进程悄悄退出——这些来自处理器外部或内核层面的突变，统称为<strong>异常控制流（Exceptional Control Flow, ECF）</strong>。</p>
+<p>学完本章后，你应当能够：</p>
+<ul>
+<li>精准区分<strong>中断、陷阱、故障、终止</strong>四类异常的同步/异步属性、触发来源与返回行为。</li>
+<li>清晰描述 <code>fork()</code>、<code>execve()</code>、<code>waitpid()</code> 的语义差异，理解僵尸进程回收与前台作业控制（进程组）的工作方式。</li>
+<li>借助内核 <code>pending</code> 与 <code>blocked</code> 位图解释 Linux 信号的递送过程，以及为何<strong>同类型未决信号不排队</strong>。</li>
+<li>牢记<strong>异步信号安全（Async-Signal-Safe）</strong>准则，在信号处理函数中正确保护 <code>errno</code> 并杜绝 <code>printf</code>/<code>malloc</code> 死锁。</li>
+<li>用 <strong><code>sigprocmask</code> + <code>sigsuspend</code></strong> 彻底消除 <code>fork</code>/<code>addjob</code>/<code>SIGCHLD</code>/<code>deletejob</code> 竞态条件与 <code>pause()</code> 丢失唤醒。</li>
+<li>解释 <code>setjmp</code>/<code>longjmp</code> 与 <code>sigsetjmp</code>/<code>siglongjmp</code> 保存寄存器快照的原理及 <code>volatile</code> 的必要性。</li>
+</ul>
+<p><strong>前置知识</strong>：第 2 章栈帧与寄存器保存约定、第 3 章可执行文件加载概念。</p>
+<h2 id="四类异常与系统调用的本质"><a class="heading-anchor" href="#四类异常与系统调用的本质" aria-hidden="true">#</a>四类异常与系统调用的本质</h2>
+<p>硬件与操作系统共同实现了 ECF 的最底层机制——<strong>异常（Exception）</strong>。处理器通过<strong>异常表（Exception Table，x86-64 上即中断描述符表 IDT）</strong>把每个异常号映射到内核态的对应处理函数。按触发源和返回方式，异常严格分为四类：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>类别</th>
+<th>同步 / 异步</th>
+<th>触发原因</th>
+<th>返回行为</th>
+<th>典型实例</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>中断（Interrupt）</strong></td>
+<td>异步</td>
+<td>来自 CPU 外部硬件引脚信号</td>
+<td>总是返回到<strong>下一条指令</strong></td>
+<td>时钟中断、磁盘 I/O 完成、网卡收包</td>
+</tr>
+<tr>
+<td><strong>陷阱（Trap）</strong></td>
+<td>同步</td>
+<td>有意执行的指令</td>
+<td>总是返回到<strong>下一条指令</strong></td>
+<td>系统调用（<code>syscall</code>）、调试断点（<code>int3</code>）</td>
+</tr>
+<tr>
+<td><strong>故障（Fault）</strong></td>
+<td>同步</td>
+<td>潜在可恢复的错误条件</td>
+<td>修复则<strong>重执行当前指令</strong>；否则终止</td>
+<td>缺页异常（Page Fault）、除零、段错误</td>
+</tr>
+<tr>
+<td><strong>终止（Abort）</strong></td>
+<td>同步</td>
+<td>不可恢复的致命硬件错误</td>
+<td><strong>永不返回</strong>（直接杀进程/宕机）</td>
+<td>DRAM 奇偶校验错误、双重故障</td>
+</tr>
+</tbody></table></div>
+<p>从这张表能看出一个极其重要的真相：<strong>操作系统提供的一切系统调用（<code>read</code>、<code>write</code>、<code>fork</code>、<code>mmap</code>），在底层不过是一条精心设计的陷阱指令 <code>syscall</code></strong>，它将 CPU 特权级从 Ring 3（用户态）切换进 Ring 0（内核态），按 <code>%rax</code> 里的系统调用号查表执行内核代码，再通过 <code>sysret</code> 返回用户态。</p>
+<h2 id="进程控制forkexecvewaitpid-与作业控制"><a class="heading-anchor" href="#进程控制forkexecvewaitpid-与作业控制" aria-hidden="true">#</a>进程控制：<code>fork</code>、<code>execve</code>、<code>waitpid</code> 与作业控制</h2>
+<p><strong>进程（Process）</strong>是操作系统给每个运行中程序编织的两大幻觉：仿佛独占了 CPU（<strong>逻辑控制流</strong>，实则通过内核定时器中断和上下文切换轮流复用）以及仿佛独占了整个连续内存（<strong>私有虚拟地址空间</strong>，第 7 章详述）。</p>
+<p>POSIX/Linux 通过三个正交原语完成进程全生命周期管理：</p>
+<ol>
+<li><strong><code>fork()</code> —— 复制自身，一次调用返回两次</strong>：
+内核为子进程创建几乎与父进程相同的虚拟地址空间副本（借助写时复制 COW 避免真正拷贝物理页）、打开文件描述符表副本和唯一的新 PID。<strong>在父进程中返回子进程 PID（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>&gt;</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">&gt;0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span></span>），在子进程中返回 <code>0</code></strong>，失败返回 <code>-1</code>。<strong>父子进程谁先被调度执行是完全不确定的</strong>！</li>
+<li><strong><code>execve(filename, argv, envp)</code> —— 换壳不换魂</strong>：
+它<strong>不会创建新进程</strong>，而是在<strong>当前进程 PID 不变</strong>的前提下，清空原有代码段、数据段、堆和栈，把新程序 ELF 映射进来并从 <code>_start</code> 重新开始执行。成功时<strong>永不返回</strong>，只有出错（如文件不存在）才返回 <code>-1</code>。</li>
+<li><strong><code>waitpid(pid, &amp;status, options)</code> —— 回收僵尸进程</strong>：
+子进程退出后并不会立刻消失，内核会保留它的退出状态码和资源统计，直到父进程调用 <code>wait</code>/<code>waitpid</code> 回收——这种“已死亡但未被收尸”的进程叫<strong>僵尸进程（Zombie）</strong>（若父进程先死，孤儿进程会被 PID 1 如 <code>systemd</code> 领养并自动回收）。<ul>
+<li><code>pid = -1</code> 表示等待任意子进程；<code>options = WNOHANG</code> 表示无已退出子进程时立刻返回 <code>0</code>（不阻塞，<strong>信号处理函数必用</strong>）；<code>WUNTRACED</code> 同时报告被停止的子进程。</li>
+<li>必须用标准宏解析 <code>status</code>：<code>WIFEXITED(st)</code> + <code>WEXITSTATUS(st)</code>（正常退出码），或 <code>WIFSIGNALED(st)</code> + <code>WTERMSIG(st)</code>（被信号杀死）。</li>
+</ul>
+</li>
+</ol>
+<h3 id="进程组与-shell-作业控制"><a class="heading-anchor" href="#进程组与-shell-作业控制" aria-hidden="true">#</a>进程组与 Shell 作业控制</h3>
+<p>在终端里运行管道 <code>cat file | grep foo</code> 时，两个进程共同组成一个<strong>进程组（Process Group）</strong>。Shell 在 <code>fork()</code> 出子进程后、<code>execve()</code> 前，必须调用 <strong><code>setpgid(0, 0)</code></strong> 把后台作业放进独立的进程组——否则当你在前台按下 <code>Ctrl+C</code>（终端驱动向<strong>整个前台进程组</strong>广播 <code>SIGINT</code>）或 <code>Ctrl+Z</code>（广播 <code>SIGTSTP</code>）时，无辜的后台任务也会跟着一起惨遭牵连！</p>
+<h2 id="linux-信号机制pendingblocked-位图与不排队陷阱"><a class="heading-anchor" href="#linux-信号机制pendingblocked-位图与不排队陷阱" aria-hidden="true">#</a>Linux 信号机制：<code>pending</code>、<code>blocked</code> 位图与不排队陷阱</h2>
+<p><strong>信号（Signal）</strong>是内核发给进程的极简“软件中断”通知，用来表达某类事件发生（如 <code>SIGINT=2</code>、<code>SIGKILL=9</code>、<code>SIGSEGV=11</code>、<code>SIGPIPE=13</code>、<code>SIGALRM=14</code>、<code>SIGTERM=15</code>、<code>SIGCHLD=17</code>）。注意 <strong><code>SIGKILL</code> 和 <code>SIGSTOP</code> 绝对不可被捕获、阻塞或忽略</strong>。</p>
+<p>内核为每个进程维护了两个至关重要的比特位向量（以标准信号 1～31 为例，每位对应一个信号编号）：</p>
+<ul>
+<li><strong><code>pending</code>（未决位图）</strong>：某信号已经被发送、但目标进程尚未处理时，对应比特位置 <code>1</code>。</li>
+<li><strong><code>blocked</code>（阻塞掩码位图）</strong>：进程通过 <code>sigprocmask</code> 显式屏蔽的信号集合，对应比特位置 <code>1</code> 时暂缓递送。</li>
+</ul>
+<p>当进程从内核态准备切回用户态时（比如系统调用刚返回或时钟中断结束），内核会计算如下交集：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>deliverable</mtext><mo>=</mo><mtext>pending</mtext><mo mathvariant="normal" lspace="0.22em" rspace="0.22em">&amp;</mo><mo stretchy="false">(</mo><mo>∼</mo><mtext>blocked</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{deliverable} = \text{pending} \mathbin{\&amp;} (\sim \text{blocked})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">deliverable</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">pending</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin"><span class="mord">&amp;</span></span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mrel">∼</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">blocked</span></span><span class="mclose">)</span></span></span></span></span></div>
+<p>若结果非零，内核选出编号最小的置位信号 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span></span>，将 <code>pending</code> 的第 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span></span> 位清零，并在用户栈上构造信号帧，把 <code>%rip</code> 重定向到用户注册的信号处理函数 <code>handler(k)</code>；处理函数返回时执行 <code>sigreturn</code> 系统调用，恢复被中断前的寄存器与控制流继续运行！</p>
+<figure class="diagram"><svg viewBox="0 0 760 285" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arrS" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="arrG2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-green)"/>
+    </marker>
+  </defs>
+  <rect x="8" y="8" width="744" height="269" rx="12" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="380" y="32" text-anchor="middle" font-size="14" font-weight="600" fill="var(--svg-ink)">Linux 信号内核位图与递送时序（仅保留 1 bit → 同类未决信号不排队！）</text>
+
+  <!-- Left panel: Kernel bitmaps -->
+  <rect x="24" y="52" width="320" height="206" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="184" y="74" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-ink)">内核 task_struct 中的位图（示意低位）</text>
+
+  <!-- Bit headers: SIGINT(2), SIGKILL(9), SIGTERM(15), SIGCHLD(17) -->
+  <text x="128" y="96" text-anchor="middle" font-size="10" fill="var(--svg-muted)">INT(2)</text>
+  <text x="186" y="96" text-anchor="middle" font-size="10" fill="var(--svg-muted)">USR1(10)</text>
+  <text x="244" y="96" text-anchor="middle" font-size="10" fill="var(--svg-muted)">TERM(15)</text>
+  <text x="302" y="96" text-anchor="middle" font-size="10" fill="var(--svg-muted)">CHLD(17)</text>
+
+  <!-- pending row -->
+  <text x="64" y="122" text-anchor="middle" font-size="11" font-weight="600" fill="var(--svg-amber)">pending</text>
+  <rect x="104" y="104" width="48" height="28" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="128" y="122" text-anchor="middle" font-size="13" font-weight="600" fill="var(--svg-amber)">1</text>
+  <rect x="162" y="104" width="48" height="28" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="186" y="122" text-anchor="middle" font-size="13" fill="var(--svg-muted)">0</text>
+  <rect x="220" y="104" width="48" height="28" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="244" y="122" text-anchor="middle" font-size="13" fill="var(--svg-muted)">0</text>
+  <rect x="278" y="104" width="48" height="28" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/>
+  <text x="302" y="122" text-anchor="middle" font-size="13" font-weight="600" fill="var(--svg-green)">1</text>
+
+  <!-- blocked row -->
+  <text x="64" y="160" text-anchor="middle" font-size="11" font-weight="600" fill="var(--svg-rose)">blocked</text>
+  <rect x="104" y="142" width="48" height="28" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)"/>
+  <text x="128" y="160" text-anchor="middle" font-size="13" font-weight="600" fill="var(--svg-rose)">1</text>
+  <rect x="162" y="142" width="48" height="28" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="186" y="160" text-anchor="middle" font-size="13" fill="var(--svg-muted)">0</text>
+  <rect x="220" y="142" width="48" height="28" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="244" y="160" text-anchor="middle" font-size="13" fill="var(--svg-muted)">0</text>
+  <rect x="278" y="142" width="48" height="28" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="302" y="160" text-anchor="middle" font-size="13" fill="var(--svg-muted)">0</text>
+
+  <!-- p & ~b row -->
+  <line x1="36" y1="181" x2="332" y2="181" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="64" y="206" text-anchor="middle" font-size="11" font-weight="600" fill="var(--svg-accent)">p &amp; ~b</text>
+  <rect x="104" y="188" width="48" height="28" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="128" y="206" text-anchor="middle" font-size="12" fill="var(--svg-muted)">0 (屏蔽)</text>
+  <rect x="162" y="188" width="48" height="28" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="186" y="206" text-anchor="middle" font-size="13" fill="var(--svg-muted)">0</text>
+  <rect x="220" y="188" width="48" height="28" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="244" y="206" text-anchor="middle" font-size="13" fill="var(--svg-muted)">0</text>
+  <rect x="278" y="188" width="48" height="28" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.8"/>
+  <text x="302" y="206" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-accent)">1 递送!</text>
+
+  <text x="184" y="242" text-anchor="middle" font-size="10.5" fill="var(--svg-rose)">若 2 个子进程同时退出，SIGCHLD 位只置 1 次！</text>
+
+  <!-- Right panel: Delivery timeline -->
+  <rect x="366" y="52" width="370" height="206" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="551" y="74" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-ink)">用户态与内核态切换递送路径</text>
+
+  <!-- User main flow -->
+  <rect x="386" y="96" width="110" height="44" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.3"/>
+  <text x="441" y="116" text-anchor="middle" font-size="11" font-weight="600" fill="var(--svg-ink)">主程序执行</text>
+  <text x="441" y="131" text-anchor="middle" font-size="10" fill="var(--svg-muted)">I_curr（被中断）</text>
+
+  <!-- Kernel check -->
+  <rect x="526" y="96" width="190" height="44" rx="6" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.3"/>
+  <text x="621" y="115" text-anchor="middle" font-size="11" font-weight="600" fill="var(--svg-amber)">内核返回用户态前检查</text>
+  <text x="621" y="131" text-anchor="middle" font-size="10" fill="var(--svg-muted)">清 pending[17]；暂阻塞同类信号</text>
+
+  <!-- Signal handler -->
+  <rect x="526" y="182" width="190" height="54" rx="6" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.5"/>
+  <text x="621" y="203" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--svg-green)">sigchld_handler(17)</text>
+  <text x="621" y="220" text-anchor="middle" font-size="10" fill="var(--svg-muted)">while(waitpid(-1,...,WNOHANG)&gt;0)</text>
+
+  <!-- Resume main -->
+  <rect x="386" y="182" width="110" height="54" rx="6" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.3"/>
+  <text x="441" y="205" text-anchor="middle" font-size="11" font-weight="600" fill="var(--svg-teal)">恢复主程序</text>
+  <text x="441" y="222" text-anchor="middle" font-size="10" fill="var(--svg-muted)">从 I_next 继续执行</text>
+
+  <!-- Arrows -->
+  <line x1="496" y1="118" x2="522" y2="118" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#arrS)"/>
+  <line x1="621" y1="140" x2="621" y2="178" stroke="var(--svg-accent)" stroke-width="1.8" marker-end="url(#arrS)"/>
+  <text x="676" y="164" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">构造信号帧</text>
+  <line x1="526" y1="209" x2="500" y2="209" stroke="var(--svg-green)" stroke-width="1.8" marker-end="url(#arrG2)"/>
+  <text x="513" y="176" text-anchor="middle" font-size="9.5" font-weight="600" fill="var(--svg-green)">sigreturn</text>
+  <path d="M 513 181 L 513 203" fill="none" stroke="var(--svg-green)" stroke-width="1" stroke-dasharray="2 2"/>
+</svg><figcaption>图 6-1：内核维护的 pending 与 blocked 信号位图及信号递送至 handler 再经 sigreturn 返回用户态的完整流程</figcaption></figure>
+<aside class="callout callout-warning"><div class="callout-title">注意</div><p><strong>因为 <code>pending</code> 里每种标准信号只有 1 个比特，所以同类型未决信号绝不排队！</strong> 若当前正在处理一个 <code>SIGCHLD</code>（内核默认阻塞同类信号），此时又同时有 3 个子进程退出，<code>pending[17]</code> 只会被反复置 <code>1</code>，处理器最多再运行 1 次！如果处理器里只写了一句 <code>waitpid(-1, &amp;status, 0)</code> 而非 <code>while</code> 循环，另外两个子进程就会<strong>永久沦为僵尸进程</strong>。所以正确写法永远是 <strong><code>while ((pid = waitpid(-1, &amp;status, WNOHANG)) &gt; 0)</code></strong>！</p>
+</aside>
+<p>另外，务必使用现代 POSIX <strong><code>sigaction</code></strong>（而非老式不可靠的 <code>signal()</code>）安装处理函数，并开启 <code>SA_RESTART</code> 标志，以便被信号中断的慢系统调用（如 <code>read</code>）能够自动重启。</p>
+<h3 id="信号嵌套实时信号与-shell-前台转发"><a class="heading-anchor" href="#信号嵌套实时信号与-shell-前台转发" aria-hidden="true">#</a>信号嵌套、实时信号与 Shell 前台转发</h3>
+<p>在工程实践里，围绕 <code>sigaction</code> 还有三个经常被追问的底层细节：</p>
+<ol>
+<li><strong>嵌套阻塞与 <code>sa_mask</code></strong>：内核调用某信号 <code>sig</code> 的处理函数期间，会<strong>自动</strong>将 <code>sig</code> 加入当前进程的 <code>blocked</code> 位图，防止处理函数被自己重入；如果你同时希望屏蔽另一类信号（例如在处理 <code>SIGINT</code> 时顺便屏蔽 <code>SIGCHLD</code>，避免两者并发操作同一张作业表），只需把 <code>SIGCHLD</code> 提前填进 <code>sa.sa_mask</code> 集合，处理函数返回时内核会自动恢复原掩码。</li>
+<li><strong>标准信号 vs 实时信号</strong>：编号 1～31 的标准信号采用 1-bit 位图记录，<strong>不排队、无固定先后顺序</strong>（仅按小编号优先）；而编号 <code>SIGRTMIN</code>～<code>SIGRTMAX</code>（Linux 通常 34～64）的<strong>实时信号（Real-Time Signals）</strong>在内核中由独立链表队列维护，<strong>支持排队并可借 <code>sigqueue</code> 附带一个整型或指针载荷</strong>，适合精密定时器或事件通知。</li>
+<li><strong>Shell 信号转发原则</strong>：当你启动一个交互式迷你 Shell 时，Shell 自己始终待在独立进程组里，它捕获 <code>SIGINT</code>（<code>Ctrl+C</code>）和 <code>SIGTSTP</code>（<code>Ctrl+Z</code>）后不能自杀，而要找出当前前台作业的进程组 ID（<code>fgpid</code>），然后调用 <strong><code>kill(-fgpid, SIGINT)</code></strong>——注意负号极其关键！传正数 <code>pid</code> 只会发给单个进程，传负数 <code>-fgpid</code> 才会把信号精准广播给整个前台作业进程组（例如 <code>cat | grep</code> 的全部成员）。</li>
+</ol>
+<h2 id="异步信号安全async-signal-safe准则"><a class="heading-anchor" href="#异步信号安全async-signal-safe准则" aria-hidden="true">#</a>异步信号安全（Async-Signal-Safe）准则</h2>
+<p>信号处理函数与主程序<strong>共享同一套全局变量、堆分配器、标准 I/O 缓冲和 <code>errno</code></strong>，却可能在主程序执行到任意一条机器指令的瞬间强行插队！这带来了极高危的重入（Reentrancy）风险：</p>
+<ol>
+<li><strong>禁止在处理器里调用 <code>printf</code>、<code>malloc</code>、<code>free</code>、<code>exit</code>、<code>strerror</code></strong>：假设主程序刚拿到 <code>malloc</code> 内部堆锁（或 <code>stdout</code> 缓冲锁），信号突然打断它，处理器里再调一次 <code>printf</code> 或 <code>malloc</code> 尝试抢同一把锁——<strong>进程立刻永久死锁或损坏堆结构！</strong></li>
+<li><strong>只调用 POSIX 异步信号安全函数</strong>：例如 <code>write</code>、<code>_exit</code>、<code>waitpid</code>、<code>sigprocmask</code>、<code>kill</code>、<code>sigsuspend</code> 等（本质是直接系统调用或纯寄存器/栈操作，无全局锁）。</li>
+<li><strong>保存与恢复 <code>errno</code></strong>：处理器内调用 <code>waitpid</code> 或 <code>write</code> 会覆盖全局 <code>errno</code>，必须在函数入口 <code>int olderrno = errno;</code>，出口 <code>errno = olderrno;</code>。</li>
+<li><strong>共享标志位声明为 <code>volatile sig_atomic_t</code></strong>：<code>volatile</code> 阻止编译器把它缓存进寄存器导致主循环永远读不到更新（死循环）；<code>sig_atomic_t</code> 保证单次读写不可被信号撕裂。</li>
+</ol>
+<h2 id="消除并发竞态sigprocmask-与-sigsuspend"><a class="heading-anchor" href="#消除并发竞态sigprocmask-与-sigsuspend" aria-hidden="true">#</a>消除并发竞态：<code>sigprocmask</code> 与 <code>sigsuspend</code></h2>
+<p>看一个经典的 Shell 作业管理<strong>竞态条件（Race Condition）</strong>：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* 错误示范：存在致命竞态！ */</span>
+pid = fork();
+<span class="hljs-keyword">if</span> (pid == <span class="hljs-number">0</span>) { execve(...); }
+addjob(pid);     <span class="hljs-comment">/* 父进程把子进程加入作业表 */</span></code></pre></div>
+<p>假设子进程运行极快，在父进程刚从 <code>fork()</code> 返回、<strong>还没来得及执行 <code>addjob(pid)</code> 之前</strong>，内核切到子进程跑完了任务并退出！内核向父进程递送 <code>SIGCHLD</code>，处理器立刻调 <code>deletejob(pid)</code>——此时作业表里根本还没有 <code>pid</code>，删除扑了个空！随后父进程恢复执行 <code>addjob(pid)</code>，<strong>这个早已死去的僵尸任务就永远赖在作业表里泄漏了！</strong></p>
+<p>同样经典的还有等待信号时的 <strong><code>pause()</code> 丢失唤醒</strong>：写 <code>while (!flag) pause();</code>，若 <code>SIGCHLD</code> 恰好落在检查 <code>!flag</code> 之后、调用 <code>pause()</code> 之前的纳秒级缝隙里，信号已经处理完了，<code>pause()</code> 却会<strong>永久睡死</strong>！</p>
+<p>解决这两大顽疾的唯一正确范式是：<strong>用 <code>sigprocmask</code> 构造临界区原子化顺序，用 <code>sigsuspend</code> 原子地“解除阻塞并休眠”</strong>。下面对比竞态时序与修复后时序：</p>
+<figure class="diagram"><svg viewBox="0 0 760 270" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arrT" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-muted)"/>
+    </marker>
+    <marker id="arrR2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)"/>
+    </marker>
+  </defs>
+  <rect x="8" y="8" width="744" height="254" rx="12" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="380" y="32" text-anchor="middle" font-size="14" font-weight="600" fill="var(--svg-ink)">经典父子进程竞态条件与 sigprocmask 临界区保护对比</text>
+
+  <!-- Left: Buggy Race -->
+  <rect x="24" y="50" width="340" height="196" rx="8" fill="var(--svg-surface)" stroke="var(--svg-rose)" stroke-width="1.3"/>
+  <text x="194" y="72" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-rose)">❌ 错误时序：无 sigprocmask 保护</text>
+
+  <line x1="110" y1="88" x2="110" y2="230" stroke="var(--svg-border)" stroke-width="1.4" stroke-dasharray="3 3"/>
+  <line x1="278" y1="88" x2="278" y2="230" stroke="var(--svg-border)" stroke-width="1.4" stroke-dasharray="3 3"/>
+  <text x="110" y="90" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-ink)">父进程</text>
+  <text x="278" y="90" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-ink)">子进程 / Handler</text>
+
+  <rect x="52" y="100" width="116" height="24" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="110" y="116" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">1. fork()</text>
+
+  <rect x="220" y="122" width="116" height="24" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="278" y="138" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">2. 秒退 → SIGCHLD</text>
+
+  <rect x="44" y="152" width="132" height="26" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)"/>
+  <text x="110" y="169" text-anchor="middle" font-size="10" font-weight="600" fill="var(--svg-rose)">3. deletejob(空操作!)</text>
+  <line x1="220" y1="138" x2="178" y2="160" stroke="var(--svg-rose)" stroke-width="1.6" marker-end="url(#arrR2)"/>
+
+  <rect x="52" y="188" width="116" height="24" rx="4" fill="var(--svg-surface-alt)" stroke="var(--svg-rose)"/>
+  <text x="110" y="204" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">4. addjob(幽灵!)</text>
+  <text x="194" y="234" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-rose)">结果：死去任务永久泄漏在作业表中！</text>
+
+  <!-- Right: Fixed with sigprocmask -->
+  <rect x="388" y="50" width="348" height="196" rx="8" fill="var(--svg-surface)" stroke="var(--svg-green)" stroke-width="1.3"/>
+  <text x="562" y="72" text-anchor="middle" font-size="12" font-weight="600" fill="var(--svg-green)">✅ 正确时序：阻塞 SIGCHLD 包裹 fork + addjob</text>
+
+  <line x1="478" y1="88" x2="478" y2="230" stroke="var(--svg-border)" stroke-width="1.4" stroke-dasharray="3 3"/>
+  <line x1="650" y1="88" x2="650" y2="230" stroke="var(--svg-border)" stroke-width="1.4" stroke-dasharray="3 3"/>
+  <text x="478" y="90" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-ink)">父进程</text>
+  <text x="650" y="90" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-ink)">子进程 / Handler</text>
+
+  <!-- Blocked shade -->
+  <rect x="406" y="98" width="144" height="90" rx="6" fill="var(--svg-green-soft)" opacity="0.45" stroke="var(--svg-green)" stroke-dasharray="4 2"/>
+  <rect x="414" y="102" width="128" height="22" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/>
+  <text x="478" y="117" text-anchor="middle" font-size="9.5" font-weight="600" fill="var(--svg-green)">block(SIGCHLD)</text>
+
+  <rect x="424" y="128" width="108" height="22" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="478" y="143" text-anchor="middle" font-size="10" fill="var(--svg-ink)">fork() + addjob()</text>
+
+  <rect x="588" y="130" width="124" height="26" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="650" y="147" text-anchor="middle" font-size="9.5" fill="var(--svg-ink)">退出 → pending 挂起</text>
+
+  <rect x="414" y="158" width="128" height="22" rx="4" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+  <text x="478" y="173" text-anchor="middle" font-size="9.5" font-weight="600" fill="var(--svg-teal)">unblock(SIGCHLD)</text>
+
+  <rect x="414" y="192" width="128" height="24" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/>
+  <text x="478" y="208" text-anchor="middle" font-size="10" font-weight="600" fill="var(--svg-green)">递送 → deletejob ✓</text>
+  <line x1="650" y1="156" x2="544" y2="200" stroke="var(--svg-muted)" stroke-width="1.5" marker-end="url(#arrT)"/>
+
+  <text x="562" y="234" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--svg-green)">结果：子进程退出再早，也必等 addjob 完成后才删除！</text>
+</svg><figcaption>图 6-2：addjob/deletejob 竞态条件时序 vs 使用 sigprocmask 阻塞 SIGCHLD 后的无竞态时序</figcaption></figure>
+<aside class="callout callout-caution"><div class="callout-title">警告</div><p><strong>子进程继承父进程的 <code>blocked</code> 信号掩码！</strong> 因此 <code>fork()</code> 之后，子进程分支在调用 <code>execve()</code> <strong>之前</strong>，必须调用 <code>sigprocmask(SIG_SETMASK, &amp;prev_mask, NULL)</code> 恢复原来的信号掩码，否则新程序启动后会诡异地屏蔽掉 <code>SIGCHLD</code>！</p>
+</aside>
+<h2 id="非局部跳转setjmp-longjmp-与-sigsetjmp"><a class="heading-anchor" href="#非局部跳转setjmp-longjmp-与-sigsetjmp" aria-hidden="true">#</a>非局部跳转：<code>setjmp</code> / <code>longjmp</code> 与 <code>sigsetjmp</code></h2>
+<p>在需要从深层递归解析器立刻跳回顶层错误恢复点（类似 C 语言里的“异常机制”）时，可以使用 <code>&lt;setjmp.h&gt;</code>：</p>
+<ul>
+<li><code>setjmp(jmp_buf env)</code> 将当前的 <code>%rip</code>、<code>%rsp</code>、所有 callee-saved 寄存器快照存入 <code>env</code>，<strong>首次调用返回 <code>0</code></strong>。</li>
+<li><code>longjmp(jmp_buf env, int val)</code> 直接恢复那份寄存器快照并跳回 <code>setjmp</code> 的位置，令那一次 <code>setjmp</code> 像<strong>返回 <code>val</code></strong>（若 <code>val==0</code> 则返回 <code>1</code>）一样再次恢复执行——注意 <strong><code>setjmp</code> 永不返回一次，而是可能返回多次</strong>！</li>
+<li><strong>关键坑点</strong>：在 <code>setjmp</code> 与 <code>longjmp</code> 之间被修改过的普通局部变量，若编译器优化时放进了 callee-saved 寄存器，回跳时会被<strong>还原成旧值</strong>！只有声明为 <strong><code>volatile</code></strong> 的变量才能保证读到最新内存值。此外，在信号处理函数里执行跳转务必使用 <strong><code>sigsetjmp</code>/<code>siglongjmp</code></strong>，以同步恢复被内核自动屏蔽的信号掩码。</li>
+</ul>
+<h2 id="完整可运行-c-示例无竞态多子进程回收"><a class="heading-anchor" href="#完整可运行-c-示例无竞态多子进程回收" aria-hidden="true">#</a>完整可运行 C 示例：无竞态多子进程回收</h2>
+<p>保存为 <code>sig_demo.c</code>，用 <code>gcc -std=c11 -O2 -Wall -Wextra sig_demo.c -o sig_demo &amp;&amp; ./sig_demo</code> 在 Linux 上编译运行：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-meta">#<span class="hljs-keyword">define</span> _POSIX_C_SOURCE 200809L</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;errno.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;signal.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdlib.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;string.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;sys/wait.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;unistd.h&gt;</span></span>
+
+<span class="hljs-comment">/* 异步信号安全的字符串输出 helper（只调用 write，不碰 stdio 缓冲锁） */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">sio_puts</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">char</span> *s)</span> {
+    <span class="hljs-type">size_t</span> len = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">while</span> (s[len] != <span class="hljs-string">&#x27;\0&#x27;</span>) len++;
+    (<span class="hljs-type">void</span>)!write(STDOUT_FILENO, s, len);
+}
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> MAX_CHILDREN 3</span>
+<span class="hljs-type">static</span> <span class="hljs-keyword">volatile</span> <span class="hljs-type">sig_atomic_t</span> g_reaped = <span class="hljs-number">0</span>;
+<span class="hljs-type">static</span> <span class="hljs-keyword">volatile</span> <span class="hljs-type">pid_t</span> g_jobs[MAX_CHILDREN];
+
+<span class="hljs-comment">/* SIGCHLD 处理函数：保存 errno + while 非阻塞循环回收所有已退出子进程 */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">sigchld_handler</span><span class="hljs-params">(<span class="hljs-type">int</span> sig)</span> {
+    (<span class="hljs-type">void</span>)sig;
+    <span class="hljs-type">int</span> old_errno = errno;
+    <span class="hljs-type">int</span> status;
+    <span class="hljs-type">pid_t</span> pid;
+
+    <span class="hljs-keyword">while</span> ((pid = waitpid(<span class="hljs-number">-1</span>, &amp;status, WNOHANG)) &gt; <span class="hljs-number">0</span>) {
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; MAX_CHILDREN; ++i) {
+            <span class="hljs-keyword">if</span> (g_jobs[i] == pid) {
+                g_jobs[i] = <span class="hljs-number">0</span>;
+                <span class="hljs-keyword">break</span>;
+            }
+        }
+        g_reaped++;
+        sio_puts(<span class="hljs-string">&quot;[handler] reaped a child safely\n&quot;</span>);
+    }
+    errno = old_errno;
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> {
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">sigaction</span> <span class="hljs-title">sa</span>;</span>
+    <span class="hljs-built_in">memset</span>(&amp;sa, <span class="hljs-number">0</span>, <span class="hljs-keyword">sizeof</span>(sa));
+    sa.sa_handler = sigchld_handler;
+    sigemptyset(&amp;sa.sa_mask);
+    sa.sa_flags = SA_RESTART;
+    <span class="hljs-keyword">if</span> (sigaction(SIGCHLD, &amp;sa, <span class="hljs-literal">NULL</span>) &lt; <span class="hljs-number">0</span>) {
+        perror(<span class="hljs-string">&quot;sigaction&quot;</span>);
+        <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+    }
+
+    <span class="hljs-type">sigset_t</span> mask_chld, prev_mask;
+    sigemptyset(&amp;mask_chld);
+    sigaddset(&amp;mask_chld, SIGCHLD);
+
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; MAX_CHILDREN; ++i) {
+        <span class="hljs-comment">/* 1. fork 前先阻塞 SIGCHLD，杜绝子进程秒退引发竞态 */</span>
+        sigprocmask(SIG_BLOCK, &amp;mask_chld, &amp;prev_mask);
+        <span class="hljs-type">pid_t</span> pid = fork();
+        <span class="hljs-keyword">if</span> (pid &lt; <span class="hljs-number">0</span>) {
+            perror(<span class="hljs-string">&quot;fork&quot;</span>);
+            sigprocmask(SIG_SETMASK, &amp;prev_mask, <span class="hljs-literal">NULL</span>);
+            <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+        }
+        <span class="hljs-keyword">if</span> (pid == <span class="hljs-number">0</span>) {
+            <span class="hljs-comment">/* 2. 子进程务必恢复原信号掩码后再干活或 execve */</span>
+            sigprocmask(SIG_SETMASK, &amp;prev_mask, <span class="hljs-literal">NULL</span>);
+            usleep((<span class="hljs-type">useconds_t</span>)(<span class="hljs-number">10000</span> * (MAX_CHILDREN - i)));
+            _exit(i); <span class="hljs-comment">/* 子进程退出建议用 _exit，避免重复刷新父进程 stdio 缓冲 */</span>
+        }
+        <span class="hljs-comment">/* 3. 父进程安全登记作业表，再解除阻塞 */</span>
+        g_jobs[i] = pid;
+        sigprocmask(SIG_SETMASK, &amp;prev_mask, <span class="hljs-literal">NULL</span>);
+    }
+
+    <span class="hljs-comment">/* 4. 用 sigsuspend 原子地“解除阻塞并等待”，彻底消除 pause() 丢失唤醒 */</span>
+    sigprocmask(SIG_BLOCK, &amp;mask_chld, &amp;prev_mask);
+    <span class="hljs-keyword">while</span> (g_reaped &lt; MAX_CHILDREN) {
+        sigsuspend(&amp;prev_mask);
+    }
+    sigprocmask(SIG_SETMASK, &amp;prev_mask, <span class="hljs-literal">NULL</span>);
+
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;[main] all %d children reaped cleanly!\n&quot;</span>, (<span class="hljs-type">int</span>)g_reaped);
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}</code></pre></div>
+<p>预期输出如下（三个子进程退出时机交错，但每次都会完整、安全地全部回收，绝不会泄漏僵尸进程或死锁）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">[handler] reaped a child safely
+[handler] reaped a child safely
+[handler] reaped a child safely
+[main] all 3 children reaped cleanly!</code></pre></div>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根本原因</th>
+<th>排查与修复方案</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>fork()</code> 前 <code>printf(&quot;hi&quot;)</code>（无 <code>\n</code>）结果屏幕打印了两份 <code>&quot;hi&quot;</code></td>
+<td><code>fork</code> 复制了用户态 <code>stdout</code> 全缓冲/行缓冲副本，父子退出时各刷一次</td>
+<td><code>fork</code> 前先 <code>fflush(stdout)</code>；子进程异常退出用 <code>_exit</code> 而非 <code>exit</code></td>
+</tr>
+<tr>
+<td>并发拉起 10 个子进程后 <code>ps</code> 里残留几个 <code>&lt;defunct&gt;</code> 僵尸</td>
+<td><code>SIGCHLD</code> 不排队，处理函数只调用了一次 <code>waitpid</code></td>
+<td>必须改为 <code>while ((pid = waitpid(-1, &amp;st, WNOHANG)) &gt; 0)</code></td>
+</tr>
+<tr>
+<td>压测时程序偶发彻底卡死（无 CPU 占用）</td>
+<td>在信号处理函数里调用了 <code>printf</code>/<code>malloc</code>/<code>syslog</code> 导致<strong>自死锁</strong></td>
+<td>只使用 POSIX async-signal-safe 函数；或使用 <code>signalfd</code> 转成事件循环处理</td>
+</tr>
+<tr>
+<td><code>while (!done) pause();</code> 偶尔永久挂起</td>
+<td><code>SIGCHLD</code> 发生在判断 <code>!done</code> 和进入 <code>pause</code> 之间的竞态窗口</td>
+<td>改用 <code>sigprocmask</code> 阻塞 + <code>while (!done) sigsuspend(&amp;prev)</code></td>
+</tr>
+<tr>
+<td>Shell 后台命令 <code>sleep 10 &amp;</code> 被 <code>Ctrl+C</code> 一并杀掉</td>
+<td>未调用 <code>setpgid(0, 0)</code> 把子进程独立出前台进程组</td>
+<td><code>fork</code> 后子进程立即执行 <code>setpgid(0, 0)</code></td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<p>本章走完了操作系统对控制流最惊心动魄的干预机制：中断、陷阱、故障、终止四类异常构成了内核接管硬件的唯一入口；<code>fork</code>、<code>execve</code>、<code>waitpid</code> 和进程组管理勾勒出 Unix 进程模型；Linux 信号用 <code>pending</code>/<code>blocked</code> 位图实现极轻量异步通知，却也带来了“不排队”“重入死锁”“<code>errno</code> 污染”“<code>addjob/deletejob</code> 竞态”等经典工程挑战——而 <code>sigaction</code>、<code>while(waitpid(..., WNOHANG))</code>、异步信号安全函数、<code>sigprocmask</code> 临界区与 <code>sigsuspend</code> 共同组成了铁桶般的防御组合。</p>
+<p>在讨论 <code>fork()</code> 时我们反复提到了一个词——<strong>写时复制（COW）与私有虚拟地址空间</strong>。下一章我们将揭开现代操作系统最宏伟的魔术之一：<strong>x86-64 四级页表地址翻译、TLB、<code>mmap</code> 与从零手写一个带边界标记和即时合并的 C 动态内存分配器（<code>malloc</code>/<code>free</code>/<code>realloc</code>）</strong>！</p>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<p><strong>练习 1</strong>：下面这段程序（假设 <code>fork</code> 均成功且 <code>stdout</code> 实时刷新）一共会打印多少行 <code>&quot;hello&quot;</code>？请画出进程树说明。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> {
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">3</span>; ++i) {
+        fork();
+    }
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;hello\n&quot;</span>);
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}</code></pre></div>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>共打印 <strong><code>8</code></strong> 行（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>3</mn></msup><mo>=</mo><mn>8</mn></mrow><annotation encoding="application/x-tex">2^3 = 8</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span></span></span></span></span>）。进程树演化如下：</p>
+<ul>
+<li>初始（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>i</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">i=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6595em;"></span><span class="mord mathnormal">i</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span></span> 前）：1 个进程（P0）。</li>
+<li><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>i</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">i=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6595em;"></span><span class="mord mathnormal">i</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span></span> 后：P0 → 分裂出 P1，共 2 个进程。</li>
+<li><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">i=1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6595em;"></span><span class="mord mathnormal">i</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span> 后：P0、P1 各分裂一次，新增 P2、P3，共 4 个进程。</li>
+<li><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>i</mi><mo>=</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">i=2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6595em;"></span><span class="mord mathnormal">i</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span></span></span></span></span> 后：4 个进程各分裂一次，共 <strong>8 个进程</strong>。
+每个进程都会走出循环并执行一次 <code>printf(&quot;hello\n&quot;)</code>。</li>
+</ul>
+</div></details>
+<p><strong>练习 2</strong>：为什么不能把主循环里的等待逻辑写成下面这样？请构造一个精确的线程/信号交错时序让它彻底失效。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-keyword">volatile</span> <span class="hljs-type">sig_atomic_t</span> ready = <span class="hljs-number">0</span>;
+<span class="hljs-comment">/* 假设 SIGCHLD 处理函数把 ready 置为 1 */</span>
+<span class="hljs-keyword">while</span> (!ready) {
+    pause();
+}</code></pre></div>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>构造<strong>丢失唤醒（Lost Wakeup）</strong>时序：</p>
+<ol>
+<li>主程序检查条件 <code>!ready</code>，此时 <code>ready == 0</code>，判断为真，准备进入 <code>while</code> 循环体。</li>
+<li><strong>恰好在 <code>cmp</code> 结束、调用 <code>pause()</code> 之前</strong>，CPU 发生上下文切换，子进程退出，<code>SIGCHLD</code> 被递送！</li>
+<li><code>sigchld_handler</code> 执行完毕，把 <code>ready</code> 置为 <code>1</code>。</li>
+<li>主程序恢复执行，盲目进入 <code>pause()</code> 休眠！由于之后再也没有新的信号到来，<strong>主程序将永久卡死，哪怕 <code>ready</code> 早已变成了 <code>1</code>！</strong></li>
+</ol>
+<p>修复：用 <code>sigprocmask</code> 提前阻塞 <code>SIGCHLD</code>，然后在 <code>while (!ready) sigsuspend(&amp;prev_mask);</code> 中由内核<strong>原子地</strong>解除阻塞并挂起进程。</p>
+</div></details>
+<p><strong>练习 3</strong>：在 <code>sigaction</code> 信号处理函数中，若不小心修改了一个需要长久保留的全局错误状态，为什么说“哪怕处理函数只是调用 <code>waitpid</code> 然后直接 <code>return</code>”，也可能导致主程序里的 <code>perror(&quot;read&quot;)</code> 打印出错误的原因？</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>因为 <code>errno</code> 是线程/进程共享状态（在单线程下即全局槽位）。当主程序刚经历一次失败的系统调用并设好了 <code>errno = EAGAIN</code>，<strong>还没来得及读取 <code>errno</code></strong> 时信号插队进来，处理函数循环调 <code>waitpid(-1, &amp;st, WNOHANG)</code> 直到没有子进程时，<code>waitpid</code> 返回 <code>-1</code> 并把 <strong><code>errno</code> 覆写成 <code>ECHILD</code></strong>！信号返回后主程序读到的就是被污染的 <code>ECHILD</code>。因此任何可能触发系统调用的信号处理函数，都必须在首行 <code>int old_errno = errno;</code>，在所有出口前 <code>errno = old_errno;</code>。</p>
+</div></details>
+<p><strong>练习 4</strong>：在 <code>setjmp</code>/<code>longjmp</code> 示例中，假设有 <code>int a = 1; volatile int b = 2;</code>。在 <code>setjmp</code> 返回 <code>0</code> 之后修改为 <code>a = 10; b = 20;</code>，再触发 <code>longjmp(buf, 1)</code>。开启 <strong><code>-O2</code></strong> 优化编译后，在 <code>setjmp</code> 返回 <code>1</code> 的分支里打印 <code>a</code> 和 <code>b</code>，可能看到什么值？为什么？</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>开启 <code>-O2</code> 后，极可能打印出 <strong><code>a = 1, b = 20</code></strong>（而在 <code>-O0</code> 下则是 <code>a = 10, b = 20</code>）！
+原因在于：</p>
+<ul>
+<li>普通变量 <code>a</code> 在 <code>-O2</code> 下被分配进了 <strong>callee-saved 寄存器</strong>（例如 <code>%rbx</code>）。调用 <code>setjmp</code> 时它保存了当时的寄存器快照 <code>%rbx = 1</code>；后来 <code>a = 10</code> 只改了寄存器，没碰栈内存；<code>longjmp</code> 恢复现场时直接把 <code>%rbx</code> 强行还原成了 <code>1</code>。</li>
+<li><code>volatile int b</code> 强制编译器把所有读写都落盘到<strong>栈内存</strong>里，<code>longjmp</code> 不会回滚已经写进栈内存的值（只要栈帧未被覆盖），因此 <code>b</code> 保留了最新的 <strong><code>20</code></strong>。</li>
+</ul>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="computer-systems-06-ecf-signals">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/computer-systems-05-cache-roofline/"><span class="pager-label">← 上一章</span><span class="pager-title">计算机系统原理 05 · 存储器山、Cache 分块与 Roofline 模型</span></a>
+  <a class="pager-card next" href="/posts/computer-systems-07-vm-malloc/"><span class="pager-label">下一章 →</span><span class="pager-title">计算机系统原理 07 · 虚拟内存地址翻译与手写动态分配器</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#四类异常与系统调用的本质">四类异常与系统调用的本质</a></li>
+    <li class="toc-h2"><a href="#进程控制forkexecvewaitpid-与作业控制">进程控制：fork、execve、waitpid 与作业控制</a></li>
+    <li class="toc-h3"><a href="#进程组与-shell-作业控制">进程组与 Shell 作业控制</a></li>
+    <li class="toc-h2"><a href="#linux-信号机制pendingblocked-位图与不排队陷阱">Linux 信号机制：pending、blocked 位图与不排队陷阱</a></li>
+    <li class="toc-h3"><a href="#信号嵌套实时信号与-shell-前台转发">信号嵌套、实时信号与 Shell 前台转发</a></li>
+    <li class="toc-h2"><a href="#异步信号安全async-signal-safe准则">异步信号安全（Async-Signal-Safe）准则</a></li>
+    <li class="toc-h2"><a href="#消除并发竞态sigprocmask-与-sigsuspend">消除并发竞态：sigprocmask 与 sigsuspend</a></li>
+    <li class="toc-h2"><a href="#非局部跳转setjmp-longjmp-与-sigsetjmp">非局部跳转：setjmp / longjmp 与 sigsetjmp</a></li>
+    <li class="toc-h2"><a href="#完整可运行-c-示例无竞态多子进程回收">完整可运行 C 示例：无竞态多子进程回收</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

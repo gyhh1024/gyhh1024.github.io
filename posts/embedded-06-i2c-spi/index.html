@@ -1,0 +1,1123 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="切开 I2C 开漏物理层与完整时序（起始/地址/ACK/重复起始），驱动 MPU6050；再对比 SPI 四种模式与全双工时序，掌握 Flash/TFT 屏幕驱动要点。">
+<title>嵌入式 06 · I2C 与 SPI 总线时序解剖 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/embedded/">
+    <span class="course-badge" style="--course-color:#16a34a;width:28px;height:28px;font-size:0.7rem;border-radius:7px">MCU</span>
+    <span>嵌入式</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/embedded-01-startup-linker/" data-slug="embedded-01-startup-linker">
+      <span class="s-num">01</span>
+      <span>ARM Cortex-M 启动文件、链接脚本与内存布局</span>
+    </a></li>
+    <li><a href="/posts/embedded-02-gpio-clock-tree/" data-slug="embedded-02-gpio-clock-tree">
+      <span class="s-num">02</span>
+      <span>寄存器级 GPIO 与时钟树配置</span>
+    </a></li>
+    <li><a href="/posts/embedded-03-nvic-timers-pwm/" data-slug="embedded-03-nvic-timers-pwm">
+      <span class="s-num">03</span>
+      <span>NVIC 中断系统与定时器/PWM</span>
+    </a></li>
+    <li><a href="/posts/embedded-04-adc-dma/" data-slug="embedded-04-adc-dma">
+      <span class="s-num">04</span>
+      <span>ADC 采样、DMA 搬运与乒乓缓冲</span>
+    </a></li>
+    <li><a href="/posts/embedded-05-uart-protocol/" data-slug="embedded-05-uart-protocol">
+      <span class="s-num">05</span>
+      <span>UART 串口通信与自定义协议帧</span>
+    </a></li>
+    <li><a href="/posts/embedded-06-i2c-spi/" data-slug="embedded-06-i2c-spi" class="active">
+      <span class="s-num">06</span>
+      <span>I2C 与 SPI 总线时序解剖</span>
+    </a></li>
+    <li><a href="/posts/embedded-07-freertos/" data-slug="embedded-07-freertos">
+      <span class="s-num">07</span>
+      <span>FreeRTOS 任务调度与同步机制</span>
+    </a></li>
+    <li><a href="/posts/embedded-08-capstone-engineering/" data-slug="embedded-08-capstone-engineering">
+      <span class="s-num">08</span>
+      <span>综合项目：环境监测站与低功耗工程</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/embedded/">嵌入式</a><span class="sep">/</span><span>第 06 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">嵌入式 06 · I2C 与 SPI 总线时序解剖</h1>
+        <p class="post-summary">切开 I2C 开漏物理层与完整时序（起始/地址/ACK/重复起始），驱动 MPU6050；再对比 SPI 四种模式与全双工时序，掌握 Flash/TFT 屏幕驱动要点。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>5,491 字</span>
+          <span>·</span>
+          <span>约 36 min</span>
+          <a href="/categories/dev-ai/" class="cat">系统开发与人工智能</a>
+          <a href="/tags/%E5%B5%8C%E5%85%A5%E5%BC%8F/" class="tag">嵌入式</a><a href="/tags/STM32/" class="tag">STM32</a><a href="/tags/FreeRTOS/" class="tag">FreeRTOS</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>UART 是点对点的电话线，I2C 与 SPI 则是板上的两条公共通道：一条用两根线挂一串低速传感器，另一条用四根线喂饱屏幕和 Flash。它们看似只是“时钟加数据”，真正让人栽跟头的却是物理层与时序：上拉选大了，400 kHz 下第一个 ACK 就丢；CPOL/CPHA 配反，Flash ID 永远是 <code>0xFF</code>；DC 与 CS 接反，屏幕只亮白背光。本章把波形拆开，再用 MPU6050、W25Q64 与 ILI9341 把两条总线跑通。</p>
+<p>阅读并完成本章练习后，你应当能够：</p>
+<ul>
+<li>用开漏与“线与”解释 I2C 的仲裁与时钟拉伸，按总线电容和上升时间限制选上拉电阻。</li>
+<li>画出并解释 I2C 的 START/STOP、7 位地址加读写位、ACK/NACK、重复起始与数据有效性规则。</li>
+<li>比较软件 I2C 与硬件 I2C，完成 MPU6050 的寄存器初始化、14 字节突发读取与量程换算。</li>
+<li>解释 SPI 的 CPOL/CPHA 四种模式、采样沿与切换沿、全双工，说明读数据为何要写哑元。</li>
+<li>驱动 W25Q64 完成读 ID、擦除、页编程与回读校验，掌握 ILI9341 的命令/数据切换、窗口与像素流。</li>
+<li>按带宽、引脚、拓扑与距离选用 UART/I2C/SPI，并排查 ACK 丢失、总线锁死、SPI 错位等故障。</li>
+</ul>
+<p><strong>前置知识</strong>：第 2 章的 GPIO 模式与开漏输出；第 3 章的定时器与中断优先级；第 4 章的 DMA；第 5 章的 UART 与协议调试思路；C 语言的位运算、指针与结构体；了解逻辑分析仪的基本用法。示例以 STM32F103C8（F1，72 MHz）为主：I2C1 挂 APB1（36 MHz），SPI1 挂 APB2（72 MHz）；F4 对应 I2C1 在 APB1（42 MHz）、SPI1 在 APB2（84 MHz），引脚复用与 F1 不同，文中会单独标注。</p>
+<h2 id="i2c-物理层开漏上拉与仲裁"><a class="heading-anchor" href="#i2c-物理层开漏上拉与仲裁" aria-hidden="true">#</a>I2C 物理层：开漏、上拉与仲裁</h2>
+<h3 id="开漏上拉与线与"><a class="heading-anchor" href="#开漏上拉与线与" aria-hidden="true">#</a>开漏、上拉与“线与”</h3>
+<p>I2C 只有两根线：SCL（时钟）和 SDA（数据）。每根线都由开漏（open-drain）输出级驱动：器件只能把线拉低，不能主动输出高电平；高电平靠总线上的上拉电阻把线拉回电源。于是总线呈现“线与”逻辑：只要有一个器件拉低，线就是低；所有器件都释放，线才被上拉拉高。这样既避免多个器件同时推高、拉低造成短路电流，又允许任一器件拉低 SCL 做时钟拉伸（clock stretching），还让主机在发送“1”时能读回真实电平，判断仲裁是否失败。</p>
+<p>开漏的代价是上升沿由 RC 充电决定，速度受上拉电阻与总线电容限制。上升时间近似为</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>t</mi><mi>r</mi></msub><mo>≈</mo><mn>0.8473</mn><mtext> </mtext><msub><mi>R</mi><mi>p</mi></msub><mtext> </mtext><msub><mi>C</mi><mi>b</mi></msub></mrow><annotation encoding="application/x-tex">t_r \approx 0.8473\,R_p\,C_b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7651em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0278em;">r</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord">0.8473</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">p</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span></div>
+<p>其中 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>C</mi><mi>b</mi></msub></mrow><annotation encoding="application/x-tex">C_b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span> 是总线总电容（走线、引脚、器件输入电容之和），<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>R</mi><mi>p</mi></msub></mrow><annotation encoding="application/x-tex">R_p</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">p</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span></span> 是上拉电阻。I2C 规范给出上限：标准模式（100 kHz）<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mi>r</mi></msub><mo>≤</mo><mn>1000</mn><mtext> ns</mtext></mrow><annotation encoding="application/x-tex">t_r \le 1000\ \text{ns}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.786em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0278em;">r</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1000</span><span class="mspace"> </span><span class="mord text"><span class="mord">ns</span></span></span></span></span></span>，快速模式（400 kHz）<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mi>r</mi></msub><mo>≤</mo><mn>300</mn><mtext> ns</mtext></mrow><annotation encoding="application/x-tex">t_r \le 300\ \text{ns}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.786em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0278em;">r</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">300</span><span class="mspace"> </span><span class="mord text"><span class="mord">ns</span></span></span></span></span></span>，快速增强模式（1 MHz）约 120 ns；标准/快速模式下总线电容不超过 400 pF。代入数字看得更清楚：若 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>C</mi><mi>b</mi></msub><mo>=</mo><mn>200</mn><mtext> pF</mtext></mrow><annotation encoding="application/x-tex">C_b = 200\ \text{pF}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord">200</span><span class="mspace"> </span><span class="mord text"><span class="mord">pF</span></span></span></span></span></span>，取常见的 4.7 kΩ 上拉，则</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>t</mi><mi>r</mi></msub><mo>=</mo><mn>0.8473</mn><mo>×</mo><mn>4700</mn><mo>×</mo><mn>200</mn><mo>×</mo><msup><mn>10</mn><mrow><mo>−</mo><mn>12</mn></mrow></msup><mo>≈</mo><mn>796</mn><mtext> ns</mtext></mrow><annotation encoding="application/x-tex">t_r = 0.8473 \times 4700 \times 200 \times 10^{-12} \approx 796\ \text{ns}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7651em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0278em;">r</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.8473</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4700</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">200</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8641em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8641em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mtight">12</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">796</span><span class="mspace"> </span><span class="mord text"><span class="mord">ns</span></span></span></span></span></span></div>
+<p>100 kHz 下没问题，但 400 kHz 要求的 300 ns 就过不了。把上拉降到 1.5 kΩ，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mi>r</mi></msub><mo>≈</mo><mn>254</mn><mtext> ns</mtext></mrow><annotation encoding="application/x-tex">t_r \approx 254\ \text{ns}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7651em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0278em;">r</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">254</span><span class="mspace"> </span><span class="mord text"><span class="mord">ns</span></span></span></span></span></span>，满足快速模式；此时拉低时的灌电流为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>3.3</mn><mo>−</mo><mn>0.4</mn><mo stretchy="false">)</mo><mi mathvariant="normal">/</mi><mn>1.5</mn><mtext> k</mtext><mi mathvariant="normal">Ω</mi><mo>≈</mo><mn>1.9</mn><mtext> mA</mtext></mrow><annotation encoding="application/x-tex">(3.3-0.4)/1.5\ \text{k}\Omega \approx 1.9\ \text{mA}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">3.3</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">0.4</span><span class="mclose">)</span><span class="mord">/1.5</span><span class="mspace"> </span><span class="mord text"><span class="mord">k</span></span><span class="mord">Ω</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">1.9</span><span class="mspace"> </span><span class="mord text"><span class="mord">mA</span></span></span></span></span></span>，在规范允许的 3 mA 以内。上拉也不能无限小：低电平时器件必须把 SDA 拉到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>V</mi><mrow><mi>O</mi><mi>L</mi></mrow></msub><mo>≤</mo><mn>0.4</mn><mtext> V</mtext></mrow><annotation encoding="application/x-tex">V_{OL} \le 0.4\ \text{V}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.2222em;">V</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.2222em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0278em;">O</span><span class="mord mathnormal mtight">L</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">0.4</span><span class="mspace"> </span><span class="mord text"><span class="mord">V</span></span></span></span></span></span>，按 3 mA 灌电流算，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>R</mi><mrow><mi>p</mi><mo separator="true">,</mo><mi>min</mi><mo>⁡</mo></mrow></msub><mo>≈</mo><mo stretchy="false">(</mo><mn>3.3</mn><mo>−</mo><mn>0.4</mn><mo stretchy="false">)</mo><mi mathvariant="normal">/</mi><mn>3</mn><mtext> mA</mtext><mo>≈</mo><mn>967</mn><mtext> </mtext><mi mathvariant="normal">Ω</mi></mrow><annotation encoding="application/x-tex">R_{p,\min} \approx (3.3-0.4)/3\ \text{mA} \approx 967\ \Omega</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3175em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">p</span><span class="mpunct mtight">,</span><span class="mop mtight"><span class="mtight">m</span><span class="mtight">i</span><span class="mtight">n</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">3.3</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">0.4</span><span class="mclose">)</span><span class="mord">/3</span><span class="mspace"> </span><span class="mord text"><span class="mord">mA</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">967</span><span class="mspace"> </span><span class="mord">Ω</span></span></span></span></span>。</p>
+<p>工程上常被忽略的是<strong>上拉电阻的并联</strong>：每个传感器模块都带 4.7 kΩ 上拉，五个模块挂一起等效只有 940 Ω，灌电流超过 3 mA；正确做法是清点总线上所有上拉，保留一个公共上拉或把模块上拉改大。总线电容也会随器件与排线增加；I2C 只适合板内或短排线，拉长到几十厘米后要么降速，要么用总线缓冲器，长距离多节点应改用 RS-485 或 CAN。</p>
+<h3 id="地址读写位与仲裁"><a class="heading-anchor" href="#地址读写位与仲裁" aria-hidden="true">#</a>地址、读写位与仲裁</h3>
+<p>I2C 的寻址是“7 位地址 + 1 位读写方向”，共 8 位：地址左移一位，最低位 <code>0</code> 表示写、<code>1</code> 表示读。MPU6050 的 7 位地址是 <code>0x68</code>（AD0 接高为 <code>0x69</code>），写地址字节 <code>0xD0</code>、读地址字节 <code>0xD1</code>；新手最常混淆“地址写 0x68 还是 0xD0”，写代码前先确认函数参数是 7 位还是 8 位。<code>0x00</code>–<code>0x07</code> 与 <code>0x78</code>–<code>0x7F</code> 是保留地址；同一总线上的器件（MPU6050 <code>0x68</code>、BMP280 <code>0x76/0x77</code>、SSD1306 <code>0x3C</code>、AT24C02 <code>0x50</code>–<code>0x57</code>）要靠地址引脚或跳线错开。</p>
+<p>仲裁发生在多主机同时发起传输时：主机发送“1”（释放）却读到“0”，说明别的设备在发“0”，它输掉仲裁，必须停止驱动 SDA/SCL 并转为接收，避免破坏获胜者的数据。由于地址与数据都是“线与”的，仲裁不会损坏总线数据。硬件 I2C 用状态位报告仲裁丢失（F1 的 <code>SR1</code> 有 <code>ARLO</code> 位）；软件 I2C 只做单主机，无需实现仲裁，也不支持多主机。时钟拉伸是从机把 SCL 拉低，主机必须等 SCL 真正变高再继续；软件 I2C 读位时也应先等 SCL 为高，否则遇到会拉伸的从机会读错。</p>
+<h2 id="i2c-时序与-mpu6050-驱动"><a class="heading-anchor" href="#i2c-时序与-mpu6050-驱动" aria-hidden="true">#</a>I2C 时序与 MPU6050 驱动</h2>
+<h3 id="位级规则与完整事务"><a class="heading-anchor" href="#位级规则与完整事务" aria-hidden="true">#</a>位级规则与完整事务</h3>
+<p>I2C 的时序规则可以压缩成三句话：<strong>SCL 高电平期间 SDA 必须稳定</strong>（数据有效）；<strong>SDA 只在 SCL 低电平期间改变</strong>；<strong>START 与 STOP 是 SCL 高电平期间 SDA 的跳变</strong>。具体来说：</p>
+<ul>
+<li><strong>START（S）</strong>：SCL 为高时，SDA 由高变低，随后 SCL 拉低，进入数据传输。</li>
+<li><strong>数据位</strong>：每个字节 8 位，高位先发；SCL 高电平期间从机采样，主机在 SCL 低电平期间更新 SDA。</li>
+<li><strong>ACK/NACK</strong>：第 9 个时钟，发送方释放 SDA，接收方若拉低表示 ACK，保持高表示 NACK。写操作由从机回 ACK；读操作的最后一个字节由主机回 NACK，告诉从机“不要再发了”，随后主机发 STOP。</li>
+<li><strong>重复起始（Sr）</strong>：不发 STOP，直接在 SCL 高时再次拉低 SDA，用于“写寄存器地址后立刻读数据”，既不会释放总线，也防止其他主机在中间插入。</li>
+<li><strong>STOP（P）</strong>：SCL 为高时，SDA 由低变高，总线回到空闲。</li>
+</ul>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <defs>
+    <marker id="ch6-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="400" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">I2C 时序：START/STOP 是 SCL 高电平期间的 SDA 跳变，数据只在 SCL 低电平期间改变</text>
+
+  <!-- 位级波形 -->
+  <rect x="24" y="38" width="752" height="198" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="128" y="56" font-size="10" fill="var(--svg-accent)">START：SCL 高时 SDA 下降</text>
+  <text x="732" y="56" text-anchor="end" font-size="10" fill="var(--svg-accent)">STOP：SCL 高时 SDA 上升</text>
+
+  <line x1="120" y1="84" x2="120" y2="214" stroke="var(--svg-accent)" stroke-width="1" stroke-dasharray="3 3"/>
+  <line x1="740" y1="84" x2="740" y2="214" stroke="var(--svg-accent)" stroke-width="1" stroke-dasharray="3 3"/>
+
+  <text x="32" y="114" font-size="10" fill="var(--svg-muted)">SDA</text>
+  <text x="32" y="188" font-size="10" fill="var(--svg-muted)">SCL</text>
+
+  <path d="M 60 92 H 120 V 130 H 140 V 92 H 268 V 130 H 332 V 92 H 396 V 130 H 740 V 92 H 760"
+        fill="none" stroke="var(--svg-teal)" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M 60 170 H 128 V 204 H 160 V 170 H 204 V 204 H 224 V 170 H 268 V 204 H 288 V 170 H 332 V 204 H 352 V 170 H 396 V 204 H 416 V 170 H 460 V 204 H 480 V 170 H 524 V 204 H 544 V 170 H 588 V 204 H 608 V 170 H 652 V 204 H 672 V 170 H 716 V 204 H 736 V 170 H 760"
+        fill="none" stroke="var(--svg-ink)" stroke-width="2" stroke-linejoin="round"/>
+
+  <g font-size="10" fill="var(--svg-muted)" text-anchor="middle">
+    <text x="172" y="76">A6</text><text x="236" y="76">A5</text><text x="300" y="76">A4</text>
+    <text x="364" y="76">A3</text><text x="428" y="76">A2</text><text x="492" y="76">A1</text>
+    <text x="556" y="76">A0</text><text x="620" y="76">W</text><text x="684" y="76">ACK</text>
+  </g>
+  <g font-size="10" fill="var(--svg-ink)" text-anchor="middle">
+    <text x="172" y="148">1</text><text x="236" y="148">1</text><text x="300" y="148">0</text>
+    <text x="364" y="148">1</text><text x="428" y="148">0</text><text x="492" y="148">0</text>
+    <text x="556" y="148">0</text><text x="620" y="148">0</text><text x="684" y="148">0</text>
+  </g>
+  <text x="40" y="228" font-size="10" fill="var(--svg-ink)">0xD0 = 0x68&lt;&lt;1 | 0（写）；第 9 个时钟 ACK：从机把 SDA 拉低；读时地址字节为 0xD1 = 0x68&lt;&lt;1 | 1。</text>
+
+  <!-- 事务序列 -->
+  <rect x="24" y="246" width="752" height="100" rx="8" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="40" y="264" font-size="10" font-weight="700" fill="var(--svg-ink)">MPU6050 读寄存器 0x3B（连续 14 字节）的事务序列：</text>
+  <g font-size="10" text-anchor="middle" fill="var(--svg-ink)">
+    <rect x="48" y="274" width="30" height="30" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+    <text x="63" y="293">S</text>
+    <rect x="90" y="274" width="54" height="30" rx="4" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+    <text x="117" y="293">0xD0</text>
+    <rect x="156" y="274" width="42" height="30" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/>
+    <text x="177" y="293">ACK</text>
+    <rect x="210" y="274" width="54" height="30" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+    <text x="237" y="293">0x3B</text>
+    <rect x="276" y="274" width="42" height="30" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/>
+    <text x="297" y="293">ACK</text>
+    <rect x="330" y="274" width="40" height="30" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)"/>
+    <text x="350" y="293">Sr</text>
+    <rect x="382" y="274" width="54" height="30" rx="4" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+    <text x="409" y="293">0xD1</text>
+    <rect x="448" y="274" width="42" height="30" rx="4" fill="var(--svg-green-soft)" stroke="var(--svg-green)"/>
+    <text x="469" y="293">ACK</text>
+    <rect x="502" y="274" width="64" height="30" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+    <text x="534" y="293">DATA</text>
+    <rect x="578" y="274" width="50" height="30" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)"/>
+    <text x="603" y="293">NACK</text>
+    <rect x="640" y="274" width="30" height="30" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+    <text x="655" y="293">P</text>
+  </g>
+  <g font-size="10" fill="var(--svg-muted)" text-anchor="middle">
+    <text x="63" y="320">起始</text><text x="117" y="320">写地址</text><text x="177" y="320">应答</text>
+    <text x="237" y="320">寄存器</text><text x="297" y="320">应答</text><text x="350" y="320">重复起始</text>
+    <text x="409" y="320">读地址</text><text x="469" y="320">应答</text><text x="534" y="320">数据</text>
+    <text x="603" y="320">非应答</text><text x="655" y="320">停止</text>
+  </g>
+  <text x="40" y="338" font-size="10" fill="var(--svg-ink)">Sr 不释放总线；主机在最后一个数据字节后回 NACK，再发 STOP，从机才会释放 SDA。</text>
+</svg><figcaption>图 6-1：I2C 写字节 0xD0 的位级时序，以及 MPU6050 读寄存器的完整事务（含重复起始与 NACK）</figcaption></figure>
+<h3 id="软件-i2c-与硬件-i2c"><a class="heading-anchor" href="#软件-i2c-与硬件-i2c" aria-hidden="true">#</a>软件 I2C 与硬件 I2C</h3>
+<p>F1 的两个硬件 I2C 挂 APB1（36 MHz）：I2C1 默认在 PB6/PB7（可重映射到 PB8/PB9），I2C2 在 PB10/PB11。硬件外设把字节收发、ACK、时钟生成、仲裁与时钟拉伸都做进状态机，用 <code>CR1</code>、<code>SR1</code>、<code>SR2</code>、<code>CCR</code>、<code>TRISE</code> 控制，配合中断或 DMA 时 CPU 占用低，能稳定跑 400 kHz 甚至 1 MHz；代价是 <code>SB</code>、<code>ADDR</code>、<code>BTF</code>、<code>RxNE</code>、<code>TxE</code>、<code>AF</code>、<code>ARLO</code>、<code>BUSY</code> 状态多，异常后容易卡死，F1 的硬件 I2C 在 STOP 时序与异常恢复上还有若干已知勘误，社区项目因此常用软件 I2C 或成熟库。</p>
+<p>软件 I2C 用普通 GPIO 模拟开漏：SCL/SDA 配成通用开漏输出，写 1 释放、写 0 拉低，读 <code>IDR</code> 得到总线电平；每个电平持续几微秒即约 100 kHz。它占 CPU、不支持多主机仲裁，但时序完全可控、任意引脚可用、用逻辑分析仪一眼能看穿，适合调试与低速传感器。F1 上 PB6/PB7 配开漏的 CRL 值为 <code>0x7</code>；模块若自带上拉就直接用，否则 SCL/SDA 各接 4.7 kΩ 到 3.3 V。</p>
+<p>无论软硬件都要处理“总线锁死”：MCU 在从机发送中途复位时，从机可能正把 SDA 拉低等下一个时钟，主机发 START 永远等不到 SDA 变高。恢复办法是补 9 个 SCL 脉冲让从机发完当前字节，再发 STOP；硬件 I2C 可先关 <code>PE</code> 再开，或改用 GPIO 打脉冲。从机还没上电就扫描也会全 NACK，先确认供电与上拉。</p>
+<h3 id="mpu6050-初始化与量程换算"><a class="heading-anchor" href="#mpu6050-初始化与量程换算" aria-hidden="true">#</a>MPU6050 初始化与量程换算</h3>
+<p>MPU6050 是六轴惯性传感器：三轴加速度计、三轴陀螺仪、温度传感器，I2C 地址 <code>0x68</code>（AD0=1 时 <code>0x69</code>）。驱动分三步：</p>
+<ol>
+<li><strong>确认身份</strong>：读 <code>0x75</code>（WHO_AM_I）应为 <code>0x68</code>；不对就先查地址、上拉与接线，别急着写配置。</li>
+<li><strong>复位与唤醒</strong>：<code>0x6B</code>（PWR_MGMT_1）写 <code>0x80</code> 复位，等约 100 ms，再写 <code>0x01</code> 唤醒（选 PLL 作时钟源更稳）。</li>
+<li><strong>配置量程</strong>：<code>0x1B</code>（GYRO_CONFIG）的 <code>FS_SEL[4:3]</code> 选陀螺量程，<code>0x1C</code>（ACCEL_CONFIG）的 <code>AFS_SEL[4:3]</code> 选加速度量程；<code>0x1A</code>（CONFIG）设数字低通滤波，<code>0x19</code>（SMPLRT_DIV）设采样分频。</li>
+</ol>
+<p>量程与灵敏度对应关系如下，换算出“每个 LSB 代表多少物理量”：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>传感器</th>
+<th>配置值</th>
+<th>量程</th>
+<th>灵敏度</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>加速度计</td>
+<td><code>AFS_SEL=0</code>（<code>0x00</code>）</td>
+<td>±2 g</td>
+<td>16384 LSB/g</td>
+</tr>
+<tr>
+<td>加速度计</td>
+<td><code>AFS_SEL=1</code>（<code>0x08</code>）</td>
+<td>±4 g</td>
+<td>8192 LSB/g</td>
+</tr>
+<tr>
+<td>加速度计</td>
+<td><code>AFS_SEL=2</code>（<code>0x10</code>）</td>
+<td>±8 g</td>
+<td>4096 LSB/g</td>
+</tr>
+<tr>
+<td>加速度计</td>
+<td><code>AFS_SEL=3</code>（<code>0x18</code>）</td>
+<td>±16 g</td>
+<td>2048 LSB/g</td>
+</tr>
+<tr>
+<td>陀螺仪</td>
+<td><code>FS_SEL=0</code>（<code>0x00</code>）</td>
+<td>±250 °/s</td>
+<td>131 LSB/(°/s)</td>
+</tr>
+<tr>
+<td>陀螺仪</td>
+<td><code>FS_SEL=1</code>（<code>0x08</code>）</td>
+<td>±500 °/s</td>
+<td>65.5 LSB/(°/s)</td>
+</tr>
+<tr>
+<td>陀螺仪</td>
+<td><code>FS_SEL=2</code>（<code>0x10</code>）</td>
+<td>±1000 °/s</td>
+<td>32.8 LSB/(°/s)</td>
+</tr>
+<tr>
+<td>陀螺仪</td>
+<td><code>FS_SEL=3</code>（<code>0x18</code>）</td>
+<td>±2000 °/s</td>
+<td>16.4 LSB/(°/s)</td>
+</tr>
+</tbody></table></div>
+<p>数据寄存器从 <code>0x3B</code> 开始连续排列：<code>0x3B</code>–<code>0x40</code> 是三轴加速度，<code>0x41</code>–<code>0x42</code> 是温度，<code>0x43</code>–<code>0x48</code> 是三轴角速度，每个量为高字节在前、低字节在后。一次从 <code>0x3B</code> 突发读 14 字节，可保证同一采样时刻的数据一致性；分多次读则可能读到跨采样点的组合。换算举例：±2 g 量程下读到 <code>AX = 8192</code>，则</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>a</mi><mi>x</mi></msub><mo>=</mo><mfrac><mn>8192</mn><mn>16384</mn></mfrac><mo>=</mo><mn>0.5</mn><mtext> g</mtext><mo>≈</mo><mn>4.903</mn><mtext> </mtext><msup><mtext>m/s</mtext><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">a_x = \frac{8192}{16384} = 0.5\ \text{g} \approx 4.903\ \text{m/s}^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">a</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">x</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">16384</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">8192</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">0.5</span><span class="mspace"> </span><span class="mord text"><span class="mord">g</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.204em;vertical-align:-0.25em;"></span><span class="mord">4.903</span><span class="mspace"> </span><span class="mord"><span class="mord text"><span class="mord">m/s</span></span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.954em;"><span style="top:-3.2029em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span></span></div>
+<p>若同时读到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>a</mi><mi>z</mi></msub><mo>≈</mo><mn>0.866</mn><mtext> g</mtext></mrow><annotation encoding="application/x-tex">a_z \approx 0.866\ \text{g}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6331em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">a</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.044em;">z</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">0.866</span><span class="mspace"> </span><span class="mord text"><span class="mord">g</span></span></span></span></span></span>，静止倾角为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>θ</mi><mo>=</mo><mi>arctan</mi><mo>⁡</mo><mo stretchy="false">(</mo><msub><mi>a</mi><mi>x</mi></msub><mi mathvariant="normal">/</mi><msub><mi>a</mi><mi>z</mi></msub><mo stretchy="false">)</mo><mo>=</mo><msup><mn>30</mn><mo>∘</mo></msup></mrow><annotation encoding="application/x-tex">\theta = \arctan(a_x/a_z) = 30^\circ</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">θ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop">arctan</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">a</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">x</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord">/</span><span class="mord"><span class="mord mathnormal">a</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.044em;">z</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6741em;"></span><span class="mord">3</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6741em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">∘</span></span></span></span></span></span></span></span></span></span></span></span>。陀螺仪 ±250 °/s 量程下读数为 131，即 1 °/s。温度换算为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mo>=</mo><mtext>raw</mtext><mi mathvariant="normal">/</mi><mn>340</mn><mo>+</mo><mn>36.53</mn></mrow><annotation encoding="application/x-tex">T = \text{raw}/340 + 36.53</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">raw</span></span><span class="mord">/340</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">36.53</span></span></span></span></span>。实际使用前应做零偏校准：静止采 200 组求平均作为偏移量；温度变化会引起零偏漂移，高精度姿态解算还需要更完整的标定与滤波。</p>
+<h2 id="spi-四模式与全双工时序"><a class="heading-anchor" href="#spi-四模式与全双工时序" aria-hidden="true">#</a>SPI 四模式与全双工时序</h2>
+<p>SPI 用四根线：SCLK（时钟）、MOSI（主机出从机入）、MISO（主机入从机出）、CS/NSS（片选，低有效）。它是<strong>全双工</strong>的：主机每发出一个时钟，主机移位寄存器移出一位到 MOSI，同时从机移出一位到 MISO，双方各自移位；一个字节的交换本质上是一次 8 位的环形移位。因此“读一个字节”不能只给时钟不写数据，主机必须写一个哑元（常用 <code>0xFF</code> 或 <code>0x00</code>）来产生 8 个时钟，才能把从机的数据“换”回来。这也是 SPI 读操作的固定套路：先发命令/地址，再发若干哑元逐个读回。</p>
+<h3 id="cpolcpha-与四种模式"><a class="heading-anchor" href="#cpolcpha-与四种模式" aria-hidden="true">#</a>CPOL、CPHA 与四种模式</h3>
+<p>SPI 有两个关键配置位：<strong>CPOL</strong>（时钟极性）决定空闲时 SCLK 是高还是低；<strong>CPHA</strong>（时钟相位）决定在第一个边沿还是第二个边沿采样。两者组合出四种模式：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>模式</th>
+<th align="center">CPOL</th>
+<th align="center">CPHA</th>
+<th>空闲电平</th>
+<th>采样沿</th>
+<th>数据切换沿</th>
+<th>常见器件</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td align="center">0</td>
+<td align="center">0</td>
+<td>低</td>
+<td>第一个边沿（上升沿）</td>
+<td>下降沿</td>
+<td>W25Q64、多数 SPI 传感器</td>
+</tr>
+<tr>
+<td>1</td>
+<td align="center">0</td>
+<td align="center">1</td>
+<td>低</td>
+<td>第二个边沿（下降沿）</td>
+<td>上升沿</td>
+<td>较少见</td>
+</tr>
+<tr>
+<td>2</td>
+<td align="center">1</td>
+<td align="center">0</td>
+<td>高</td>
+<td>第一个边沿（下降沿）</td>
+<td>上升沿</td>
+<td>较少见</td>
+</tr>
+<tr>
+<td>3</td>
+<td align="center">1</td>
+<td align="center">1</td>
+<td>高</td>
+<td>第二个边沿（上升沿）</td>
+<td>下降沿</td>
+<td>ILI9341、部分闪存</td>
+</tr>
+</tbody></table></div>
+<p>可以记成：<strong>CPHA=0 在首边沿采样，CPHA=1 在次边沿采样</strong>；CPOL 只负责把空闲电平和边沿方向翻转。两边模式必须一致；配错时常见现象是数据整体错位一位、高半字节与低半字节互换，或干脆全 <code>0xFF</code>/<code>0x00</code>。模式 0 与模式 3 最常用，W25Q64 和 ILI9341 都支持这两种（设置成同一模式即可）。</p>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="400" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">SPI 全双工与四种模式：CPOL 决定空闲电平，CPHA 决定在第几个边沿采样</text>
+
+  <!-- 模式 0 全双工 -->
+  <rect x="24" y="38" width="752" height="184" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="40" y="56" font-size="10" fill="var(--svg-ink)">模式 0 全双工：主机发 0x9F（读 JEDEC ID），同时从机回 0xEF；读数据也要写哑元 0xFF 产生时钟</text>
+  <text x="38" y="74" font-size="10" fill="var(--svg-muted)">CS</text>
+  <text x="38" y="112" font-size="10" fill="var(--svg-muted)">MOSI</text>
+  <text x="38" y="152" font-size="10" fill="var(--svg-muted)">MISO</text>
+  <text x="38" y="190" font-size="10" fill="var(--svg-muted)">SCLK</text>
+
+  <path d="M 60 64 H 100 V 78 H 700 V 64 H 760" fill="none" stroke="var(--svg-accent)" stroke-width="2"/>
+  <path d="M 60 196 H 130 V 180 H 150 V 196 H 194 V 180 H 214 V 196 H 258 V 180 H 278 V 196 H 322 V 180 H 342 V 196 H 386 V 180 H 406 V 196 H 450 V 180 H 470 V 196 H 514 V 180 H 534 V 196 H 578 V 180 H 598 V 196 H 760"
+        fill="none" stroke="var(--svg-ink)" stroke-width="2" stroke-linejoin="round"/>
+
+  <g font-size="10" text-anchor="middle" fill="var(--svg-ink)">
+    <rect x="86" y="100" width="64" height="18" rx="2" fill="var(--svg-accent-soft)" stroke="var(--svg-border)"/><text x="118" y="113">1</text>
+    <rect x="150" y="100" width="64" height="18" rx="2" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/><text x="182" y="113">0</text>
+    <rect x="214" y="100" width="64" height="18" rx="2" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/><text x="246" y="113">0</text>
+    <rect x="278" y="100" width="64" height="18" rx="2" fill="var(--svg-accent-soft)" stroke="var(--svg-border)"/><text x="310" y="113">1</text>
+    <rect x="342" y="100" width="64" height="18" rx="2" fill="var(--svg-accent-soft)" stroke="var(--svg-border)"/><text x="374" y="113">1</text>
+    <rect x="406" y="100" width="64" height="18" rx="2" fill="var(--svg-accent-soft)" stroke="var(--svg-border)"/><text x="438" y="113">1</text>
+    <rect x="470" y="100" width="64" height="18" rx="2" fill="var(--svg-accent-soft)" stroke="var(--svg-border)"/><text x="502" y="113">1</text>
+    <rect x="534" y="100" width="64" height="18" rx="2" fill="var(--svg-accent-soft)" stroke="var(--svg-border)"/><text x="566" y="113">1</text>
+
+    <rect x="86" y="140" width="64" height="18" rx="2" fill="var(--svg-accent-soft)" stroke="var(--svg-border)"/><text x="118" y="153">1</text>
+    <rect x="150" y="140" width="64" height="18" rx="2" fill="var(--svg-accent-soft)" stroke="var(--svg-border)"/><text x="182" y="153">1</text>
+    <rect x="214" y="140" width="64" height="18" rx="2" fill="var(--svg-accent-soft)" stroke="var(--svg-border)"/><text x="246" y="153">1</text>
+    <rect x="278" y="140" width="64" height="18" rx="2" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/><text x="310" y="153">0</text>
+    <rect x="342" y="140" width="64" height="18" rx="2" fill="var(--svg-accent-soft)" stroke="var(--svg-border)"/><text x="374" y="153">1</text>
+    <rect x="406" y="140" width="64" height="18" rx="2" fill="var(--svg-accent-soft)" stroke="var(--svg-border)"/><text x="438" y="153">1</text>
+    <rect x="470" y="140" width="64" height="18" rx="2" fill="var(--svg-accent-soft)" stroke="var(--svg-border)"/><text x="502" y="153">1</text>
+    <rect x="534" y="140" width="64" height="18" rx="2" fill="var(--svg-accent-soft)" stroke="var(--svg-border)"/><text x="566" y="153">1</text>
+  </g>
+
+  <g stroke="var(--svg-accent)" stroke-width="1" stroke-dasharray="3 3">
+    <line x1="130" y1="88" x2="130" y2="200"/>
+    <line x1="194" y1="88" x2="194" y2="200"/>
+    <line x1="258" y1="88" x2="258" y2="200"/>
+    <line x1="322" y1="88" x2="322" y2="200"/>
+    <line x1="386" y1="88" x2="386" y2="200"/>
+    <line x1="450" y1="88" x2="450" y2="200"/>
+    <line x1="514" y1="88" x2="514" y2="200"/>
+    <line x1="578" y1="88" x2="578" y2="200"/>
+  </g>
+  <text x="636" y="102" font-size="10" fill="var(--svg-accent)">↑ 上升沿采样</text>
+  <text x="636" y="148" font-size="10" fill="var(--svg-teal)">↓ 下降沿切换</text>
+  <text x="636" y="190" font-size="10" fill="var(--svg-muted)">SCLK 空闲低</text>
+  <text x="40" y="214" font-size="10" fill="var(--svg-ink)">全双工：每个时钟主机发 1 位、同时收 1 位；片选在字节间拉高会打断事务，CS 需覆盖完整命令+地址+数据。</text>
+
+  <!-- 四种模式 -->
+  <rect x="24" y="232" width="752" height="118" rx="8" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="40" y="250" font-size="10" font-weight="700" fill="var(--svg-ink)">四种模式：CPHA=0 在首边沿采样，CPHA=1 在次边沿采样（虚线为采样时刻）</text>
+
+  <g font-size="10">
+    <text x="36" y="272" font-weight="700" fill="var(--svg-ink)">模式 0  CPOL=0 CPHA=0</text>
+    <text x="36" y="287" fill="var(--svg-muted)">空闲低 · 上升沿采样</text>
+    <path d="M 36 322 H 51 V 304 H 81 V 322 H 126 V 304 H 156 V 322 H 186" fill="none" stroke="var(--svg-ink)" stroke-width="2"/>
+    <line x1="51" y1="296" x2="51" y2="334" stroke="var(--svg-accent)" stroke-width="1.2" stroke-dasharray="3 3"/>
+    <circle cx="51" cy="313" r="3" fill="var(--svg-accent)"/>
+
+    <text x="222" y="272" font-weight="700" fill="var(--svg-ink)">模式 1  CPOL=0 CPHA=1</text>
+    <text x="222" y="287" fill="var(--svg-muted)">空闲低 · 下降沿采样</text>
+    <path d="M 222 322 H 237 V 304 H 267 V 322 H 312 V 304 H 342 V 322 H 372" fill="none" stroke="var(--svg-ink)" stroke-width="2"/>
+    <line x1="267" y1="296" x2="267" y2="334" stroke="var(--svg-accent)" stroke-width="1.2" stroke-dasharray="3 3"/>
+    <circle cx="267" cy="313" r="3" fill="var(--svg-accent)"/>
+
+    <text x="408" y="272" font-weight="700" fill="var(--svg-ink)">模式 2  CPOL=1 CPHA=0</text>
+    <text x="408" y="287" fill="var(--svg-muted)">空闲高 · 下降沿采样</text>
+    <path d="M 408 304 H 423 V 322 H 453 V 304 H 498 V 322 H 528 V 304 H 558" fill="none" stroke="var(--svg-ink)" stroke-width="2"/>
+    <line x1="423" y1="296" x2="423" y2="334" stroke="var(--svg-accent)" stroke-width="1.2" stroke-dasharray="3 3"/>
+    <circle cx="423" cy="313" r="3" fill="var(--svg-accent)"/>
+
+    <text x="594" y="272" font-weight="700" fill="var(--svg-ink)">模式 3  CPOL=1 CPHA=1</text>
+    <text x="594" y="287" fill="var(--svg-muted)">空闲高 · 上升沿采样</text>
+    <path d="M 594 304 H 609 V 322 H 639 V 304 H 684 V 322 H 714 V 304 H 744" fill="none" stroke="var(--svg-ink)" stroke-width="2"/>
+    <line x1="639" y1="296" x2="639" y2="334" stroke="var(--svg-accent)" stroke-width="1.2" stroke-dasharray="3 3"/>
+    <circle cx="639" cy="313" r="3" fill="var(--svg-accent)"/>
+  </g>
+  <text x="40" y="344" font-size="10" fill="var(--svg-ink)">W25Q64 与 ILI9341 均支持模式 0/3；模式 1/2 少见，配错通常表现为数据整体错位 1 位。</text>
+</svg><figcaption>图 6-2：SPI 模式 0 的全双工时序（0x9F/0xEF）与 CPOL/CPHA 四种模式的采样沿对比</figcaption></figure>
+<p>F1 的 SPI1 挂 APB2（72 MHz），<code>CR1</code> 的 <code>BR[2:0]</code> 从 <code>/2</code> 到 <code>/256</code>，最高 36 MHz；SPI2/3 挂 APB1（36 MHz），最高 18 MHz。F4 的 SPI1 挂 APB2（84 MHz），最高 42 MHz。实际速率还要看从机上限：W25Q64 普通读命令 <code>0x03</code> 最高约 50 MHz，<code>0x0B</code> 快速读可到 100 MHz 以上；ILI9341 的串行写周期最小值约 100 ns，规范上限约 10 MHz，长排线还要再降。F1 用软件片选时，必须把 <code>SSM</code> 与 <code>SSI</code> 都置 1，否则引脚上的 NSS 电平变化会触发模式错误（<code>MODF</code>）并让 SPI 退出主机模式；F4 则通过 <code>AFRL/AFRH</code> 把 PA5/PA6/PA7 配成 AF5。片选要在第一个时钟前拉低、最后一个字节的 <code>BSY</code> 清零后再拉高；多从机时每个从机一根 CS，不要用“只拉低其中一个”以外的方式共享。</p>
+<h2 id="spi-flash-与-tft-屏幕驱动要点"><a class="heading-anchor" href="#spi-flash-与-tft-屏幕驱动要点" aria-hidden="true">#</a>SPI Flash 与 TFT 屏幕驱动要点</h2>
+<h3 id="w25q64命令擦写约束与忙等待"><a class="heading-anchor" href="#w25q64命令擦写约束与忙等待" aria-hidden="true">#</a>W25Q64：命令、擦写约束与忙等待</h3>
+<p>W25Q64 是 64 Mbit（8 MB）SPI NOR Flash，4 KB 扇区、256 字节页，3.3 V 供电。常用命令：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>命令</th>
+<th>含义</th>
+<th>关键点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>0x9F</code></td>
+<td>读 JEDEC ID</td>
+<td>返回 <code>EF 40 17</code>（Winbond / SPI NOR / 64 Mbit），最先验证接线与模式</td>
+</tr>
+<tr>
+<td><code>0x06</code></td>
+<td>写使能</td>
+<td>页编程/擦除前必须发，状态寄存器 WEL 位会被置 1</td>
+</tr>
+<tr>
+<td><code>0x05</code></td>
+<td>读状态寄存器 1</td>
+<td><code>BUSY</code> 为 bit0；擦写期间只能读状态，不能再发读写命令</td>
+</tr>
+<tr>
+<td><code>0x03</code></td>
+<td>读数据</td>
+<td>命令 + 24 位地址，之后连续输出；无哑元</td>
+</tr>
+<tr>
+<td><code>0x02</code></td>
+<td>页编程</td>
+<td>命令 + 24 位地址 + 数据，单次最多 256 字节且不能跨页</td>
+</tr>
+<tr>
+<td><code>0x20</code></td>
+<td>扇区擦除</td>
+<td>4 KB 扇区，擦除后全 <code>0xFF</code>；典型约 45 ms，手册最大值约 400 ms</td>
+</tr>
+</tbody></table></div>
+<p>NOR Flash 的写入只能把位从 1 变成 0，所以编程前必须先擦除；页编程若跨 256 字节边界会回卷到页首，把开头的数据覆盖掉。正确的写流程是：写使能 → 页编程（不超过页边界）→ 轮询 <code>BUSY</code> 直到 0 → 回读校验。擦除同理：写使能 → 扇区擦除 → 轮询 <code>BUSY</code>。若只改一个字节，需要读出整页、在内存里改、擦除该扇区再整页写回（read-modify-write）；频繁改写小数据应外挂 EEPROM 或使用带磨损均衡的文件系统，而不是反复擦 NOR。</p>
+<h3 id="ili9341命令数据窗口与像素流"><a class="heading-anchor" href="#ili9341命令数据窗口与像素流" aria-hidden="true">#</a>ILI9341：命令/数据、窗口与像素流</h3>
+<p>ILI9341 是 240×320 的 TFT 控制器，SPI 接口需要 CS、DC（命令/数据选择）、RST、SCLK、MOSI，写屏不需要 MISO。规则很朴素：<strong>DC=0 时发的是命令，DC=1 时发的是命令参数或像素数据</strong>，CS 在命令/数据字节期间保持低；本驱动按字节控制 CS，写像素流时整段拉低（严格的模组可把命令与其参数包在一次 CS 低电平内）。常用命令：<code>0x01</code> 软复位、<code>0x11</code> 退出睡眠、<code>0x3A</code> 设置像素格式（<code>0x55</code> 表示 16 位 RGB565）、<code>0x36</code> 设置扫描方向与 RGB/BGR 顺序、<code>0x2A</code>/<code>0x2B</code> 设置列/行窗口、<code>0x2C</code> 开始写显存、<code>0x29</code> 开显示。初始化顺序是：复位拉低再拉高并等待 → 退出睡眠并等待 ≥120 ms → 设置像素格式与方向 → 开显示。不同模组还要求一组电源、VCOM、gamma 参数，若出现白屏、偏色或对比度异常，先对照所购屏幕资料补全初始化序列。</p>
+<p>写一块区域的流程是：发 <code>0x2A</code> 与 4 个参数设置列范围 <code>[x0, x1]</code>，发 <code>0x2B</code> 与 4 个参数设置行范围 <code>[y0, y1]</code>，发 <code>0x2C</code>，随后连续送像素，每个像素 2 字节、高字节在前（RGB565：红 <code>0xF800</code>、绿 <code>0x07E0</code>、蓝 <code>0x001F</code>）。F1 的 RAM 只有 20 KB，240×320×2 = 153,600 字节的整屏帧缓冲根本放不下；应当直接流式写屏，或按 16 行一条带（240×16×2 = 7.5 KB）分块刷新。算一下带宽：整屏 153,600 字节 = 1,228,800 位，SPI1 用 9 MHz 时要</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>t</mi><mo>=</mo><mfrac><mrow><mn>1</mn><mtext> </mtext><mn>228</mn><mtext> </mtext><mn>800</mn></mrow><mrow><mn>9</mn><mo>×</mo><msup><mn>10</mn><mn>6</mn></msup></mrow></mfrac><mo>≈</mo><mn>0.137</mn><mtext> s</mtext></mrow><annotation encoding="application/x-tex">t = \frac{1\,228\,800}{9 \times 10^6} \approx 0.137\ \text{s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0908em;vertical-align:-0.7693em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">9</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7401em;"><span style="top:-2.989em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">6</span></span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">228</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">800</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.7693em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.137</span><span class="mspace"> </span><span class="mord text"><span class="mord">s</span></span></span></span></span></span></div>
+<p>也就是整屏刷新最多约 7 帧/s，加上命令与地址开销还会更低。因此界面要做局部刷新（只重绘数值区域），并避免在高优先级任务里整屏刷新。SPI 时钟 9 MHz 取的是 <code>/8</code>（72 MHz / 8），若用 <code>/4</code> 得到 18 MHz 会超出 ILI9341 规范，短排线也许能点亮，但批量生产会出稳定性问题。</p>
+<h2 id="uarti2cspi-选型对比"><a class="heading-anchor" href="#uarti2cspi-选型对比" aria-hidden="true">#</a>UART、I2C、SPI 选型对比</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>UART</th>
+<th>I2C</th>
+<th>SPI</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>信号线</td>
+<td>TX、RX（+GND）</td>
+<td>SCL、SDA（+GND）</td>
+<td>SCLK、MOSI、MISO、CS（+GND）</td>
+</tr>
+<tr>
+<td>拓扑</td>
+<td>点对点</td>
+<td>多设备共享总线</td>
+<td>一主多从，每从机一根 CS</td>
+</tr>
+<tr>
+<td>寻址</td>
+<td>无，靠端口/协议</td>
+<td>7 位地址 + 读写位</td>
+<td>无，靠片选</td>
+</tr>
+<tr>
+<td>典型速率</td>
+<td>9.6 k–1 Mbit/s（F1 最高约 4.5 Mbit/s）</td>
+<td>100 k/400 k/1 Mbit/s</td>
+<td>1–36 MHz（F1 SPI1）</td>
+</tr>
+<tr>
+<td>双工</td>
+<td>全双工</td>
+<td>半双工</td>
+<td>全双工</td>
+</tr>
+<tr>
+<td>距离与抗扰</td>
+<td>TTL 短；RS-485 可远距离</td>
+<td>板内/短排线，受 400 pF 限制</td>
+<td>板内，长线需降速或差分</td>
+</tr>
+<tr>
+<td>引脚成本</td>
+<td>2</td>
+<td>2（可挂多个）</td>
+<td>4（每多一个从机多一根 CS）</td>
+</tr>
+<tr>
+<td>典型用途</td>
+<td>调试日志、GPS、蓝牙/WiFi 模块、RS-485</td>
+<td>传感器、EEPROM、OLED、RTC</td>
+<td>Flash、TFT、SD 卡、高速 ADC</td>
+</tr>
+<tr>
+<td>常见故障</td>
+<td>波特率/共地/ORE</td>
+<td>上拉不当、ACK 丢失、总线锁死</td>
+<td>模式错、CS 时序、MISO 浮空</td>
+</tr>
+</tbody></table></div>
+<p>选型可以先看三个问题：<strong>要挂几个设备</strong>——多于两个低速设备优先 I2C；<strong>要多高带宽</strong>——屏幕、Flash、图像传感器选 SPI；<strong>线有多长</strong>——超过板内距离就别硬拉 I2C/SPI，改用 RS-485、CAN 或带缓冲器的方案。引脚紧张时 I2C 的地址复用最省引脚；多个同型号 I2C 传感器要提前规划地址（MPU6050 只有两个地址，BMP280 两个，OLED 两个），必要时用 I2C 多路复用器（如 TCA9548A）。UART 虽然简单，但只能点对点，接多个模块时往往需要多路串口或外加多路复用。</p>
+<h2 id="完整代码与预期结果"><a class="heading-anchor" href="#完整代码与预期结果" aria-hidden="true">#</a>完整代码与预期结果</h2>
+<p>以下三个程序均以 STM32F103C8（F1，72 MHz）为例，PA9 输出 115200 8N1 日志；F4 需按 84/42 MHz 重算引脚复用与分频。</p>
+<h3 id="程序一软件-i2c-mpu6050-姿态数据"><a class="heading-anchor" href="#程序一软件-i2c-mpu6050-姿态数据" aria-hidden="true">#</a>程序一：软件 I2C + MPU6050 姿态数据</h3>
+<p>PB6=SCL、PB7=SDA（模块自带上拉则无需外加），PA9=TX。程序先读 WHO_AM_I，再初始化 ±2 g / ±250 °/s 量程，每 200 ms 读一次 14 字节并打印整数结果。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* i2c_mpu6050.c —— STM32F103C8（F1）：软件 I2C + MPU6050；PA9 输出日志 */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;stm32f10x.h&quot;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> SCL_H()    (GPIOB-&gt;BSRR = (1u &lt;&lt; 6))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> SCL_L()    (GPIOB-&gt;BRR  = (1u &lt;&lt; 6))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> SDA_H()    (GPIOB-&gt;BSRR = (1u &lt;&lt; 7))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> SDA_L()    (GPIOB-&gt;BRR  = (1u &lt;&lt; 7))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> SDA_READ() ((GPIOB-&gt;IDR &gt;&gt; 7) &amp; 1u)</span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> MPU_ADDR 0x68u</span>
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">uart_tx_init</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    RCC-&gt;APB2ENR |= RCC_APB2ENR_USART1EN | RCC_APB2ENR_IOPAEN;
+    (<span class="hljs-type">void</span>)RCC-&gt;APB2ENR;
+    GPIOA-&gt;CRH = (GPIOA-&gt;CRH &amp; ~<span class="hljs-number">0x000000F0u</span>) | <span class="hljs-number">0x000000B0u</span>;  <span class="hljs-comment">/* PA9 复用推挽 */</span>
+    USART1-&gt;BRR = <span class="hljs-number">0x271u</span>;                                     <span class="hljs-comment">/* 72 MHz / 115200 */</span>
+    USART1-&gt;CR1 = USART_CR1_UE | USART_CR1_TE;
+}
+
+<span class="hljs-type">int</span> _write(<span class="hljs-type">int</span> fd, <span class="hljs-type">char</span> *p, <span class="hljs-type">int</span> n)
+{
+    (<span class="hljs-type">void</span>)fd;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n; i++) {
+        <span class="hljs-keyword">while</span> (!(USART1-&gt;SR &amp; USART_SR_TXE)) { }
+        USART1-&gt;DR = (<span class="hljs-type">uint8_t</span>)p[i];
+    }
+    <span class="hljs-keyword">return</span> n;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">delay_ms</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> ms)</span>      <span class="hljs-comment">/* 用 SysTick 轮询，不产生中断 */</span>
+{
+    SysTick-&gt;LOAD = <span class="hljs-number">72000u</span> - <span class="hljs-number">1u</span>;
+    SysTick-&gt;VAL = <span class="hljs-number">0u</span>;
+    SysTick-&gt;CTRL = SysTick_CTRL_CLKSOURCE_Msk | SysTick_CTRL_ENABLE_Msk;
+    <span class="hljs-keyword">while</span> (ms--) { <span class="hljs-keyword">while</span> (!(SysTick-&gt;CTRL &amp; SysTick_CTRL_COUNTFLAG_Msk)) { } }
+    SysTick-&gt;CTRL = <span class="hljs-number">0u</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">i2c_delay</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>            <span class="hljs-comment">/* 72 MHz 下约 100 kHz，需按编译优化实测 */</span>
+{
+    <span class="hljs-keyword">for</span> (<span class="hljs-keyword">volatile</span> <span class="hljs-type">uint32_t</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">60u</span>; i++) { __NOP(); }
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">i2c_init</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    RCC-&gt;APB2ENR |= RCC_APB2ENR_IOPBEN;
+    (<span class="hljs-type">void</span>)RCC-&gt;APB2ENR;
+    <span class="hljs-comment">/* PB6/PB7：通用开漏输出 50 MHz（CNF=01, MODE=11 → 0x7） */</span>
+    GPIOB-&gt;CRL = (GPIOB-&gt;CRL &amp; <span class="hljs-number">0x00FFFFFFu</span>) | <span class="hljs-number">0x77000000u</span>;
+    SCL_H(); SDA_H();
+    i2c_delay();
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">i2c_start</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    SDA_H(); SCL_H(); i2c_delay();
+    SDA_L(); i2c_delay();
+    SCL_L(); i2c_delay();
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">i2c_stop</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    SDA_L(); i2c_delay();
+    SCL_H(); i2c_delay();
+    SDA_H(); i2c_delay();
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">i2c_write_byte</span><span class="hljs-params">(<span class="hljs-type">uint8_t</span> b)</span>   <span class="hljs-comment">/* 返回 0=ACK，1=NACK */</span>
+{
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">7</span>; i &gt;= <span class="hljs-number">0</span>; i--) {
+        <span class="hljs-keyword">if</span> (b &amp; (<span class="hljs-number">1u</span> &lt;&lt; i)) SDA_H(); <span class="hljs-keyword">else</span> SDA_L();
+        i2c_delay();
+        SCL_H(); i2c_delay();
+        SCL_L(); i2c_delay();
+    }
+    SDA_H(); i2c_delay();              <span class="hljs-comment">/* 释放 SDA，等从机应答 */</span>
+    SCL_H(); i2c_delay();
+    <span class="hljs-type">int</span> nack = (<span class="hljs-type">int</span>)SDA_READ();
+    SCL_L(); i2c_delay();
+    <span class="hljs-keyword">return</span> nack;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">uint8_t</span> <span class="hljs-title function_">i2c_read_byte</span><span class="hljs-params">(<span class="hljs-type">int</span> ack)</span>
+{
+    <span class="hljs-type">uint8_t</span> b = <span class="hljs-number">0</span>;
+    SDA_H(); i2c_delay();
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">7</span>; i &gt;= <span class="hljs-number">0</span>; i--) {
+        SCL_H(); i2c_delay();
+        b = (<span class="hljs-type">uint8_t</span>)((b &lt;&lt; <span class="hljs-number">1</span>) | SDA_READ());
+        SCL_L(); i2c_delay();
+    }
+    <span class="hljs-keyword">if</span> (ack) SDA_L(); <span class="hljs-keyword">else</span> SDA_H();
+    i2c_delay();
+    SCL_H(); i2c_delay();
+    SCL_L(); i2c_delay();
+    SDA_H(); i2c_delay();
+    <span class="hljs-keyword">return</span> b;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">i2c_write_reg</span><span class="hljs-params">(<span class="hljs-type">uint8_t</span> addr, <span class="hljs-type">uint8_t</span> reg, <span class="hljs-type">uint8_t</span> val)</span>
+{
+    i2c_start();
+    <span class="hljs-keyword">if</span> (i2c_write_byte((<span class="hljs-type">uint8_t</span>)(addr &lt;&lt; <span class="hljs-number">1</span>))) { i2c_stop(); <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>; }
+    <span class="hljs-keyword">if</span> (i2c_write_byte(reg))                 { i2c_stop(); <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>; }
+    <span class="hljs-keyword">if</span> (i2c_write_byte(val))                 { i2c_stop(); <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>; }
+    i2c_stop();
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">i2c_read_regs</span><span class="hljs-params">(<span class="hljs-type">uint8_t</span> addr, <span class="hljs-type">uint8_t</span> reg, <span class="hljs-type">uint8_t</span> *buf, <span class="hljs-type">uint8_t</span> n)</span>
+{
+    i2c_start();
+    <span class="hljs-keyword">if</span> (i2c_write_byte((<span class="hljs-type">uint8_t</span>)(addr &lt;&lt; <span class="hljs-number">1</span>))) { i2c_stop(); <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>; }
+    <span class="hljs-keyword">if</span> (i2c_write_byte(reg))                 { i2c_stop(); <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>; }
+    i2c_start();                             <span class="hljs-comment">/* 重复起始，不释放总线 */</span>
+    <span class="hljs-keyword">if</span> (i2c_write_byte((<span class="hljs-type">uint8_t</span>)((addr &lt;&lt; <span class="hljs-number">1</span>) | <span class="hljs-number">1u</span>))) { i2c_stop(); <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>; }
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">uint8_t</span> i = <span class="hljs-number">0</span>; i &lt; n; i++)
+        buf[i] = i2c_read_byte(i + <span class="hljs-number">1u</span> &lt; n);  <span class="hljs-comment">/* 最后一个字节回 NACK */</span>
+    i2c_stop();
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">mpu_init</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    <span class="hljs-type">uint8_t</span> id = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">if</span> (i2c_read_regs(MPU_ADDR, <span class="hljs-number">0x75u</span>, &amp;id, <span class="hljs-number">1u</span>) != <span class="hljs-number">0</span> || id != <span class="hljs-number">0x68u</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+    i2c_write_reg(MPU_ADDR, <span class="hljs-number">0x6Bu</span>, <span class="hljs-number">0x80u</span>);  delay_ms(<span class="hljs-number">120u</span>);  <span class="hljs-comment">/* 复位 */</span>
+    i2c_write_reg(MPU_ADDR, <span class="hljs-number">0x6Bu</span>, <span class="hljs-number">0x01u</span>);                   <span class="hljs-comment">/* 唤醒，PLL 用 X 陀螺 */</span>
+    i2c_write_reg(MPU_ADDR, <span class="hljs-number">0x1Au</span>, <span class="hljs-number">0x03u</span>);                   <span class="hljs-comment">/* DLPF ≈ 44 Hz */</span>
+    i2c_write_reg(MPU_ADDR, <span class="hljs-number">0x1Bu</span>, <span class="hljs-number">0x00u</span>);                   <span class="hljs-comment">/* 陀螺 ±250 dps */</span>
+    i2c_write_reg(MPU_ADDR, <span class="hljs-number">0x1Cu</span>, <span class="hljs-number">0x00u</span>);                   <span class="hljs-comment">/* 加速度 ±2 g */</span>
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">mpu_report</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    <span class="hljs-type">uint8_t</span> d[<span class="hljs-number">14</span>];
+    <span class="hljs-keyword">if</span> (i2c_read_regs(MPU_ADDR, <span class="hljs-number">0x3Bu</span>, d, <span class="hljs-number">14u</span>) != <span class="hljs-number">0</span>) { <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;MPU read fail\r\n&quot;</span>); <span class="hljs-keyword">return</span>; }
+    <span class="hljs-type">int16_t</span> ax = (<span class="hljs-type">int16_t</span>)((d[<span class="hljs-number">0</span>] &lt;&lt; <span class="hljs-number">8</span>) | d[<span class="hljs-number">1</span>]);
+    <span class="hljs-type">int16_t</span> ay = (<span class="hljs-type">int16_t</span>)((d[<span class="hljs-number">2</span>] &lt;&lt; <span class="hljs-number">8</span>) | d[<span class="hljs-number">3</span>]);
+    <span class="hljs-type">int16_t</span> az = (<span class="hljs-type">int16_t</span>)((d[<span class="hljs-number">4</span>] &lt;&lt; <span class="hljs-number">8</span>) | d[<span class="hljs-number">5</span>]);
+    <span class="hljs-type">int16_t</span> tt = (<span class="hljs-type">int16_t</span>)((d[<span class="hljs-number">6</span>] &lt;&lt; <span class="hljs-number">8</span>) | d[<span class="hljs-number">7</span>]);
+    <span class="hljs-type">int16_t</span> gx = (<span class="hljs-type">int16_t</span>)((d[<span class="hljs-number">8</span>] &lt;&lt; <span class="hljs-number">8</span>) | d[<span class="hljs-number">9</span>]);
+    <span class="hljs-type">int16_t</span> gy = (<span class="hljs-type">int16_t</span>)((d[<span class="hljs-number">10</span>] &lt;&lt; <span class="hljs-number">8</span>) | d[<span class="hljs-number">11</span>]);
+    <span class="hljs-type">int16_t</span> gz = (<span class="hljs-type">int16_t</span>)((d[<span class="hljs-number">12</span>] &lt;&lt; <span class="hljs-number">8</span>) | d[<span class="hljs-number">13</span>]);
+
+    <span class="hljs-type">int32_t</span> ax_mg = (<span class="hljs-type">int32_t</span>)ax * <span class="hljs-number">1000</span> / <span class="hljs-number">16384</span>;   <span class="hljs-comment">/* ±2 g：16384 LSB/g */</span>
+    <span class="hljs-type">int32_t</span> ay_mg = (<span class="hljs-type">int32_t</span>)ay * <span class="hljs-number">1000</span> / <span class="hljs-number">16384</span>;
+    <span class="hljs-type">int32_t</span> az_mg = (<span class="hljs-type">int32_t</span>)az * <span class="hljs-number">1000</span> / <span class="hljs-number">16384</span>;
+    <span class="hljs-type">int32_t</span> gx_mdps = (<span class="hljs-type">int32_t</span>)gx * <span class="hljs-number">1000</span> / <span class="hljs-number">131</span>;   <span class="hljs-comment">/* ±250 dps：131 LSB/(°/s) */</span>
+    <span class="hljs-type">int32_t</span> gy_mdps = (<span class="hljs-type">int32_t</span>)gy * <span class="hljs-number">1000</span> / <span class="hljs-number">131</span>;
+    <span class="hljs-type">int32_t</span> gz_mdps = (<span class="hljs-type">int32_t</span>)gz * <span class="hljs-number">1000</span> / <span class="hljs-number">131</span>;
+    <span class="hljs-type">int32_t</span> tc = (<span class="hljs-type">int32_t</span>)tt * <span class="hljs-number">100</span> / <span class="hljs-number">340</span> + <span class="hljs-number">3653</span>;  <span class="hljs-comment">/* 0.01 °C */</span>
+
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;accel mg: ax=%ld ay=%ld az=%ld\r\n&quot;</span>, (<span class="hljs-type">long</span>)ax_mg, (<span class="hljs-type">long</span>)ay_mg, (<span class="hljs-type">long</span>)az_mg);
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;gyro mdps: gx=%ld gy=%ld gz=%ld\r\n&quot;</span>, (<span class="hljs-type">long</span>)gx_mdps, (<span class="hljs-type">long</span>)gy_mdps, (<span class="hljs-type">long</span>)gz_mdps);
+    <span class="hljs-keyword">if</span> (tc &lt; <span class="hljs-number">0</span>) <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;temp: -%ld.%02ld C\r\n&quot;</span>, (<span class="hljs-type">long</span>)((-tc) / <span class="hljs-number">100</span>), (<span class="hljs-type">long</span>)((-tc) % <span class="hljs-number">100</span>));
+    <span class="hljs-keyword">else</span>        <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;temp: %ld.%02ld C\r\n&quot;</span>, (<span class="hljs-type">long</span>)(tc / <span class="hljs-number">100</span>), (<span class="hljs-type">long</span>)(tc % <span class="hljs-number">100</span>));
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    uart_tx_init();
+    setvbuf(<span class="hljs-built_in">stdout</span>, <span class="hljs-literal">NULL</span>, _IONBF, <span class="hljs-number">0</span>);
+    i2c_init();
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;embedded-06 I2C + MPU6050\r\n&quot;</span>);
+    <span class="hljs-keyword">if</span> (mpu_init() != <span class="hljs-number">0</span>) {
+        <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;MPU6050 not found (check 0x68/0xD0, pull-ups, wiring)\r\n&quot;</span>);
+        <span class="hljs-keyword">for</span> (;;) { }
+    }
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;WHO_AM_I=0x68, range: accel +-2g, gyro +-250dps\r\n&quot;</span>);
+    <span class="hljs-keyword">for</span> (;;) {
+        mpu_report();
+        delay_ms(<span class="hljs-number">200u</span>);
+    }
+}</code></pre></div>
+<p>预期结果（MPU6050 平放、X 轴倾斜约 30°、静止）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">embedded-06 I2C + MPU6050
+WHO_AM_I=0x68, range: accel +-2g, gyro +-250dps
+accel mg: ax=500 ay=-20 az=866
+gyro mdps: gx=1000 gy=0 gz=0
+temp: 26.53 C</code></pre></div>
+<p><code>ax=500 mg</code> 即 0.5 g，<code>az=866 mg</code> 约 0.866 g，倾角 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>arctan</mi><mo>⁡</mo><mo stretchy="false">(</mo><mn>0.5</mn><mi mathvariant="normal">/</mi><mn>0.866</mn><mo stretchy="false">)</mo><mo>≈</mo><msup><mn>30</mn><mo>∘</mo></msup></mrow><annotation encoding="application/x-tex">\arctan(0.5/0.866) \approx 30^\circ</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop">arctan</span><span class="mopen">(</span><span class="mord">0.5/0.866</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6741em;"></span><span class="mord">3</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6741em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">∘</span></span></span></span></span></span></span></span></span></span></span></span>；<code>gx=1000 mdps</code> 即 1 °/s。若打印 <code>MPU6050 not found</code>，先确认 VCC 与 SCL/SDA 空闲电平为 3.3 V；空闲为 0 V 说明上拉缺失或 SDA 被拉死，按“9 个 SCL 脉冲 + STOP”恢复。读数跳动大就固定模块并做零偏校准。F4 上软件 I2C 需把 GPIOB 时钟改为 <code>RCC_AHB1ENR</code>、寄存器换成 <code>MODER/OTYPER/BSRR/IDR</code>；若用硬件 I2C，I2C1 在 APB1（42 MHz），<code>CCR</code> 按 42 MHz 重算。</p>
+<h3 id="程序二spi1-w25q64-读-id擦除与页编程"><a class="heading-anchor" href="#程序二spi1-w25q64-读-id擦除与页编程" aria-hidden="true">#</a>程序二：SPI1 + W25Q64 读 ID、擦除与页编程</h3>
+<p>PA5=SCK、PA6=MISO、PA7=MOSI、PA4=CS（软件片选），PA9=TX；SPI1 配成模式 0、<code>/8</code>（9 MHz）。程序读 JEDEC ID，擦除 0 号扇区，在地址 0 写入 16 字节，再读回比较。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* spi_flash.c —— STM32F103C8（F1）：SPI1 + W25Q64 读 ID / 擦除 / 页编程 / 回读 */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;stm32f10x.h&quot;</span></span>
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">uart_tx_init</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    RCC-&gt;APB2ENR |= RCC_APB2ENR_USART1EN | RCC_APB2ENR_IOPAEN;
+    (<span class="hljs-type">void</span>)RCC-&gt;APB2ENR;
+    GPIOA-&gt;CRH = (GPIOA-&gt;CRH &amp; ~<span class="hljs-number">0x000000F0u</span>) | <span class="hljs-number">0x000000B0u</span>;
+    USART1-&gt;BRR = <span class="hljs-number">0x271u</span>;
+    USART1-&gt;CR1 = USART_CR1_UE | USART_CR1_TE;
+}
+<span class="hljs-type">int</span> _write(<span class="hljs-type">int</span> fd, <span class="hljs-type">char</span> *p, <span class="hljs-type">int</span> n)
+{
+    (<span class="hljs-type">void</span>)fd;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n; i++) {
+        <span class="hljs-keyword">while</span> (!(USART1-&gt;SR &amp; USART_SR_TXE)) { }
+        USART1-&gt;DR = (<span class="hljs-type">uint8_t</span>)p[i];
+    }
+    <span class="hljs-keyword">return</span> n;
+}
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> CS_LOW()   (GPIOA-&gt;BRR  = (1u &lt;&lt; 4))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> CS_HIGH()  (GPIOA-&gt;BSRR = (1u &lt;&lt; 4))</span>
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">spi_init</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    RCC-&gt;APB2ENR |= RCC_APB2ENR_SPI1EN | RCC_APB2ENR_IOPAEN;
+    (<span class="hljs-type">void</span>)RCC-&gt;APB2ENR;
+    <span class="hljs-comment">/* PA4=CS 通用推挽（0x3）；PA5/6/7 复用推挽 50 MHz（0xB） */</span>
+    GPIOA-&gt;CRL = (GPIOA-&gt;CRL &amp; <span class="hljs-number">0x0000FFFFu</span>) | <span class="hljs-number">0xBBB30000u</span>;
+    GPIOA-&gt;BSRR = (<span class="hljs-number">1u</span> &lt;&lt; <span class="hljs-number">4</span>);                 <span class="hljs-comment">/* CS 默认高 */</span>
+    SPI1-&gt;CR1 = SPI_CR1_MSTR | SPI_CR1_SSM | SPI_CR1_SSI |
+                (<span class="hljs-number">2u</span> &lt;&lt; <span class="hljs-number">3</span>) | SPI_CR1_SPE;     <span class="hljs-comment">/* BR=010 → /8；模式 0 */</span>
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">uint8_t</span> <span class="hljs-title function_">spi_xfer</span><span class="hljs-params">(<span class="hljs-type">uint8_t</span> b)</span>
+{
+    <span class="hljs-keyword">while</span> (!(SPI1-&gt;SR &amp; SPI_SR_TXE)) { }
+    SPI1-&gt;DR = b;
+    <span class="hljs-keyword">while</span> (!(SPI1-&gt;SR &amp; SPI_SR_RXNE)) { }
+    <span class="hljs-keyword">return</span> (<span class="hljs-type">uint8_t</span>)SPI1-&gt;DR;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">spi_idle</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> { <span class="hljs-keyword">while</span> (SPI1-&gt;SR &amp; SPI_SR_BSY) { } }
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">w25_cmd</span><span class="hljs-params">(<span class="hljs-type">uint8_t</span> cmd)</span>
+{
+    CS_LOW(); spi_xfer(cmd); spi_idle(); CS_HIGH();
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">w25_wait_ready</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> timeout)</span>
+{
+    <span class="hljs-type">int</span> busy;
+    CS_LOW();
+    spi_xfer(<span class="hljs-number">0x05u</span>);                         <span class="hljs-comment">/* 读状态寄存器 1 */</span>
+    <span class="hljs-keyword">do</span> {
+        busy = spi_xfer(<span class="hljs-number">0xFFu</span>) &amp; <span class="hljs-number">0x01u</span>;      <span class="hljs-comment">/* bit0 = BUSY */</span>
+        <span class="hljs-keyword">if</span> (--timeout == <span class="hljs-number">0u</span>) <span class="hljs-keyword">break</span>;
+    } <span class="hljs-keyword">while</span> (busy);
+    spi_idle(); CS_HIGH();
+    <span class="hljs-keyword">return</span> busy ? <span class="hljs-number">-1</span> : <span class="hljs-number">0</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">uint32_t</span> <span class="hljs-title function_">w25_jedec_id</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    <span class="hljs-type">uint8_t</span> id[<span class="hljs-number">3</span>];
+    CS_LOW();
+    spi_xfer(<span class="hljs-number">0x9Fu</span>);
+    id[<span class="hljs-number">0</span>] = spi_xfer(<span class="hljs-number">0xFFu</span>);
+    id[<span class="hljs-number">1</span>] = spi_xfer(<span class="hljs-number">0xFFu</span>);
+    id[<span class="hljs-number">2</span>] = spi_xfer(<span class="hljs-number">0xFFu</span>);
+    spi_idle(); CS_HIGH();
+    <span class="hljs-keyword">return</span> ((<span class="hljs-type">uint32_t</span>)id[<span class="hljs-number">0</span>] &lt;&lt; <span class="hljs-number">16</span>) | ((<span class="hljs-type">uint32_t</span>)id[<span class="hljs-number">1</span>] &lt;&lt; <span class="hljs-number">8</span>) | id[<span class="hljs-number">2</span>];
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">w25_sector_erase</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> addr)</span>
+{
+    w25_cmd(<span class="hljs-number">0x06u</span>);                          <span class="hljs-comment">/* 写使能 */</span>
+    CS_LOW();
+    spi_xfer(<span class="hljs-number">0x20u</span>);
+    spi_xfer((<span class="hljs-type">uint8_t</span>)(addr &gt;&gt; <span class="hljs-number">16</span>));
+    spi_xfer((<span class="hljs-type">uint8_t</span>)(addr &gt;&gt; <span class="hljs-number">8</span>));
+    spi_xfer((<span class="hljs-type">uint8_t</span>)addr);
+    spi_idle(); CS_HIGH();
+    (<span class="hljs-type">void</span>)w25_wait_ready(<span class="hljs-number">1000000u</span>);
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">w25_page_program</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> addr, <span class="hljs-type">const</span> <span class="hljs-type">uint8_t</span> *data, <span class="hljs-type">uint16_t</span> len)</span>
+{
+    w25_cmd(<span class="hljs-number">0x06u</span>);
+    CS_LOW();
+    spi_xfer(<span class="hljs-number">0x02u</span>);
+    spi_xfer((<span class="hljs-type">uint8_t</span>)(addr &gt;&gt; <span class="hljs-number">16</span>));
+    spi_xfer((<span class="hljs-type">uint8_t</span>)(addr &gt;&gt; <span class="hljs-number">8</span>));
+    spi_xfer((<span class="hljs-type">uint8_t</span>)addr);
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">uint16_t</span> i = <span class="hljs-number">0</span>; i &lt; len; i++) spi_xfer(data[i]);
+    spi_idle(); CS_HIGH();
+    (<span class="hljs-type">void</span>)w25_wait_ready(<span class="hljs-number">1000000u</span>);
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">w25_read</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> addr, <span class="hljs-type">uint8_t</span> *buf, <span class="hljs-type">uint16_t</span> len)</span>
+{
+    CS_LOW();
+    spi_xfer(<span class="hljs-number">0x03u</span>);
+    spi_xfer((<span class="hljs-type">uint8_t</span>)(addr &gt;&gt; <span class="hljs-number">16</span>));
+    spi_xfer((<span class="hljs-type">uint8_t</span>)(addr &gt;&gt; <span class="hljs-number">8</span>));
+    spi_xfer((<span class="hljs-type">uint8_t</span>)addr);
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">uint16_t</span> i = <span class="hljs-number">0</span>; i &lt; len; i++) buf[i] = spi_xfer(<span class="hljs-number">0xFFu</span>);  <span class="hljs-comment">/* 哑元换数据 */</span>
+    spi_idle(); CS_HIGH();
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    <span class="hljs-type">uint8_t</span> wr[<span class="hljs-number">16</span>], rd[<span class="hljs-number">16</span>];
+    uart_tx_init();
+    setvbuf(<span class="hljs-built_in">stdout</span>, <span class="hljs-literal">NULL</span>, _IONBF, <span class="hljs-number">0</span>);
+    spi_init();
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;embedded-06 SPI1 + W25Q64 (mode 0, 9 MHz)\r\n&quot;</span>);
+
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;JEDEC ID: %06lX (expect EF4017)\r\n&quot;</span>, (<span class="hljs-type">unsigned</span> <span class="hljs-type">long</span>)w25_jedec_id());
+
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">16</span>; i++) wr[i] = (<span class="hljs-type">uint8_t</span>)(<span class="hljs-number">0x10</span> + i);
+    w25_sector_erase(<span class="hljs-number">0x000000u</span>);
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;sector 0 erased\r\n&quot;</span>);
+    w25_page_program(<span class="hljs-number">0x000000u</span>, wr, <span class="hljs-number">16u</span>);
+    w25_read(<span class="hljs-number">0x000000u</span>, rd, <span class="hljs-number">16u</span>);
+
+    <span class="hljs-type">int</span> ok = <span class="hljs-number">1</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">16</span>; i++) <span class="hljs-keyword">if</span> (rd[i] != wr[i]) ok = <span class="hljs-number">0</span>;
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;readback: %02X %02X %02X ... %02X -&gt; %s\r\n&quot;</span>,
+           rd[<span class="hljs-number">0</span>], rd[<span class="hljs-number">1</span>], rd[<span class="hljs-number">2</span>], rd[<span class="hljs-number">15</span>], ok ? <span class="hljs-string">&quot;OK&quot;</span> : <span class="hljs-string">&quot;MISMATCH&quot;</span>);
+    <span class="hljs-keyword">for</span> (;;) { }
+}</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">embedded-06 SPI1 + W25Q64 (mode 0, 9 MHz)
+JEDEC ID: EF4017 (expect EF4017)
+sector 0 erased
+readback: 10 11 12 ... 1F -&gt; OK</code></pre></div>
+<p>若 ID 读出 <code>FFFFFF</code>，查 CS、MISO、供电与模式；若 ID 正确但写后读回 <code>FF</code>，多半漏了 <code>0x06</code> 写使能、未先擦除或跨页；若读回整体移一位，检查 CPOL/CPHA 与 CS 保持。F4 上 SPI1 用 PA5/6/7 的 AF5，APB2 84 MHz，<code>BR=010</code> 时 10.5 MHz。</p>
+<h3 id="程序三spi1-ili9341-最小初始化与整屏填充"><a class="heading-anchor" href="#程序三spi1-ili9341-最小初始化与整屏填充" aria-hidden="true">#</a>程序三：SPI1 + ILI9341 最小初始化与整屏填充</h3>
+<p>在程序二的基础上增加 PA2=RST、PA3=DC，CS 仍为 PA4；SPI 时钟 9 MHz，模式 0。为聚焦总线时序，这里只给最小初始化；若所用模组需要电源/gamma 命令，按屏幕资料补全即可。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* ili9341_fill.c —— STM32F103C8（F1）：SPI1 + ILI9341 最小初始化并整屏填红 */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;stm32f10x.h&quot;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> CS_LOW()   (GPIOA-&gt;BRR  = (1u &lt;&lt; 4))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> CS_HIGH()  (GPIOA-&gt;BSRR = (1u &lt;&lt; 4))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> DC_CMD()   (GPIOA-&gt;BRR  = (1u &lt;&lt; 3))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> DC_DATA()  (GPIOA-&gt;BSRR = (1u &lt;&lt; 3))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> RST_LOW()  (GPIOA-&gt;BRR  = (1u &lt;&lt; 2))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> RST_HIGH() (GPIOA-&gt;BSRR = (1u &lt;&lt; 2))</span>
+
+<span class="hljs-type">static</span> <span class="hljs-type">uint8_t</span> <span class="hljs-title function_">spi_xfer</span><span class="hljs-params">(<span class="hljs-type">uint8_t</span> b)</span>
+{
+    <span class="hljs-keyword">while</span> (!(SPI1-&gt;SR &amp; SPI_SR_TXE)) { }
+    SPI1-&gt;DR = b;
+    <span class="hljs-keyword">while</span> (!(SPI1-&gt;SR &amp; SPI_SR_RXNE)) { }
+    <span class="hljs-keyword">return</span> (<span class="hljs-type">uint8_t</span>)SPI1-&gt;DR;
+}
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">spi_idle</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> { <span class="hljs-keyword">while</span> (SPI1-&gt;SR &amp; SPI_SR_BSY) { } }
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">delay_ms</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> ms)</span>
+{
+    SysTick-&gt;LOAD = <span class="hljs-number">72000u</span> - <span class="hljs-number">1u</span>;
+    SysTick-&gt;VAL = <span class="hljs-number">0u</span>;
+    SysTick-&gt;CTRL = SysTick_CTRL_CLKSOURCE_Msk | SysTick_CTRL_ENABLE_Msk;
+    <span class="hljs-keyword">while</span> (ms--) { <span class="hljs-keyword">while</span> (!(SysTick-&gt;CTRL &amp; SysTick_CTRL_COUNTFLAG_Msk)) { } }
+    SysTick-&gt;CTRL = <span class="hljs-number">0u</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">uart_tx_init</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    RCC-&gt;APB2ENR |= RCC_APB2ENR_USART1EN | RCC_APB2ENR_IOPAEN;
+    (<span class="hljs-type">void</span>)RCC-&gt;APB2ENR;
+    GPIOA-&gt;CRH = (GPIOA-&gt;CRH &amp; ~<span class="hljs-number">0x000000F0u</span>) | <span class="hljs-number">0x000000B0u</span>;
+    USART1-&gt;BRR = <span class="hljs-number">0x271u</span>;
+    USART1-&gt;CR1 = USART_CR1_UE | USART_CR1_TE;
+}
+<span class="hljs-type">int</span> _write(<span class="hljs-type">int</span> fd, <span class="hljs-type">char</span> *p, <span class="hljs-type">int</span> n)
+{
+    (<span class="hljs-type">void</span>)fd;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n; i++) {
+        <span class="hljs-keyword">while</span> (!(USART1-&gt;SR &amp; USART_SR_TXE)) { }
+        USART1-&gt;DR = (<span class="hljs-type">uint8_t</span>)p[i];
+    }
+    <span class="hljs-keyword">return</span> n;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">spi_init</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    RCC-&gt;APB2ENR |= RCC_APB2ENR_SPI1EN | RCC_APB2ENR_IOPAEN;
+    (<span class="hljs-type">void</span>)RCC-&gt;APB2ENR;
+    <span class="hljs-comment">/* PA2=RST、PA3=DC、PA4=CS 推挽（0x3）；PA5/6/7 复用推挽（0xB） */</span>
+    GPIOA-&gt;CRL = (GPIOA-&gt;CRL &amp; <span class="hljs-number">0x000000FFu</span>) | <span class="hljs-number">0xBBB33300u</span>;
+    GPIOA-&gt;BSRR = (<span class="hljs-number">1u</span> &lt;&lt; <span class="hljs-number">4</span>) | (<span class="hljs-number">1u</span> &lt;&lt; <span class="hljs-number">2</span>) | (<span class="hljs-number">1u</span> &lt;&lt; <span class="hljs-number">3</span>);
+    SPI1-&gt;CR1 = SPI_CR1_MSTR | SPI_CR1_SSM | SPI_CR1_SSI |
+                (<span class="hljs-number">2u</span> &lt;&lt; <span class="hljs-number">3</span>) | SPI_CR1_SPE;     <span class="hljs-comment">/* 9 MHz，模式 0 */</span>
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">lcd_cmd</span><span class="hljs-params">(<span class="hljs-type">uint8_t</span> c)</span>
+{
+    CS_LOW(); DC_CMD(); spi_xfer(c); spi_idle(); CS_HIGH();
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">lcd_data</span><span class="hljs-params">(<span class="hljs-type">uint8_t</span> d)</span>
+{
+    CS_LOW(); DC_DATA(); spi_xfer(d); spi_idle(); CS_HIGH();
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">lcd_init</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    RST_LOW();  delay_ms(<span class="hljs-number">20u</span>);
+    RST_HIGH(); delay_ms(<span class="hljs-number">120u</span>);
+    lcd_cmd(<span class="hljs-number">0x01u</span>); delay_ms(<span class="hljs-number">150u</span>);          <span class="hljs-comment">/* 软复位 */</span>
+    lcd_cmd(<span class="hljs-number">0x11u</span>); delay_ms(<span class="hljs-number">120u</span>);          <span class="hljs-comment">/* 退出睡眠 */</span>
+    lcd_cmd(<span class="hljs-number">0x3Au</span>); lcd_data(<span class="hljs-number">0x55u</span>);         <span class="hljs-comment">/* 16 位 RGB565 */</span>
+    lcd_cmd(<span class="hljs-number">0x36u</span>); lcd_data(<span class="hljs-number">0x48u</span>);         <span class="hljs-comment">/* 扫描方向；偏色时改 0x28/0xE8 */</span>
+    lcd_cmd(<span class="hljs-number">0x29u</span>); delay_ms(<span class="hljs-number">20u</span>);           <span class="hljs-comment">/* 开显示 */</span>
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">lcd_set_window</span><span class="hljs-params">(<span class="hljs-type">uint16_t</span> x0, <span class="hljs-type">uint16_t</span> y0, <span class="hljs-type">uint16_t</span> x1, <span class="hljs-type">uint16_t</span> y1)</span>
+{
+    lcd_cmd(<span class="hljs-number">0x2Au</span>);                          <span class="hljs-comment">/* 列地址 */</span>
+    lcd_data((<span class="hljs-type">uint8_t</span>)(x0 &gt;&gt; <span class="hljs-number">8</span>)); lcd_data((<span class="hljs-type">uint8_t</span>)x0);
+    lcd_data((<span class="hljs-type">uint8_t</span>)(x1 &gt;&gt; <span class="hljs-number">8</span>)); lcd_data((<span class="hljs-type">uint8_t</span>)x1);
+    lcd_cmd(<span class="hljs-number">0x2Bu</span>);                          <span class="hljs-comment">/* 行地址 */</span>
+    lcd_data((<span class="hljs-type">uint8_t</span>)(y0 &gt;&gt; <span class="hljs-number">8</span>)); lcd_data((<span class="hljs-type">uint8_t</span>)y0);
+    lcd_data((<span class="hljs-type">uint8_t</span>)(y1 &gt;&gt; <span class="hljs-number">8</span>)); lcd_data((<span class="hljs-type">uint8_t</span>)y1);
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">lcd_fill_rect</span><span class="hljs-params">(<span class="hljs-type">uint16_t</span> x0, <span class="hljs-type">uint16_t</span> y0, <span class="hljs-type">uint16_t</span> x1, <span class="hljs-type">uint16_t</span> y1, <span class="hljs-type">uint16_t</span> color)</span>
+{
+    lcd_set_window(x0, y0, x1, y1);
+    CS_LOW(); DC_CMD(); spi_xfer(<span class="hljs-number">0x2Cu</span>); DC_DATA();   <span class="hljs-comment">/* 0x2C 后连续写像素 */</span>
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> i = <span class="hljs-number">0</span>; i &lt; (<span class="hljs-type">uint32_t</span>)(x1 - x0 + <span class="hljs-number">1u</span>) * (y1 - y0 + <span class="hljs-number">1u</span>); i++) {
+        spi_xfer((<span class="hljs-type">uint8_t</span>)(color &gt;&gt; <span class="hljs-number">8</span>));
+        spi_xfer((<span class="hljs-type">uint8_t</span>)(color &amp; <span class="hljs-number">0xFFu</span>));
+    }
+    spi_idle(); CS_HIGH();
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span>
+{
+    uart_tx_init();
+    setvbuf(<span class="hljs-built_in">stdout</span>, <span class="hljs-literal">NULL</span>, _IONBF, <span class="hljs-number">0</span>);
+    spi_init();
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;embedded-06 SPI1 + ILI9341 (mode 0, 9 MHz)\r\n&quot;</span>);
+    lcd_init();
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;init done, fill 240x320 with RGB565 0xF800\r\n&quot;</span>);
+    lcd_fill_rect(<span class="hljs-number">0u</span>, <span class="hljs-number">0u</span>, <span class="hljs-number">239u</span>, <span class="hljs-number">319u</span>, <span class="hljs-number">0xF800u</span>);
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;fill done\r\n&quot;</span>);
+    <span class="hljs-keyword">for</span> (;;) { }
+}</code></pre></div>
+<p>预期结果：屏幕整屏变红，串口打印 <code>init done...</code> 与 <code>fill done</code>，整屏传输约 0.14 s（理论值）。白屏先查 RST/DC/CS 与 <code>0x11</code> 后的 120 ms 等待，再补电源/VCOM/gamma 初始化；花屏或偏色查 RGB565 高字节先发、<code>0x36</code> 的 BGR 位与方向；只显示窄带查 <code>0x2A/0x2B</code> 窗口与像素数。F4 只需改复用与时钟，SPI1 可到 10.5 MHz。</p>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根因</th>
+<th>修复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>I2C 扫描不到任何设备，全部 NACK</td>
+<td>上拉缺失或太大；SDA/SCL 接反；从机未上电；地址用了 8 位写法</td>
+<td>量 SCL/SDA 空闲应为 3.3 V；核对 7 位地址；确认供电与共地</td>
+</tr>
+<tr>
+<td>总线卡死，SCL 或 SDA 一直被拉低</td>
+<td>从机在字节中途被复位；主机异常后未释放；上拉缺失</td>
+<td>打 9 个 SCL 脉冲再发 STOP；硬件 I2C 关/开 <code>PE</code>；先给从机上电</td>
+</tr>
+<tr>
+<td>读回全 <code>0xFF</code> 或全 <code>0x00</code></td>
+<td>从机未应答；寄存器地址错；读前没写寄存器地址或没发重复起始；上拉缺失</td>
+<td>先读 WHO_AM_I；确认写地址/读地址字节；用逻辑分析仪看 ACK 与 Sr</td>
+</tr>
+<tr>
+<td>SPI 读回恒为 <code>0xFF</code></td>
+<td>CS 未拉低或接错；MISO 未接/从机未上电；模式错；只写命令没发哑元</td>
+<td>查 CS/MISO；用模式 0；读操作补 <code>0xFF</code> 哑元</td>
+</tr>
+<tr>
+<td>SPI 数据整体移一位或高低半字节颠倒</td>
+<td>CPOL/CPHA 配错；CS 在字节间拉高；时钟太快</td>
+<td>两端统一模式；CS 覆盖完整事务；降时钟并缩短线</td>
+</tr>
+<tr>
+<td>Flash 写后读回仍是 <code>0xFF</code></td>
+<td>漏发 <code>0x06</code> 写使能；没先擦除；跨 256 B 页边界；未等 <code>BUSY</code></td>
+<td>按“写使能→编程→等 BUSY→回读”流程；按页对齐</td>
+</tr>
+<tr>
+<td>Flash 读 ID 正常但读数据错</td>
+<td>24 位地址发错；用 <code>0x0B</code> 却没发哑元；读命令后 CS 提前拉高</td>
+<td>核对地址三字节；<code>0x03</code> 无需哑元、<code>0x0B</code> 需要 1 个哑元；保持 CS</td>
+</tr>
+<tr>
+<td>TFT 白屏或只亮背光</td>
+<td>RST 时序不足；DC 接反；初始化缺命令；CS 未选中</td>
+<td>复位低 20 ms、高 120 ms；DC=0 命令/1 数据；补厂商初始化；查 CS</td>
+</tr>
+<tr>
+<td>TFT 花屏、偏色、方向错误</td>
+<td>像素高低字节反；RGB565 格式不对；MADCTL 方向/BGR 位错；窗口越界</td>
+<td>高字节先发；<code>0x3A=0x55</code>；调整 <code>0x36</code>（0x48/0x28/0xE8）；核对 0x2A/0x2B</td>
+</tr>
+<tr>
+<td>挂上屏后 I2C 传感器异常</td>
+<td>共用电源被屏电流拉低；排线过长；地线回流；SPI 时钟串扰</td>
+<td>屏与传感器分开供电并共地；加去耦；缩短排线；降低 SPI 时钟</td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<ul>
+<li>I2C 是开漏加“线与”的总线：上升时间 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mi>r</mi></msub><mo>≈</mo><mn>0.8473</mn><msub><mi>R</mi><mi>p</mi></msub><msub><mi>C</mi><mi>b</mi></msub></mrow><annotation encoding="application/x-tex">t_r \approx 0.8473 R_p C_b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7651em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0278em;">r</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord">0.8473</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">p</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>，400 kHz 要求 ≤300 ns；上拉要同时满足上升时间、灌电流与总线电容限制，多个模块的上拉会并联。</li>
+<li>I2C 的 START/STOP 由 SCL 高电平期间的 SDA 跳变定义，数据只能在 SCL 低电平期间改变；第 9 个时钟是 ACK/NACK，读最后一个字节由主机回 NACK。</li>
+<li>7 位地址加读写位组成地址字节：MPU6050 为 <code>0x68</code>，写 <code>0xD0</code>、读 <code>0xD1</code>；读寄存器用重复起始，保证事务连续。</li>
+<li>软件 I2C 灵活、可控、易调试但占 CPU；硬件 I2C 省 CPU、支持仲裁与时钟拉伸，但要处理状态机与异常恢复。</li>
+<li>SPI 四模式由 CPOL/CPHA 决定；模式 0/3 最常用，全双工交换意味着读数据必须写哑元；片选必须覆盖完整事务并在 <code>BSY</code> 清零后释放。</li>
+<li>W25Q64 遵守“写使能→编程/擦除→等 BUSY”，且只能 1→0、按页/扇区对齐；ILI9341 靠 DC 区分命令与数据，窗口加 <code>0x2C</code> 后流式送 RGB565 像素。</li>
+<li>选型看设备数量、带宽与距离：低速多设备用 I2C，高速板内用 SPI，点对点模块与调试用 UART，远距离多节点用 RS-485/CAN。</li>
+</ul>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<ol>
+<li><strong>上拉与上升时间</strong>：总线电容 150 pF，要跑 400 kHz 快速模式。若用 4.7 kΩ 上拉，上升时间是多少？能否满足？若改用 2.2 kΩ 呢？若总线电容升到 300 pF，2.2 kΩ 还够吗？此时如何选阻值并校验灌电流？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mi>r</mi></msub><mo>=</mo><mn>0.8473</mn><msub><mi>R</mi><mi>p</mi></msub><msub><mi>C</mi><mi>b</mi></msub></mrow><annotation encoding="application/x-tex">t_r = 0.8473 R_p C_b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7651em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0278em;">r</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord">0.8473</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">p</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>。150 pF、4.7 kΩ：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mi>r</mi></msub><mo>≈</mo><mn>597</mn><mtext> ns</mtext></mrow><annotation encoding="application/x-tex">t_r \approx 597\ \text{ns}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7651em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0278em;">r</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">597</span><span class="mspace"> </span><span class="mord text"><span class="mord">ns</span></span></span></span></span></span>，超过快速模式的 300 ns，只能降到 100 kHz（≤1000 ns）。2.2 kΩ：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mi>r</mi></msub><mo>≈</mo><mn>280</mn><mtext> ns</mtext></mrow><annotation encoding="application/x-tex">t_r \approx 280\ \text{ns}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7651em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0278em;">r</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">280</span><span class="mspace"> </span><span class="mord text"><span class="mord">ns</span></span></span></span></span></span>，满足，灌电流约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>3.3</mn><mo>−</mo><mn>0.4</mn><mo stretchy="false">)</mo><mi mathvariant="normal">/</mi><mn>2200</mn><mo>≈</mo><mn>1.3</mn><mtext> mA</mtext><mo>&lt;</mo><mn>3</mn><mtext> mA</mtext></mrow><annotation encoding="application/x-tex">(3.3-0.4)/2200 \approx 1.3\ \text{mA} &lt; 3\ \text{mA}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">3.3</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">0.4</span><span class="mclose">)</span><span class="mord">/2200</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7224em;vertical-align:-0.0391em;"></span><span class="mord">1.3</span><span class="mspace"> </span><span class="mord text"><span class="mord">mA</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">3</span><span class="mspace"> </span><span class="mord text"><span class="mord">mA</span></span></span></span></span></span>。电容 300 pF 时 2.2 kΩ 的 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mi>r</mi></msub><mo>≈</mo><mn>559</mn><mtext> ns</mtext></mrow><annotation encoding="application/x-tex">t_r \approx 559\ \text{ns}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7651em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0278em;">r</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">559</span><span class="mspace"> </span><span class="mord text"><span class="mord">ns</span></span></span></span></span></span> 又不满足；要压到 300 ns 内需 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>R</mi><mi>p</mi></msub><mo>≤</mo><mn>300</mn><mtext> </mtext><mtext>ns</mtext><mi mathvariant="normal">/</mi><mo stretchy="false">(</mo><mn>0.8473</mn><mo>×</mo><mn>300</mn><mtext> pF</mtext><mo stretchy="false">)</mo><mo>≈</mo><mn>1.18</mn><mtext> k</mtext><mi mathvariant="normal">Ω</mi></mrow><annotation encoding="application/x-tex">R_p \le 300\,\text{ns}/(0.8473 \times 300\ \text{pF}) \approx 1.18\ \text{k}\Omega</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">p</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">300</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ns</span></span><span class="mord">/</span><span class="mopen">(</span><span class="mord">0.8473</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">300</span><span class="mspace"> </span><span class="mord text"><span class="mord">pF</span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord">1.18</span><span class="mspace"> </span><span class="mord text"><span class="mord">k</span></span><span class="mord">Ω</span></span></span></span></span>，取 1 kΩ 得 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mi>r</mi></msub><mo>≈</mo><mn>254</mn><mtext> ns</mtext></mrow><annotation encoding="application/x-tex">t_r \approx 254\ \text{ns}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7651em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0278em;">r</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">254</span><span class="mspace"> </span><span class="mord text"><span class="mord">ns</span></span></span></span></span></span>，灌电流约 2.9 mA，已贴近上限。更稳妥是减少挂载、缩短走线或降到 100 kHz；必须 400 kHz 时可加总线缓冲器分段降低电容。</p>
+</div></details>
+<ol start="2">
+<li><strong>MPU6050 量程与换算</strong>：±2 g 量程下读到 <code>AX = 4096</code>、<code>AZ = 14189</code>，对应多少 g、多少 m/s²？倾角是多少？若实际加速度达到 3 g，会怎样？应改哪个寄存器、量程与灵敏度变成多少？此时原来 0.5 g 的读数（换算成新量程的原始码）是多少？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4096</mn><mi mathvariant="normal">/</mi><mn>16384</mn><mo>=</mo><mn>0.25</mn><mtext> g</mtext><mo>≈</mo><mn>2.451</mn><mtext> </mtext><msup><mtext>m/s</mtext><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">4096/16384 = 0.25\ \text{g} \approx 2.451\ \text{m/s}^2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">4096/16384</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">0.25</span><span class="mspace"> </span><span class="mord text"><span class="mord">g</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.204em;vertical-align:-0.25em;"></span><span class="mord">2.451</span><span class="mspace"> </span><span class="mord"><span class="mord text"><span class="mord">m/s</span></span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.954em;"><span style="top:-3.2029em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span></span></span></span></span>；<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>14189</mn><mi mathvariant="normal">/</mi><mn>16384</mn><mo>≈</mo><mn>0.866</mn><mtext> g</mtext></mrow><annotation encoding="application/x-tex">14189/16384 \approx 0.866\ \text{g}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">14189/16384</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">0.866</span><span class="mspace"> </span><span class="mord text"><span class="mord">g</span></span></span></span></span></span>，倾角 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>θ</mi><mo>=</mo><mi>arctan</mi><mo>⁡</mo><mo stretchy="false">(</mo><mn>0.25</mn><mi mathvariant="normal">/</mi><mn>0.866</mn><mo stretchy="false">)</mo><mo>≈</mo><msup><mn>16.1</mn><mo>∘</mo></msup></mrow><annotation encoding="application/x-tex">\theta = \arctan(0.25/0.866) \approx 16.1^\circ</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">θ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop">arctan</span><span class="mopen">(</span><span class="mord">0.25/0.866</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6741em;"></span><span class="mord">16.</span><span class="mord"><span class="mord">1</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6741em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">∘</span></span></span></span></span></span></span></span></span></span></span></span>。</p>
+<p>±2 g 量程满码约对应 2 g，3 g 会饱和削顶；应把 <code>0x1C</code> 的 <code>AFS_SEL</code> 改为 <code>1</code>（写 <code>0x08</code>），量程 ±4 g、灵敏度 8192 LSB/g，此时 0.5 g 对应 4096 码。灵敏度减半即分辨率减半，换来动态范围；若既要 3 g 又要分辨率可选 ±8 g 并多次平均。</p>
+</div></details>
+<ol start="3">
+<li><strong>SPI 模式与屏幕带宽</strong>：W25Q64 发 <code>0x9F</code> 后主机读到 <code>0xEF 0x40 0x17</code>，说明什么？若把 SPI 配成模式 1（CPOL=0、CPHA=1），最可能看到什么现象？ILI9341 整屏 240×320、RGB565，在 9 MHz SPI 下理论刷新时间是多少？若只刷新一个 100×20 的数值区域，传输时间约多少？为什么 F1 上不建议用整屏帧缓冲？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p><code>EF 40 17</code> 是 Winbond W25Q64 的 JEDEC ID（厂商 <code>EF</code>、类型 <code>40</code>、容量 <code>17</code> 即 64 Mbit），说明片选、MISO、模式 0 与时钟都正常。</p>
+<p>模式 1 在第二个边沿采样，与主机按模式 0 的时序不匹配，数据会整体错位一位，ID 往往变成 <code>DE 80 2F</code> 之类或全 <code>FF</code>；W25Q64 支持模式 0/3，不能靠从机自适应。</p>
+<p>整屏 240×320×2 = 153,600 字节 = 1,228,800 位，9 MHz 下约 0.136 s（约 7 帧/s，未计命令开销）；100×20 区域 4000 字节 = 32,000 位，约 3.6 ms。F1 只有 20 KB RAM，整屏帧缓冲需 150 KB，放不下；应流式写屏或分条带缓冲（16 行约 7.5 KB），只刷新变化区域。</p>
+</div></details>
+<ol start="4">
+<li><strong>多设备总线规划</strong>：一块板要接 5 个 I2C 传感器（每个模块自带上拉 4.7 kΩ、7 位地址各不相同）、1 个 ILI9341 屏幕、1 个 UART 蓝牙模块。请给出总线划分、上拉处理与片选/引脚安排；若某传感器读不到，写出排查顺序。若 5 个模块的上拉全部并联，等效电阻与灌电流是多少，会有什么问题？</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>5 个传感器可挂同一条 I2C，地址提前确认，冲突时用 TCA9548A 分通道；SPI 屏独占 SPI1（PA4 作 CS，DC/RST 另占 GPIO），蓝牙接 USART2，注意别与 TFT 的 RST/DC 冲突。5 个 4.7 kΩ 上拉并联等效 940 Ω，灌电流约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>3.3</mn><mo>−</mo><mn>0.4</mn><mo stretchy="false">)</mo><mi mathvariant="normal">/</mi><mn>940</mn><mo>≈</mo><mn>3.09</mn><mtext> mA</mtext></mrow><annotation encoding="application/x-tex">(3.3-0.4)/940 \approx 3.09\ \text{mA}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">3.3</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">0.4</span><span class="mclose">)</span><span class="mord">/940</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">3.09</span><span class="mspace"> </span><span class="mord text"><span class="mord">mA</span></span></span></span></span></span>，超过 3 mA 规范，且增加功耗与低电平抬升；应保留一个公共上拉（2.2–4.7 kΩ 按电容与速率选），拆掉其余模块上的上拉或换大阻值。</p>
+<p>排查顺序：①量 VCC、GND 与 SCL/SDA 空闲电平；②确认 7/8 位地址与 AD0；③用逻辑分析仪看 START、地址字节与第 9 个时钟 ACK；④检查是否总线锁死，补 9 个 SCL 脉冲；⑤只挂该模块排除地址/上拉干扰；⑥检查软件 I2C 时序与 GPIO 开漏模式；⑦最后怀疑器件损坏。</p>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="embedded-06-i2c-spi">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/embedded-05-uart-protocol/"><span class="pager-label">← 上一章</span><span class="pager-title">嵌入式 05 · UART 串口通信与自定义协议帧</span></a>
+  <a class="pager-card next" href="/posts/embedded-07-freertos/"><span class="pager-label">下一章 →</span><span class="pager-title">嵌入式 07 · FreeRTOS 任务调度与同步机制</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#i2c-物理层开漏上拉与仲裁">I2C 物理层：开漏、上拉与仲裁</a></li>
+    <li class="toc-h3"><a href="#开漏上拉与线与">开漏、上拉与“线与”</a></li>
+    <li class="toc-h3"><a href="#地址读写位与仲裁">地址、读写位与仲裁</a></li>
+    <li class="toc-h2"><a href="#i2c-时序与-mpu6050-驱动">I2C 时序与 MPU6050 驱动</a></li>
+    <li class="toc-h3"><a href="#位级规则与完整事务">位级规则与完整事务</a></li>
+    <li class="toc-h3"><a href="#软件-i2c-与硬件-i2c">软件 I2C 与硬件 I2C</a></li>
+    <li class="toc-h3"><a href="#mpu6050-初始化与量程换算">MPU6050 初始化与量程换算</a></li>
+    <li class="toc-h2"><a href="#spi-四模式与全双工时序">SPI 四模式与全双工时序</a></li>
+    <li class="toc-h3"><a href="#cpolcpha-与四种模式">CPOL、CPHA 与四种模式</a></li>
+    <li class="toc-h2"><a href="#spi-flash-与-tft-屏幕驱动要点">SPI Flash 与 TFT 屏幕驱动要点</a></li>
+    <li class="toc-h3"><a href="#w25q64命令擦写约束与忙等待">W25Q64：命令、擦写约束与忙等待</a></li>
+    <li class="toc-h3"><a href="#ili9341命令数据窗口与像素流">ILI9341：命令/数据、窗口与像素流</a></li>
+    <li class="toc-h2"><a href="#uarti2cspi-选型对比">UART、I2C、SPI 选型对比</a></li>
+    <li class="toc-h2"><a href="#完整代码与预期结果">完整代码与预期结果</a></li>
+    <li class="toc-h3"><a href="#程序一软件-i2c-mpu6050-姿态数据">程序一：软件 I2C + MPU6050 姿态数据</a></li>
+    <li class="toc-h3"><a href="#程序二spi1-w25q64-读-id擦除与页编程">程序二：SPI1 + W25Q64 读 ID、擦除与页编程</a></li>
+    <li class="toc-h3"><a href="#程序三spi1-ili9341-最小初始化与整屏填充">程序三：SPI1 + ILI9341 最小初始化与整屏填充</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

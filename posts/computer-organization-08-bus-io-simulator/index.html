@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="拆解同步/异步总线、PCIe 编码与带宽计算、MMIO/中断/DMA 零拷贝流程，并以完整可运行的 Python 五段流水线模拟器完成全系列毕业实战。">
+<title>计算机组成原理 08 · 总线、中断、DMA 与综合实战：手写五段流水线模拟器 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/computer-organization/">
+    <span class="course-badge" style="--course-color:#4f46e5;width:28px;height:28px;font-size:0.7rem;border-radius:7px">CO</span>
+    <span>计算机组成原理</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/computer-organization-01-data-logic/" data-slug="computer-organization-01-data-logic">
+      <span class="s-num">01</span>
+      <span>信息表示、补码、IEEE 754 与逻辑门</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-02-circuits-alu/" data-slug="computer-organization-02-circuits-alu">
+      <span class="s-num">02</span>
+      <span>组合电路、时序电路、ALU 与寄存器堆</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-03-isa-assembly/" data-slug="computer-organization-03-isa-assembly">
+      <span class="s-num">03</span>
+      <span>指令集架构：RISC-V 与 x86-64 深度剖析</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-04-single-multi-cycle/" data-slug="computer-organization-04-single-multi-cycle">
+      <span class="s-num">04</span>
+      <span>单周期与多周期处理器设计</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-05-pipeline-hazards/" data-slug="computer-organization-05-pipeline-hazards">
+      <span class="s-num">05</span>
+      <span>五段流水线、冒险转发与分支预测</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-06-superscalar-ooo-simd/" data-slug="computer-organization-06-superscalar-ooo-simd">
+      <span class="s-num">06</span>
+      <span>超标量、乱序执行与 SIMD 向量化</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-07-memory-cache/" data-slug="computer-organization-07-memory-cache">
+      <span class="s-num">07</span>
+      <span>存储器层次、DRAM 与 Cache 底层机制</span>
+    </a></li>
+    <li><a href="/posts/computer-organization-08-bus-io-simulator/" data-slug="computer-organization-08-bus-io-simulator" class="active">
+      <span class="s-num">08</span>
+      <span>总线、中断、DMA 与综合实战：手写五段流水线模拟器</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/computer-organization/">计算机组成原理</a><span class="sep">/</span><span>第 08 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">计算机组成原理 08 · 总线、中断、DMA 与综合实战：手写五段流水线模拟器</h1>
+        <p class="post-summary">拆解同步/异步总线、PCIe 编码与带宽计算、MMIO/中断/DMA 零拷贝流程，并以完整可运行的 Python 五段流水线模拟器完成全系列毕业实战。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>3,683 字</span>
+          <span>·</span>
+          <span>约 27 min</span>
+          <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
+          <a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BB%84%E6%88%90%E5%8E%9F%E7%90%86/" class="tag">计算机组成原理</a><a href="/tags/PCIe/" class="tag">PCIe</a><a href="/tags/%E4%B8%AD%E6%96%AD/" class="tag">中断</a><a href="/tags/DMA/" class="tag">DMA</a><a href="/tags/MMIO/" class="tag">MMIO</a><a href="/tags/%E4%BA%94%E6%AE%B5%E6%B5%81%E6%B0%B4%E7%BA%BF%E6%A8%A1%E6%8B%9F%E5%99%A8/" class="tag">五段流水线模拟器</a><a href="/tags/Python/" class="tag">Python</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>前 7 章造出了一颗算力澎湃的 CPU 与高效多级 Cache，但没有输入输出（I/O）与外部互连的计算机只是一台昂贵的电热取暖器。本章将打通 CPU 与网卡、NVMe SSD、显卡之间的<strong>总线、PCIe、MMIO、中断与 DMA</strong>，最后亲手编写一个<strong>周期精确的五段流水线 Python 模拟器</strong>，把全系列核心微架构融会贯通。学完本章，你应当能够：</p>
+<ul>
+<li>区分同步总线与异步四相握手总线，理解 PCIe 为何抛弃并行共享总线转投串行差分点对点链路，并独立手算 PCIe Gen1~Gen6 的真实有效带宽。</li>
+<li>辨析独立 I/O（PMIO）与内存映射 I/O（MMIO），解释驱动代码里为何必须加 <code>volatile</code>、配置非缓存页属性（UC）与内存屏障。</li>
+<li>对比轮询（Polling）、中断驱动（IRQ / APIC / PLIC）与 <strong>DMA 零拷贝</strong>三种控制方式，定量算出 40 MB/s 外设下各自的 CPU 占用率。</li>
+<li>用 Python 从零实现一个含 <code>EX/MEM</code> 与 <code>MEM/WB</code> 转发、Load-Use 停顿气泡检测、EX 段分支冲刷与时空甘特图打印的五段流水线模拟器。</li>
+</ul>
+<p><strong>前置知识</strong>：第 5 章的五段流水线段间寄存器、转发条件与冲刷机制；第 7 章的 Cache 一致性与主存访问延迟。</p>
+<h2 id="系统总线互连与-pcie-带宽精算"><a class="heading-anchor" href="#系统总线互连与-pcie-带宽精算" aria-hidden="true">#</a>系统总线互连与 PCIe 带宽精算</h2>
+<h3 id="同步总线-vs-异步握手总线"><a class="heading-anchor" href="#同步总线-vs-异步握手总线" aria-hidden="true">#</a>同步总线 vs 异步握手总线</h3>
+<p>芯片与板卡之间传递地址、数据与控制信号的物理通道称为<strong>总线（Bus）</strong>，按时序协调机制分为两类：</p>
+<ul>
+<li><strong>同步总线</strong>：所有设备共享一根全局时钟线，规定固定拍数内必须完成响应（如早期内存总线、片内 APB/AXI）。优点是控制极简、吞吐高；缺点是时钟偏斜限制走线长度，且必须迁就最慢的设备。</li>
+<li><strong>异步总线</strong>：<strong>没有全局时钟</strong>，靠 <strong>4 相握手（Req / Ack）</strong>自适应快慢设备：主设备拉高 <code>Req</code>（1）→ 从设备准备好数据后拉高 <code>Ack</code>（2）→ 主设备读走数据并拉低 <code>Req</code>（3）→ 从设备感知后拉低 <code>Ack</code>（4）。慢设备多等一会儿，快设备绝不白等，但每笔事务多出往返握手延迟。</li>
+</ul>
+<figure class="diagram"><svg viewBox="0 0 760 220" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <rect x="0" y="0" width="760" height="220" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+  <text x="380" y="24" text-anchor="middle" font-size="14" font-weight="700" fill="var(--svg-ink)">异步总线四相握手（Req / Ack）读事务时序：零全局时钟自适应快慢外设</text>
+
+  <defs>
+    <marker id="arr8h" markerWidth="6" markerHeight="5" refX="5" refY="2.5" orient="auto">
+      <polygon points="0 0, 6 2.5, 0 5" fill="var(--svg-amber)"/>
+    </marker>
+  </defs>
+
+  <!-- Signal labels -->
+  <g font-family="var(--font-mono)" font-size="12" font-weight="700" text-anchor="end">
+    <text x="92" y="74" fill="var(--svg-accent)">Addr</text>
+    <text x="92" y="114" fill="var(--svg-teal)">Req</text>
+    <text x="92" y="154" fill="var(--svg-green)">Data</text>
+    <text x="92" y="192" fill="var(--svg-rose)">Ack</text>
+  </g>
+
+  <!-- Addr bus waveform -->
+  <polygon points="108,58 148,58 158,70 148,82 108,82" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.3"/>
+  <polygon points="164,58 518,58 528,70 518,82 164,82 154,70" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="340" y="74" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-accent)" font-family="var(--font-mono)">有效地址 (主设备驱动并保持)</text>
+  <polygon points="534,58 724,58 724,82 534,82 524,70" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.3"/>
+
+  <!-- Req waveform -->
+  <polyline points="108,124 198,124 198,96 500,96 500,124 724,124" fill="none" stroke="var(--svg-teal)" stroke-width="2.2"/>
+  <text x="198" y="90" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-teal)">① Req↑</text>
+  <text x="500" y="90" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-teal)">③ Req↓</text>
+
+  <!-- Data bus waveform -->
+  <polygon points="108,140 318,140 328,152 318,164 108,164" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.3"/>
+  <polygon points="334,140 598,140 608,152 598,164 334,164 324,152" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.6"/>
+  <text x="466" y="156" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-green)" font-family="var(--font-mono)">有效读数据 (从设备准备好)</text>
+  <polygon points="614,140 724,140 724,164 614,164 604,152" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.3"/>
+
+  <!-- Ack waveform -->
+  <polyline points="108,200 378,200 378,172 628,172 628,200 724,200" fill="none" stroke="var(--svg-rose)" stroke-width="2.2"/>
+  <text x="378" y="213" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-rose)">② Ack↑</text>
+  <text x="628" y="213" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--svg-rose)">④ Ack↓</text>
+
+  <!-- Causal dependency arrows (amber) -->
+  <path d="M 202 108 Q 285 130 374 176" fill="none" stroke="var(--svg-amber)" stroke-width="1.4" stroke-dasharray="4,2" marker-end="url(#arr8h)"/>
+  <path d="M 382 178 Q 446 146 496 112" fill="none" stroke="var(--svg-amber)" stroke-width="1.4" stroke-dasharray="4,2" marker-end="url(#arr8h)"/>
+  <path d="M 504 110 Q 570 144 624 180" fill="none" stroke="var(--svg-amber)" stroke-width="1.4" stroke-dasharray="4,2" marker-end="url(#arr8h)"/>
+  <text x="275" y="132" text-anchor="middle" font-size="9.5" fill="var(--svg-amber)">从设备取数</text>
+  <text x="456" y="134" text-anchor="middle" font-size="9.5" fill="var(--svg-amber)">主设备锁存</text>
+</svg><figcaption>图 8-1：异步总线四相握手（4-Phase Handshake: Req / Ack）读事务完整时序图</figcaption></figure>
+<p>当多个主设备同时争抢共享总线时，还需要<strong>总线仲裁器（Arbiter）</strong>决定谁先发言（链式查询、计数器定时、独立请求优先级或现代无饿死的轮询 Round-Robin）。</p>
+<h3 id="从并行共享-pci-到串行点对点-pcie"><a class="heading-anchor" href="#从并行共享-pci-到串行点对点-pcie" aria-hidden="true">#</a>从并行共享 PCI 到串行点对点 PCIe</h3>
+<p>为什么老式的并行 PCI 总线（32/64 根数据线齐头并进）被彻底淘汰，换成了 <strong>PCIe（PCI Express）</strong>？因为主频拉上 GHz 后，并行铜线的微米级长度差会引发严重的<strong>时钟偏斜（Skew）</strong>与邻线<strong>电磁串扰</strong>，高速端根本无法同时对齐 64 位比特！</p>
+<p>PCIe 的革命性设计是<strong>高速差分串行链路（Lane）</strong>：每条 Lane 包含发送（TX）和接收（RX）两对差分线（抗共模干扰极强，支持全双工同时收发），自带嵌入式时钟（CDR 时钟数据恢复），按 <code>x1 / x4 / x8 / x16</code> 自由捆绑通道，并通过交换矩阵（Switch）实现点对点拓扑！</p>
+<p><strong>PCIe 单向有效带宽严格计算公式</strong>：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>B</mi><msub><mi>W</mi><mrow><mn>1</mn><mi mathvariant="normal">d</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">r</mi></mrow></msub><mo>=</mo><mtext>线路速率 (GT/s)</mtext><mo>×</mo><mtext>通道数 </mtext><mi>N</mi><mo>×</mo><msub><mi>η</mi><mrow><mi mathvariant="normal">e</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">c</mi></mrow></msub><mo>÷</mo><mn>8</mn><mtext>  </mtext><mtext>(bit/B)</mtext></mrow><annotation encoding="application/x-tex">BW_{\mathrm{1dir}} = \text{线路速率 (GT/s)} \times \text{通道数 } N \times \eta_{\mathrm{enc}} \div 8 \;\text{(bit/B)}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">W</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">1dir</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord cjk_fallback">线路速率</span><span class="mord"> (GT/s)</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord cjk_fallback">通道数</span><span class="mord"> </span></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7778em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0359em;">η</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">enc</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">÷</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord text"><span class="mord">(bit/B)</span></span></span></span></span></span></div>
+<p>其中 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>η</mi><mrow><mi mathvariant="normal">e</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">c</mi></mrow></msub></mrow><annotation encoding="application/x-tex">\eta_{\mathrm{enc}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0359em;">η</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">enc</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span> 是线路物理编码效率（为了让接收端时钟恢复锁相，不能出现长串连续 <code>0</code> 或 <code>1</code>，必须嵌入跳变！）：</p>
+<ul>
+<li><strong>Gen 1.0 / 2.0</strong> 采用 <strong>8b/10b</strong> 编码：每传 8 bit 有效数据耗费 10 bit 符号，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>η</mi><mo>=</mo><mn>8</mn><mi mathvariant="normal">/</mi><mn>10</mn><mo>=</mo><mrow><mn mathvariant="bold">80</mn><mi mathvariant="bold">%</mi></mrow></mrow><annotation encoding="application/x-tex">\eta = 8/10 = \mathbf{80\%}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">η</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">8/10</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord"><span class="mord mathbf">80%</span></span></span></span></span></span>。</li>
+<li><strong>Gen 3.0 / 4.0 / 5.0</strong> 升级为 <strong>128b/130b</strong> 编码（加扰 Scrambling + 2 bit 同步头）：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>η</mi><mo>=</mo><mn>128</mn><mi mathvariant="normal">/</mi><mn>130</mn><mo>≈</mo><mrow><mn mathvariant="bold">98.46</mn><mi mathvariant="bold">%</mi></mrow></mrow><annotation encoding="application/x-tex">\eta = 128/130 \approx \mathbf{98.46\%}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">η</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">128/130</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord"><span class="mord mathbf">98.46%</span></span></span></span></span></span>，白白省下近 18.5% 带宽！</li>
+<li><strong>Gen 6.0</strong> 转用 <strong>PAM4</strong> 四电平脉冲与固定 256 字节 FLIT 帧（含 CRC/FEC 前向纠错），有效净荷约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>242</mn><mi mathvariant="normal">/</mi><mn>256</mn><mo>≈</mo><mrow><mn mathvariant="bold">94.53</mn><mi mathvariant="bold">%</mi></mrow></mrow><annotation encoding="application/x-tex">242/256 \approx \mathbf{94.53\%}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">242/256</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord"><span class="mord mathbf">94.53%</span></span></span></span></span></span>。</li>
+</ul>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="center">代际</th>
+<th align="center">线路速率</th>
+<th align="center">编码方案</th>
+<th align="center">编码效率</th>
+<th align="center"><code>x1</code> 单向带宽</th>
+<th align="center"><code>x16</code> 单向带宽</th>
+<th align="center"><code>x16</code> 双向总带宽</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="center">PCIe 1.0</td>
+<td align="center">2.5 GT/s</td>
+<td align="center">8b/10b</td>
+<td align="center">80.00%</td>
+<td align="center">0.250 GB/s</td>
+<td align="center">4.00 GB/s</td>
+<td align="center">8.00 GB/s</td>
+</tr>
+<tr>
+<td align="center">PCIe 2.0</td>
+<td align="center">5.0 GT/s</td>
+<td align="center">8b/10b</td>
+<td align="center">80.00%</td>
+<td align="center">0.500 GB/s</td>
+<td align="center">8.00 GB/s</td>
+<td align="center">16.00 GB/s</td>
+</tr>
+<tr>
+<td align="center">PCIe 3.0</td>
+<td align="center">8.0 GT/s</td>
+<td align="center">128b/130b</td>
+<td align="center">98.46%</td>
+<td align="center">0.985 GB/s</td>
+<td align="center">15.75 GB/s</td>
+<td align="center">31.51 GB/s</td>
+</tr>
+<tr>
+<td align="center">PCIe 4.0</td>
+<td align="center">16.0 GT/s</td>
+<td align="center">128b/130b</td>
+<td align="center">98.46%</td>
+<td align="center">1.969 GB/s</td>
+<td align="center">31.51 GB/s</td>
+<td align="center">63.02 GB/s</td>
+</tr>
+<tr>
+<td align="center">PCIe 5.0</td>
+<td align="center">32.0 GT/s</td>
+<td align="center">128b/130b</td>
+<td align="center">98.46%</td>
+<td align="center">3.938 GB/s</td>
+<td align="center">63.02 GB/s</td>
+<td align="center">126.03 GB/s</td>
+</tr>
+<tr>
+<td align="center">PCIe 6.0</td>
+<td align="center">64.0 GT/s</td>
+<td align="center">PAM4 FLIT</td>
+<td align="center">94.53%</td>
+<td align="center">7.563 GB/s</td>
+<td align="center">121.00 GB/s</td>
+<td align="center">242.00 GB/s</td>
+</tr>
+</tbody></table></div>
+<p>（注：此处按国际单位制 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mtext> </mtext><mtext>GB/s</mtext><mo>=</mo><msup><mn>10</mn><mn>9</mn></msup><mtext> </mtext><mtext>B/s</mtext></mrow><annotation encoding="application/x-tex">1\,\text{GB/s} = 10^9\,\text{B/s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">GB/s</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">9</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">B/s</span></span></span></span></span></span> 计；若计入 TLP 数据包头开销，实际应用层吞吐通常为理论值的 85%~92%。）</p>
+<h2 id="mmio-内存映射与三大-io-控制方式"><a class="heading-anchor" href="#mmio-内存映射与三大-io-控制方式" aria-hidden="true">#</a>MMIO 内存映射与三大 I/O 控制方式</h2>
+<h3 id="pmio-vs-mmio"><a class="heading-anchor" href="#pmio-vs-mmio" aria-hidden="true">#</a>PMIO vs MMIO</h3>
+<p>CPU 访问外设控制寄存器（状态位、命令字、数据端口）有两种编址方式：</p>
+<ul>
+<li><strong>独立 I/O 编址（PMIO）</strong>：为外设单辟一个独立的端口地址空间，需专用指令（如 x86 的 <code>in</code> / <code>out</code>）。</li>
+<li><strong>内存映射 I/O（MMIO，RISC-V / ARM 主流）</strong>：把外设寄存器直接映射进物理内存地址空间的特定区间（例如 UART 串口在 <code>0x1000_0000</code>），普通 <code>lw</code> / <code>sw</code> 指令即可读写外设，硬件译码器拦截该地址范围转发给 I/O 总线而非 DRAM。</li>
+</ul>
+<aside class="callout callout-warning"><div class="callout-title">注意</div><p><strong>MMIO 编程三大铁律</strong>：（1）C 指针<strong>必须加 <code>volatile</code></strong>，防止编译器把轮询 <code>while (*status &amp; 1)</code> 优化成死循环或删掉重复写入；（2）操作系统必须在页表里将 MMIO 页标为 <strong>Uncacheable（UC）</strong>，否则读状态位永远命中 L1 Cache 旧值；（3）多条寄存器写入必须插入<strong>内存屏障（<code>fence iorw, iorw</code> / <code>mfence</code>）</strong>，防止乱序 CPU 与写缓冲打乱“先填地址、再点启动”的硬件时序！</p>
+</aside>
+<h3 id="轮询-vs-中断-vs-dma-零拷贝流程"><a class="heading-anchor" href="#轮询-vs-中断-vs-dma-零拷贝流程" aria-hidden="true">#</a>轮询 vs 中断 vs DMA 零拷贝流程</h3>
+<figure class="diagram"><svg viewBox="0 0 760 285" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
+  <rect x="0" y="0" width="760" height="285" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
+
+  <defs>
+    <marker id="arr8" markerWidth="7" markerHeight="6" refX="6" refY="3" orient="auto">
+      <polygon points="0 0, 7 3, 0 6" fill="var(--svg-ink)"/>
+    </marker>
+    <marker id="arr8g" markerWidth="7" markerHeight="6" refX="6" refY="3" orient="auto">
+      <polygon points="0 0, 7 3, 0 6" fill="var(--svg-green)"/>
+    </marker>
+    <marker id="arr8r" markerWidth="7" markerHeight="6" refX="6" refY="3" orient="auto">
+      <polygon points="0 0, 7 3, 0 6" fill="var(--svg-rose)"/>
+    </marker>
+  </defs>
+
+  <!-- Panel 1: Polling -->
+  <rect x="18" y="18" width="224" height="248" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.3"/>
+  <text x="130" y="42" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-rose)">1. 轮询 (Polling)</text>
+  <rect x="58" y="58" width="144" height="44" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.5"/>
+  <text x="130" y="77" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-accent)">CPU 核心</text>
+  <text x="130" y="93" text-anchor="middle" font-size="10" fill="var(--svg-rose)">死循环查询状态位!</text>
+
+  <rect x="58" y="138" width="144" height="40" rx="6" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.5"/>
+  <text x="130" y="162" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-teal)">外设 (网卡/磁盘)</text>
+
+  <rect x="58" y="208" width="144" height="36" rx="6" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.4"/>
+  <text x="130" y="230" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-ink)">主存 DRAM</text>
+
+  <line x1="112" y1="102" x2="112" y2="136" stroke="var(--svg-rose)" stroke-width="1.6" marker-end="url(#arr8r)"/>
+  <line x1="148" y1="138" x2="148" y2="104" stroke="var(--svg-ink)" stroke-width="1.6" marker-end="url(#arr8)"/>
+  <text x="130" y="124" text-anchor="middle" font-size="9.5" fill="var(--svg-muted)">反复读</text>
+  <path d="M 202 80 C 228 80, 228 226, 204 226" fill="none" stroke="var(--svg-ink)" stroke-width="1.5" marker-end="url(#arr8)"/>
+  <text x="130" y="196" text-anchor="middle" font-size="9.5" fill="var(--svg-rose)">逐字由 CPU 搬进内存</text>
+
+  <!-- Panel 2: Interrupt -->
+  <rect x="262" y="18" width="224" height="248" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.3"/>
+  <text x="374" y="42" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-amber)">2. 中断驱动 (IRQ)</text>
+  <rect x="302" y="58" width="144" height="44" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.5"/>
+  <text x="374" y="77" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-accent)">CPU 核心</text>
+  <text x="374" y="93" text-anchor="middle" font-size="10" fill="var(--svg-muted)">空闲干别的事，被拍醒</text>
+
+  <rect x="284" y="124" width="84" height="32" rx="5" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.4"/>
+  <text x="326" y="144" text-anchor="middle" font-size="10" font-weight="700" fill="var(--svg-amber)">APIC/PLIC</text>
+
+  <rect x="302" y="176" width="144" height="36" rx="6" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.5"/>
+  <text x="374" y="198" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-teal)">外设</text>
+
+  <rect x="302" y="226" width="144" height="28" rx="6" fill="var(--svg-surface-alt)" stroke="var(--svg-border)" stroke-width="1.4"/>
+  <text x="374" y="244" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-ink)">主存 DRAM</text>
+
+  <line x1="326" y1="176" x2="326" y2="158" stroke="var(--svg-amber)" stroke-width="1.6" marker-end="url(#arr8)"/>
+  <line x1="326" y1="124" x2="326" y2="104" stroke="var(--svg-amber)" stroke-width="1.6" marker-end="url(#arr8)"/>
+  <text x="294" y="116" text-anchor="middle" font-size="9" fill="var(--svg-amber)">向量号</text>
+  <line x1="416" y1="176" x2="416" y2="104" stroke="var(--svg-ink)" stroke-width="1.4" marker-end="url(#arr8)"/>
+  <text x="444" y="144" text-anchor="middle" font-size="9" fill="var(--svg-muted)">ISR 搬数据</text>
+  <path d="M 446 80 C 472 80, 472 240, 448 240" fill="none" stroke="var(--svg-ink)" stroke-width="1.4" marker-end="url(#arr8)"/>
+
+  <!-- Panel 3: DMA Zero-Copy -->
+  <rect x="506" y="18" width="236" height="248" rx="8" fill="var(--svg-surface)" stroke="var(--svg-green)" stroke-width="1.8"/>
+  <text x="624" y="42" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-green)">3. DMA 批量直传 (零 CPU 搬运)</text>
+  <rect x="550" y="58" width="148" height="44" rx="6" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.5"/>
+  <text x="624" y="77" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-accent)">CPU 核心</text>
+  <text x="624" y="93" text-anchor="middle" font-size="10" fill="var(--svg-green)">①下发描述符 → 自由计算</text>
+
+  <rect x="526" y="132" width="96" height="46" rx="6" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.8"/>
+  <text x="574" y="152" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-green)">DMA 控制器</text>
+  <text x="574" y="168" text-anchor="middle" font-size="9" fill="var(--svg-ink)">总线主控/SG</text>
+
+  <rect x="642" y="132" width="84" height="46" rx="6" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.5"/>
+  <text x="684" y="159" text-anchor="middle" font-size="11" font-weight="700" fill="var(--svg-teal)">外设</text>
+
+  <rect x="540" y="210" width="168" height="38" rx="6" fill="var(--svg-surface-alt)" stroke="var(--svg-green)" stroke-width="1.6"/>
+  <text x="624" y="233" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--svg-ink)">主存 DRAM (Ring Buffer)</text>
+
+  <!-- Step arrows -->
+  <line x1="574" y1="102" x2="574" y2="130" stroke="var(--svg-accent)" stroke-width="1.5" marker-end="url(#arr8)"/>
+  <text x="545" y="120" text-anchor="middle" font-size="9" fill="var(--svg-accent)">①配置</text>
+  <line x1="642" y1="155" x2="624" y2="155" stroke="var(--svg-green)" stroke-width="2" marker-end="url(#arr8g)"/>
+  <line x1="574" y1="178" x2="574" y2="208" stroke="var(--svg-green)" stroke-width="2.4" marker-end="url(#arr8g)"/>
+  <text x="648" y="196" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--svg-green)">②直接搬整块 4KB!</text>
+  <!-- Completion IRQ -->
+  <polyline points="526,144 516,144 516,80 548,80" fill="none" stroke="var(--svg-amber)" stroke-width="1.6" stroke-dasharray="4,2" marker-end="url(#arr8)"/>
+  <text x="526" y="70" text-anchor="middle" font-size="8.5" font-weight="700" fill="var(--svg-amber)">③1次中断</text>
+</svg><figcaption>图 8-2：程序查询（Polling）、中断驱动（IRQ）与 DMA 零拷贝批量搬运数据流对比</figcaption></figure>
+<p><strong>CPU 占用率定量算账</strong>：设一颗 <strong>2 GHz</strong> CPU 面对一块持续 <strong>40 MB/s</strong> 的磁盘数据流：</p>
+<ol>
+<li><strong>Polling（每 4 字节查询一次，每次开销 50 周期）</strong>：</li>
+</ol>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mfrac><mrow><mn>40</mn><mo>×</mo><msup><mn>10</mn><mn>6</mn></msup><mi mathvariant="normal">/</mi><mn>4</mn><mo>×</mo><mn>50</mn></mrow><mrow><mn>2</mn><mo>×</mo><msup><mn>10</mn><mn>9</mn></msup></mrow></mfrac><mo>=</mo><mrow><mn mathvariant="bold">25.00</mn><mi mathvariant="bold">%</mi></mrow></mrow><annotation encoding="application/x-tex">\frac{40\times 10^6 / 4 \times 50}{2\times 10^9} = \mathbf{25.00\%}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:2.2604em;vertical-align:-0.7693em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.4911em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7401em;"><span style="top:-2.989em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">9</span></span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">40</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">6</span></span></span></span></span></span></span></span><span class="mord">/4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">50</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.7693em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord"><span class="mord mathbf">25.00%</span></span></span></span></span></span></div>
+<p>   足足四分之一颗 CPU 在原地空转看状态！
+2. <strong>Interrupt 中断驱动（每 64 字节中断一次，每次保存现场+ISR+恢复开销 400 周期）</strong>：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mfrac><mrow><mn>40</mn><mo>×</mo><msup><mn>10</mn><mn>6</mn></msup><mi mathvariant="normal">/</mi><mn>64</mn><mo>×</mo><mn>400</mn></mrow><mrow><mn>2</mn><mo>×</mo><msup><mn>10</mn><mn>9</mn></msup></mrow></mfrac><mo>=</mo><mrow><mn mathvariant="bold">12.50</mn><mi mathvariant="bold">%</mi></mrow></mrow><annotation encoding="application/x-tex">\frac{40\times 10^6 / 64 \times 400}{2\times 10^9} = \mathbf{12.50\%}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:2.2604em;vertical-align:-0.7693em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.4911em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7401em;"><span style="top:-2.989em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">9</span></span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">40</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">6</span></span></span></span></span></span></span></span><span class="mord">/64</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">400</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.7693em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord"><span class="mord mathbf">12.50%</span></span></span></span></span></span></div>
+<ol start="3">
+<li><strong>DMA 批量传输（每 4 KB 块配置启动+完工中断一次，共 800 周期）</strong>：</li>
+</ol>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mfrac><mrow><mn>40</mn><mo>×</mo><msup><mn>10</mn><mn>6</mn></msup><mi mathvariant="normal">/</mi><mn>4096</mn><mo>×</mo><mn>800</mn></mrow><mrow><mn>2</mn><mo>×</mo><msup><mn>10</mn><mn>9</mn></msup></mrow></mfrac><mo>=</mo><mrow><mn mathvariant="bold">0.3906</mn><mi mathvariant="bold">%</mi></mrow></mrow><annotation encoding="application/x-tex">\frac{40\times 10^6 / 4096 \times 800}{2\times 10^9} = \mathbf{0.3906\%}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:2.2604em;vertical-align:-0.7693em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.4911em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7401em;"><span style="top:-2.989em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">9</span></span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">40</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">6</span></span></span></span></span></span></span></span><span class="mord">/4096</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">800</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.7693em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord"><span class="mord mathbf">0.3906%</span></span></span></span></span></span></div>
+<p>   <strong>CPU 解放了 64 倍！</strong> 现代 NVMe 与万兆网卡更是进化出 <strong>Scatter-Gather（分散/聚集）链表 DMA</strong> 与 <strong>MSI-X 消息信号中断</strong>（直接向 APIC 写一个 MMIO 地址发中断，彻底告别物理中断引脚！），并配合 <strong>IOMMU</strong> 完成虚拟地址转换与安全隔离。</p>
+<p>（小提示：当 DMA 绕过 CPU 直接往 DRAM 写入数据时，如果 CPU 的 L1/L2 Cache 里还留着旧副本，就会读到脏数据！在没有硬件 I/O 一致性嗅探（如 PCIe Snooping / DDIO）的嵌入式平台上，驱动程序必须在 DMA 接收前执行 <strong>Cache Invalidate</strong>、发送前执行 <strong>Cache Flush/Clean</strong>。）</p>
+<h3 id="中断响应微架构六步流程与驱动-mmio-规范"><a class="heading-anchor" href="#中断响应微架构六步流程与驱动-mmio-规范" aria-hidden="true">#</a>中断响应微架构六步流程与驱动 MMIO 规范</h3>
+<p>一次完整的外部硬件中断（如网卡收包、定时器滴答）在 CPU 流水线里并非魔法，而是严格按六步硬件原子事务推进：</p>
+<ol>
+<li><strong>指令边界采样</strong>：CPU 在当前指令退休边界检查中断请求线（<code>INTR</code>）以及全局中断使能位（如 RISC-V <code>mstatus.MIE</code> / x86 <code>EFLAGS.IF</code>），若已关中断则暂挂等待。</li>
+<li><strong>中断仲裁与取向量</strong>：中断控制器（RISC-V <strong>PLIC</strong> / x86 <strong>APIC</strong>）按优先级挑出最高级中断源，送回唯一<strong>中断向量号（Vector ID）</strong>。</li>
+<li><strong>保存现场</strong>：硬件自动将中断返回地址与原因码写入控制状态寄存器（RISC-V 写入 <code>mepc</code>、<code>mcause</code>；x86 压栈 <code>SS/RSP/RFLAGS/CS/RIP</code>），并自动<strong>关闭全局中断</strong>防止刚进门就被同级中断重入冲毁现场。</li>
+<li><strong>查表跳转 ISR</strong>：以向量号索引中断向量表（IVT / IDT / <code>mtvec</code>），跳转至操作系统注册的中断服务例程（ISR）。</li>
+<li><strong>软件存寄存器与处理</strong>：ISR 开头把即将修改的通用寄存器压栈，读取外设状态、清除设备中断挂起位（否则一返回又立刻再触发！），并在高速网卡场景下采取 <strong>NAPI（中断关 + 轮询批量收包）</strong>避免“中断风暴”打垮系统。</li>
+<li><strong>恢复与特权返回</strong>：ISR 末尾恢复通用寄存器并执行 <strong><code>mret</code> / <code>iret</code></strong>，硬件原子地从 <code>mepc</code>/<code>RIP</code> 恢复执行流并重新打开中断使能。</li>
+</ol>
+<p>配套地，在 C 驱动里向 DMA 描述符寄存器下发传输命令时，必须同时兼顾 <strong><code>volatile</code> 与写内存屏障</strong>（以伪 RISC-V 驱动为例）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> DMA_BASE     0x10002000u</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> DMA_SRC_ADDR (*(volatile uint32_t *)(DMA_BASE + 0x00u))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> DMA_DST_ADDR (*(volatile uint32_t *)(DMA_BASE + 0x04u))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> DMA_LEN      (*(volatile uint32_t *)(DMA_BASE + 0x08u))</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> DMA_CTRL     (*(volatile uint32_t *)(DMA_BASE + 0x0Cu))</span>
+
+<span class="hljs-type">void</span> <span class="hljs-title function_">dma_start_copy</span><span class="hljs-params">(<span class="hljs-type">uint32_t</span> phys_src, <span class="hljs-type">uint32_t</span> phys_dst, <span class="hljs-type">uint32_t</span> bytes)</span> {
+    DMA_SRC_ADDR = phys_src;
+    DMA_DST_ADDR = phys_dst;
+    DMA_LEN      = bytes;
+    <span class="hljs-comment">/* 关键屏障：确保前三个参数彻底落达外设，绝不被乱序或写缓冲推迟到启动之后！ */</span>
+    __asm__ <span class="hljs-title function_">volatile</span> <span class="hljs-params">(<span class="hljs-string">&quot;fence ow, ow&quot;</span> ::: <span class="hljs-string">&quot;memory&quot;</span>)</span>;
+    DMA_CTRL = <span class="hljs-number">0x1u</span>; <span class="hljs-comment">/* bit0 = START */</span>
+}</code></pre></div>
+<h2 id="综合毕业实战从零手写五段流水线-python-模拟器"><a class="heading-anchor" href="#综合毕业实战从零手写五段流水线-python-模拟器" aria-hidden="true">#</a>综合毕业实战：从零手写五段流水线 Python 模拟器</h2>
+<p>下面这份约 190 行、零第三方依赖的 <strong>RV32I 子集五段流水线周期精确模拟器</strong>（<code>pipeline_sim.py</code>）完整串联了第 2~5 章的核心设计：</p>
+<ul>
+<li>严格模拟 <code>IF/ID</code>、<code>ID/EX</code>、<code>EX/MEM</code>、<code>MEM/WB</code> 四个段间寄存器，采用<strong>双缓冲快照（计算全部下一拍状态后再统一上升沿锁存）</strong>，绝无读脏数据 bug。</li>
+<li>精确模拟寄存器堆“<strong>前半周期写回 WB、后半周期译码读 ID</strong>”。</li>
+<li>内置完整 <strong>EX/MEM→EX 与 MEM/WB→EX 前递单元</strong>（含 <code>rd != 0</code> 与 <code>EX/MEM</code> 优先于 <code>MEM/WB</code>）。</li>
+<li>内置 <strong>Load-Use 停顿气泡检测</strong>（冻结 <code>PC</code> 与 <code>IF/ID</code>，向 <code>ID/EX</code> 注入冒泡 NOP）。</li>
+<li>在 EX 段解析 <code>BEQ</code>，一旦跳转成立立刻<strong>冲刷 <code>IF</code> 与 <code>ID</code> 两条错误路径指令</strong>（标为 <code>IFx</code> 与 <code>IDx</code>），重定向 PC。</li>
+<li>逐周期打印<strong>流水线时空甘特图</strong>、每次前递/停顿/冲刷微架构事件日志、IPC 与最终寄存器/内存快照！</li>
+</ul>
+<div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-comment">#!/usr/bin/env python3</span>
+<span class="hljs-string">&quot;&quot;&quot;
+pipeline_sim.py — RV32I 子集五段流水线周期精确模拟器
+支持指令: ADD, SUB, AND, OR, ADDI, LW, SW, BEQ, NOP
+特性: EX/MEM &amp; MEM/WB 前递(EX 优先)、Load-Use 气泡停顿、EX 分支冲刷、时空甘特图
+&quot;&quot;&quot;</span>
+<span class="hljs-keyword">from</span> dataclasses <span class="hljs-keyword">import</span> dataclass, field
+<span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> <span class="hljs-type">Dict</span>, <span class="hljs-type">List</span>, <span class="hljs-type">Optional</span>
+
+
+<span class="hljs-meta">@dataclass</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Instr</span>:
+    op: <span class="hljs-built_in">str</span>
+    text: <span class="hljs-built_in">str</span>
+    rd: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    rs1: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    rs2: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    imm: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    inst_id: <span class="hljs-built_in">int</span> = -<span class="hljs-number">1</span>
+    is_bubble: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span>
+
+
+NOP = Instr(op=<span class="hljs-string">&quot;NOP&quot;</span>, text=<span class="hljs-string">&quot;nop&quot;</span>, is_bubble=<span class="hljs-literal">True</span>)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">i32</span>(<span class="hljs-params">val: <span class="hljs-built_in">int</span></span>) -&gt; <span class="hljs-built_in">int</span>:
+    <span class="hljs-string">&quot;&quot;&quot;模拟 32 位补码回绕语义。&quot;&quot;&quot;</span>
+    val &amp;= <span class="hljs-number">0xFFFFFFFF</span>
+    <span class="hljs-keyword">return</span> val - <span class="hljs-number">0x100000000</span> <span class="hljs-keyword">if</span> val &amp; <span class="hljs-number">0x80000000</span> <span class="hljs-keyword">else</span> val
+
+
+<span class="hljs-meta">@dataclass</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">IFID</span>:
+    instr: Instr = field(default_factory=<span class="hljs-keyword">lambda</span>: NOP)
+    pc: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    valid: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span>
+
+
+<span class="hljs-meta">@dataclass</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">IDEX</span>:
+    instr: Instr = field(default_factory=<span class="hljs-keyword">lambda</span>: NOP)
+    pc: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    val1: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    val2: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    imm: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    rd: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    rs1: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    rs2: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    reg_write: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span>
+    mem_read: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span>
+    mem_write: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span>
+    mem_to_reg: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span>
+    alu_src: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span>
+    branch: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span>
+    valid: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span>
+
+
+<span class="hljs-meta">@dataclass</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">EXMEM</span>:
+    instr: Instr = field(default_factory=<span class="hljs-keyword">lambda</span>: NOP)
+    alu_res: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    write_data: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    rd: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    reg_write: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span>
+    mem_read: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span>
+    mem_write: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span>
+    mem_to_reg: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span>
+    valid: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span>
+
+
+<span class="hljs-meta">@dataclass</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">MEMWB</span>:
+    instr: Instr = field(default_factory=<span class="hljs-keyword">lambda</span>: NOP)
+    alu_res: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    mem_data: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    rd: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    reg_write: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span>
+    mem_to_reg: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span>
+    valid: <span class="hljs-built_in">bool</span> = <span class="hljs-literal">False</span>
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">PipelineSimulator</span>:
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">
+        self,
+        program: <span class="hljs-type">List</span>[Instr],
+        init_regs: <span class="hljs-type">Optional</span>[<span class="hljs-type">Dict</span>[<span class="hljs-built_in">int</span>, <span class="hljs-built_in">int</span>]] = <span class="hljs-literal">None</span>,
+        init_mem: <span class="hljs-type">Optional</span>[<span class="hljs-type">Dict</span>[<span class="hljs-built_in">int</span>, <span class="hljs-built_in">int</span>]] = <span class="hljs-literal">None</span>,
+    </span>):
+        <span class="hljs-variable language_">self</span>.program = program
+        <span class="hljs-variable language_">self</span>.regs = [<span class="hljs-number">0</span>] * <span class="hljs-number">32</span>
+        <span class="hljs-keyword">for</span> k, v <span class="hljs-keyword">in</span> (init_regs <span class="hljs-keyword">or</span> {}).items():
+            <span class="hljs-keyword">if</span> k != <span class="hljs-number">0</span>:
+                <span class="hljs-variable language_">self</span>.regs[k] = i32(v)
+        <span class="hljs-variable language_">self</span>.mem: <span class="hljs-type">Dict</span>[<span class="hljs-built_in">int</span>, <span class="hljs-built_in">int</span>] = {k: i32(v) <span class="hljs-keyword">for</span> k, v <span class="hljs-keyword">in</span> (init_mem <span class="hljs-keyword">or</span> {}).items()}
+
+        <span class="hljs-variable language_">self</span>.pc = <span class="hljs-number">0</span>
+        <span class="hljs-variable language_">self</span>.cycle = <span class="hljs-number">0</span>
+        <span class="hljs-variable language_">self</span>.retired = <span class="hljs-number">0</span>
+        <span class="hljs-variable language_">self</span>.stalls = <span class="hljs-number">0</span>
+        <span class="hljs-variable language_">self</span>.flushes = <span class="hljs-number">0</span>
+        <span class="hljs-variable language_">self</span>.forwardings = <span class="hljs-number">0</span>
+        <span class="hljs-variable language_">self</span>.next_id = <span class="hljs-number">0</span>
+
+        <span class="hljs-variable language_">self</span>.if_id = IFID()
+        <span class="hljs-variable language_">self</span>.id_ex = IDEX()
+        <span class="hljs-variable language_">self</span>.ex_mem = EXMEM()
+        <span class="hljs-variable language_">self</span>.mem_wb = MEMWB()
+
+        <span class="hljs-variable language_">self</span>.timeline: <span class="hljs-type">List</span>[<span class="hljs-type">Dict</span>] = []
+        <span class="hljs-variable language_">self</span>.events: <span class="hljs-type">List</span>[<span class="hljs-built_in">str</span>] = []
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_mark</span>(<span class="hljs-params">self, instr: Instr, cyc: <span class="hljs-built_in">int</span>, label: <span class="hljs-built_in">str</span></span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-keyword">if</span> instr.is_bubble <span class="hljs-keyword">or</span> instr.inst_id &lt; <span class="hljs-number">0</span>:
+            <span class="hljs-keyword">return</span>
+        <span class="hljs-keyword">while</span> <span class="hljs-built_in">len</span>(<span class="hljs-variable language_">self</span>.timeline) &lt;= instr.inst_id:
+            <span class="hljs-variable language_">self</span>.timeline.append({<span class="hljs-string">&quot;text&quot;</span>: <span class="hljs-string">&quot;&quot;</span>, <span class="hljs-string">&quot;stages&quot;</span>: {}})
+        <span class="hljs-variable language_">self</span>.timeline[instr.inst_id][<span class="hljs-string">&quot;text&quot;</span>] = instr.text
+        <span class="hljs-variable language_">self</span>.timeline[instr.inst_id][<span class="hljs-string">&quot;stages&quot;</span>][cyc] = label
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">step</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">bool</span>:
+        <span class="hljs-variable language_">self</span>.cycle += <span class="hljs-number">1</span>
+        cyc_events: <span class="hljs-type">List</span>[<span class="hljs-built_in">str</span>] = []
+
+        <span class="hljs-comment"># ── 1. WB 阶段（前半周期写回，对本拍 ID 阶段可见）──</span>
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.mem_wb.valid:
+            <span class="hljs-variable language_">self</span>._mark(<span class="hljs-variable language_">self</span>.mem_wb.instr, <span class="hljs-variable language_">self</span>.cycle, <span class="hljs-string">&quot;WB&quot;</span>)
+            <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.mem_wb.reg_write <span class="hljs-keyword">and</span> <span class="hljs-variable language_">self</span>.mem_wb.rd != <span class="hljs-number">0</span>:
+                val = <span class="hljs-variable language_">self</span>.mem_wb.mem_data <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.mem_wb.mem_to_reg <span class="hljs-keyword">else</span> <span class="hljs-variable language_">self</span>.mem_wb.alu_res
+                <span class="hljs-variable language_">self</span>.regs[<span class="hljs-variable language_">self</span>.mem_wb.rd] = i32(val)
+            <span class="hljs-variable language_">self</span>.regs[<span class="hljs-number">0</span>] = <span class="hljs-number">0</span>
+            <span class="hljs-variable language_">self</span>.retired += <span class="hljs-number">1</span>
+
+        <span class="hljs-comment"># ── 2. MEM 阶段 ──</span>
+        next_mem_wb = MEMWB()
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.ex_mem.valid:
+            <span class="hljs-variable language_">self</span>._mark(<span class="hljs-variable language_">self</span>.ex_mem.instr, <span class="hljs-variable language_">self</span>.cycle, <span class="hljs-string">&quot;MEM&quot;</span>)
+            mdata = <span class="hljs-number">0</span>
+            <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.ex_mem.mem_read:
+                mdata = <span class="hljs-variable language_">self</span>.mem.get(<span class="hljs-variable language_">self</span>.ex_mem.alu_res, <span class="hljs-number">0</span>)
+            <span class="hljs-keyword">elif</span> <span class="hljs-variable language_">self</span>.ex_mem.mem_write:
+                <span class="hljs-variable language_">self</span>.mem[<span class="hljs-variable language_">self</span>.ex_mem.alu_res] = i32(<span class="hljs-variable language_">self</span>.ex_mem.write_data)
+            next_mem_wb = MEMWB(
+                instr=<span class="hljs-variable language_">self</span>.ex_mem.instr,
+                alu_res=<span class="hljs-variable language_">self</span>.ex_mem.alu_res,
+                mem_data=mdata,
+                rd=<span class="hljs-variable language_">self</span>.ex_mem.rd,
+                reg_write=<span class="hljs-variable language_">self</span>.ex_mem.reg_write,
+                mem_to_reg=<span class="hljs-variable language_">self</span>.ex_mem.mem_to_reg,
+                valid=<span class="hljs-literal">True</span>,
+            )
+
+        <span class="hljs-comment"># ── 3. EX 阶段（含 EX/MEM 与 MEM/WB 前递 + 分支解析）──</span>
+        next_ex_mem = EXMEM()
+        branch_taken = <span class="hljs-literal">False</span>
+        branch_target = <span class="hljs-number">0</span>
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.id_ex.valid:
+            <span class="hljs-variable language_">self</span>._mark(<span class="hljs-variable language_">self</span>.id_ex.instr, <span class="hljs-variable language_">self</span>.cycle, <span class="hljs-string">&quot;EX&quot;</span>)
+            op_a = <span class="hljs-variable language_">self</span>.id_ex.val1
+            op_b_reg = <span class="hljs-variable language_">self</span>.id_ex.val2
+
+            <span class="hljs-comment"># 前递单元：EX/MEM（更年轻）绝对优先于 MEM/WB（更老）</span>
+            <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.ex_mem.valid <span class="hljs-keyword">and</span> <span class="hljs-variable language_">self</span>.ex_mem.reg_write <span class="hljs-keyword">and</span> <span class="hljs-variable language_">self</span>.ex_mem.rd != <span class="hljs-number">0</span> <span class="hljs-keyword">and</span> <span class="hljs-variable language_">self</span>.ex_mem.rd == <span class="hljs-variable language_">self</span>.id_ex.rs1:
+                op_a = <span class="hljs-variable language_">self</span>.ex_mem.alu_res
+                <span class="hljs-variable language_">self</span>.forwardings += <span class="hljs-number">1</span>
+                cyc_events.append(<span class="hljs-string">f&quot;FWD EX/MEM-&gt;EX.A (x<span class="hljs-subst">{self.ex_mem.rd}</span>=<span class="hljs-subst">{op_a}</span>)&quot;</span>)
+            <span class="hljs-keyword">elif</span> <span class="hljs-variable language_">self</span>.mem_wb.valid <span class="hljs-keyword">and</span> <span class="hljs-variable language_">self</span>.mem_wb.reg_write <span class="hljs-keyword">and</span> <span class="hljs-variable language_">self</span>.mem_wb.rd != <span class="hljs-number">0</span> <span class="hljs-keyword">and</span> <span class="hljs-variable language_">self</span>.mem_wb.rd == <span class="hljs-variable language_">self</span>.id_ex.rs1:
+                op_a = <span class="hljs-variable language_">self</span>.mem_wb.mem_data <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.mem_wb.mem_to_reg <span class="hljs-keyword">else</span> <span class="hljs-variable language_">self</span>.mem_wb.alu_res
+                <span class="hljs-variable language_">self</span>.forwardings += <span class="hljs-number">1</span>
+                cyc_events.append(<span class="hljs-string">f&quot;FWD MEM/WB-&gt;EX.A (x<span class="hljs-subst">{self.mem_wb.rd}</span>=<span class="hljs-subst">{op_a}</span>)&quot;</span>)
+
+            <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.ex_mem.valid <span class="hljs-keyword">and</span> <span class="hljs-variable language_">self</span>.ex_mem.reg_write <span class="hljs-keyword">and</span> <span class="hljs-variable language_">self</span>.ex_mem.rd != <span class="hljs-number">0</span> <span class="hljs-keyword">and</span> <span class="hljs-variable language_">self</span>.ex_mem.rd == <span class="hljs-variable language_">self</span>.id_ex.rs2:
+                op_b_reg = <span class="hljs-variable language_">self</span>.ex_mem.alu_res
+                <span class="hljs-variable language_">self</span>.forwardings += <span class="hljs-number">1</span>
+                cyc_events.append(<span class="hljs-string">f&quot;FWD EX/MEM-&gt;EX.B (x<span class="hljs-subst">{self.ex_mem.rd}</span>=<span class="hljs-subst">{op_b_reg}</span>)&quot;</span>)
+            <span class="hljs-keyword">elif</span> <span class="hljs-variable language_">self</span>.mem_wb.valid <span class="hljs-keyword">and</span> <span class="hljs-variable language_">self</span>.mem_wb.reg_write <span class="hljs-keyword">and</span> <span class="hljs-variable language_">self</span>.mem_wb.rd != <span class="hljs-number">0</span> <span class="hljs-keyword">and</span> <span class="hljs-variable language_">self</span>.mem_wb.rd == <span class="hljs-variable language_">self</span>.id_ex.rs2:
+                op_b_reg = <span class="hljs-variable language_">self</span>.mem_wb.mem_data <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.mem_wb.mem_to_reg <span class="hljs-keyword">else</span> <span class="hljs-variable language_">self</span>.mem_wb.alu_res
+                <span class="hljs-variable language_">self</span>.forwardings += <span class="hljs-number">1</span>
+                cyc_events.append(<span class="hljs-string">f&quot;FWD MEM/WB-&gt;EX.B (x<span class="hljs-subst">{self.mem_wb.rd}</span>=<span class="hljs-subst">{op_b_reg}</span>)&quot;</span>)
+
+            op_b = <span class="hljs-variable language_">self</span>.id_ex.imm <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.id_ex.alu_src <span class="hljs-keyword">else</span> op_b_reg
+            op = <span class="hljs-variable language_">self</span>.id_ex.instr.op
+            res = <span class="hljs-number">0</span>
+            <span class="hljs-keyword">if</span> op <span class="hljs-keyword">in</span> (<span class="hljs-string">&quot;ADD&quot;</span>, <span class="hljs-string">&quot;ADDI&quot;</span>, <span class="hljs-string">&quot;LW&quot;</span>, <span class="hljs-string">&quot;SW&quot;</span>):
+                res = i32(op_a + op_b)
+            <span class="hljs-keyword">elif</span> op == <span class="hljs-string">&quot;SUB&quot;</span>:
+                res = i32(op_a - op_b)
+            <span class="hljs-keyword">elif</span> op == <span class="hljs-string">&quot;AND&quot;</span>:
+                res = i32(op_a &amp; op_b)
+            <span class="hljs-keyword">elif</span> op == <span class="hljs-string">&quot;OR&quot;</span>:
+                res = i32(op_a | op_b)
+            <span class="hljs-keyword">elif</span> op == <span class="hljs-string">&quot;BEQ&quot;</span> <span class="hljs-keyword">and</span> op_a == op_b_reg:
+                branch_taken = <span class="hljs-literal">True</span>
+                branch_target = <span class="hljs-variable language_">self</span>.id_ex.pc + <span class="hljs-variable language_">self</span>.id_ex.imm
+                cyc_events.append(<span class="hljs-string">f&quot;BRANCH TAKEN -&gt; PC=<span class="hljs-subst">{branch_target}</span> (flush IF, ID)&quot;</span>)
+
+            next_ex_mem = EXMEM(
+                instr=<span class="hljs-variable language_">self</span>.id_ex.instr,
+                alu_res=res,
+                write_data=op_b_reg,
+                rd=<span class="hljs-variable language_">self</span>.id_ex.rd,
+                reg_write=<span class="hljs-variable language_">self</span>.id_ex.reg_write,
+                mem_read=<span class="hljs-variable language_">self</span>.id_ex.mem_read,
+                mem_write=<span class="hljs-variable language_">self</span>.id_ex.mem_write,
+                mem_to_reg=<span class="hljs-variable language_">self</span>.id_ex.mem_to_reg,
+                valid=<span class="hljs-literal">True</span>,
+            )
+
+        <span class="hljs-comment"># ── 4. ID 阶段（Load-Use 检测）与 5. IF 阶段 ──</span>
+        next_id_ex = IDEX()
+        next_if_id = <span class="hljs-variable language_">self</span>.if_id
+        next_pc = <span class="hljs-variable language_">self</span>.pc
+        stall = <span class="hljs-literal">False</span>
+
+        <span class="hljs-keyword">if</span> branch_taken:
+            <span class="hljs-comment"># 静态Always-Not-Taken猜错：冲刷当前在 ID 与 IF 的两条错误路径指令</span>
+            <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.if_id.valid:
+                <span class="hljs-variable language_">self</span>._mark(<span class="hljs-variable language_">self</span>.if_id.instr, <span class="hljs-variable language_">self</span>.cycle, <span class="hljs-string">&quot;IDx&quot;</span>)
+                <span class="hljs-variable language_">self</span>.flushes += <span class="hljs-number">1</span>
+            <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.pc &lt; <span class="hljs-built_in">len</span>(<span class="hljs-variable language_">self</span>.program):
+                raw = <span class="hljs-variable language_">self</span>.program[<span class="hljs-variable language_">self</span>.pc]
+                wrong_if = Instr(raw.op, raw.text, raw.rd, raw.rs1, raw.rs2, raw.imm, inst_id=<span class="hljs-variable language_">self</span>.next_id)
+                <span class="hljs-variable language_">self</span>.next_id += <span class="hljs-number">1</span>
+                <span class="hljs-variable language_">self</span>._mark(wrong_if, <span class="hljs-variable language_">self</span>.cycle, <span class="hljs-string">&quot;IFx&quot;</span>)
+                <span class="hljs-variable language_">self</span>.flushes += <span class="hljs-number">1</span>
+            next_id_ex = IDEX()
+            next_if_id = IFID()
+            next_pc = branch_target
+        <span class="hljs-keyword">else</span>:
+            <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.if_id.valid:
+                ins = <span class="hljs-variable language_">self</span>.if_id.instr
+                uses_rs2 = ins.op <span class="hljs-keyword">in</span> (<span class="hljs-string">&quot;ADD&quot;</span>, <span class="hljs-string">&quot;SUB&quot;</span>, <span class="hljs-string">&quot;AND&quot;</span>, <span class="hljs-string">&quot;OR&quot;</span>, <span class="hljs-string">&quot;SW&quot;</span>, <span class="hljs-string">&quot;BEQ&quot;</span>)
+                load_use = (
+                    <span class="hljs-variable language_">self</span>.id_ex.valid
+                    <span class="hljs-keyword">and</span> <span class="hljs-variable language_">self</span>.id_ex.mem_read
+                    <span class="hljs-keyword">and</span> <span class="hljs-variable language_">self</span>.id_ex.rd != <span class="hljs-number">0</span>
+                    <span class="hljs-keyword">and</span> (<span class="hljs-variable language_">self</span>.id_ex.rd == ins.rs1 <span class="hljs-keyword">or</span> (uses_rs2 <span class="hljs-keyword">and</span> <span class="hljs-variable language_">self</span>.id_ex.rd == ins.rs2))
+                )
+                <span class="hljs-keyword">if</span> load_use:
+                    stall = <span class="hljs-literal">True</span>
+                    <span class="hljs-variable language_">self</span>.stalls += <span class="hljs-number">1</span>
+                    <span class="hljs-variable language_">self</span>._mark(ins, <span class="hljs-variable language_">self</span>.cycle, <span class="hljs-string">&quot;ID*&quot;</span>)
+                    cyc_events.append(<span class="hljs-string">f&quot;STALL Load-Use (x<span class="hljs-subst">{self.id_ex.rd}</span>)&quot;</span>)
+                    next_id_ex = IDEX()  <span class="hljs-comment"># 注入气泡 NOP</span>
+                <span class="hljs-keyword">else</span>:
+                    <span class="hljs-variable language_">self</span>._mark(ins, <span class="hljs-variable language_">self</span>.cycle, <span class="hljs-string">&quot;ID&quot;</span>)
+                    next_id_ex = IDEX(
+                        instr=ins,
+                        pc=<span class="hljs-variable language_">self</span>.if_id.pc,
+                        val1=<span class="hljs-variable language_">self</span>.regs[ins.rs1],
+                        val2=<span class="hljs-variable language_">self</span>.regs[ins.rs2],
+                        imm=ins.imm,
+                        rd=ins.rd,
+                        rs1=ins.rs1,
+                        rs2=ins.rs2 <span class="hljs-keyword">if</span> uses_rs2 <span class="hljs-keyword">else</span> <span class="hljs-number">0</span>,
+                        reg_write=ins.op <span class="hljs-keyword">in</span> (<span class="hljs-string">&quot;ADD&quot;</span>, <span class="hljs-string">&quot;SUB&quot;</span>, <span class="hljs-string">&quot;AND&quot;</span>, <span class="hljs-string">&quot;OR&quot;</span>, <span class="hljs-string">&quot;ADDI&quot;</span>, <span class="hljs-string">&quot;LW&quot;</span>),
+                        mem_read=(ins.op == <span class="hljs-string">&quot;LW&quot;</span>),
+                        mem_write=(ins.op == <span class="hljs-string">&quot;SW&quot;</span>),
+                        mem_to_reg=(ins.op == <span class="hljs-string">&quot;LW&quot;</span>),
+                        alu_src=ins.op <span class="hljs-keyword">in</span> (<span class="hljs-string">&quot;ADDI&quot;</span>, <span class="hljs-string">&quot;LW&quot;</span>, <span class="hljs-string">&quot;SW&quot;</span>),
+                        branch=(ins.op == <span class="hljs-string">&quot;BEQ&quot;</span>),
+                        valid=<span class="hljs-literal">True</span>,
+                    )
+                    next_if_id = IFID()
+
+            <span class="hljs-comment"># 若未停顿，则正常取指（注：停顿时冻结 PC 与 IF/ID，下拍重取）</span>
+            <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> stall <span class="hljs-keyword">and</span> <span class="hljs-variable language_">self</span>.pc &lt; <span class="hljs-built_in">len</span>(<span class="hljs-variable language_">self</span>.program):
+                raw = <span class="hljs-variable language_">self</span>.program[<span class="hljs-variable language_">self</span>.pc]
+                fetched = Instr(raw.op, raw.text, raw.rd, raw.rs1, raw.rs2, raw.imm, inst_id=<span class="hljs-variable language_">self</span>.next_id)
+                <span class="hljs-variable language_">self</span>.next_id += <span class="hljs-number">1</span>
+                <span class="hljs-variable language_">self</span>._mark(fetched, <span class="hljs-variable language_">self</span>.cycle, <span class="hljs-string">&quot;IF&quot;</span>)
+                next_if_id = IFID(instr=fetched, pc=<span class="hljs-variable language_">self</span>.pc, valid=<span class="hljs-literal">True</span>)
+                next_pc = <span class="hljs-variable language_">self</span>.pc + <span class="hljs-number">1</span>
+
+        <span class="hljs-keyword">if</span> cyc_events:
+            <span class="hljs-variable language_">self</span>.events.append(<span class="hljs-string">f&quot;C<span class="hljs-subst">{self.cycle:02d}</span>: &quot;</span> + <span class="hljs-string">&quot; | &quot;</span>.join(cyc_events))
+
+        <span class="hljs-comment"># ── 时钟上升沿：一次性锁存所有段间寄存器 ──</span>
+        <span class="hljs-variable language_">self</span>.pc = next_pc
+        <span class="hljs-variable language_">self</span>.if_id = next_if_id
+        <span class="hljs-variable language_">self</span>.id_ex = next_id_ex
+        <span class="hljs-variable language_">self</span>.ex_mem = next_ex_mem
+        <span class="hljs-variable language_">self</span>.mem_wb = next_mem_wb
+
+        done = (
+            <span class="hljs-variable language_">self</span>.pc &gt;= <span class="hljs-built_in">len</span>(<span class="hljs-variable language_">self</span>.program)
+            <span class="hljs-keyword">and</span> <span class="hljs-keyword">not</span> <span class="hljs-variable language_">self</span>.if_id.valid
+            <span class="hljs-keyword">and</span> <span class="hljs-keyword">not</span> <span class="hljs-variable language_">self</span>.id_ex.valid
+            <span class="hljs-keyword">and</span> <span class="hljs-keyword">not</span> <span class="hljs-variable language_">self</span>.ex_mem.valid
+            <span class="hljs-keyword">and</span> <span class="hljs-keyword">not</span> <span class="hljs-variable language_">self</span>.mem_wb.valid
+        )
+        <span class="hljs-keyword">return</span> <span class="hljs-keyword">not</span> done
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">run</span>(<span class="hljs-params">self, max_cycles: <span class="hljs-built_in">int</span> = <span class="hljs-number">40</span></span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-keyword">while</span> <span class="hljs-variable language_">self</span>.cycle &lt; max_cycles <span class="hljs-keyword">and</span> <span class="hljs-variable language_">self</span>.step():
+            <span class="hljs-keyword">pass</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">report</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;=== Pipeline Gantt Chart (ID*=stall, IFx/IDx=flushed) ===&quot;</span>)
+        hdr = <span class="hljs-string">f&quot;<span class="hljs-subst">{<span class="hljs-string">&#x27;Inst&#x27;</span>:&lt;<span class="hljs-number">18</span>}</span>&quot;</span> + <span class="hljs-string">&quot;&quot;</span>.join(<span class="hljs-string">f&quot;C<span class="hljs-subst">{c}</span>&quot;</span>.rjust(<span class="hljs-number">4</span>) <span class="hljs-keyword">for</span> c <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">1</span>, <span class="hljs-variable language_">self</span>.cycle + <span class="hljs-number">1</span>))
+        <span class="hljs-built_in">print</span>(hdr)
+        <span class="hljs-keyword">for</span> row <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.timeline:
+            cells = <span class="hljs-string">&quot;&quot;</span>.join(row[<span class="hljs-string">&quot;stages&quot;</span>].get(c, <span class="hljs-string">&quot;.&quot;</span>).rjust(<span class="hljs-number">4</span>) <span class="hljs-keyword">for</span> c <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">1</span>, <span class="hljs-variable language_">self</span>.cycle + <span class="hljs-number">1</span>))
+            <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;<span class="hljs-subst">{row[<span class="hljs-string">&#x27;text&#x27;</span>]:&lt;<span class="hljs-number">18</span>}</span><span class="hljs-subst">{cells}</span>&quot;</span>)
+
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;\n=== Microarchitecture Events ===&quot;</span>)
+        <span class="hljs-keyword">for</span> ev <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.events:
+            <span class="hljs-built_in">print</span>(ev)
+
+        ipc = <span class="hljs-variable language_">self</span>.retired / <span class="hljs-variable language_">self</span>.cycle <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.cycle <span class="hljs-keyword">else</span> <span class="hljs-number">0.0</span>
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;\n=== Summary ===&quot;</span>)
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;Cycles=<span class="hljs-subst">{self.cycle}</span>, Retired=<span class="hljs-subst">{self.retired}</span>, IPC=<span class="hljs-subst">{ipc:<span class="hljs-number">.3</span>f}</span>, &quot;</span>
+              <span class="hljs-string">f&quot;Stalls=<span class="hljs-subst">{self.stalls}</span>, Flushes=<span class="hljs-subst">{self.flushes}</span>, Forwardings=<span class="hljs-subst">{self.forwardings}</span>&quot;</span>)
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;Regs: x1=<span class="hljs-subst">{self.regs[<span class="hljs-number">1</span>]}</span>, x2=<span class="hljs-subst">{self.regs[<span class="hljs-number">2</span>]}</span>, x3=<span class="hljs-subst">{self.regs[<span class="hljs-number">3</span>]}</span>, &quot;</span>
+              <span class="hljs-string">f&quot;x4=<span class="hljs-subst">{self.regs[<span class="hljs-number">4</span>]}</span>, x5=<span class="hljs-subst">{self.regs[<span class="hljs-number">5</span>]}</span>, x10=<span class="hljs-subst">{self.regs[<span class="hljs-number">10</span>]}</span>&quot;</span>)
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;Mem : [100]=<span class="hljs-subst">{self.mem.get(<span class="hljs-number">100</span>, <span class="hljs-number">0</span>)}</span>, [104]=<span class="hljs-subst">{self.mem.get(<span class="hljs-number">104</span>, <span class="hljs-number">0</span>)}</span>&quot;</span>)
+
+
+<span class="hljs-keyword">if</span> __name__ == <span class="hljs-string">&quot;__main__&quot;</span>:
+    sample_program = [
+        Instr(<span class="hljs-string">&quot;LW&quot;</span>,   <span class="hljs-string">&quot;lw   x2, 0(x1)&quot;</span>,   rd=<span class="hljs-number">2</span>, rs1=<span class="hljs-number">1</span>, rs2=<span class="hljs-number">0</span>,  imm=<span class="hljs-number">0</span>),
+        Instr(<span class="hljs-string">&quot;ADD&quot;</span>,  <span class="hljs-string">&quot;add  x3, x2, x10&quot;</span>, rd=<span class="hljs-number">3</span>, rs1=<span class="hljs-number">2</span>, rs2=<span class="hljs-number">10</span>, imm=<span class="hljs-number">0</span>),   <span class="hljs-comment"># Load-Use 停顿!</span>
+        Instr(<span class="hljs-string">&quot;SUB&quot;</span>,  <span class="hljs-string">&quot;sub  x4, x3, x2&quot;</span>,  rd=<span class="hljs-number">4</span>, rs1=<span class="hljs-number">3</span>, rs2=<span class="hljs-number">2</span>,  imm=<span class="hljs-number">0</span>),   <span class="hljs-comment"># EX/MEM-&gt;EX.A on x3</span>
+        Instr(<span class="hljs-string">&quot;SW&quot;</span>,   <span class="hljs-string">&quot;sw   x4, 4(x1)&quot;</span>,   rd=<span class="hljs-number">0</span>, rs1=<span class="hljs-number">1</span>, rs2=<span class="hljs-number">4</span>,  imm=<span class="hljs-number">4</span>),   <span class="hljs-comment"># EX/MEM-&gt;EX.B on x4</span>
+        Instr(<span class="hljs-string">&quot;BEQ&quot;</span>,  <span class="hljs-string">&quot;beq  x4, x10, +3&quot;</span>, rd=<span class="hljs-number">0</span>, rs1=<span class="hljs-number">4</span>, rs2=<span class="hljs-number">10</span>, imm=<span class="hljs-number">3</span>),   <span class="hljs-comment"># 跳转成立! 冲刷 2 条</span>
+        Instr(<span class="hljs-string">&quot;ADDI&quot;</span>, <span class="hljs-string">&quot;addi x5, x0, 99&quot;</span>,  rd=<span class="hljs-number">5</span>, rs1=<span class="hljs-number">0</span>, rs2=<span class="hljs-number">0</span>,  imm=<span class="hljs-number">99</span>),  <span class="hljs-comment"># 被冲刷 (IDx)</span>
+        Instr(<span class="hljs-string">&quot;ADDI&quot;</span>, <span class="hljs-string">&quot;addi x5, x0, 88&quot;</span>,  rd=<span class="hljs-number">5</span>, rs1=<span class="hljs-number">0</span>, rs2=<span class="hljs-number">0</span>,  imm=<span class="hljs-number">88</span>),  <span class="hljs-comment"># 被冲刷 (IFx)</span>
+        Instr(<span class="hljs-string">&quot;ADDI&quot;</span>, <span class="hljs-string">&quot;addi x5, x0, 42&quot;</span>,  rd=<span class="hljs-number">5</span>, rs1=<span class="hljs-number">0</span>, rs2=<span class="hljs-number">0</span>,  imm=<span class="hljs-number">42</span>),  <span class="hljs-comment"># 跳转目标 PC=7</span>
+    ]
+    sim = PipelineSimulator(sample_program, init_regs={<span class="hljs-number">1</span>: <span class="hljs-number">100</span>, <span class="hljs-number">10</span>: <span class="hljs-number">10</span>}, init_mem={<span class="hljs-number">100</span>: <span class="hljs-number">7</span>})
+    sim.run()
+    sim.report()</code></pre></div>
+<p>运行 <code>python3 pipeline_sim.py</code> 的精确预期输出如下（每一拍事件、前递路径、寄存器与内存终值都经过周期级交叉校验）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">=== Pipeline Gantt Chart (ID*=stall, IFx/IDx=flushed) ===
+Inst                C1  C2  C3  C4  C5  C6  C7  C8  C9 C10 C11 C12 C13
+lw   x2, 0(x1)      IF  ID  EX MEM  WB   .   .   .   .   .   .   .   .
+add  x3, x2, x10     .  IF ID*  ID  EX MEM  WB   .   .   .   .   .   .
+sub  x4, x3, x2      .   .   .  IF  ID  EX MEM  WB   .   .   .   .   .
+sw   x4, 4(x1)       .   .   .   .  IF  ID  EX MEM  WB   .   .   .   .
+beq  x4, x10, +3     .   .   .   .   .  IF  ID  EX MEM  WB   .   .   .
+addi x5, x0, 99      .   .   .   .   .   .  IF IDx   .   .   .   .   .
+addi x5, x0, 88      .   .   .   .   .   .   . IFx   .   .   .   .   .
+addi x5, x0, 42      .   .   .   .   .   .   .   .  IF  ID  EX MEM  WB
+
+=== Microarchitecture Events ===
+C03: STALL Load-Use (x2)
+C05: FWD MEM/WB-&gt;EX.A (x2=7)
+C06: FWD EX/MEM-&gt;EX.A (x3=17)
+C07: FWD EX/MEM-&gt;EX.B (x4=10)
+C08: FWD MEM/WB-&gt;EX.A (x4=10) | BRANCH TAKEN -&gt; PC=7 (flush IF, ID)
+
+=== Summary ===
+Cycles=13, Retired=6, IPC=0.462, Stalls=1, Flushes=2, Forwardings=4
+Regs: x1=100, x2=7, x3=17, x4=10, x5=42, x10=10
+Mem : [100]=7, [104]=10</code></pre></div>
+<p>仔细欣赏这短短 13 拍的甘特图——它简直是整门《计算机组成原理》的微缩博物馆。我们再把关键拍点的状态交接逐条复盘一遍，方便你用纸笔对照调试自己写的模拟器：</p>
+<ul>
+<li><strong><code>C03</code>（Load-Use 停顿）</strong>：<code>lw x2, 0(x1)</code> 此时位于 <code>EX</code>，<code>add x3, x2, x10</code> 位于 <code>ID</code> 并试图读取 <code>x2</code>。检测单元命中 <code>mem_read &amp;&amp; rd == rs1</code>，强行冻结 <code>PC</code> 与 <code>IF/ID</code> 并将 <code>ID/EX</code> 替换成空泡（甘特图上 <code>add</code> 标为 <code>ID*</code>，<code>sub</code> 在下一拍 <code>C04</code> 才顺利入队）。</li>
+<li><strong><code>C05</code>（<code>MEM/WB → EX.A</code> 前递）</strong>：<code>lw</code> 走完 <code>MEM</code> 拿到内存值 <code>7</code> 并锁存入 <code>MEM/WB</code>，此刻 <code>add</code> 恰巧步入 <code>EX</code>，前递单元将 <code>7</code> 直接绕过寄存器堆塞进 ALU 的 A 口，算出 <code>x3 = 7 + 10 = 17</code>！</li>
+<li><strong><code>C06</code>（混合双依赖）</strong>：<code>sub x4, x3, x2</code> 步入 <code>EX</code> 时，<code>x3 = 17</code> 来自前一条 <code>add</code> 的 <code>EX/MEM</code> 旁路（<code>EX/MEM→EX.A</code>）；而 <code>x2 = 7</code> 早就在 <code>C05</code> 完成了 <code>WB</code> 写回，因此 <code>sub</code> 在 <code>C05</code> 的 <code>ID</code> 阶段直接从寄存器堆前半周期写透中稳稳读到了 <code>7</code>，顺利算出 <code>x4 = 17 - 7 = 10</code>！</li>
+<li><strong><code>C07</code>（Store Data 旁路）</strong>：<code>sw x4, 4(x1)</code> 在 <code>EX</code> 阶段既要用 <code>x1 = 100</code> 算偏移地址 <code>104</code>，又要提前备好写入数据 <code>x4 = 10</code>。前递单元命中 <code>rs2 == x4</code>，从 <code>EX/MEM</code> 接过 <code>10</code>（标为 <code>EX/MEM→EX.B</code>），随后在 <code>C08</code> 精准写入 <code>Mem[104] = 10</code>。</li>
+<li><strong><code>C08</code>（分支冲刷双连击）</strong>：<code>beq x4, x10, +3</code> 在 <code>EX</code> 通过 <code>MEM/WB→EX.A</code> 拿到 <code>x4 = 10</code>，与 <code>x10 = 10</code> 相等！跳转成立瞬间同时作废正处 <code>ID</code> 的 <code>addi x5, x0, 99</code>（<code>IDx</code>）与正处 <code>IF</code> 的 <code>addi x5, x0, 88</code>（<code>IFx</code>），并把 <code>PC</code> 重定向至 <code>7</code>（<code>addi x5, x0, 42</code>），最终在 <code>C13</code> 干净退役 <code>6</code> 条有效指令、提交 <code>x5 = 42</code>！</li>
+</ul>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根本原因</th>
+<th>排查与修复</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>驱动里 <code>while (*mmio_status == 0);</code> 在 <code>-O2</code> 下直接死循环</td>
+<td>编译器认为普通内存指针不会自己变化，将读取外移到循环外</td>
+<td>MMIO 寄存器指针必须声明为 <code>volatile uint32_t *</code>，并配置页表为非缓存 UC</td>
+</tr>
+<tr>
+<td>DMA 收到网络包后 CPU 读出来却是上个包的老数据</td>
+<td>DMA 绕过 CPU L1/L2 Cache 直写主存，缺乏硬件一致性时 CPU 读到旧缓存行</td>
+<td>接收前 <code>Invalidate</code> 对应 Cache 行，发送前 <code>Clean/Flush</code> 脏行</td>
+</tr>
+<tr>
+<td>计算 PCIe 3.0 理论带宽仍用 <code>8/10</code> 得出 12.8 GB/s</td>
+<td>套错了编码效率——PCIe 3.0/4.0/5.0 已改用 <strong>128b/130b</strong>（98.46%）</td>
+<td>按代际查表：Gen1/2 用 <code>8/10</code>，Gen3/4/5 用 <code>128/130</code></td>
+</tr>
+<tr>
+<td>写流水线模拟器时一条指令同一拍连续穿过 IF→ID→EX→MEM→WB</td>
+<td>原地直接覆盖 <code>self.if_id</code>/<code>self.id_ex</code>，下阶段读到了本拍刚写进去的新值</td>
+<td>严格模仿触发器双缓冲：全部计算写入 <code>next_*</code>，周期末尾统一赋值</td>
+</tr>
+<tr>
+<td>模拟器 <code>sw</code> 忘记把 <code>rs2</code> 纳入 <code>Forwarding</code> 或 <code>Load-Use</code> 检测</td>
+<td>误以为只有 R 型才读 <code>rs2</code>，导致 <code>sub x4,...; sw x4, 4(x1)</code> 存进旧值</td>
+<td><code>uses_rs2</code> 集合必须包含 <code>SW</code> 和 <code>BEQ</code></td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结与全系列回顾"><a class="heading-anchor" href="#本章小结与全系列回顾" aria-hidden="true">#</a>本章小结与全系列回顾</h2>
+<ul>
+<li>异步 4 相握手自适应快慢设备；PCIe 以串行差分链路 + 嵌入式时钟 + 128b/130b 高效编码打败并行总线，实现百 GB/s 级全双工吞吐。</li>
+<li>MMIO 需严守 <code>volatile</code>、非缓存页与内存屏障铁律；DMA 零拷贝将 40 MB/s 数据流的 CPU 占用从轮询的 25% 碾压到 0.39%。</li>
+<li>从第 1 章的晶体管与补码/IEEE 754 出发，经过 DFF 与 ALU、RV32I 编码与 ABI、单/多周期数据通路、五段流水线冒险与分支预测、Tomasulo 乱序与 SIMD 向量化、SRAM/DRAM/Cache 与 MESI 一致性，再到本章的 I/O 与周期精确模拟器——你已经亲手在脑海和代码里完整点亮了一台现代计算机！</li>
+</ul>
+<p>下一步最自然的两条进阶路线：向上前往<strong>操作系统</strong>（虚拟内存页表、中断上下文切换、调度与并发），或向下切入<strong>FPGA / Verilog</strong> 把第 2~5 章的数据通路真正烧录进开发板跑起 RV32I 汇编程序。</p>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<p><strong>练习 1（PCIe 5.0 显卡与 NVMe 带宽精算）</strong>：一块 M.2 NVMe SSD 走 <strong>PCIe 4.0 x4</strong>，一张顶级显卡走 <strong>PCIe 5.0 x16</strong>。请分别计算两者的单向物理层有效带宽（忽略 TLP 包头开销），并计算若 PCIe 4.0 x4 实际有效传输率受 TLP 开销影响打 88 折，其顺序读取上限约为多少 GB/s（这正是为何高端 Gen4 SSD 标称极速普遍卡在 7.0~7.4 GB/s！）。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
+<li><strong>PCIe 4.0 x4（NVMe SSD）</strong>：<ul>
+<li>速率 16 GT/s，128b/130b 编码效率 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>128</mn><mi mathvariant="normal">/</mi><mn>130</mn><mo>≈</mo><mn>0.98462</mn></mrow><annotation encoding="application/x-tex">128/130 \approx 0.98462</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">128/130</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.98462</span></span></span></span></span>。</li>
+<li>单向理论有效带宽：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>16</mn><mo>×</mo><mn>4</mn><mo>×</mo><mfrac><mn>128</mn><mn>130</mn></mfrac><mo>÷</mo><mn>8</mn><mo>=</mo><mrow><mn mathvariant="bold">7.877</mn><mtext> </mtext><mtext>GB/s</mtext></mrow></mrow><annotation encoding="application/x-tex">16 \times 4 \times \frac{128}{130} \div 8 = \mathbf{7.877\,\text{GB/s}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">16</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.1901em;vertical-align:-0.345em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">130</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">128</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">÷</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathbf">7.877</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">GB/s</span></span></span></span></span></span></span>。</li>
+<li>打 88 折计入 TLP 包头与协议开销：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>7.877</mn><mo>×</mo><mn>0.88</mn><mo>≈</mo><mrow><mn mathvariant="bold">6.93</mn><mtext> </mtext><mtext>GB/s</mtext></mrow></mrow><annotation encoding="application/x-tex">7.877 \times 0.88 \approx \mathbf{6.93\,\text{GB/s}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">7.877</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.88</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathbf">6.93</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">GB/s</span></span></span></span></span></span></span>（协议净荷效率更高到 92%<del>94% 时即达 <strong>7.25</del>7.40 GB/s</strong>，与市售旗舰 Gen4 SSD 实测值分毫不差！）。</li>
+</ul>
+</li>
+<li><strong>PCIe 5.0 x16（显卡）</strong>：<ul>
+<li>单向理论有效带宽：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>32</mn><mo>×</mo><mn>16</mn><mo>×</mo><mfrac><mn>128</mn><mn>130</mn></mfrac><mo>÷</mo><mn>8</mn><mo>=</mo><mrow><mn mathvariant="bold">63.015</mn><mtext> </mtext><mtext>GB/s</mtext></mrow></mrow><annotation encoding="application/x-tex">32 \times 16 \times \frac{128}{130} \div 8 = \mathbf{63.015\,\text{GB/s}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">32</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">16</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.1901em;vertical-align:-0.345em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">130</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">128</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">÷</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathbf">63.015</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">GB/s</span></span></span></span></span></span></span>（全双工双向合计 <strong>126.03 GB/s</strong>）。</li>
+</ul>
+</li>
+</ol>
+</div></details>
+<p><strong>练习 2（DMA 周期窃取与 CPU 带宽核算）</strong>：一台 100 Gbps（即 12.5 GB/s）万兆×10 网卡通过 DMA 向主存写数据，系统 DDR5 单通道带宽为 38.4 GB/s，每笔 64B 突发写入在总线上独占内存控制器。求网卡满载接收时吃掉的内存带宽占比，以及为何现代高性能网卡要开启 <strong>DDIO（Data Direct I/O）</strong>让 DMA 直接写进 CPU 的 <strong>L3 Cache</strong> 而非 DRAM？</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
+<li><strong>带宽占比</strong>：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>12.5</mn><mi mathvariant="normal">/</mi><mn>38.4</mn><mo>≈</mo><mrow><mn mathvariant="bold">32.55</mn><mi mathvariant="bold">%</mi></mrow></mrow><annotation encoding="application/x-tex">12.5 / 38.4 \approx \mathbf{32.55\%}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">12.5/38.4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord"><span class="mord mathbf">32.55%</span></span></span></span></span></span>——仅一块网卡就把整条单通道内存的三分之一带宽吞掉了（如果再算上应用程序读包处理，甚至接近三分之二）！</li>
+<li><strong>DDIO 的妙用</strong>：让 PCIe 根复合体直接把热网络包 DMA 写进共享的 <strong>L3 Cache</strong>，CPU 核心立刻就能在 35 拍内命中处理，既省下了写 DRAM 再读 DRAM 的两次漫长往返延迟，又绕开了“DMA 失效/刷新 Cache”带来的带宽风暴与一致性开销！</li>
+</ol>
+</div></details>
+<p><strong>练习 3（拓展 <code>pipeline_sim.py</code>）</strong>：尝试在本章模拟器上新增两个工业界经典特性：（1）把 <code>BEQ</code> 的相等比较提前到 <strong>ID 段</strong>（冲刷罚时从 2 拍降为 1 拍，思考当 <code>BEQ</code> 紧跟 <code>ADD</code>/<code>LW</code> 时该如何追加停顿检测！）；（2）在 <code>PipelineSimulator</code> 中挂入一个 <strong>2-bit 饱和计数器 BHT</strong>，统计一段包含 5 次循环的累加求和程序的总周期数与 IPC。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
+<li><strong>ID 段提前解析 <code>BEQ</code> 的新增停顿条件</strong>：<ul>
+<li>若前 1 条指令正在 <strong>EX 段</strong>且要写 <code>beq</code> 的源寄存器（<code>id_ex.reg_write and id_ex.rd != 0 and id_ex.rd in (rs1, rs2)</code>）：必须停顿 <strong>1 拍</strong>（若前 1 条是 <code>lw</code>，则要停顿 <strong>2 拍</strong>！）。</li>
+<li>若前 1 条是 ALU 指令已到 <strong>MEM 段</strong>（<code>ex_mem</code>）：直接增加一条 <code>EX/MEM → ID</code> 前递旁路即可零停顿比较！</li>
+<li>跳转成立时仅需冲刷 <code>IF</code> 这一条指令（<code>IFx</code>），罚时减半。</li>
+</ul>
+</li>
+<li><strong>挂载 2-bit BHT 提示</strong>：在 <code>PipelineSimulator</code> 中新增 <code>self.bht = {}</code>（字典 <code>pc -&gt; state</code>，初值 <code>2</code> 即 <code>WT</code>）。在 <code>IF</code> 阶段若查到当前 <code>pc</code> 命中简易 <code>btb</code> 且 <code>bht[pc] &gt;= 2</code>，则立刻令 <code>next_pc = btb[pc]</code> 并记录 <code>pred_taken=True</code>；等 <code>BEQ</code> 到达 EX 段比对 <code>pred_taken == actual_taken</code>——<strong>只有猜错时才触发冲刷与统计 <code>flushes</code></strong>，同时按第 5 章图 5-3 状态机更新 <code>bht[pc]</code>！</li>
+</ol>
+</div></details>
+<p><strong>练习 4（异步四相握手 vs 同步总线吞吐核算）</strong>：假设某芯片连接一颗响应时间为 <code>18 ns</code> 的慢速传感器与一颗响应时间为 <code>2 ns</code> 的高速 FIFO。若采用同步总线（时钟周期须迁就最慢设备取 <code>20 ns</code>，每次读占 1 拍）连续读 10 次高速 FIFO 共耗时多少？若改用异步四相握手（每次 <code>Req/Ack</code> 单程传输延迟 <code>1 ns</code>），同样读 10 次高速 FIFO 又共耗时多少？</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
+<li><strong>同步总线</strong>：每一拍都必须锁死在 <code>20 ns</code> 迁就慢设备，读 10 次高速 FIFO 总耗时 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>=</mo><mn>10</mn><mo>×</mo><mn>20</mn><mo>=</mo><mrow><mn mathvariant="bold">200</mn><mtext> </mtext><mtext>ns</mtext></mrow></mrow><annotation encoding="application/x-tex">= 10 \times 20 = \mathbf{200\,\text{ns}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">10</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord"><span class="mord mathbf">200</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ns</span></span></span></span></span></span></span>（大量时间在干等！）。</li>
+<li><strong>异步四相握手总线</strong>：单次完整读事务经历：① <code>Req↑</code> 传给从设备 (<code>1 ns</code>) → 从设备取数 (<code>2 ns</code>) → ② <code>Ack↑</code> 回传 (<code>1 ns</code>) → ③ <code>Req↓</code> 传给从设备 (<code>1 ns</code>) → ④ <code>Ack↓</code> 回传复位 (<code>1 ns</code>)，合计每次 <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>6</mn><mtext> </mtext><mtext>ns</mtext></mrow><annotation encoding="application/x-tex">6\,\text{ns}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">6</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ns</span></span></span></span></span></span></strong>！连续读 10 次总耗时 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>=</mo><mn>10</mn><mo>×</mo><mn>6</mn><mo>=</mo><mrow><mn mathvariant="bold">60</mn><mtext> </mtext><mtext>ns</mtext></mrow></mrow><annotation encoding="application/x-tex">= 10 \times 6 = \mathbf{60\,\text{ns}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">10</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">6</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord"><span class="mord mathbf">60</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ns</span></span></span></span></span></span></span>，快了 <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3.33</mn><mo>×</mo></mrow><annotation encoding="application/x-tex">3.33\times</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">3.33</span><span class="mord">×</span></span></span></span></span></strong>！</li>
+<li><strong>补充洞察</strong>：但若系统里<strong>绝大多数</strong>都是高速设备，异步每笔多出的 4 ns 握手反而拖慢了高速端——所以现代片内高速互连（AXI/CHI）通常采用<strong>同步时钟 + <code>VALID/READY</code> 握手机制</strong>，兼取两者之长！</li>
+</ol>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="computer-organization-08-bus-io-simulator">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/computer-organization-07-memory-cache/"><span class="pager-label">← 上一章</span><span class="pager-title">计算机组成原理 07 · 存储器层次、DRAM 与 Cache 底层机制</span></a>
+  <div class="pager-empty"></div>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#系统总线互连与-pcie-带宽精算">系统总线互连与 PCIe 带宽精算</a></li>
+    <li class="toc-h3"><a href="#同步总线-vs-异步握手总线">同步总线 vs 异步握手总线</a></li>
+    <li class="toc-h3"><a href="#从并行共享-pci-到串行点对点-pcie">从并行共享 PCI 到串行点对点 PCIe</a></li>
+    <li class="toc-h2"><a href="#mmio-内存映射与三大-io-控制方式">MMIO 内存映射与三大 I/O 控制方式</a></li>
+    <li class="toc-h3"><a href="#pmio-vs-mmio">PMIO vs MMIO</a></li>
+    <li class="toc-h3"><a href="#轮询-vs-中断-vs-dma-零拷贝流程">轮询 vs 中断 vs DMA 零拷贝流程</a></li>
+    <li class="toc-h3"><a href="#中断响应微架构六步流程与驱动-mmio-规范">中断响应微架构六步流程与驱动 MMIO 规范</a></li>
+    <li class="toc-h2"><a href="#综合毕业实战从零手写五段流水线-python-模拟器">综合毕业实战：从零手写五段流水线 Python 模拟器</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结与全系列回顾">本章小结与全系列回顾</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>

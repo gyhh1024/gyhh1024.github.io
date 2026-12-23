@@ -1,0 +1,1244 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="拆解 libavcodec send/receive 解码状态机、EAGAIN/EOF 与 B 帧 Flush 丢帧陷阱，剖析 AVFrame linesize 对齐坑，完成 libswscale 缩放与 libswresample 重采样的可编译 C 程序。">
+<title>FFmpeg 06 · 解码、图像缩放与音频重采样实战 — gyhh1024.github.io</title>
+<script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
+<link rel="stylesheet" href="/assets/katex/katex.min.css">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="alternate" type="application/rss+xml" title="gyhh1024.github.io RSS" href="/feed.xml">
+</head>
+<body class="">
+<div class="progress-bar" id="progressBar"></div>
+<header class="site-header" id="siteHeader">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" aria-label="课程目录">☰</button>
+      <a href="/" class="site-brand"><span class="brand-mark">GY</span><span>gyhh1024.github.io</span></a>
+    </div>
+    <nav class="header-nav"><a href="/">首页</a><a href="/tutorials/" class="active">全部课程</a><a href="/categories/">分类</a><a href="/tags/">标签</a><a href="/feed.xml">RSS</a></nav>
+    <div class="header-actions">
+      <button type="button" class="icon-btn search-trigger" aria-label="搜索">🔍 <span>搜索</span> <kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="themeToggle" aria-label="切换主题">🌙</button>
+    </div>
+  </div>
+</header>
+<div class="reader-layout">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+<aside class="series-sidebar" id="seriesSidebar">
+  <a class="sidebar-course-link" href="/tutorials/ffmpeg/">
+    <span class="course-badge" style="--course-color:#d97706;width:28px;height:28px;font-size:0.7rem;border-radius:7px">AV</span>
+    <span>FFmpeg</span>
+  </a>
+  <div class="sidebar-progress">
+    <div id="sidebarProgressText">已读 0 / 8 章</div>
+    <div class="sidebar-progress-track"><div class="sidebar-progress-fill" id="sidebarProgressFill"></div></div>
+  </div>
+  <ul class="sidebar-list">
+    <li><a href="/posts/ffmpeg-01-media-math-containers/" data-slug="ffmpeg-01-media-math-containers">
+      <span class="s-num">01</span>
+      <span>音视频基础、采样定理与 YUV 色彩空间</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-02-cli-filtergraph/" data-slug="ffmpeg-02-cli-filtergraph">
+      <span class="s-num">02</span>
+      <span>命令行架构、流选择与复杂滤镜图</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-03-video-codecs-h264/" data-slug="ffmpeg-03-video-codecs-h264">
+      <span class="s-num">03</span>
+      <span>视频编码核心原理：H.264/HEVC 帧内帧间与量化</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-04-audio-timebase/" data-slug="ffmpeg-04-audio-timebase">
+      <span class="s-num">04</span>
+      <span>音频编码、声道重采样与时间基 PTS/DTS 数学</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-05-libavformat-demux/" data-slug="ffmpeg-05-libavformat-demux">
+      <span class="s-num">05</span>
+      <span>libavformat 解封装 C API 与引用计数纪律</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-06-decode-sws-swr/" data-slug="ffmpeg-06-decode-sws-swr" class="active">
+      <span class="s-num">06</span>
+      <span>解码、图像缩放与音频重采样实战</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-07-encode-nalu-streaming/" data-slug="ffmpeg-07-encode-nalu-streaming">
+      <span class="s-num">07</span>
+      <span>编码、x264 参数调优、NALU 结构与推流切片</span>
+    </a></li>
+    <li><a href="/posts/ffmpeg-08-avsync-player/" data-slug="ffmpeg-08-avsync-player">
+      <span class="s-num">08</span>
+      <span>音视频同步原理与多线程迷你播放器架构</span>
+    </a></li>
+  </ul>
+</aside>
+  <main class="reader-main">
+    <article class="reader-article">
+      <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/ffmpeg/">FFmpeg</a><span class="sep">/</span><span>第 06 章</span></div>
+      <header class="post-header">
+        <h1 class="post-title">FFmpeg 06 · 解码、图像缩放与音频重采样实战</h1>
+        <p class="post-summary">拆解 libavcodec send/receive 解码状态机、EAGAIN/EOF 与 B 帧 Flush 丢帧陷阱，剖析 AVFrame linesize 对齐坑，完成 libswscale 缩放与 libswresample 重采样的可编译 C 程序。</p>
+        <div class="post-meta">
+          <time datetime="2026-12-23">2026-12-23</time>
+          <span>·</span>
+          <span>5,500 字</span>
+          <span>·</span>
+          <span>约 38 min</span>
+          <a href="/categories/media-graphics/" class="cat">图形视觉与音视频</a>
+          <a href="/tags/FFmpeg/" class="tag">FFmpeg</a><a href="/tags/%E9%9F%B3%E8%A7%86%E9%A2%91/" class="tag">音视频</a><a href="/tags/C%2FC%2B%2B/" class="tag">C/C++</a>
+        </div>
+      </header>
+      <div class="post-content">
+<h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>第 5 章把压缩字节流从容器里“拆”了出来，但 <code>AVPacket</code> 仍是一堆只能由解码器读懂的语法元素；真正能送进 GPU 纹理、声卡缓冲或 AI 推理张量的，是解码后的 <code>AVFrame</code>。从 <code>AVPacket</code> 到 <code>AVFrame</code> 的这段路上，埋着三类最常见的线上事故：<strong>漏写排空导致末尾丢帧</strong>、<strong>把 <code>linesize</code> 当有效宽度导致画面斜切或花屏</strong>、<strong>重采样与定长编码帧对不上导致声音越来越慢或戛然而止</strong>。读完本章后，你应当能够：</p>
+<ul>
+<li>准确描述 <code>avcodec_send_packet</code> / <code>avcodec_receive_frame</code> 的<strong>一进多出状态机</strong>，分清 <code>EAGAIN</code>、<code>AVERROR_EOF</code> 与真正的解码错误。</li>
+<li>解释 B 帧再排序为何让解码器“吞帧”，并写出<strong>发送 NULL 包 + 循环 receive 到 EOF</strong> 的完整排空代码，说明漏写时究竟丢的是哪几帧。</li>
+<li>说清 <code>AVFrame::linesize</code> 的<strong>对齐填充来源</strong>，手算 RGB24 与 YUV420p 在 32 字节对齐下的行距与浪费字节，并写出正确的逐行拷贝。</li>
+<li>使用 <strong><code>libswscale</code></strong> 完成 YUV420p → RGB24 转换、处理 TV/PC Range 与 BT.601/BT.709 色彩矩阵差异，并写出标准 PPM 图像。</li>
+<li>使用 <strong><code>libswresample</code> + <code>AVAudioFifo</code></strong> 完成跨采样率、跨声道、跨格式转换，并用 FIFO 把不规则的输入帧拼成编码器要求的固定帧长。</li>
+<li>编写、编译并运行完整的 C 程序 <code>decode_to_ppm_pcm.c</code>，一手产出可验证的 PPM 图像与裸 PCM 音频。</li>
+</ul>
+<p><strong>前置知识</strong>：第 3 章的 I/P/B 帧与 GOP、第 4 章的 <code>AVRational</code>、Packed/Planar 与帧长概念、第 5 章的 <code>AVCodecParameters</code> 与引用计数，以及 C 语言动态内存与指针运算。</p>
+<h2 id="解码状态机一进多出与-eagaineof-的分工"><a class="heading-anchor" href="#解码状态机一进多出与-eagaineof-的分工" aria-hidden="true">#</a>解码状态机：一进多出与 EAGAIN/EOF 的分工</h2>
+<p>FFmpeg 从 3.1 起用“<strong>发送—接收</strong>”模型取代了 <code>avcodec_decode_video2</code> 那种“一个包进、一帧出”的旧接口。新模型把解码器视为一个有内部缓冲的状态机：<strong>喂进去的是压缩包，吐出来的是原始帧，两者不是一一对应</strong>。一次 <code>send</code> 之后可以 <code>receive</code> 零次到多次；反过来，想继续 <code>send</code> 之前，必须先把已经产出的帧收干净。API 的返回值就是这套契约的编码：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>调用</th>
+<th>返回值</th>
+<th>确切含义</th>
+<th>调用方下一步</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>avcodec_send_packet(ctx, pkt)</code></td>
+<td><code>0</code></td>
+<td>包已被解码器接收（不等于已解出帧）</td>
+<td>立刻循环 <code>receive</code></td>
+</tr>
+<tr>
+<td><code>avcodec_send_packet</code></td>
+<td><code>AVERROR(EAGAIN)</code></td>
+<td>输出队列未排空，包<strong>没有被接收</strong></td>
+<td>先 <code>receive</code> 到 <code>EAGAIN</code>，再重发同一个包</td>
+</tr>
+<tr>
+<td><code>avcodec_send_packet</code></td>
+<td><code>AVERROR_EOF</code></td>
+<td>解码器已经处于排空完成态</td>
+<td>不应再喂包</td>
+</tr>
+<tr>
+<td><code>avcodec_send_packet(ctx, NULL)</code></td>
+<td><code>0</code></td>
+<td>送入“输入结束”哨兵，触发内部排空</td>
+<td>循环 <code>receive</code> 到 <code>AVERROR_EOF</code></td>
+</tr>
+<tr>
+<td><code>avcodec_receive_frame(ctx, frame)</code></td>
+<td><code>0</code></td>
+<td>成功取出一帧（之后必须 <code>av_frame_unref</code>）</td>
+<td>继续 <code>receive</code></td>
+</tr>
+<tr>
+<td><code>avcodec_receive_frame</code></td>
+<td><code>AVERROR(EAGAIN)</code></td>
+<td>暂时没有帧，<strong>需要更多输入</strong></td>
+<td>回到读包循环继续 <code>send</code></td>
+</tr>
+<tr>
+<td><code>avcodec_receive_frame</code></td>
+<td><code>AVERROR_EOF</code></td>
+<td>所有缓冲帧已经吐完</td>
+<td>结束解码循环，调用 <code>avcodec_flush_buffers</code> 或销毁上下文</td>
+</tr>
+<tr>
+<td>两者</td>
+<td>其他负值</td>
+<td>真正的解码错误（码流损坏、内存不足等）</td>
+<td>记录 <code>av_strerror</code> 并走错误清理</td>
+</tr>
+</tbody></table></div>
+<p>记住一条极易混淆的边界：<strong><code>AVERROR(EAGAIN)</code> 是“临时没有”，<code>AVERROR_EOF</code> 是“永远没有”</strong>。很多初学者在 <code>receive</code> 拿到 <code>EAGAIN</code> 时直接 <code>break</code> 退出整段解码，结果自然帧数不足；也有人把 <code>EAGAIN</code> 当成流结束，提前停止读包，后面的视频全部丢失。</p>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="a61" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="a61g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-green)"/>
+    </marker>
+    <marker id="a61r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-rose)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)"/>
+
+  <text x="24" y="26" fill="var(--svg-ink)" font-size="12.5" font-weight="bold">路径 A：正常解码循环（send 一次，receive 到 EAGAIN）</text>
+
+  <rect x="24" y="40" width="190" height="56" rx="8" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="119" y="62" fill="var(--svg-accent)" font-size="11.5" font-weight="bold" text-anchor="middle">send_packet(ctx, pkt)</text>
+  <text x="119" y="80" fill="var(--svg-ink)" font-size="10.5" text-anchor="middle">返回 0：包被接收</text>
+
+  <rect x="250" y="40" width="180" height="56" rx="8" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)" stroke-width="1.6"/>
+  <text x="340" y="62" fill="var(--svg-amber)" font-size="11.5" font-weight="bold" text-anchor="middle">解码器内部缓冲</text>
+  <text x="340" y="80" fill="var(--svg-ink)" font-size="10.5" text-anchor="middle">参考帧 + B 帧再排序</text>
+
+  <rect x="490" y="40" width="270" height="56" rx="8" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.6"/>
+  <text x="625" y="62" fill="var(--svg-green)" font-size="11.5" font-weight="bold" text-anchor="middle">receive_frame(ctx, frame)</text>
+  <text x="625" y="80" fill="var(--svg-ink)" font-size="10.5" text-anchor="middle">返回 0：取出一帧并处理</text>
+
+  <line x1="214" y1="68" x2="248" y2="68" stroke="var(--svg-accent)" stroke-width="1.7" marker-end="url(#a61)"/>
+  <line x1="430" y1="68" x2="488" y2="68" stroke="var(--svg-accent)" stroke-width="1.7" marker-end="url(#a61)"/>
+  <text x="232" y="61" fill="var(--svg-muted)" font-size="10" text-anchor="middle">0</text>
+
+  <path d="M 748 96 L 748 122 L 610 122 L 610 98" fill="none" stroke="var(--svg-green)" stroke-width="1.5" marker-end="url(#a61g)"/>
+  <text x="681" y="136" fill="var(--svg-green)" font-size="10" text-anchor="middle">继续 receive 直到返回 EAGAIN</text>
+
+  <rect x="24" y="146" width="736" height="38" rx="7" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="40" y="162" fill="var(--svg-ink)" font-size="10.8">send 返回 EAGAIN：输出还没排空 → 先 receive 到 EAGAIN，再重发同一包；不要丢弃该包</text>
+  <text x="40" y="177" fill="var(--svg-muted)" font-size="10.5">receive 返回 EAGAIN：当前没有帧可出 → 回到外层继续读下一个包；它既不是错误也不是 EOF</text>
+
+  <text x="24" y="210" fill="var(--svg-ink)" font-size="12.5" font-weight="bold">路径 B：流结束排空（每个解码器只做一次，且必须做）</text>
+
+  <rect x="24" y="224" width="220" height="56" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="134" y="246" fill="var(--svg-ink)" font-size="11.5" font-weight="bold" text-anchor="middle">av_read_frame → EOF</text>
+  <text x="134" y="264" fill="var(--svg-muted)" font-size="10.5" text-anchor="middle">或用户主动结束输入</text>
+
+  <rect x="296" y="224" width="188" height="56" rx="8" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="390" y="246" fill="var(--svg-accent)" font-size="11.5" font-weight="bold" text-anchor="middle">send_packet(ctx, NULL)</text>
+  <text x="390" y="264" fill="var(--svg-ink)" font-size="10.5" text-anchor="middle">送入 EOF 哨兵，触发 Flush</text>
+
+  <rect x="536" y="224" width="240" height="56" rx="8" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.6"/>
+  <text x="656" y="246" fill="var(--svg-green)" font-size="11.5" font-weight="bold" text-anchor="middle">receive 直到 AVERROR_EOF</text>
+  <text x="656" y="264" fill="var(--svg-ink)" font-size="10.5" text-anchor="middle">吐出全部滞留的尾帧</text>
+
+  <line x1="244" y1="252" x2="294" y2="252" stroke="var(--svg-accent)" stroke-width="1.7" marker-end="url(#a61)"/>
+  <line x1="484" y1="252" x2="534" y2="252" stroke="var(--svg-accent)" stroke-width="1.7" marker-end="url(#a61)"/>
+
+  <rect x="24" y="294" width="360" height="48" rx="7" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.4"/>
+  <text x="38" y="313" fill="var(--svg-rose)" font-size="10.8" font-weight="bold">漏写 NULL：末尾 1～2 帧留在再排序缓冲，永不吐出</text>
+  <text x="38" y="331" fill="var(--svg-ink)" font-size="10.5">典型症状：300 帧输入只解出 298 帧，且最后两个 PTS 消失</text>
+
+  <rect x="400" y="294" width="360" height="48" rx="7" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)" stroke-width="1.4"/>
+  <text x="414" y="313" fill="var(--svg-teal)" font-size="10.8" font-weight="bold">EOF 之后不能再 send；复用上下文需 avcodec_flush_buffers</text>
+  <text x="414" y="331" fill="var(--svg-ink)" font-size="10.5">Seek 后清空的是旧状态，与流结束排空是两回事</text>
+</svg><figcaption>图 6-1：avcodec send/receive 解码状态机——正常循环、EAGAIN 回流与 NULL 排空三条路径</figcaption></figure>
+<p>把上面的契约翻译成代码，规范写法如下（省略错误日志）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-keyword">for</span> (;;) {
+    <span class="hljs-type">int</span> ret = avcodec_send_packet(dec, pkt);
+    <span class="hljs-keyword">if</span> (ret == AVERROR(EAGAIN)) {
+        drain_frames(dec);          <span class="hljs-comment">/* 先收空输出，再重试 send */</span>
+        ret = avcodec_send_packet(dec, pkt);
+    }
+    <span class="hljs-keyword">if</span> (ret &lt; <span class="hljs-number">0</span> &amp;&amp; ret != AVERROR_EOF) <span class="hljs-keyword">break</span>;   <span class="hljs-comment">/* 真错误 */</span>
+    drain_frames(dec);              <span class="hljs-comment">/* 收帧直到 receive 返回 EAGAIN */</span>
+}
+
+<span class="hljs-comment">/* 输入结束后： */</span>
+drain_frames(dec);                  <span class="hljs-comment">/* 确保输出已空 */</span>
+avcodec_send_packet(dec, <span class="hljs-literal">NULL</span>);     <span class="hljs-comment">/* 触发排空 */</span>
+drain_frames(dec);                  <span class="hljs-comment">/* 收到 AVERROR_EOF 为止 */</span></code></pre></div>
+<p>这段结构背后有几个容易忽略的事实：</p>
+<ol>
+<li><strong>一个包可能产出零帧、一帧或多帧</strong>。视频通常一包一帧，但在 B 帧重排下，前几个包往往“只进不出”；音频则可能一包包含多个编码帧（例如某些 MP3/Opus 封装），<code>receive</code> 会连续返回多帧。</li>
+<li><strong><code>send</code> 返回 <code>0</code> 只代表解码器收下了包</strong>，并不代表 <code>receive</code> 立刻有帧。因此不要把 <code>send</code> 的返回值当成“解出了一帧”，也不要每 <code>send</code> 一次就只 <code>receive</code> 一次。</li>
+<li><strong>解码器上下文不是线程安全的</strong>。一个 <code>AVCodecContext</code> 只能由一个线程驱动；要做多路并行解码，就为每一路各开一个上下文。<code>avcodec_open2</code> 之前可设置 <code>thread_count</code> 与 <code>thread_type</code>（如 <code>FF_THREAD_FRAME | FF_THREAD_SLICE</code>）开启帧级/片级并行。</li>
+</ol>
+<p>一个直观的时间轴算例：某路 30 fps、<code>GOP = 60</code>、<code>bf = 2</code> 的 H.264 流共 300 个视频包（对应 300 帧）。把解码器看成一条深度为 2 的“再排序滑轨”：前两包只填入滑轨，不产出可显示帧；此后每进一包，滑轨尾部吐出一帧。到第 300 个包喂完，滑轨上仍有 2 帧没有出口——它们的时间戳正是最后两帧 <code>298/30 ≈ 9.933 s</code> 与 <code>299/30 ≈ 9.967 s</code>。只有送入 <code>NULL</code> 让滑轨把剩余物全部推出去，这 2 帧才会出现。<strong>帧数从 300 变 298 不是丢包，而是解码器内部尚未排空。</strong></p>
+<h2 id="排空解码器漏写-null-flush-为什么少几帧"><a class="heading-anchor" href="#排空解码器漏写-null-flush-为什么少几帧" aria-hidden="true">#</a>排空解码器：漏写 NULL Flush 为什么少几帧</h2>
+<p>“排空”这个词在 FFmpeg 里有两个完全不同的对象：<strong>解码器排空（drain）</strong> 与 <strong>复用器排空（flush）</strong>。本章只谈前者。它的物理根源是第 3 章讲过的 B 帧双向预测：解码顺序按 DTS 递增，显示顺序按 PTS 递增；解码器必须等到“未来参考帧”到达，才能把夹在中间的 B 帧按正确顺序交出来。于是解码器内部天然存在一个<strong>再排序缓冲区（Reorder Buffer / DPB）</strong>，深度通常等于编码器开启的 B 帧数量，即 <code>AVCodecContext.has_b_frames</code> 所描述的延迟。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">输入包（DTS 顺序）： IDR₀  P₃  B₁  B₂  P₆  B₄  B₅  ...
+解码器输出（PTS 顺序）：    IDR₀  B₁  B₂  P₃  B₄  B₅  P₆ ...
+                                ↑ 需要等 P₃ 到齐才能输出 B₁、B₂</code></pre></div>
+<p>当 <code>av_read_frame</code> 返回 <code>AVERROR_EOF</code>，只是说明“输入端没有包了”，<strong>并不代表解码器里没有帧</strong>。此时再调用 <code>avcodec_receive_frame</code>，它会先吐出缓冲里少量的可用帧，随后返回 <code>AVERROR(EAGAIN)</code>——因为还缺“下一包”来推动再排序。正确做法是发送一个 <code>NULL</code> 包作为 EOF 哨兵，告诉解码器“后面永远不会有新包了，请把缓冲里所有帧按 PTS 顺序清空”，然后继续 <code>receive</code> 直到得到 <code>AVERROR_EOF</code>。</p>
+<p>漏写 Flush 的典型错误长这样：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* 错误示范：只处理正常包，没有 NULL 排空 */</span>
+<span class="hljs-keyword">while</span> (av_read_frame(fmt, pkt) &gt;= <span class="hljs-number">0</span>) {
+    avcodec_send_packet(dec, pkt);
+    <span class="hljs-keyword">while</span> (avcodec_receive_frame(dec, frame) == <span class="hljs-number">0</span>)
+        handle(frame);
+    av_packet_unref(pkt);
+}
+<span class="hljs-comment">/* 循环结束，直接 avcodec_free_context：尾帧永远丢失 */</span></code></pre></div>
+<p>它错在把 <code>av_read_frame</code> 的 EOF 当成了“解码也结束了”。修复只需在循环后补上三步：<strong>先收空已有输出 → 发送 <code>NULL</code> → 继续收到 <code>AVERROR_EOF</code></strong>。完整函数如下：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* 返回 0 表示排空完成；此时解码器状态为 AVERROR_EOF，不能再喂包 */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">flush_decoder</span><span class="hljs-params">(DecodeCtx *c, AVCodecContext *dec, <span class="hljs-type">int</span> is_video)</span>
+{
+    <span class="hljs-type">int</span> ret = drain_frames(c, dec, is_video);       <span class="hljs-comment">/* 1. 收掉已产出的帧 */</span>
+    <span class="hljs-keyword">if</span> (ret &lt; <span class="hljs-number">0</span>)
+        <span class="hljs-keyword">return</span> ret;
+
+    ret = avcodec_send_packet(dec, <span class="hljs-literal">NULL</span>);           <span class="hljs-comment">/* 2. 送入 EOF 哨兵 */</span>
+    <span class="hljs-keyword">if</span> (ret &lt; <span class="hljs-number">0</span> &amp;&amp; ret != AVERROR_EOF)
+        <span class="hljs-keyword">return</span> ret;
+    <span class="hljs-keyword">if</span> (ret == AVERROR_EOF)                         <span class="hljs-comment">/* 已经排空过 */</span>
+        <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+
+    <span class="hljs-keyword">return</span> drain_frames(c, dec, is_video);          <span class="hljs-comment">/* 3. 一直接收到 EOF */</span>
+}</code></pre></div>
+<p>这里有四个高频误区，值得逐条对照：</p>
+<ul>
+<li><strong>只发送一次 <code>NULL</code>，却不再 <code>receive</code></strong>：<code>send(NULL)</code> 只是触发排空，帧仍在队列里；必须配合后续 <code>receive</code>。有些解码器在收到 <code>NULL</code> 后会立刻输出剩余帧，有些则需要逐个 <code>receive</code> 推进，统一写成循环最稳。</li>
+<li><strong>在 <code>send(NULL)</code> 前没有收空输出</strong>：部分解码器会因此返回 <code>EAGAIN</code>，导致 <code>NULL</code> 根本没送进去。先 <code>drain</code> 到 <code>EAGAIN</code> 再发 <code>NULL</code>，可以规避这一边界。</li>
+<li><strong>把 <code>AVERROR(EAGAIN)</code> 当作 EOF 提前 <code>break</code></strong>：这样在正常播放阶段就会少帧，而且在排空阶段会提前退出，看起来像“随机丢帧”。区分标准是：<code>EAGAIN</code> 之后还可以再喂包；<code>AVERROR_EOF</code> 之后永远不能再喂。</li>
+<li><strong>用 <code>avcodec_flush_buffers</code> 代替排空</strong>：它会直接丢弃解码器内部缓冲而不交出帧，常用于 Seek 后清理；用它“排空”只会让尾帧彻底消失。</li>
+</ul>
+<aside class="callout callout-important"><div class="callout-title">重点</div><p>对<strong>音频</strong>解码器同样必须排空。AAC 等编码器存在编码延迟（priming samples）与尾部填充，解码器内部同样会滞留最后几个采样块；漏掉 Flush 时，视频可能只少 2 帧，音频却可能少 20～40 ms，表现为“结尾突然被切掉一点”。同一个循环结构对音视频都适用。</p>
+</aside>
+<p>另一个易混机制是 <strong>Edit List</strong>：MP4 的 AAC 会带 priming 信息，封装层让解码器跳过开头静音采样（第 5 章首包 <code>PTS = -0.021 s</code> 即 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>−</mo><mn>1024</mn><mi mathvariant="normal">/</mi><mn>48000</mn></mrow><annotation encoding="application/x-tex">-1024/48000</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">−</span><span class="mord">1024/48000</span></span></span></span></span>）。<strong>Flush 解决“有没有吐出帧”，Edit List 解决“前导采样是否该丢”</strong>，二者层次不同。</p>
+<h2 id="avframe-与-linesize对齐填充字节的隐形坑"><a class="heading-anchor" href="#avframe-与-linesize对齐填充字节的隐形坑" aria-hidden="true">#</a>AVFrame 与 linesize：对齐填充字节的隐形坑</h2>
+<p><code>AVFrame</code> 是解码器交出的原始帧描述符，核心字段如下：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>含义</th>
+<th>易错点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>data[0..7]</code></td>
+<td>各平面/各声道的指针</td>
+<td>YUV420p 的 Y/U/V 分居 <code>data[0]</code>、<code>data[1]</code>、<code>data[2]</code>；音频 Planar 每声道一个指针</td>
+</tr>
+<tr>
+<td><code>linesize[0..7]</code></td>
+<td><strong>相邻两行之间的字节跨度</strong>（stride）</td>
+<td>可能大于“有效像素字节数”，多出来的是对齐填充</td>
+</tr>
+<tr>
+<td><code>width</code> / <code>height</code></td>
+<td>像素尺寸</td>
+<td>与 <code>linesize</code> 无关；一行的有效字节要自己算</td>
+</tr>
+<tr>
+<td><code>format</code></td>
+<td>像素格式或采样格式</td>
+<td>常见 <code>AV_PIX_FMT_YUV420P</code>、<code>AV_PIX_FMT_YUVJ420P</code>、<code>AV_SAMPLE_FMT_FLTP</code></td>
+</tr>
+<tr>
+<td><code>nb_samples</code> / <code>ch_layout</code></td>
+<td>音频每声道采样数、声道布局</td>
+<td>有效字节数 = <code>nb_samples × 声道数 × 每采样字节</code></td>
+</tr>
+<tr>
+<td><code>pts</code> / <code>best_effort_timestamp</code></td>
+<td>显示时间戳</td>
+<td>旧封装或丢时间戳时用后者兜底</td>
+</tr>
+<tr>
+<td><code>key_frame</code> / <code>pict_type</code></td>
+<td>是否关键帧、帧类型</td>
+<td>渲染/缓存策略常据此决策</td>
+</tr>
+</tbody></table></div>
+<p>为什么会有填充？CPU 的 SIMD 指令（SSE/AVX/NEON）执行 <code>memcpy</code> 或像素滤波时，喜欢从 16/32/64 字节对齐的地址开始批量读写；如果每一行的起始地址都按 32 字节对齐，就无法紧致排列。FFmpeg 在分配帧缓冲时会把 <code>linesize</code> <strong>向上对齐到 32 字节</strong>（<code>av_frame_get_buffer(frame, 32)</code> 中的 <code>align</code> 参数，解码器则常采用 64/128）。于是出现了两个不同的“宽度”：<strong>有效像素字节数</strong> 与 <strong>行距</strong>。</p>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)"/>
+
+  <!-- Left: RGB24 -->
+  <rect x="20" y="16" width="370" height="162" rx="9" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.3"/>
+  <text x="36" y="40" fill="var(--svg-ink)" font-size="12.5" font-weight="bold">RGB24 · 1366×768（32 B 对齐）</text>
+
+  <rect x="36" y="58" width="270" height="34" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="134" y="79" fill="var(--svg-accent)" font-size="11" font-weight="bold" text-anchor="middle">有效像素 1366×3 = 4098 B</text>
+  <rect x="306" y="58" width="36" height="34" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-dasharray="4,2"/>
+  <text x="324" y="79" fill="var(--svg-rose)" font-size="10" text-anchor="middle">填充</text>
+  <rect x="36" y="106" width="270" height="34" rx="4" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)"/>
+  <text x="134" y="127" fill="var(--svg-accent)" font-size="11" font-weight="bold" text-anchor="middle">第 1 行有效像素 4098 B</text>
+  <rect x="306" y="106" width="36" height="34" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-dasharray="4,2"/>
+
+  <line x1="36" y1="150" x2="342" y2="150" stroke="var(--svg-muted)" stroke-width="1.2"/>
+  <line x1="36" y1="146" x2="36" y2="154" stroke="var(--svg-muted)" stroke-width="1.2"/>
+  <line x1="342" y1="146" x2="342" y2="154" stroke="var(--svg-muted)" stroke-width="1.2"/>
+  <text x="189" y="166" fill="var(--svg-muted)" font-size="10.5" text-anchor="middle">linesize[0] = align32(4098) = 4128 B（每行多 30 B）</text>
+
+  <!-- Right: YUV420p -->
+  <rect x="410" y="16" width="370" height="162" rx="9" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.3"/>
+  <text x="426" y="40" fill="var(--svg-ink)" font-size="12.5" font-weight="bold">YUV420p · 1366×768（32 B 对齐）</text>
+
+  <rect x="426" y="58" width="240" height="28" rx="4" fill="var(--svg-teal-soft)" stroke="var(--svg-teal)"/>
+  <text x="546" y="77" fill="var(--svg-teal)" font-size="10.8" font-weight="bold" text-anchor="middle">Y 行：1366 → 1376 B（+10）</text>
+  <rect x="666" y="58" width="48" height="28" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-dasharray="4,2"/>
+  <text x="690" y="77" fill="var(--svg-rose)" font-size="10" text-anchor="middle">pad</text>
+
+  <rect x="426" y="94" width="240" height="28" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="546" y="113" fill="var(--svg-amber)" font-size="10.8" font-weight="bold" text-anchor="middle">U 行：683 → 704 B（+21）</text>
+  <rect x="666" y="94" width="48" height="28" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-dasharray="4,2"/>
+
+  <rect x="426" y="130" width="240" height="28" rx="4" fill="var(--svg-amber-soft)" stroke="var(--svg-amber)"/>
+  <text x="546" y="149" fill="var(--svg-amber)" font-size="10.8" font-weight="bold" text-anchor="middle">V 行：683 → 704 B（+21）</text>
+  <rect x="666" y="130" width="48" height="28" rx="4" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-dasharray="4,2"/>
+
+  <!-- Bottom: numbers -->
+  <rect x="20" y="192" width="760" height="72" rx="8" fill="var(--svg-surface-alt)" stroke="var(--svg-border)"/>
+  <text x="36" y="214" fill="var(--svg-ink)" font-size="11.2" font-weight="bold">RGB24：有效 1366×768×3 = 3,147,264 B；实际分配 4128×768 = 3,170,304 B，浪费 23,040 B / 帧</text>
+  <text x="36" y="234" fill="var(--svg-ink)" font-size="11.2" font-weight="bold">YUV420p：实际 1376×768 + 2×704×384 = 1,597,440 B；有效 1366×768×1.5 = 1,573,632 B</text>
+  <text x="36" y="254" fill="var(--svg-muted)" font-size="10.6">填充字节不属于图像内容，解码器也不会清零；它们可能残留上一帧数据，直接写出会撕裂或泄露旧画面</text>
+
+  <rect x="20" y="278" width="760" height="66" rx="8" fill="var(--svg-rose-soft)" stroke="var(--svg-rose)" stroke-width="1.3"/>
+  <text x="36" y="300" fill="var(--svg-rose)" font-size="11.2" font-weight="bold">错误：fwrite(frame-&gt;data[0], 1, 1366*768*3, fp) —— 把每行 30 B 填充当成像素，且整块长度对不上行距</text>
+  <text x="36" y="321" fill="var(--svg-ink)" font-size="11">正确：按行拷贝 fwrite(frame-&gt;data[0] + y*frame-&gt;linesize[0], 1, 1366*3, fp)；或使用 av_image_copy_to_buffer 指定 align=1</text>
+  <text x="36" y="338" fill="var(--svg-muted)" font-size="10.2">YUV 平面同理：U/V 的有效宽度是 ceil(width/2)，高度是 ceil(height/2)，务必以 linesize 前进而非 width/2</text>
+</svg><figcaption>图 6-2：linesize 对齐填充——RGB24 1366×768 与 YUV420p 1366×768 的实际内存布局</figcaption></figure>
+<p>把算例拆开看更清楚：</p>
+<ul>
+<li><strong>RGB24 1366×768</strong>：一行有效字节 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1366</mn><mo>×</mo><mn>3</mn><mo>=</mo><mn>4098</mn></mrow><annotation encoding="application/x-tex">1366 \times 3 = 4098</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1366</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4098</span></span></span></span></span>，按 32 字节对齐得到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4128</mn><mo>=</mo><mn>129</mn><mo>×</mo><mn>32</mn></mrow><annotation encoding="application/x-tex">4128 = 129 \times 32</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4128</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">129</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">32</span></span></span></span></span>，每行多出 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4128</mn><mo>−</mo><mn>4098</mn><mo>=</mo><mn>30</mn></mrow><annotation encoding="application/x-tex">4128 - 4098 = 30</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4128</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4098</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">30</span></span></span></span></span> 字节。整帧实际分配 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4128</mn><mo>×</mo><mn>768</mn><mo>=</mo><mn>3,170,304</mn></mrow><annotation encoding="application/x-tex">4128 \times 768 = 3{,}170{,}304</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4128</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">768</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">3</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">170</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">304</span></span></span></span></span> 字节，而图像真正有效的只有 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1366</mn><mo>×</mo><mn>768</mn><mo>×</mo><mn>3</mn><mo>=</mo><mn>3,147,264</mn></mrow><annotation encoding="application/x-tex">1366 \times 768 \times 3 = 3{,}147{,}264</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1366</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">768</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">3</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">147</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">264</span></span></span></span></span> 字节，浪费 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>23,040</mn></mrow><annotation encoding="application/x-tex">23{,}040</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">23</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">040</span></span></span></span></span> 字节。若代码写 <code>fwrite(data[0], 1, width * height * 3, fp)</code>，从第 1 行开始就整体错位，得到的 PPM 会呈现斜向撕裂。</li>
+<li><strong>YUV420p 1366×768</strong>：亮度有效行宽 1366，对齐后 1376；色度每行有效宽度为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">⌈</mo><mn>1366</mn><mi mathvariant="normal">/</mi><mn>2</mn><mo stretchy="false">⌉</mo><mo>=</mo><mn>683</mn></mrow><annotation encoding="application/x-tex">\lceil 1366/2 \rceil = 683</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">⌈</span><span class="mord">1366/2</span><span class="mclose">⌉</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">683</span></span></span></span></span>，对齐后 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>704</mn></mrow><annotation encoding="application/x-tex">704</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">704</span></span></span></span></span>；色度平面高度为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>768</mn><mi mathvariant="normal">/</mi><mn>2</mn><mo>=</mo><mn>384</mn></mrow><annotation encoding="application/x-tex">768/2 = 384</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">768/2</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">384</span></span></span></span></span>。于是总分配为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1376</mn><mo>×</mo><mn>768</mn><mo>+</mo><mn>2</mn><mo>×</mo><mn>704</mn><mo>×</mo><mn>384</mn><mo>=</mo><mn>1,597,440</mn></mrow><annotation encoding="application/x-tex">1376 \times 768 + 2 \times 704 \times 384 = 1{,}597{,}440</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1376</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">768</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">704</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">384</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">1</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">597</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">440</span></span></span></span></span> 字节，而有效数据只有 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1366</mn><mo>×</mo><mn>768</mn><mo>×</mo><mn>1.5</mn><mo>=</mo><mn>1,573,632</mn></mrow><annotation encoding="application/x-tex">1366 \times 768 \times 1.5 = 1{,}573{,}632</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1366</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">768</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1.5</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">1</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">573</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">632</span></span></span></span></span> 字节。注意色度行距的填充（21 字节）比亮度还大，<strong>不能假设 <code>linesize[1] == linesize[2]</code> 之外的任何关系</strong>，也不能用 <code>width / 2</code> 当色度行距。</li>
+</ul>
+<p>正确的做法永远是：<strong>有效宽度用于“拷贝多少”，<code>linesize</code> 用于“下一行在哪里”</strong>。如果要把视频帧交给一个要求紧致排列的库，最省心的是使用 <code>av_image_copy_to_buffer()</code> 并指定 <code>align = 1</code>，或先经 <code>libswscale</code> 转成目标格式与目标行距。下一节的 <code>sws_scale</code> 天然按 <code>linesize</code> 读写，是绕开手写行指针最安全的路径。</p>
+<aside class="callout callout-warning"><div class="callout-title">注意</div><p>有些 FFmpeg 解码路径会返回<strong>负的 <code>linesize</code></strong>（表示从下到上存储，例如某些图像解码器），此时行指针必须写成 <code>data[0] + linesize[0] * (height - 1 - y)</code>。拿到帧后先 <code>assert(linesize[0] &gt; 0)</code> 或做兼容处理，比事后排查“图像上下颠倒、内存越界”便宜得多。</p>
+</aside>
+<h2 id="libswscale从-yuv420p-到-rgb24"><a class="heading-anchor" href="#libswscale从-yuv420p-到-rgb24" aria-hidden="true">#</a>libswscale：从 YUV420p 到 RGB24</h2>
+<p>解码器给出的通常是 <code>AV_PIX_FMT_YUV420P</code>（或 10-bit 的 <code>P010LE</code>、<code>YUV420P10LE</code> 等），而屏幕纹理、OpenCV、PPM 文件要的是 <code>RGB24</code>/<code>RGBA</code>。<code>libswscale</code> 负责像素格式转换、缩放、色域矩阵与色度上采样，核心只有两个函数：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c">SwsContext *sws = sws_getContext(src_w, src_h, src_fmt,
+                                 dst_w, dst_h, dst_fmt,
+                                 SWS_BILINEAR, <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>);
+
+<span class="hljs-type">int</span> rows = sws_scale(sws, (<span class="hljs-type">const</span> <span class="hljs-type">uint8_t</span> *<span class="hljs-type">const</span> *)frame-&gt;data,
+                     frame-&gt;linesize, <span class="hljs-number">0</span>, frame-&gt;height,
+                     dst_data, dst_linesize);</code></pre></div>
+<p>几个参数的含义必须拆清楚：</p>
+<ul>
+<li><strong>源与目标尺寸可以不同</strong>：<code>sws_scale</code> 同时完成缩放；若只做格式转换，两者传相同宽高即可。</li>
+<li><strong><code>srcSliceY</code> / <code>srcSliceH</code></strong>：支持分片处理大帧；常规用法传 <code>0</code> 与 <code>frame-&gt;height</code>。</li>
+<li><strong><code>SWS_BILINEAR</code> 等标志</strong>：<code>SWS_FAST_BILINEAR</code> 最快但画质一般；<code>SWS_BILINEAR</code> 是实时播放默认；<code>SWS_BICUBIC</code>/<code>SWS_LANCZOS</code> 更锐利但更慢；缩放比例小于 0.5 时建议用 <code>SWS_AREA</code>（类似盒式滤波）以避免混叠。若追求可复现的按位稳定，可加 <code>SWS_ACCURATE_RND</code>。</li>
+<li><strong>目标行距由调用方提供</strong>：可以用 <code>av_image_alloc(dst_data, dst_linesize, dst_w, dst_h, AV_PIX_FMT_RGB24, 32)</code> 分配带对齐的缓冲，也可以在栈上给出 <code>dst_linesize[0] = dst_w * 3</code> 的紧致布局（性能略差）。在写 PPM 的场景下，<strong>按 <code>linesize</code> 逐行读取</strong>即可。</li>
+</ul>
+<aside class="callout callout-caution"><div class="callout-title">警告</div><p>颜色问题十有八九出在 <strong>Range（有限/完整）与矩阵（BT.601/BT.709）</strong>：</p>
+<ul>
+<li><code>AV_PIX_FMT_YUV420P</code> 默认是 <strong>TV Range（Limited）</strong>：亮度 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Y</mi><mo>∈</mo><mo stretchy="false">[</mo><mn>16</mn><mo separator="true">,</mo><mn>235</mn><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">Y \in [16, 235]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7224em;vertical-align:-0.0391em;"></span><span class="mord mathnormal" style="margin-right:0.2222em;">Y</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">16</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">235</span><span class="mclose">]</span></span></span></span></span>，色度 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>C</mi><mi>b</mi></msub><mi mathvariant="normal">/</mi><msub><mi>C</mi><mi>r</mi></msub><mo>∈</mo><mo stretchy="false">[</mo><mn>16</mn><mo separator="true">,</mo><mn>240</mn><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">C_b/C_r \in [16, 240]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord">/</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0278em;">r</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">16</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">240</span><span class="mclose">]</span></span></span></span></span>；</li>
+<li><code>AV_PIX_FMT_YUVJ420P</code> 是 <strong>PC Range（Full，JPEG 系）</strong>：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Y</mi><mo>∈</mo><mo stretchy="false">[</mo><mn>0</mn><mo separator="true">,</mo><mn>255</mn><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">Y \in [0, 255]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7224em;vertical-align:-0.0391em;"></span><span class="mord mathnormal" style="margin-right:0.2222em;">Y</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">255</span><span class="mclose">]</span></span></span></span></span>，常出现在 <code>mjpeg</code> 解码与手机照片中。
+如果误把 Full 数据当 Limited 转换，画面会发灰、对比度被压缩；反之则高光死白、暗部死黑。保留解码器给出的 <code>frame-&gt;format</code> 与 <code>frame-&gt;color_range</code>，让 <code>sws_getContext</code> 按真实格式处理，通常比手动改格式更安全。</li>
+</ul>
+</aside>
+<p>如果源是高清 BT.709 而 swscale 默认按 BT.601 矩阵转换，红/绿会明显偏色。可在 <code>sws_getContext</code> 之后显式指定矩阵与范围：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-type">int</span> *inv_table, *table, src_range, dst_range;
+sws_getColorspaceDetails(sws, &amp;inv_table, &amp;src_range, &amp;table, &amp;dst_range,
+                         <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>);
+<span class="hljs-type">const</span> <span class="hljs-type">int</span> *coeffs = sws_getCoefficients(SWS_CS_ITU709);   <span class="hljs-comment">/* 高清用 709；标清常用 601 */</span>
+<span class="hljs-comment">/* 保留读到的输入范围，只把 YUV→RGB 矩阵换成 709，RGB 输出按 Full 处理 */</span>
+sws_setColorspaceDetails(sws, coeffs, src_range, coeffs, <span class="hljs-number">1</span>, <span class="hljs-number">0</span>, <span class="hljs-number">1</span> &lt;&lt; <span class="hljs-number">16</span>, <span class="hljs-number">1</span> &lt;&lt; <span class="hljs-number">16</span>);</code></pre></div>
+<p>注意：<code>sws_setColorspaceDetails</code> 的 <code>srcRange</code>/<code>dstRange</code>（0 = Limited，1 = Full）必须与输入输出实际格式一致；如果传入 <code>AV_PIX_FMT_YUVJ420P</code>，swscale 已经自动按 Full 处理，再手动改反而会二次变换。实践中更推荐先统一成 <code>AV_PIX_FMT_YUV420P</code> 并显式标定矩阵，再交给下游。</p>
+<p>PPM（Portable Pixmap）的 P6 格式非常简单：ASCII 头部 <code>P6\n&lt;宽&gt; &lt;高&gt;\n255\n</code>，随后紧跟 <code>RGB24</code> 紧致像素（每像素 3 字节、行间无填充）。因此写出时必须按行剥离 <code>linesize</code> 的填充：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">write_ppm</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">char</span> *path, AVFrame *f, SwsContext *sws)</span>
+{
+    <span class="hljs-type">uint8_t</span> *dst[<span class="hljs-number">4</span>] = {<span class="hljs-number">0</span>};
+    <span class="hljs-type">int</span> dst_linesize[<span class="hljs-number">4</span>] = {<span class="hljs-number">0</span>};
+    <span class="hljs-type">int</span> ret = av_image_alloc(dst, dst_linesize, f-&gt;width, f-&gt;height,
+                             AV_PIX_FMT_RGB24, <span class="hljs-number">32</span>);
+    <span class="hljs-keyword">if</span> (ret &lt; <span class="hljs-number">0</span>)
+        <span class="hljs-keyword">return</span> ret;
+
+    sws_scale(sws, (<span class="hljs-type">const</span> <span class="hljs-type">uint8_t</span> *<span class="hljs-type">const</span> *)f-&gt;data, f-&gt;linesize,
+              <span class="hljs-number">0</span>, f-&gt;height, dst, dst_linesize);
+
+    FILE *fp = fopen(path, <span class="hljs-string">&quot;wb&quot;</span>);
+    <span class="hljs-keyword">if</span> (!fp) { av_freep(&amp;dst[<span class="hljs-number">0</span>]); <span class="hljs-keyword">return</span> AVERROR(EIO); }
+
+    <span class="hljs-built_in">fprintf</span>(fp, <span class="hljs-string">&quot;P6\n%d %d\n255\n&quot;</span>, f-&gt;width, f-&gt;height);
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> y = <span class="hljs-number">0</span>; y &lt; f-&gt;height; y++)
+        fwrite(dst[<span class="hljs-number">0</span>] + (<span class="hljs-type">size_t</span>)y * dst_linesize[<span class="hljs-number">0</span>], <span class="hljs-number">1</span>,
+               (<span class="hljs-type">size_t</span>)f-&gt;width * <span class="hljs-number">3</span>, fp);
+
+    fclose(fp);
+    av_freep(&amp;dst[<span class="hljs-number">0</span>]);
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}</code></pre></div>
+<p>这里 <code>fwrite</code> 的长度是 <code>width * 3</code>，地址按 <code>dst_linesize[0]</code> 前进——这正是上一节“有效宽度 vs 行距”原则的落地。若把 <code>dst_linesize[0]</code> 直接当字节数写入，PPM 会多出 30 字节/行，播放器会认为图像宽度不对而报错。</p>
+<h2 id="libswresample-与-avaudiofifo重采样与定长拼装"><a class="heading-anchor" href="#libswresample-与-avaudiofifo重采样与定长拼装" aria-hidden="true">#</a>libswresample 与 AVAudioFifo：重采样与定长拼装</h2>
+<p>把音频从“解码器输出”变成“设备/编码器输入”，要同时解决三件事：<strong>采样格式</strong>（<code>FLTP</code> → <code>S16</code>）、<strong>声道布局</strong>（单声道 → 立体声、5.1 → 立体声）、<strong>采样率</strong>（44.1 kHz → 48 kHz）。<code>libswresample</code> 负责前两件及第三件的连续重采样；而<strong>把不规则帧长拼成编码器要求的固定帧长</strong>，则是 <code>AVAudioFifo</code> 的职责。很多教程把两者混为一谈，结果要么输出帧长忽大忽小，要么把重采样延迟算错。</p>
+<h3 id="一条完整的转换链"><a class="heading-anchor" href="#一条完整的转换链" aria-hidden="true">#</a>一条完整的转换链</h3>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c">AVChannelLayout in_layout = {<span class="hljs-number">0</span>}, out_layout = AV_CHANNEL_LAYOUT_STEREO;
+av_channel_layout_copy(&amp;in_layout, &amp;frame-&gt;ch_layout);
+<span class="hljs-keyword">if</span> (in_layout.nb_channels &lt;= <span class="hljs-number">0</span>)
+    av_channel_layout_default(&amp;in_layout, <span class="hljs-number">2</span>);
+
+SwrContext *swr = <span class="hljs-literal">NULL</span>;
+swr_alloc_set_opts2(&amp;swr,
+                    &amp;out_layout, AV_SAMPLE_FMT_S16, <span class="hljs-number">48000</span>,   <span class="hljs-comment">/* 输出 */</span>
+                    &amp;in_layout,  frame-&gt;format,   frame-&gt;sample_rate, <span class="hljs-number">0</span>, <span class="hljs-literal">NULL</span>);
+swr_init(swr);
+
+<span class="hljs-type">int</span> out_cap = swr_get_out_samples(swr, frame-&gt;nb_samples);    <span class="hljs-comment">/* 上界 */</span>
+<span class="hljs-type">uint8_t</span> *out = av_malloc_array(out_cap, <span class="hljs-number">2</span> * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">int16_t</span>)); <span class="hljs-comment">/* 立体声 S16 */</span>
+<span class="hljs-type">uint8_t</span> *planes[<span class="hljs-number">1</span>] = { out };
+<span class="hljs-type">int</span> n = swr_convert(swr, planes, out_cap,
+                    (<span class="hljs-type">const</span> <span class="hljs-type">uint8_t</span> **)frame-&gt;extended_data,
+                    frame-&gt;nb_samples);</code></pre></div>
+<p>几个关键点：</p>
+<ol>
+<li><strong><code>swr_get_out_samples()</code> 是上界而非精确值</strong>。它按最坏情况估算延迟，因此分配缓冲时必须按它来；实际返回的样本数 <code>n</code> 可能更小，不能把 <code>out_cap</code> 当真实输出长度。</li>
+<li><strong>重采样存在滤波器延迟</strong>。即使输入输出采样率相同，若涉及格式/声道转换，某些配置也可能产生少量延迟；流结束时必须用 <code>swr_convert(swr, out, cap, NULL, 0)</code> <strong>反复冲刷</strong>，直到返回 0，否则最后几个采样会丢。</li>
+<li><strong><code>swr_convert</code> 的输入是“每声道指针数组”</strong>：Packed 格式只使用 <code>in[0]</code>，Planar 格式则按声道数依次给出；解码器的 <code>frame-&gt;extended_data</code> 正好符合这个布局。</li>
+<li><strong>输出采样数不是整数倍时要做决策</strong>：44.1 kHz → 48 kHz，每 1024 个输入采样对应 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1024</mn><mo>×</mo><mn>48000</mn><mi mathvariant="normal">/</mi><mn>44100</mn><mo>≈</mo><mn>1114.56</mn></mrow><annotation encoding="application/x-tex">1024 \times 48000 / 44100 \approx 1114.56</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1024</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">48000/44100</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1114.56</span></span></span></span></span> 个输出采样。<code>swr</code> 会在内部维护分数相位，逐帧输出 <code>1115</code>、<code>1114</code>、<code>1115</code> 的抖动序列；这正是不需要自己写“整数倍步进”的原因。</li>
+</ol>
+<h3 id="用-fifo-把-480-采样拼成-1024-的帧"><a class="heading-anchor" href="#用-fifo-把-480-采样拼成-1024-的帧" aria-hidden="true">#</a>用 FIFO 把 480 采样拼成 1024 的帧</h3>
+<p>第 4 章已经算过：48 kHz 下 AAC-LC 的 <code>frame_size = 1024</code>，单帧 21.33 ms；而很多声卡/麦克风以 480 采样（10 ms）为周期交付数据。如果每次只把 480 个采样交给编码器，它要么拒绝、要么自行补零，音质和时长都会出问题。FIFO（先进先出环形队列）的做法是：<strong>来多少写多少，攒够 1024 就切一块出去</strong>。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c">AVAudioFifo *fifo = av_audio_fifo_alloc(AV_SAMPLE_FMT_S16, <span class="hljs-number">2</span>, <span class="hljs-number">1024</span> * <span class="hljs-number">4</span>);
+<span class="hljs-comment">/* 写入：fifo_write(planes, out_n) ——— out_n 为本次 swr 产出的每声道采样数 */</span>
+<span class="hljs-comment">/* 读出：while (av_audio_fifo_size(fifo) &gt;= 1024)
+            av_audio_fifo_read(fifo, planes, 1024); */</span></code></pre></div>
+<figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="a63" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-accent)"/>
+    </marker>
+    <marker id="a63g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--svg-green)"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)"/>
+
+  <text x="24" y="28" fill="var(--svg-ink)" font-size="12.5" font-weight="bold">输入：解码/采集帧（每帧 480 采样，10.00 ms）</text>
+
+  <rect x="24" y="42" width="120" height="44" rx="7" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="84" y="69" fill="var(--svg-ink)" font-size="11.5" font-weight="bold" text-anchor="middle">480</text>
+  <rect x="158" y="42" width="120" height="44" rx="7" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="218" y="69" fill="var(--svg-ink)" font-size="11.5" font-weight="bold" text-anchor="middle">480</text>
+  <rect x="292" y="42" width="120" height="44" rx="7" fill="var(--svg-surface)" stroke="var(--svg-border)" stroke-width="1.5"/>
+  <text x="352" y="69" fill="var(--svg-ink)" font-size="11.5" font-weight="bold" text-anchor="middle">480</text>
+  <text x="470" y="69" fill="var(--svg-muted)" font-size="11">… 第 n 帧</text>
+
+  <line x1="84" y1="86" x2="84" y2="112" stroke="var(--svg-accent)" stroke-width="1.5" marker-end="url(#a63)"/>
+  <line x1="218" y1="86" x2="218" y2="112" stroke="var(--svg-accent)" stroke-width="1.5" marker-end="url(#a63)"/>
+  <line x1="352" y1="86" x2="352" y2="112" stroke="var(--svg-accent)" stroke-width="1.5" marker-end="url(#a63)"/>
+  <text x="520" y="106" fill="var(--svg-muted)" font-size="10.5">av_audio_fifo_write()</text>
+
+  <rect x="24" y="114" width="500" height="48" rx="8" fill="var(--svg-accent-soft)" stroke="var(--svg-accent)" stroke-width="1.6"/>
+  <text x="274" y="136" fill="var(--svg-accent)" font-size="12" font-weight="bold" text-anchor="middle">AVAudioFifo（S16 / 2ch）</text>
+  <text x="274" y="153" fill="var(--svg-ink)" font-size="10.8" text-anchor="middle">480 → 960 → 1440 → 切走 1024 → 余 416 → 896 → 1376 → 切走 1024 → 余 352 …</text>
+
+  <line x1="160" y1="162" x2="160" y2="194" stroke="var(--svg-green)" stroke-width="1.6" marker-end="url(#a63g)"/>
+  <rect x="24" y="196" width="500" height="46" rx="8" fill="var(--svg-green-soft)" stroke="var(--svg-green)" stroke-width="1.6"/>
+  <text x="274" y="218" fill="var(--svg-green)" font-size="12" font-weight="bold" text-anchor="middle">输出：固定 1024 采样/帧（21.33 ms）</text>
+  <text x="274" y="234" fill="var(--svg-ink)" font-size="10.8" text-anchor="middle">av_audio_fifo_read(fifo, planes, 1024) → 送 AAC 编码器</text>
+
+  <rect x="24" y="258" width="752" height="82" rx="8" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
+  <text x="40" y="280" fill="var(--svg-ink)" font-size="11.2" font-weight="bold">守恒式：输入 9 帧 × 480 = 4320 采样 = 4 个输出帧 × 1024 + 余 224</text>
+  <text x="40" y="301" fill="var(--svg-ink)" font-size="11">时间对账：9 × 10.00 ms = 90.00 ms；4 × 21.33 ms + 224/48000 s = 85.33 + 4.67 = 90.00 ms</text>
+  <text x="40" y="323" fill="var(--svg-muted)" font-size="10.6">端到端固定延迟：FIFO 中最多滞留 1023 采样（21.31 ms）。若要低延迟可缩短编码帧长（如 Opus 960 采样 = 20 ms）</text>
+</svg><figcaption>图 6-3：480 采样输入经 FIFO 拼装为 1024 采样定长帧——第 3 次输入触发首帧输出</figcaption></figure>
+<p>手算一遍最清楚：输入 480 采样/帧、输出 1024 采样/帧，前 9 帧的累积过程如下（<code>余量 = 累积输入 - 已输出</code>）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>输入帧序号</th>
+<th>本帧后 FIFO 内采样</th>
+<th>输出帧数</th>
+<th>余量</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>480</td>
+<td>0</td>
+<td>480</td>
+</tr>
+<tr>
+<td>2</td>
+<td>960</td>
+<td>0</td>
+<td>960</td>
+</tr>
+<tr>
+<td>3</td>
+<td>1440</td>
+<td>1</td>
+<td>416</td>
+</tr>
+<tr>
+<td>4</td>
+<td>896</td>
+<td>1</td>
+<td>896</td>
+</tr>
+<tr>
+<td>5</td>
+<td>1376</td>
+<td>2</td>
+<td>352</td>
+</tr>
+<tr>
+<td>6</td>
+<td>832</td>
+<td>2</td>
+<td>832</td>
+</tr>
+<tr>
+<td>7</td>
+<td>1312</td>
+<td>3</td>
+<td>288</td>
+</tr>
+<tr>
+<td>8</td>
+<td>768</td>
+<td>3</td>
+<td>768</td>
+</tr>
+<tr>
+<td>9</td>
+<td>1248</td>
+<td>4</td>
+<td>224</td>
+</tr>
+</tbody></table></div>
+<p>守恒关系可以写成：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>N</mi><mtext>in</mtext></msub><mo>×</mo><mn>480</mn><mo>=</mo><msub><mi>N</mi><mtext>out</mtext></msub><mo>×</mo><mn>1024</mn><mo>+</mo><mi>R</mi><mo separator="true">,</mo><mspace width="2em"/><mn>0</mn><mo>≤</mo><mi>R</mi><mo>&lt;</mo><mn>1024</mn></mrow><annotation encoding="application/x-tex">N_{\text{in}} \times 480 = N_{\text{out}} \times 1024 + R, \qquad 0 \le R &lt; 1024</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3175em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">in</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">480</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">out</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1024</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7224em;vertical-align:-0.0391em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1024</span></span></span></span></span></div>
+<p>9 帧输入总共 4320 采样，输出 4 帧共 4096 采样，余 224 采样，恰好等待后续输入。FIFO 带来的端到端延迟上限是 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1023</mn></mrow><annotation encoding="application/x-tex">1023</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1023</span></span></span></span></span> 采样，即 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1023</mn><mi mathvariant="normal">/</mi><mn>48000</mn><mo>≈</mo><mn>21.31</mn><mtext> ms</mtext></mrow><annotation encoding="application/x-tex">1023/48000 \approx 21.31\text{ ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1023/48000</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">21.31</span><span class="mord text"><span class="mord"> ms</span></span></span></span></span></span>；如果做实时语音，这个延迟必须与编码帧长、网络抖动一起计入总延迟预算。</p>
+<p>流结束时，正确的收尾顺序是：<strong>先冲刷解码器与 <code>swr</code>，再把 <code>swr</code> 冲出的采样写入 FIFO，最后把 FIFO 中不足 1024 的余量也写出去</strong>。很多实现只读 <code>FIFO &gt;= 1024</code> 的整帧，结果丢掉末尾几百个采样，表现为音频比视频短几十毫秒。完整的 <code>flush_audio()</code> 会在下一节的程序中给出。</p>
+<h2 id="完整可编译实战decode_to_ppm_pcmc"><a class="heading-anchor" href="#完整可编译实战decode_to_ppm_pcmc" aria-hidden="true">#</a>完整可编译实战：<code>decode_to_ppm_pcm.c</code></h2>
+<p>下面这份程序兼容 FFmpeg 5.x / 6.x / 7.x：它打开任意音视频文件，用 <code>av_find_best_stream</code> 选择最佳视频流与音频流，按“发送—接收”状态机解码；将前 5 个视频帧经 <code>libswscale</code> 转成 RGB24 并写成 PPM；将音频经 <code>libswresample</code> 统一成 48 kHz / 双声道 / S16LE，并用 <code>AVAudioFifo</code> 拼成 1024 采样定长块后写入 <code>audio_48k_stereo.pcm</code>；结尾完整执行解码器与重采样器排空。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* decode_to_ppm_pcm.c —— FFmpeg 5.x/6.x/7.x
+ * 构建：gcc -O2 -Wall -Wextra -std=c11 decode_to_ppm_pcm.c \
+ *       $(pkg-config --cflags --libs libavformat libavcodec libavutil libswscale libswresample) \
+ *       -o decode_to_ppm_pcm
+ */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdlib.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;string.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavformat/avformat.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavcodec/avcodec.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavutil/avutil.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavutil/imgutils.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavutil/channel_layout.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavutil/audio_fifo.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavutil/mem.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libavutil/opt.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libswscale/swscale.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;libswresample/swresample.h&gt;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> PPM_LIMIT   5</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> OUT_RATE    48000</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> OUT_CHANNELS 2</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> FIFO_FRAME  1024</span>
+
+<span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> {</span>
+    AVFormatContext *fmt;
+    AVCodecContext  *vdec, *adec;
+    <span class="hljs-type">int</span> vidx, aidx;
+
+    <span class="hljs-comment">/* 视频输出 */</span>
+    SwsContext *sws;
+    <span class="hljs-type">int</span> sws_w, sws_h, sws_fmt;
+    <span class="hljs-type">int64_t</span> v_frames;
+    <span class="hljs-type">int</span> ppm_saved;
+
+    <span class="hljs-comment">/* 音频输出 */</span>
+    SwrContext   *swr;
+    AVAudioFifo  *fifo;
+    <span class="hljs-type">uint8_t</span>      *chunk;          <span class="hljs-comment">/* FIFO_FRAME * 2ch * 2B */</span>
+    FILE         *pcm;
+    <span class="hljs-type">int64_t</span>       a_frames;
+    <span class="hljs-type">int64_t</span>       a_samples;
+} DecodeCtx;
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">print_err</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">char</span> *what, <span class="hljs-type">int</span> err)</span>
+{
+    <span class="hljs-type">char</span> buf[AV_ERROR_MAX_STRING_SIZE];
+    av_strerror(err, buf, <span class="hljs-keyword">sizeof</span>(buf));
+    <span class="hljs-built_in">fprintf</span>(<span class="hljs-built_in">stderr</span>, <span class="hljs-string">&quot;[ERROR] %s: %s\n&quot;</span>, what, buf);
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">open_decoder</span><span class="hljs-params">(AVFormatContext *fmt, <span class="hljs-type">int</span> idx, AVCodecContext **out)</span>
+{
+    AVStream *st = fmt-&gt;streams[idx];
+    <span class="hljs-type">const</span> AVCodec *codec = avcodec_find_decoder(st-&gt;codecpar-&gt;codec_id);
+    <span class="hljs-keyword">if</span> (!codec) {
+        <span class="hljs-built_in">fprintf</span>(<span class="hljs-built_in">stderr</span>, <span class="hljs-string">&quot;[ERROR] 找不到解码器: %s\n&quot;</span>,
+                avcodec_get_name(st-&gt;codecpar-&gt;codec_id));
+        <span class="hljs-keyword">return</span> AVERROR_DECODER_NOT_FOUND;
+    }
+    AVCodecContext *dec = avcodec_alloc_context3(codec);
+    <span class="hljs-keyword">if</span> (!dec)
+        <span class="hljs-keyword">return</span> AVERROR(ENOMEM);
+
+    <span class="hljs-type">int</span> ret = avcodec_parameters_to_context(dec, st-&gt;codecpar);
+    <span class="hljs-keyword">if</span> (ret &lt; <span class="hljs-number">0</span>) {
+        avcodec_free_context(&amp;dec);
+        <span class="hljs-keyword">return</span> ret;
+    }
+    dec-&gt;pkt_timebase = st-&gt;time_base;
+    ret = avcodec_open2(dec, codec, <span class="hljs-literal">NULL</span>);
+    <span class="hljs-keyword">if</span> (ret &lt; <span class="hljs-number">0</span>) {
+        avcodec_free_context(&amp;dec);
+        <span class="hljs-keyword">return</span> ret;
+    }
+    *out = dec;
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}
+
+<span class="hljs-comment">/* 按需创建/重建 sws 上下文（分辨率或像素格式变化时重建） */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">ensure_sws</span><span class="hljs-params">(DecodeCtx *c, <span class="hljs-type">const</span> AVFrame *f)</span>
+{
+    <span class="hljs-keyword">if</span> (c-&gt;sws &amp;&amp; c-&gt;sws_w == f-&gt;width &amp;&amp; c-&gt;sws_h == f-&gt;height &amp;&amp;
+        c-&gt;sws_fmt == f-&gt;format)
+        <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+
+    <span class="hljs-keyword">if</span> (c-&gt;sws)
+        sws_freeContext(c-&gt;sws);
+
+    c-&gt;sws = sws_getContext(f-&gt;width, f-&gt;height, f-&gt;format,
+                            f-&gt;width, f-&gt;height, AV_PIX_FMT_RGB24,
+                            SWS_BILINEAR, <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>);
+    <span class="hljs-keyword">if</span> (!c-&gt;sws)
+        <span class="hljs-keyword">return</span> AVERROR(EINVAL);
+
+    c-&gt;sws_w = f-&gt;width;
+    c-&gt;sws_h = f-&gt;height;
+    c-&gt;sws_fmt = f-&gt;format;
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">write_ppm</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">char</span> *path, AVFrame *f, SwsContext *sws)</span>
+{
+    <span class="hljs-type">uint8_t</span> *dst[<span class="hljs-number">4</span>] = { <span class="hljs-number">0</span> };
+    <span class="hljs-type">int</span> dst_linesize[<span class="hljs-number">4</span>] = { <span class="hljs-number">0</span> };
+    <span class="hljs-type">int</span> ret = av_image_alloc(dst, dst_linesize, f-&gt;width, f-&gt;height,
+                             AV_PIX_FMT_RGB24, <span class="hljs-number">32</span>);
+    <span class="hljs-keyword">if</span> (ret &lt; <span class="hljs-number">0</span>)
+        <span class="hljs-keyword">return</span> ret;
+
+    sws_scale(sws, (<span class="hljs-type">const</span> <span class="hljs-type">uint8_t</span> *<span class="hljs-type">const</span> *)f-&gt;data, f-&gt;linesize,
+              <span class="hljs-number">0</span>, f-&gt;height, dst, dst_linesize);
+
+    FILE *fp = fopen(path, <span class="hljs-string">&quot;wb&quot;</span>);
+    <span class="hljs-keyword">if</span> (!fp) {
+        av_freep(&amp;dst[<span class="hljs-number">0</span>]);
+        <span class="hljs-keyword">return</span> AVERROR(EIO);
+    }
+    <span class="hljs-built_in">fprintf</span>(fp, <span class="hljs-string">&quot;P6\n%d %d\n255\n&quot;</span>, f-&gt;width, f-&gt;height);
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> y = <span class="hljs-number">0</span>; y &lt; f-&gt;height; y++)
+        fwrite(dst[<span class="hljs-number">0</span>] + (<span class="hljs-type">size_t</span>)y * dst_linesize[<span class="hljs-number">0</span>], <span class="hljs-number">1</span>,
+               (<span class="hljs-type">size_t</span>)f-&gt;width * <span class="hljs-number">3</span>, fp);
+    fclose(fp);
+    av_freep(&amp;dst[<span class="hljs-number">0</span>]);
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">process_video</span><span class="hljs-params">(DecodeCtx *c, AVFrame *f)</span>
+{
+    c-&gt;v_frames++;
+
+    <span class="hljs-keyword">if</span> (c-&gt;ppm_saved &gt;= PPM_LIMIT)
+        <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+
+    <span class="hljs-type">int</span> ret = ensure_sws(c, f);
+    <span class="hljs-keyword">if</span> (ret &lt; <span class="hljs-number">0</span>)
+        <span class="hljs-keyword">return</span> ret;
+
+    <span class="hljs-type">char</span> path[<span class="hljs-number">64</span>];
+    <span class="hljs-built_in">snprintf</span>(path, <span class="hljs-keyword">sizeof</span>(path), <span class="hljs-string">&quot;frame_%03d.ppm&quot;</span>, c-&gt;ppm_saved);
+    ret = write_ppm(path, f, c-&gt;sws);
+    <span class="hljs-keyword">if</span> (ret &lt; <span class="hljs-number">0</span>)
+        <span class="hljs-keyword">return</span> ret;
+
+    <span class="hljs-type">char</span> ptsbuf[<span class="hljs-number">32</span>];
+    <span class="hljs-keyword">if</span> (f-&gt;best_effort_timestamp != AV_NOPTS_VALUE)
+        <span class="hljs-built_in">snprintf</span>(ptsbuf, <span class="hljs-keyword">sizeof</span>(ptsbuf), <span class="hljs-string">&quot;%.3f s&quot;</span>,
+                 f-&gt;best_effort_timestamp * av_q2d(c-&gt;vdec-&gt;pkt_timebase));
+    <span class="hljs-keyword">else</span>
+        <span class="hljs-built_in">snprintf</span>(ptsbuf, <span class="hljs-keyword">sizeof</span>(ptsbuf), <span class="hljs-string">&quot;N/A&quot;</span>);
+
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;[视频] 帧 #%lld (pts=%s) → %s (%dx%d)\n&quot;</span>,
+           (<span class="hljs-type">long</span> <span class="hljs-type">long</span>)c-&gt;v_frames, ptsbuf, path, f-&gt;width, f-&gt;height);
+    c-&gt;ppm_saved++;
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">init_audio</span><span class="hljs-params">(DecodeCtx *c, AVFrame *f)</span>
+{
+    <span class="hljs-keyword">if</span> (c-&gt;swr)
+        <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+
+    AVChannelLayout in_layout = { <span class="hljs-number">0</span> };
+    <span class="hljs-type">int</span> in_ch = f-&gt;ch_layout.nb_channels &gt; <span class="hljs-number">0</span> ? f-&gt;ch_layout.nb_channels
+                                             : c-&gt;adec-&gt;ch_layout.nb_channels;
+    <span class="hljs-keyword">if</span> (f-&gt;ch_layout.order != AV_CHANNEL_ORDER_UNSPEC &amp;&amp;
+        f-&gt;ch_layout.nb_channels &gt; <span class="hljs-number">0</span>)
+        av_channel_layout_copy(&amp;in_layout, &amp;f-&gt;ch_layout);
+    <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (c-&gt;adec-&gt;ch_layout.order != AV_CHANNEL_ORDER_UNSPEC &amp;&amp;
+             c-&gt;adec-&gt;ch_layout.nb_channels &gt; <span class="hljs-number">0</span>)
+        av_channel_layout_copy(&amp;in_layout, &amp;c-&gt;adec-&gt;ch_layout);
+    <span class="hljs-keyword">else</span>
+        av_channel_layout_default(&amp;in_layout, in_ch &gt; <span class="hljs-number">0</span> ? in_ch : <span class="hljs-number">2</span>);
+
+    AVChannelLayout out_layout = AV_CHANNEL_LAYOUT_STEREO;
+    <span class="hljs-type">int</span> ret = swr_alloc_set_opts2(&amp;c-&gt;swr,
+                                  &amp;out_layout, AV_SAMPLE_FMT_S16, OUT_RATE,
+                                  &amp;in_layout, f-&gt;format, f-&gt;sample_rate,
+                                  <span class="hljs-number">0</span>, <span class="hljs-literal">NULL</span>);
+    av_channel_layout_uninit(&amp;in_layout);
+    <span class="hljs-keyword">if</span> (ret &lt; <span class="hljs-number">0</span>)
+        <span class="hljs-keyword">return</span> ret;
+
+    ret = swr_init(c-&gt;swr);
+    <span class="hljs-keyword">if</span> (ret &lt; <span class="hljs-number">0</span>)
+        <span class="hljs-keyword">return</span> ret;
+
+    c-&gt;fifo  = av_audio_fifo_alloc(AV_SAMPLE_FMT_S16, OUT_CHANNELS,
+                                   FIFO_FRAME * <span class="hljs-number">4</span>);
+    c-&gt;chunk = av_malloc_array(FIFO_FRAME, OUT_CHANNELS * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">int16_t</span>));
+    c-&gt;pcm   = fopen(<span class="hljs-string">&quot;audio_48k_stereo.pcm&quot;</span>, <span class="hljs-string">&quot;wb&quot;</span>);
+    <span class="hljs-keyword">if</span> (!c-&gt;fifo || !c-&gt;chunk || !c-&gt;pcm)
+        <span class="hljs-keyword">return</span> AVERROR(ENOMEM);
+
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;[音频] 输入 %d Hz / %d 声道 / %s → 输出 %d Hz / %d 声道 / s16\n&quot;</span>,
+           f-&gt;sample_rate, f-&gt;ch_layout.nb_channels,
+           av_get_sample_fmt_name(f-&gt;format), OUT_RATE, OUT_CHANNELS);
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}
+
+<span class="hljs-comment">/* 从 FIFO 读出整帧（或收尾时的余量）写入 PCM 文件 */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">drain_fifo</span><span class="hljs-params">(DecodeCtx *c, <span class="hljs-type">int</span> drain_all)</span>
+{
+    <span class="hljs-keyword">for</span> (;;) {
+        <span class="hljs-type">int</span> avail = av_audio_fifo_size(c-&gt;fifo);
+        <span class="hljs-type">int</span> n;
+        <span class="hljs-keyword">if</span> (drain_all)
+            n = avail &lt; FIFO_FRAME ? avail : FIFO_FRAME;
+        <span class="hljs-keyword">else</span>
+            n = avail &gt;= FIFO_FRAME ? FIFO_FRAME : <span class="hljs-number">0</span>;
+        <span class="hljs-keyword">if</span> (n &lt;= <span class="hljs-number">0</span>)
+            <span class="hljs-keyword">break</span>;
+
+        <span class="hljs-type">void</span> *planes[<span class="hljs-number">1</span>] = { c-&gt;chunk };
+        <span class="hljs-type">int</span> got = av_audio_fifo_read(c-&gt;fifo, planes, n);
+        <span class="hljs-keyword">if</span> (got &lt;= <span class="hljs-number">0</span>)
+            <span class="hljs-keyword">break</span>;
+
+        <span class="hljs-type">size_t</span> bytes = (<span class="hljs-type">size_t</span>)got * OUT_CHANNELS * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">int16_t</span>);
+        <span class="hljs-keyword">if</span> (fwrite(c-&gt;chunk, <span class="hljs-number">1</span>, bytes, c-&gt;pcm) != bytes)
+            <span class="hljs-keyword">return</span> AVERROR(EIO);
+        c-&gt;a_samples += got;
+    }
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">process_audio</span><span class="hljs-params">(DecodeCtx *c, AVFrame *f)</span>
+{
+    <span class="hljs-type">int</span> ret = init_audio(c, f);
+    <span class="hljs-keyword">if</span> (ret &lt; <span class="hljs-number">0</span>)
+        <span class="hljs-keyword">return</span> ret;
+
+    c-&gt;a_frames++;
+
+    <span class="hljs-type">int</span> cap = swr_get_out_samples(c-&gt;swr, f-&gt;nb_samples);
+    <span class="hljs-keyword">if</span> (cap &lt; <span class="hljs-number">0</span>)
+        <span class="hljs-keyword">return</span> cap;
+    <span class="hljs-keyword">if</span> (cap &lt; <span class="hljs-number">64</span>)
+        cap = f-&gt;nb_samples + <span class="hljs-number">64</span>;
+
+    <span class="hljs-type">uint8_t</span> *tmp = av_malloc_array((<span class="hljs-type">size_t</span>)cap, OUT_CHANNELS * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">int16_t</span>));
+    <span class="hljs-keyword">if</span> (!tmp)
+        <span class="hljs-keyword">return</span> AVERROR(ENOMEM);
+
+    <span class="hljs-type">uint8_t</span> *planes[<span class="hljs-number">1</span>] = { tmp };
+    <span class="hljs-type">int</span> n = swr_convert(c-&gt;swr, planes, cap,
+                        (<span class="hljs-type">const</span> <span class="hljs-type">uint8_t</span> **)f-&gt;extended_data, f-&gt;nb_samples);
+    <span class="hljs-keyword">if</span> (n &lt; <span class="hljs-number">0</span>) {
+        av_free(tmp);
+        <span class="hljs-keyword">return</span> n;
+    }
+    <span class="hljs-keyword">if</span> (n &gt; <span class="hljs-number">0</span> &amp;&amp; av_audio_fifo_write(c-&gt;fifo, (<span class="hljs-type">void</span> **)planes, n) &lt; n) {
+        av_free(tmp);
+        <span class="hljs-keyword">return</span> AVERROR(ENOMEM);
+    }
+    av_free(tmp);
+    <span class="hljs-keyword">return</span> drain_fifo(c, <span class="hljs-number">0</span>);
+}
+
+<span class="hljs-comment">/* 循环 receive 直到 EAGAIN/EOF；返回 0 表示“暂无更多帧”，负值为真错误 */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">process_available</span><span class="hljs-params">(DecodeCtx *c, AVCodecContext *dec, <span class="hljs-type">int</span> is_video)</span>
+{
+    AVFrame *frame = av_frame_alloc();
+    <span class="hljs-keyword">if</span> (!frame)
+        <span class="hljs-keyword">return</span> AVERROR(ENOMEM);
+
+    <span class="hljs-type">int</span> ret;
+    <span class="hljs-keyword">for</span> (;;) {
+        ret = avcodec_receive_frame(dec, frame);
+        <span class="hljs-keyword">if</span> (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) {
+            ret = <span class="hljs-number">0</span>;
+            <span class="hljs-keyword">break</span>;
+        }
+        <span class="hljs-keyword">if</span> (ret &lt; <span class="hljs-number">0</span>)
+            <span class="hljs-keyword">break</span>;
+
+        <span class="hljs-type">int</span> pr = is_video ? process_video(c, frame)
+                          : process_audio(c, frame);
+        av_frame_unref(frame);
+        <span class="hljs-keyword">if</span> (pr &lt; <span class="hljs-number">0</span>) {
+            ret = pr;
+            <span class="hljs-keyword">break</span>;
+        }
+    }
+    av_frame_free(&amp;frame);
+    <span class="hljs-keyword">return</span> ret;
+}
+
+<span class="hljs-comment">/* 收空 → 发送 NULL → 一直接收到 EOF */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">flush_decoder</span><span class="hljs-params">(DecodeCtx *c, AVCodecContext *dec, <span class="hljs-type">int</span> is_video)</span>
+{
+    <span class="hljs-type">int</span> ret = process_available(c, dec, is_video);
+    <span class="hljs-keyword">if</span> (ret &lt; <span class="hljs-number">0</span>)
+        <span class="hljs-keyword">return</span> ret;
+
+    ret = avcodec_send_packet(dec, <span class="hljs-literal">NULL</span>);
+    <span class="hljs-keyword">if</span> (ret &lt; <span class="hljs-number">0</span> &amp;&amp; ret != AVERROR_EOF)
+        <span class="hljs-keyword">return</span> ret;
+    <span class="hljs-keyword">if</span> (ret == AVERROR_EOF)
+        <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+
+    <span class="hljs-keyword">return</span> process_available(c, dec, is_video);
+}
+
+<span class="hljs-comment">/* 冲刷 swr 延迟 → 写入 FIFO → 把不足 1024 的余量也写出去 */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">flush_audio</span><span class="hljs-params">(DecodeCtx *c)</span>
+{
+    <span class="hljs-keyword">if</span> (!c-&gt;swr || !c-&gt;fifo)
+        <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+
+    <span class="hljs-keyword">for</span> (;;) {
+        <span class="hljs-type">int</span> cap = swr_get_out_samples(c-&gt;swr, <span class="hljs-number">0</span>);
+        <span class="hljs-keyword">if</span> (cap &lt; <span class="hljs-number">0</span>)
+            <span class="hljs-keyword">return</span> cap;
+        <span class="hljs-keyword">if</span> (cap &lt; <span class="hljs-number">64</span>)
+            cap = <span class="hljs-number">64</span>;
+
+        <span class="hljs-type">uint8_t</span> *tmp = av_malloc_array((<span class="hljs-type">size_t</span>)cap,
+                                       OUT_CHANNELS * <span class="hljs-keyword">sizeof</span>(<span class="hljs-type">int16_t</span>));
+        <span class="hljs-keyword">if</span> (!tmp)
+            <span class="hljs-keyword">return</span> AVERROR(ENOMEM);
+
+        <span class="hljs-type">uint8_t</span> *planes[<span class="hljs-number">1</span>] = { tmp };
+        <span class="hljs-type">int</span> n = swr_convert(c-&gt;swr, planes, cap, <span class="hljs-literal">NULL</span>, <span class="hljs-number">0</span>);
+        <span class="hljs-keyword">if</span> (n &lt;= <span class="hljs-number">0</span>) {
+            av_free(tmp);
+            <span class="hljs-keyword">break</span>;
+        }
+        av_audio_fifo_write(c-&gt;fifo, (<span class="hljs-type">void</span> **)planes, n);
+        av_free(tmp);
+    }
+    <span class="hljs-keyword">return</span> drain_fifo(c, <span class="hljs-number">1</span>);
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">cleanup</span><span class="hljs-params">(DecodeCtx *c)</span>
+{
+    <span class="hljs-keyword">if</span> (c-&gt;pcm) {
+        fclose(c-&gt;pcm);
+        c-&gt;pcm = <span class="hljs-literal">NULL</span>;
+    }
+    <span class="hljs-keyword">if</span> (c-&gt;swr)
+        swr_free(&amp;c-&gt;swr);
+    <span class="hljs-keyword">if</span> (c-&gt;fifo) {
+        av_audio_fifo_free(c-&gt;fifo);
+        c-&gt;fifo = <span class="hljs-literal">NULL</span>;
+    }
+    av_freep(&amp;c-&gt;chunk);
+    <span class="hljs-keyword">if</span> (c-&gt;sws)
+        sws_freeContext(c-&gt;sws);
+    <span class="hljs-keyword">if</span> (c-&gt;vdec)
+        avcodec_free_context(&amp;c-&gt;vdec);
+    <span class="hljs-keyword">if</span> (c-&gt;adec)
+        avcodec_free_context(&amp;c-&gt;adec);
+    <span class="hljs-keyword">if</span> (c-&gt;fmt)
+        avformat_close_input(&amp;c-&gt;fmt);
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">int</span> argc, <span class="hljs-type">char</span> **argv)</span>
+{
+    <span class="hljs-keyword">if</span> (argc &lt; <span class="hljs-number">2</span>) {
+        <span class="hljs-built_in">fprintf</span>(<span class="hljs-built_in">stderr</span>, <span class="hljs-string">&quot;用法: %s &lt;媒体文件&gt;\n&quot;</span>, argv[<span class="hljs-number">0</span>]);
+        <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+    }
+
+    DecodeCtx c;
+    <span class="hljs-built_in">memset</span>(&amp;c, <span class="hljs-number">0</span>, <span class="hljs-keyword">sizeof</span>(c));
+    AVPacket *pkt = <span class="hljs-literal">NULL</span>;
+    <span class="hljs-type">int</span> ret;
+
+    <span class="hljs-keyword">if</span> ((ret = avformat_open_input(&amp;c.fmt, argv[<span class="hljs-number">1</span>], <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>)) &lt; <span class="hljs-number">0</span>) {
+        print_err(<span class="hljs-string">&quot;avformat_open_input&quot;</span>, ret);
+        <span class="hljs-keyword">goto</span> done;
+    }
+    <span class="hljs-keyword">if</span> ((ret = avformat_find_stream_info(c.fmt, <span class="hljs-literal">NULL</span>)) &lt; <span class="hljs-number">0</span>) {
+        print_err(<span class="hljs-string">&quot;avformat_find_stream_info&quot;</span>, ret);
+        <span class="hljs-keyword">goto</span> done;
+    }
+
+    c.vidx = av_find_best_stream(c.fmt, AVMEDIA_TYPE_VIDEO, <span class="hljs-number">-1</span>, <span class="hljs-number">-1</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-number">0</span>);
+    c.aidx = av_find_best_stream(c.fmt, AVMEDIA_TYPE_AUDIO, <span class="hljs-number">-1</span>, <span class="hljs-number">-1</span>, <span class="hljs-literal">NULL</span>, <span class="hljs-number">0</span>);
+    <span class="hljs-keyword">if</span> (c.vidx &lt; <span class="hljs-number">0</span> &amp;&amp; c.aidx &lt; <span class="hljs-number">0</span>) {
+        <span class="hljs-built_in">fprintf</span>(<span class="hljs-built_in">stderr</span>, <span class="hljs-string">&quot;[ERROR] 未找到可解码的音视频流\n&quot;</span>);
+        ret = AVERROR_STREAM_NOT_FOUND;
+        <span class="hljs-keyword">goto</span> done;
+    }
+    <span class="hljs-keyword">if</span> (c.vidx &gt;= <span class="hljs-number">0</span> &amp;&amp; (ret = open_decoder(c.fmt, c.vidx, &amp;c.vdec)) &lt; <span class="hljs-number">0</span>) {
+        print_err(<span class="hljs-string">&quot;open video decoder&quot;</span>, ret);
+        <span class="hljs-keyword">goto</span> done;
+    }
+    <span class="hljs-keyword">if</span> (c.aidx &gt;= <span class="hljs-number">0</span> &amp;&amp; (ret = open_decoder(c.fmt, c.aidx, &amp;c.adec)) &lt; <span class="hljs-number">0</span>) {
+        print_err(<span class="hljs-string">&quot;open audio decoder&quot;</span>, ret);
+        <span class="hljs-keyword">goto</span> done;
+    }
+
+    pkt = av_packet_alloc();
+    <span class="hljs-keyword">if</span> (!pkt) {
+        ret = AVERROR(ENOMEM);
+        <span class="hljs-keyword">goto</span> done;
+    }
+
+    <span class="hljs-keyword">while</span> (<span class="hljs-number">1</span>) {
+        <span class="hljs-type">int</span> r = av_read_frame(c.fmt, pkt);
+        <span class="hljs-keyword">if</span> (r == AVERROR(EAGAIN))
+            <span class="hljs-keyword">continue</span>;                    <span class="hljs-comment">/* 非阻塞源：稍后重试 */</span>
+        <span class="hljs-keyword">if</span> (r &lt; <span class="hljs-number">0</span>) {
+            <span class="hljs-keyword">if</span> (r != AVERROR_EOF) {
+                print_err(<span class="hljs-string">&quot;av_read_frame&quot;</span>, r);
+                ret = r;
+            }
+            <span class="hljs-keyword">break</span>;
+        }
+
+        AVCodecContext *dec = <span class="hljs-literal">NULL</span>;
+        <span class="hljs-type">int</span> is_video = <span class="hljs-number">0</span>;
+        <span class="hljs-keyword">if</span> (pkt-&gt;stream_index == c.vidx) {
+            dec = c.vdec;
+            is_video = <span class="hljs-number">1</span>;
+        } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (pkt-&gt;stream_index == c.aidx) {
+            dec = c.adec;
+            is_video = <span class="hljs-number">0</span>;
+        }
+
+        <span class="hljs-keyword">if</span> (dec) {
+            <span class="hljs-comment">/* send 可能返回 EAGAIN：先收空再重发，不能丢包 */</span>
+            <span class="hljs-keyword">while</span> ((r = avcodec_send_packet(dec, pkt)) == AVERROR(EAGAIN)) {
+                <span class="hljs-keyword">if</span> ((r = process_available(&amp;c, dec, is_video)) &lt; <span class="hljs-number">0</span>)
+                    <span class="hljs-keyword">break</span>;
+            }
+            <span class="hljs-keyword">if</span> (r &lt; <span class="hljs-number">0</span> &amp;&amp; r != AVERROR_EOF) {
+                print_err(<span class="hljs-string">&quot;avcodec_send_packet&quot;</span>, r);
+                ret = r;
+                av_packet_unref(pkt);
+                <span class="hljs-keyword">break</span>;
+            }
+            <span class="hljs-keyword">if</span> ((r = process_available(&amp;c, dec, is_video)) &lt; <span class="hljs-number">0</span>) {
+                print_err(<span class="hljs-string">&quot;avcodec_receive_frame&quot;</span>, r);
+                ret = r;
+                av_packet_unref(pkt);
+                <span class="hljs-keyword">break</span>;
+            }
+        }
+        av_packet_unref(pkt);            <span class="hljs-comment">/* 每轮必须归还 AVBufferRef */</span>
+    }
+    av_packet_unref(pkt);
+
+    <span class="hljs-comment">/* 输入结束后，依次排空视频、音频解码器与重采样器 */</span>
+    <span class="hljs-keyword">if</span> (ret == <span class="hljs-number">0</span>) {
+        <span class="hljs-keyword">if</span> (c.vdec)
+            ret = flush_decoder(&amp;c, c.vdec, <span class="hljs-number">1</span>);
+        <span class="hljs-keyword">if</span> (ret == <span class="hljs-number">0</span> &amp;&amp; c.adec)
+            ret = flush_decoder(&amp;c, c.adec, <span class="hljs-number">0</span>);
+        <span class="hljs-keyword">if</span> (ret == <span class="hljs-number">0</span>)
+            ret = flush_audio(&amp;c);
+    }
+
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;\n=== 输出汇总 ===\n&quot;</span>);
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;视频解码帧数: %lld, 保存 PPM: %d 张\n&quot;</span>,
+           (<span class="hljs-type">long</span> <span class="hljs-type">long</span>)c.v_frames, c.ppm_saved);
+    <span class="hljs-keyword">if</span> (c.a_samples &gt; <span class="hljs-number">0</span>)
+        <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;音频解码帧数: %lld, 写出采样/声道: %lld, 字节: %lld (%.3f s)\n&quot;</span>,
+               (<span class="hljs-type">long</span> <span class="hljs-type">long</span>)c.a_frames, (<span class="hljs-type">long</span> <span class="hljs-type">long</span>)c.a_samples,
+               (<span class="hljs-type">long</span> <span class="hljs-type">long</span>)(c.a_samples * OUT_CHANNELS * <span class="hljs-number">2</span>),
+               (<span class="hljs-type">double</span>)c.a_samples / OUT_RATE);
+
+done:
+    av_packet_free(&amp;pkt);
+    cleanup(&amp;c);
+    <span class="hljs-keyword">return</span> ret &lt; <span class="hljs-number">0</span> ? <span class="hljs-number">1</span> : <span class="hljs-number">0</span>;
+}</code></pre></div>
+<p>编译并在第 2 章生成的 10 秒 1280×720、48 kHz 单声道 AAC 测试文件 <code>main.mp4</code> 上运行：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">gcc -O2 -Wall -Wextra -std=c11 decode_to_ppm_pcm.c \
+    $(pkg-config --cflags --libs libavformat libavcodec libavutil libswscale libswresample) \
+    -o decode_to_ppm_pcm
+./decode_to_ppm_pcm main.mp4</code></pre></div>
+<p>预期输出（时间戳打印做了简化，实际会逐帧列出前 5 帧）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">[音频] 输入 48000 Hz / 1 声道 / fltp → 输出 48000 Hz / 2 声道 / s16
+[视频] 帧 #1 (pts=0.000 s) → frame_000.ppm (1280x720)
+[视频] 帧 #2 (pts=0.033 s) → frame_001.ppm (1280x720)
+[视频] 帧 #3 (pts=0.067 s) → frame_002.ppm (1280x720)
+[视频] 帧 #4 (pts=0.100 s) → frame_003.ppm (1280x720)
+[视频] 帧 #5 (pts=0.133 s) → frame_004.ppm (1280x720)
+
+=== 输出汇总 ===
+视频解码帧数: 300, 保存 PPM: 5 张
+音频解码帧数: 469, 写出采样/声道: 480256, 字节: 1921024 (10.005 s)</code></pre></div>
+<p>验证三件事，缺一不可：</p>
+<ol>
+<li><strong>PPM 头部与行长度</strong>：<code>head -c 16 frame_000.ppm | xxd</code> 应得到 <code>50 36 0a 31 32 38 30 20 37 32 30 0a 32 35 35 0a</code>，即 <code>P6\n1280 720\n255\n</code>；图像文件大小应为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>16</mn><mo>+</mo><mn>1280</mn><mo>×</mo><mn>720</mn><mo>×</mo><mn>3</mn><mo>=</mo><mn>2,764,816</mn></mrow><annotation encoding="application/x-tex">16 + 1280 \times 720 \times 3 = 2{,}764{,}816</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">16</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1280</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">720</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">2</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">764</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">816</span></span></span></span></span> 字节。若大小不符，多半是按 <code>linesize</code> 写多了；若画面斜切，则是行指针用错了 stride。</li>
+<li><strong>音频时长与尾填充</strong>：<code>ffprobe -v error -f s16le -ar 48000 -ac 2 -show_entries format=duration,size -of default=nw=1 audio_48k_stereo.pcm</code> 应显示 <code>size=1921024</code>、<code>duration=10.005333</code>。AAC 按 1024 采样一帧，编码器会在头尾加入 priming/padding；本例 470 个包解出 469 帧 × 1024 = 480,256 采样，比 10.000 s 的 480,000 多出 256 个尾填充，而本例的 FFmpeg 解码/输出路径没有自动按容器时长裁掉它。若需精确 10.000 s，应在写 PCM 时按容器时长截断，或依据 <code>discard_padding</code> 自行裁剪。</li>
+<li><strong>帧数闭合</strong>：<code>视频解码帧数</code> 必须等于容器内视频帧数（本例 300）。如果只有 298，优先检查 <code>flush_decoder</code> 是否漏了 <code>NULL</code> 或漏了最后一次 <code>receive</code>。</li>
+</ol>
+<h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根本原因</th>
+<th>排查与修复方案</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>300 帧视频只解出 298 帧，结尾两个 PTS 消失</td>
+<td>漏写 <code>send_packet(NULL)</code> 排空，B 帧再排序缓冲里的尾帧没有吐出</td>
+<td>输入结束后补“收空 → <code>send(NULL)</code> → receive 到 <code>AVERROR_EOF</code>”；检查 <code>flush_decoder</code> 是否被跳过</td>
+</tr>
+<tr>
+<td>正常播放阶段帧数偏少、偶发卡顿</td>
+<td>把 <code>receive_frame</code> 的 <code>AVERROR(EAGAIN)</code> 当 EOF 直接 <code>break</code></td>
+<td><code>EAGAIN</code> 仅表示当前无帧；继续读包/喂包，直到 <code>AVERROR_EOF</code> 才收工</td>
+</tr>
+<tr>
+<td>解码循环偶发死循环、CPU 100%</td>
+<td><code>send</code> 返回 <code>EAGAIN</code> 后未收帧就原地重试</td>
+<td>先调用 <code>receive</code> 排空输出，再重发同一个包；<code>send</code> 返回 <code>EAGAIN</code> 时包未被消费</td>
+</tr>
+<tr>
+<td>保存的 PPM 画面斜切、错位、越界</td>
+<td>用 <code>width*height*3</code> 或 <code>y*width*3</code> 代替 <code>linesize</code> 前进，把行尾填充当像素</td>
+<td>逐行 <code>fwrite(data[0] + y*linesize[0], 1, width*3, fp)</code>；或 <code>av_image_copy_to_buffer(..., align=1)</code></td>
+</tr>
+<tr>
+<td>1280×720 正常，1366×768 花屏</td>
+<td>写死对齐假设（以为 1280 无填充就永远无填充）；1366 对齐后每行多 30 B</td>
+<td>用 <code>av_frame_get_buffer</code>/解码器返回的真实 <code>linesize</code>；临时缓冲用 <code>av_image_alloc</code> 并按其 <code>linesize</code> 读取</td>
+</tr>
+<tr>
+<td>输出图像发灰、对比度低或高光死白</td>
+<td>把 <code>YUVJ420P</code>（Full）与 <code>YUV420P</code>（Limited）混用，范围未对齐</td>
+<td>保留 <code>frame-&gt;format</code> / <code>color_range</code>；必要时用 <code>sws_setColorspaceDetails</code> 显式设置 <code>srcRange</code>/<code>dstRange</code> 与 BT.601/709 矩阵</td>
+</tr>
+<tr>
+<td>音频比视频短几十毫秒，结尾被截断</td>
+<td>只输出整帧 FIFO，忘了冲刷 <code>swr</code> 延迟和不足 1024 的余量</td>
+<td>流结束依次 <code>swr_convert(NULL)</code> 循环、写入 FIFO、以 <code>drain_all=1</code> 读出全部剩余；再按需对编码器补静音</td>
+</tr>
+<tr>
+<td>音频变成尖声/慢放，或左右声道错位</td>
+<td>声道布局与采样率未参与重采样，或 Planar 数据被当成 Packed 直接写文件</td>
+<td>用 <code>swr_alloc_set_opts2</code> 明确输入/输出的 <code>AVChannelLayout</code>、格式与采样率；按 <code>extended_data</code> 传输入指针</td>
+</tr>
+<tr>
+<td><code>avcodec_send_packet(NULL)</code> 返回错误</td>
+<td>输入尚未排空就发 NULL，或解码器已处于 EOF；也可能误把 <code>avcodec_flush_buffers</code> 当排空</td>
+<td>发 NULL 前先 <code>receive</code> 到 <code>EAGAIN</code>；收到 <code>AVERROR_EOF</code> 后不再喂包，也不重复发 NULL</td>
+</tr>
+</tbody></table></div>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<ul>
+<li>解码是<strong>状态机</strong>而非纯函数：<code>send</code> 一次、<code>receive</code> 多次；<code>EAGAIN</code> 是“暂时没有”，<code>AVERROR_EOF</code> 是“永远没有”，真错误才应中断。</li>
+<li>输入结束后必须执行 <strong>“收空 → <code>send_packet(NULL)</code> → receive 到 <code>AVERROR_EOF</code>”</strong> 三步排空；漏写会让 B 帧再排序缓冲中的最后 1～2 帧永久滞留。</li>
+<li><code>AVFrame::linesize</code> 是<strong>行距而非有效宽度</strong>，包含 SIMD 对齐填充；行拷贝、PPM 写出、手写 YUV 处理都必须以 <code>linesize</code> 前进，以有效字节数限制写入。</li>
+<li><strong><code>libswscale</code></strong> 用 <code>sws_getContext</code> + <code>sws_scale</code> 完成格式、尺寸与色域转换；注意 <code>YUVJ420P</code>（Full）与 <code>YUV420P</code>（Limited）以及 BT.601/BT.709 矩阵，避免发灰、偏色。</li>
+<li><strong><code>libswresample</code></strong> 用 <code>swr_alloc_set_opts2</code> + <code>swr_convert</code> 完成格式/声道/采样率转换，并需在末尾用 <code>NULL</code> 输入冲刷延迟；<strong><code>AVAudioFifo</code></strong> 负责把不规则帧长拼成编码器要求的固定帧长。</li>
+<li>完整的 <code>decode_to_ppm_pcm.c</code> 把上述环节串成可运行闭环：视频 300 帧、5 张 PPM、音频 469 帧解码、480,256 采样/声道、1,921,024 字节；这些数字必须彼此自洽，若需精确时长还要处理 AAC 尾填充。</li>
+</ul>
+<p>下一章我们将反向走完同一条管线：把原始帧送入 <code>libx264</code>，调好 CRF、preset、GOP 与 B 帧，理解 SPS/PPS 与 NALU 字节流结构，并把生成的 H.264 封装成 MP4、RTMP 推流或 HLS 切片。</p>
+<h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
+<p><strong>练习 1（排空与 <code>EAGAIN</code> 的边界）</strong>：某路 300 帧、30 fps、<code>bf = 2</code> 的 H.264 视频，<code>has_b_frames</code> 为 2。若代码在 <code>av_read_frame</code> 返回 <code>AVERROR_EOF</code> 后直接退出循环并释放解码器，会输出多少帧？缺少哪几个 PTS？如果排空循环中 <code>receive</code> 返回 <code>AVERROR(EAGAIN)</code>，应如何判定它不是流结束？</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>在 <code>bf = 2</code> 的典型配置下，解码器需要 2 帧的再排序深度，因此不排空会少输出最后 2 帧，得到 <strong>298 帧</strong>；缺失的 PTS 是第 298、299 帧，即 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>298</mn><mi mathvariant="normal">/</mi><mn>30</mn><mo>≈</mo><mn>9.933</mn><mtext> s</mtext></mrow><annotation encoding="application/x-tex">298/30 \approx 9.933\text{ s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">298/30</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">9.933</span><span class="mord text"><span class="mord"> s</span></span></span></span></span></span> 与 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>299</mn><mi mathvariant="normal">/</mi><mn>30</mn><mo>≈</mo><mn>9.967</mn><mtext> s</mtext></mrow><annotation encoding="application/x-tex">299/30 \approx 9.967\text{ s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">299/30</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">9.967</span><span class="mord text"><span class="mord"> s</span></span></span></span></span></span>（以 0 起始的帧序号计）。若开启 B 帧金字塔或额外参考重排，滞留帧数可能再多 1 帧，表现为少 1～3 帧。</p>
+<p><code>EAGAIN</code> 与 EOF 的判定不能靠“循环结束”这种位置信息，而要看<strong>是否已经发送过 <code>NULL</code> 哨兵</strong>：</p>
+<ul>
+<li>未发送 <code>NULL</code> 时，<code>EAGAIN</code> 只说明“还缺输入”，应继续 <code>av_read_frame</code> 并 <code>send</code>；</li>
+<li>已发送 <code>NULL</code> 后，<code>receive</code> 应当最终返回 <code>AVERROR_EOF</code>；若在此之前短暂出现 <code>EAGAIN</code>，应继续重试而不是当作结束；</li>
+<li>只有在<strong>收到 <code>AVERROR_EOF</code></strong> 时，才说明解码器的全部缓冲已经清空，且此后不能再 <code>send</code>。</li>
+</ul>
+</div></details>
+<p><strong>练习 2（<code>linesize</code> 与 PPM 行拷贝）</strong>：一段 1366×768 的 RGB24 视频，<code>av_frame_get_buffer(frame, 32)</code> 分配帧缓冲。下面这段写 PPM 的代码错在哪里？请算出正确的 <code>linesize[0]</code>、每行填充字节、整帧实际字节数，并给出修正后的循环。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> y = <span class="hljs-number">0</span>; y &lt; h; y++)
+    fwrite(frame-&gt;data[<span class="hljs-number">0</span>] + y * w * <span class="hljs-number">3</span>, <span class="hljs-number">1</span>, w * <span class="hljs-number">3</span>, fp);</code></pre></div>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ul>
+<li>有效行字节：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1366</mn><mo>×</mo><mn>3</mn><mo>=</mo><mn>4098</mn></mrow><annotation encoding="application/x-tex">1366 \times 3 = 4098</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1366</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4098</span></span></span></span></span>。</li>
+<li>32 字节对齐：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4098</mn><mo>=</mo><mn>128</mn><mo>×</mo><mn>32</mn><mo>+</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">4098 = 128 \times 32 + 2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4098</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">128</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">32</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span></span></span></span></span>，向上取整到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>129</mn><mo>×</mo><mn>32</mn><mo>=</mo><mn>4128</mn></mrow><annotation encoding="application/x-tex">129 \times 32 = 4128</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">129</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">32</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4128</span></span></span></span></span>，故 <code>linesize[0] = 4128</code>，每行填充 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4128</mn><mo>−</mo><mn>4098</mn><mo>=</mo><mn>30</mn></mrow><annotation encoding="application/x-tex">4128 - 4098 = 30</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4128</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4098</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">30</span></span></span></span></span> 字节。</li>
+<li>整帧实际分配：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4128</mn><mo>×</mo><mn>768</mn><mo>=</mo><mn>3,170,304</mn></mrow><annotation encoding="application/x-tex">4128 \times 768 = 3{,}170{,}304</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4128</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">768</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">3</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">170</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">304</span></span></span></span></span> 字节；有效像素数据 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1366</mn><mo>×</mo><mn>768</mn><mo>×</mo><mn>3</mn><mo>=</mo><mn>3,147,264</mn></mrow><annotation encoding="application/x-tex">1366 \times 768 \times 3 = 3{,}147{,}264</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1366</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">768</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">3</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">147</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">264</span></span></span></span></span> 字节。</li>
+<li>错误在于第 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi></mrow><annotation encoding="application/x-tex">y</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span></span></span></span></span> 行的起始地址用了 <code>y * w * 3 = y * 4098</code>，而从第 1 行起真实起点是 <code>y * 4128</code>，每行漏掉 30 字节，导致整幅图逐行错位并向缓冲区尾部越界读取（最后几行读到不属于本帧的内存）。</li>
+<li>修正：</li>
+</ul>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> y = <span class="hljs-number">0</span>; y &lt; h; y++)
+    fwrite(frame-&gt;data[<span class="hljs-number">0</span>] + (<span class="hljs-type">size_t</span>)y * frame-&gt;linesize[<span class="hljs-number">0</span>],
+           <span class="hljs-number">1</span>, (<span class="hljs-type">size_t</span>)w * <span class="hljs-number">3</span>, fp);</code></pre></div>
+<p>若希望一次性拷贝到紧致缓冲，可用 <code>av_image_copy_to_buffer(buf, buf_size, frame-&gt;data, frame-&gt;linesize, AV_PIX_FMT_RGB24, w, h, 1)</code>，其中最后的 <code>align = 1</code> 表示不做行对齐。注意 PPM 每行仍只写 <code>w * 3</code> 字节，绝不能把填充写进去。</p>
+</div></details>
+<p><strong>练习 3（FIFO 拼帧与时间守恒）</strong>：采样率 48 kHz，输入帧每帧 480 采样，输出固定 1024 采样。求：前 9 帧输入后共输出几帧、FIFO 余多少采样？至少需要多少帧输入才能首次输出第 4 帧？用时间守恒检验结果。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>设输入帧数为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span></span></span>，输出帧数为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi></mrow><annotation encoding="application/x-tex">M</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">M</span></span></span></span></span>，余量为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi></mrow><annotation encoding="application/x-tex">R</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span></span></span></span></span>，则</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mn>480</mn><mi>N</mi><mo>=</mo><mn>1024</mn><mi>M</mi><mo>+</mo><mi>R</mi><mo separator="true">,</mo><mspace width="2em"/><mn>0</mn><mo>≤</mo><mi>R</mi><mo>&lt;</mo><mn>1024.</mn></mrow><annotation encoding="application/x-tex">480N = 1024M + R, \qquad 0 \le R &lt; 1024.</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">480</span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord">1024</span><span class="mord mathnormal" style="margin-right:0.109em;">M</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">0</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7224em;vertical-align:-0.0391em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1024.</span></span></span></span></span></div>
+<ul>
+<li><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>=</mo><mn>9</mn></mrow><annotation encoding="application/x-tex">N = 9</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">9</span></span></span></span></span>：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>480</mn><mo>×</mo><mn>9</mn><mo>=</mo><mn>4320</mn></mrow><annotation encoding="application/x-tex">480 \times 9 = 4320</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">480</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">9</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4320</span></span></span></span></span>；<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mo>=</mo><mo stretchy="false">⌊</mo><mn>4320</mn><mi mathvariant="normal">/</mi><mn>1024</mn><mo stretchy="false">⌋</mo><mo>=</mo><mn>4</mn></mrow><annotation encoding="application/x-tex">M = \lfloor 4320 / 1024 \rfloor = 4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">M</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">⌊</span><span class="mord">4320/1024</span><span class="mclose">⌋</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span></span></span></span></span>，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo>=</mo><mn>4320</mn><mo>−</mo><mn>4096</mn><mo>=</mo><mn>224</mn></mrow><annotation encoding="application/x-tex">R = 4320 - 4096 = 224</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4320</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4096</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">224</span></span></span></span></span> 采样。</li>
+<li>首次输出第 4 帧要求 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1024</mn><mo>×</mo><mn>4</mn><mo>=</mo><mn>4096</mn></mrow><annotation encoding="application/x-tex">1024 \times 4 = 4096</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1024</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4096</span></span></span></span></span> 采样已累积，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>≥</mo><mo stretchy="false">⌈</mo><mn>4096</mn><mi mathvariant="normal">/</mi><mn>480</mn><mo stretchy="false">⌉</mo><mo>=</mo><mn>9</mn></mrow><annotation encoding="application/x-tex">N \ge \lceil 4096 / 480 \rceil = 9</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8193em;vertical-align:-0.136em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">⌈</span><span class="mord">4096/480</span><span class="mclose">⌉</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">9</span></span></span></span></span>，故至少 9 帧输入。</li>
+<li>时间守恒：9 帧 × 10.00 ms = 90.00 ms；4 个输出帧 × 21.33 ms = 85.33 ms，余量 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>224</mn><mi mathvariant="normal">/</mi><mn>48000</mn><mo>=</mo><mn>4.67</mn><mtext> ms</mtext></mrow><annotation encoding="application/x-tex">224 / 48000 = 4.67\text{ ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">224/48000</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4.67</span><span class="mord text"><span class="mord"> ms</span></span></span></span></span></span>，合计 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>85.33</mn><mo>+</mo><mn>4.67</mn><mo>=</mo><mn>90.00</mn><mtext> ms</mtext></mrow><annotation encoding="application/x-tex">85.33 + 4.67 = 90.00\text{ ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">85.33</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4.67</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">90.00</span><span class="mord text"><span class="mord"> ms</span></span></span></span></span></span>，严丝合缝。</li>
+<li>设计含义：FIFO 最多滞留 1023 采样，端到端固定延迟上限约 21.31 ms；要降低延迟应缩短编码帧长，而不是绕过 FIFO。</li>
+</ul>
+</div></details>
+<p><strong>练习 4（<code>sws_scale</code> 颜色发灰）</strong>：用 <code>ffmpeg</code> 从一张手机拍摄的 JPEG 生成视频，再经 <code>mjpeg</code> 解码后交给 <code>sws_scale</code> 转成 RGB24 写成 PPM，发现画面整体发灰、黑色不够黑、对比度偏低。请从 <code>AVFrame::format</code> 与 <code>color_range</code> 的角度解释原因，并给出两种修复思路。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>手机 JPEG 与 <code>mjpeg</code> 解码通常输出 <strong><code>AV_PIX_FMT_YUVJ420P</code>（PC / Full Range）</strong>：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Y</mi><mo>∈</mo><mo stretchy="false">[</mo><mn>0</mn><mo separator="true">,</mo><mn>255</mn><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">Y \in [0, 255]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7224em;vertical-align:-0.0391em;"></span><span class="mord mathnormal" style="margin-right:0.2222em;">Y</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">255</span><span class="mclose">]</span></span></span></span></span>，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>C</mi><mi>b</mi></msub><mi mathvariant="normal">/</mi><msub><mi>C</mi><mi>r</mi></msub></mrow><annotation encoding="application/x-tex">C_b/C_r</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord">/</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0278em;">r</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span> 也覆盖 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">[</mo><mn>0</mn><mo separator="true">,</mo><mn>255</mn><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">[0, 255]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">255</span><span class="mclose">]</span></span></span></span></span>。若代码把像素格式强行改写成 <code>AV_PIX_FMT_YUV420P</code>（TV / Limited Range，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Y</mi><mo>∈</mo><mo stretchy="false">[</mo><mn>16</mn><mo separator="true">,</mo><mn>235</mn><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">Y \in [16, 235]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7224em;vertical-align:-0.0391em;"></span><span class="mord mathnormal" style="margin-right:0.2222em;">Y</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">16</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">235</span><span class="mclose">]</span></span></span></span></span>），或调用 <code>sws_setColorspaceDetails</code> 时把输入范围标成 Limited，swscale 会把 16～235 的窄范围拉伸到 0～255，于是原始 Full Range 的低对比度数据被再次“压缩 → 错误扩展”，黑位抬升、白位下压，视觉上就是发灰、发蒙。</p>
+<p>两种修复思路：</p>
+<ol>
+<li><strong>保留真实格式，让 swscale 自动判断</strong>：<code>sws_getContext(..., frame-&gt;format, ..., AV_PIX_FMT_RGB24, ...)</code>，不要手工把 <code>frame-&gt;format</code> 改成 <code>AV_PIX_FMT_YUV420P</code>；同时检查 <code>frame-&gt;color_range</code> 是否为 <code>AVCOL_RANGE_JPEG</code>。</li>
+<li><strong>显式标定范围与矩阵</strong>：用 <code>sws_getColorspaceDetails</code> 读取当前设置，再用 <code>sws_setColorspaceDetails(sws, coeffs, srcRange, coeffs, dstRange, ...)</code> 将输入标成 Full（<code>1</code>）、输出 RGB 标成 Full（<code>1</code>），并按源内容选择 BT.601（标清/JPEG 常用）或 BT.709（高清）系数。</li>
+</ol>
+<p>另外，PPM 的 RGB 本身没有范围元数据，查看时应使用支持全范围的看图工具；如果 PPM 看上去仍是“灰蒙蒙”，先确认源到底是不是 Full Range，而不是盲目在 <code>sws</code> 里反复加减 16。</p>
+</div></details>
+
+      </div>
+      <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="ffmpeg-06-decode-sws-swr">标记本章已学完</button></div>
+      <nav class="chapter-pager">
+  <a class="pager-card prev" href="/posts/ffmpeg-05-libavformat-demux/"><span class="pager-label">← 上一章</span><span class="pager-title">FFmpeg 05 · libavformat 解封装 C API 与引用计数纪律</span></a>
+  <a class="pager-card next" href="/posts/ffmpeg-07-encode-nalu-streaming/"><span class="pager-label">下一章 →</span><span class="pager-title">FFmpeg 07 · 编码、x264 参数调优、NALU 结构与推流切片</span></a>
+</nav>
+    </article>
+  </main>
+  <aside class="toc-sidebar" aria-label="本页目录">
+  <div class="toc-title">本页目录</div>
+  <ul class="toc-list">
+    <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#解码状态机一进多出与-eagaineof-的分工">解码状态机：一进多出与 EAGAIN/EOF 的分工</a></li>
+    <li class="toc-h2"><a href="#排空解码器漏写-null-flush-为什么少几帧">排空解码器：漏写 NULL Flush 为什么少几帧</a></li>
+    <li class="toc-h2"><a href="#avframe-与-linesize对齐填充字节的隐形坑">AVFrame 与 linesize：对齐填充字节的隐形坑</a></li>
+    <li class="toc-h2"><a href="#libswscale从-yuv420p-到-rgb24">libswscale：从 YUV420p 到 RGB24</a></li>
+    <li class="toc-h2"><a href="#libswresample-与-avaudiofifo重采样与定长拼装">libswresample 与 AVAudioFifo：重采样与定长拼装</a></li>
+    <li class="toc-h3"><a href="#一条完整的转换链">一条完整的转换链</a></li>
+    <li class="toc-h3"><a href="#用-fifo-把-480-采样拼成-1024-的帧">用 FIFO 把 480 采样拼成 1024 的帧</a></li>
+    <li class="toc-h2"><a href="#完整可编译实战decode_to_ppm_pcmc">完整可编译实战：decode_to_ppm_pcm.c</a></li>
+    <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
+  </ul>
+</aside>
+</div>
+<footer class="site-footer">
+  <div class="footer-links">
+    <a href="/">首页</a>
+    <a href="/tutorials/">全部课程</a>
+    <a href="/categories/">分类</a>
+    <a href="/tags/">标签</a>
+    <a href="/feed.xml">RSS</a>
+  </div>
+  <p>&copy; 2026 gyhh1024 · 所有数学公式均为构建期 KaTeX 离线预渲染（零外部 CDN 依赖）</p>
+</footer>
+<div class="search-backdrop" id="searchBackdrop">
+  <div class="search-modal" role="dialog" aria-label="全站搜索">
+    <div class="search-input-row">
+      <span>🔍</span>
+      <input type="text" id="searchInput" placeholder="搜索课程、章节、标签或知识点（如 B+树、SVD、RoPE、PWM）..." autocomplete="off">
+      <button type="button" class="icon-btn" onclick="document.getElementById('searchBackdrop').classList.remove('open')">Esc</button>
+    </div>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+</div>
+<script src="/assets/app.js" defer></script>
+</body>
+</html>
