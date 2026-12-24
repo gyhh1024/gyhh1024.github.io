@@ -7,21 +7,34 @@ series_order: 6
 series_title: FFmpeg
 tags: [FFmpeg, 音视频, C/C++]
 title: FFmpeg 06 · 解码、图像缩放与音频重采样实战
-summary: 拆解 libavcodec send/receive 解码状态机、EAGAIN/EOF 与 B 帧 Flush 丢帧陷阱，剖析 AVFrame linesize 对齐坑，完成 libswscale 缩放与 libswresample 重采样的可编译 C 程序。
+summary: 用 C 跑通解码—缩放—重采样管线：吃透 send/receive 状态机与 NULL 排空，避开 linesize 对齐、色彩范围与重采样尾样本的坑，附可编译程序、验收命令与面试速查。
 ---
 
 ## 本章目标与前置知识
 
 第 5 章把压缩字节流从容器里“拆”了出来，但 `AVPacket` 仍是一堆只能由解码器读懂的语法元素；真正能送进 GPU 纹理、声卡缓冲或 AI 推理张量的，是解码后的 `AVFrame`。从 `AVPacket` 到 `AVFrame` 的这段路上，埋着三类最常见的线上事故：**漏写排空导致末尾丢帧**、**把 `linesize` 当有效宽度导致画面斜切或花屏**、**重采样与定长编码帧对不上导致声音越来越慢或戛然而止**。读完本章后，你应当能够：
 
-- 准确描述 `avcodec_send_packet` / `avcodec_receive_frame` 的**一进多出状态机**，分清 `EAGAIN`、`AVERROR_EOF` 与真正的解码错误。
-- 解释 B 帧再排序为何让解码器“吞帧”，并写出**发送 NULL 包 + 循环 receive 到 EOF** 的完整排空代码，说明漏写时究竟丢的是哪几帧。
-- 说清 `AVFrame::linesize` 的**对齐填充来源**，手算 RGB24 与 YUV420p 在 32 字节对齐下的行距与浪费字节，并写出正确的逐行拷贝。
-- 使用 **`libswscale`** 完成 YUV420p → RGB24 转换、处理 TV/PC Range 与 BT.601/BT.709 色彩矩阵差异，并写出标准 PPM 图像。
-- 使用 **`libswresample` + `AVAudioFifo`** 完成跨采样率、跨声道、跨格式转换，并用 FIFO 把不规则的输入帧拼成编码器要求的固定帧长。
-- 编写、编译并运行完整的 C 程序 `decode_to_ppm_pcm.c`，一手产出可验证的 PPM 图像与裸 PCM 音频。
+- **能写对解码循环**：按 `avcodec_send_packet` / `avcodec_receive_frame` 契约写出“一进多出”的循环，正确区分 `EAGAIN`、`AVERROR_EOF` 与真错误，不把“暂时没帧”当结束。
+- **能排空且不丢尾帧**：输入结束后执行“收空 → 发 `NULL` → 收到 EOF”，说清 B 帧再排序为什么让最后 1～2 帧滞留，音频为什么也会少 20～40 ms。
+- **能按 `linesize` 正确读写帧**：区分有效行宽与行距，写出不斜切、不越界的逐行拷贝和 PPM 输出；拿到负 `linesize` 时知道怎么处理。
+- **能做格式转换**：用 `libswscale` 完成 YUV420p → RGB24，定位“发灰/偏色”是 Range 还是 BT.601/709 矩阵问题，并用 `libswresample` 完成采样率、声道、格式转换。
+- **能把音频拼成定长帧**：用 `AVAudioFifo` 把 480 采样输入拼成 1024 采样输出，流结束时冲刷 `swr` 与 FIFO 余量，避免结尾短几十毫秒。
+- **能验收并面试**：编译运行 `decode_to_ppm_pcm.c`，用 `xxd`、`ffprobe` 验证帧数、文件大小与时长；面试能答状态机、排空、linesize 和颜色范围四类高频题。
 
 **前置知识**：第 3 章的 I/P/B 帧与 GOP、第 4 章的 `AVRational`、Packed/Planar 与帧长概念、第 5 章的 `AVCodecParameters` 与引用计数，以及 C 语言动态内存与指针运算。
+
+## 程序员视角：这章用在哪
+
+**不做算法工程师，为什么还要懂解码和重采样？** 因为 AI 模型、图形引擎和播放器都不吃“压缩包”，它们吃的是排好格式的像素矩阵和采样数组。你喂给检测模型的是一张 RGB 图，但拿到的是 YUV420p；你要送入声卡或 ASR 的是一段 16 kHz 单声道 PCM，但解码器给的是 48 kHz 浮点立体声。这些转换本身不追求“发明算法”，追求的是**格式对、步长对、时间对、不崩**——这正是工程岗最值钱的部分。
+
+**真实工作场景。** 短视频 App 的编辑与导出：解码成帧后做滤镜、缩放、拼接，再用 `sws_scale` 转成编码器/GPU 纹理需要的格式；监控与录播服务：把摄像头流裁切、缩放到固定分辨率，或把 44.1 kHz 音频转成 48 kHz 统一入库；AI 应用：视频抽帧送目标检测/OCR，音频转写前把 AAC 解成 16 kHz 单声道 PCM，多模态训练数据清洗时批量解码并检查帧数；桌面/嵌入式播放器：解码后的 YUV 直接送 GPU，音频重采样后进 SDL/ALSA 回调；语音会议：重采样、混音、按 20 ms 帧对齐后送 Opus。
+
+**常见技术栈。** C/C++ 侧是 FFmpeg 的 `libavcodec` + `libswscale` + `libswresample`，播放器如 mpv、VLC，跨平台音视频库如 libobs；Python 侧用 PyAV 暴露 `AVFrame`，OpenCV 的 `VideoCapture`/`VideoWriter` 后端通常就是 FFmpeg，NumPy/PyTorch 负责把帧转成张量；音频侧常用 `soundfile`、`torchaudio`、`sox` 做加载与重采样。理解 `linesize` 和 planar 布局后，看这些封装层的“为什么数据是歪的/为什么声道反了”会快很多。
+
+- **面试怎么问**：解码状态机（`EAGAIN`/EOF/排空）、`has_b_frames` 与尾帧、`linesize` 对齐、YUV420p 内存布局、Limited/Full Range 与 BT.601/709、重采样延迟与 `AVAudioFifo`，是音视频客户端、转码服务、AI 数据管线岗位的高频题。面试官常从“300 帧只解出 298 帧”或“1366 宽画面斜切”切入，这两题本章都有完整答案。
+- **可以先跳过**：swscale 内部滤波器与 SIMD 实现、色彩矩阵的数值推导、`swr` 重采样滤波器的窗函数设计、完整示例程序中逐行的错误处理，都可以先略过；第一次只需跑通“解码 300 帧 + 写 5 张 PPM + 输出 10 秒 PCM”的主流程，再按报错回来查细节。
+- **为什么值得投入**：帧格式、步长、颜色范围、采样率是 AI 预处理与播放器渲染的共同语言；这些细节不搞对，模型输入和屏幕输出都会“看起来怪”，却很难定位。
+- **动手顺序**：先跑 `decode_to_ppm_pcm.c` 并用 `xxd`/`ffprobe` 验收，再做本章的 1366×768 小任务，最后把 `sws`/`swr` 复用到自己的项目里。
 
 ## 解码状态机：一进多出与 EAGAIN/EOF 的分工
 
@@ -190,7 +203,7 @@ static int flush_decoder(DecodeCtx *c, AVCodecContext *dec, int is_video)
 > [!IMPORTANT]
 > 对**音频**解码器同样必须排空。AAC 等编码器存在编码延迟（priming samples）与尾部填充，解码器内部同样会滞留最后几个采样块；漏掉 Flush 时，视频可能只少 2 帧，音频却可能少 20～40 ms，表现为“结尾突然被切掉一点”。同一个循环结构对音视频都适用。
 
-另一个易混机制是 **Edit List**：MP4 的 AAC 会带 priming 信息，封装层让解码器跳过开头静音采样（第 5 章首包 `PTS = -0.021 s` 即 $-1024/48000$）。**Flush 解决“有没有吐出帧”，Edit List 解决“前导采样是否该丢”**，二者层次不同。
+另一个易混机制是 **Edit List**：MP4 的 AAC 会带 priming 信息，封装层让解码器跳过开头静音采样（第 5 章首包 `PTS = -0.021 s` 就是 `-1024/48000` 秒的预热）。**Flush 解决“有没有吐出帧”，Edit List 解决“前导采样是否该丢”**，二者层次不同。
 
 ## AVFrame 与 linesize：对齐填充字节的隐形坑
 
@@ -260,10 +273,29 @@ static int flush_decoder(DecodeCtx *c, AVCodecContext *dec, int is_video)
 </svg>
 ```
 
-把算例拆开看更清楚：
+把算例拆开看更清楚。记住两个“宽度”：**有效宽度决定拷贝多少，`linesize` 决定下一行从哪里开始**。RGB24 的 1366×768 帧，每行有效 4098 字节，按 32 字节对齐后行距变成 4128，每行多出 30 字节填充；YUV420p 的 Y 行从 1366 对齐到 1376，色度每行从 683 对齐到 704，色度平面高度是 384。若代码写 `fwrite(data[0], 1, width * height * 3, fp)`，从第 1 行开始就整体错位，得到的 PPM 会呈现斜向撕裂。完整算式、整帧浪费字节与“为什么色度行距不能想当然”见折叠块。
 
-- **RGB24 1366×768**：一行有效字节 $1366 \times 3 = 4098$，按 32 字节对齐得到 $4128 = 129 \times 32$，每行多出 $4128 - 4098 = 30$ 字节。整帧实际分配 $4128 \times 768 = 3{,}170{,}304$ 字节，而图像真正有效的只有 $1366 \times 768 \times 3 = 3{,}147{,}264$ 字节，浪费 $23{,}040$ 字节。若代码写 `fwrite(data[0], 1, width * height * 3, fp)`，从第 1 行开始就整体错位，得到的 PPM 会呈现斜向撕裂。
-- **YUV420p 1366×768**：亮度有效行宽 1366，对齐后 1376；色度每行有效宽度为 $\lceil 1366/2 \rceil = 683$，对齐后 $704$；色度平面高度为 $768/2 = 384$。于是总分配为 $1376 \times 768 + 2 \times 704 \times 384 = 1{,}597{,}440$ 字节，而有效数据只有 $1366 \times 768 \times 1.5 = 1{,}573{,}632$ 字节。注意色度行距的填充（21 字节）比亮度还大，**不能假设 `linesize[1] == linesize[2]` 之外的任何关系**，也不能用 `width / 2` 当色度行距。
+<details>
+<summary>数学推导（可选看）：linesize 对齐、填充字节与整帧内存手算</summary>
+
+**为什么会有填充。** CPU 的 SIMD 指令（SSE/AVX/NEON）执行批量读写时偏爱 16/32/64 字节对齐的起始地址；如果每行紧致排列，行首地址就会随行号漂移。FFmpeg 在分配帧缓冲时把 `linesize` 向上对齐到 32 字节（`av_frame_get_buffer(frame, 32)` 的 `align` 参数；解码器常采用 64/128）。
+
+**RGB24 · 1366×768，32 字节对齐。**
+
+- 一行有效字节：$1366 \times 3 = 4098$。
+- 向上对齐：$4098 = 128 \times 32 + 2$，故行距为 $129 \times 32 = 4128$，每行填充 $4128 - 4098 = 30$ 字节。
+- 整帧实际分配：$4128 \times 768 = 3{,}170{,}304$ 字节。
+- 有效像素：$1366 \times 768 \times 3 = 3{,}147{,}264$ 字节；填充浪费 $23{,}040$ 字节。
+
+**YUV420p · 1366×768，32 字节对齐。**
+
+- 亮度有效行宽 1366，对齐后 1376；色度每行有效宽度为 $\lceil 1366/2 \rceil = 683$，对齐后 $704$；色度平面高度为 $768/2 = 384$。
+- 总分配：$1376 \times 768 + 2 \times 704 \times 384 = 1{,}597{,}440$ 字节。
+- 有效数据：$1366 \times 768 \times 1.5 = 1{,}573{,}632$ 字节。
+
+注意色度行距的填充（21 字节）比亮度还大，而且不能假设 `linesize[1] == linesize[2]` 之外的任何关系，也不能用 `width / 2` 当色度行距。对 1280×720 这类“恰好对齐或浪费很少”的尺寸写死假设，换到 1366×768 就会花屏。
+
+</details>
 
 正确的做法永远是：**有效宽度用于“拷贝多少”，`linesize` 用于“下一行在哪里”**。如果要把视频帧交给一个要求紧致排列的库，最省心的是使用 `av_image_copy_to_buffer()` 并指定 `align = 1`，或先经 `libswscale` 转成目标格式与目标行距。下一节的 `sws_scale` 天然按 `linesize` 读写，是绕开手写行指针最安全的路径。
 
@@ -293,8 +325,8 @@ int rows = sws_scale(sws, (const uint8_t *const *)frame->data,
 
 > [!CAUTION]
 > 颜色问题十有八九出在 **Range（有限/完整）与矩阵（BT.601/BT.709）**：
-> - `AV_PIX_FMT_YUV420P` 默认是 **TV Range（Limited）**：亮度 $Y \in [16, 235]$，色度 $C_b/C_r \in [16, 240]$；
-> - `AV_PIX_FMT_YUVJ420P` 是 **PC Range（Full，JPEG 系）**：$Y \in [0, 255]$，常出现在 `mjpeg` 解码与手机照片中。
+> - `AV_PIX_FMT_YUV420P` 默认是 **TV Range（Limited）**：亮度 Y 取 16～235，色度 Cb/Cr 取 16～240；
+> - `AV_PIX_FMT_YUVJ420P` 是 **PC Range（Full，JPEG 系）**：亮度 Y 取 0～255，常出现在 `mjpeg` 解码与手机照片中。
 > 如果误把 Full 数据当 Limited 转换，画面会发灰、对比度被压缩；反之则高光死白、暗部死黑。保留解码器给出的 `frame->format` 与 `frame->color_range`，让 `sws_getContext` 按真实格式处理，通常比手动改格式更安全。
 
 如果源是高清 BT.709 而 swscale 默认按 BT.601 矩阵转换，红/绿会明显偏色。可在 `sws_getContext` 之后显式指定矩阵与范围：
@@ -372,7 +404,7 @@ int n = swr_convert(swr, planes, out_cap,
 1. **`swr_get_out_samples()` 是上界而非精确值**。它按最坏情况估算延迟，因此分配缓冲时必须按它来；实际返回的样本数 `n` 可能更小，不能把 `out_cap` 当真实输出长度。
 2. **重采样存在滤波器延迟**。即使输入输出采样率相同，若涉及格式/声道转换，某些配置也可能产生少量延迟；流结束时必须用 `swr_convert(swr, out, cap, NULL, 0)` **反复冲刷**，直到返回 0，否则最后几个采样会丢。
 3. **`swr_convert` 的输入是“每声道指针数组”**：Packed 格式只使用 `in[0]`，Planar 格式则按声道数依次给出；解码器的 `frame->extended_data` 正好符合这个布局。
-4. **输出采样数不是整数倍时要做决策**：44.1 kHz → 48 kHz，每 1024 个输入采样对应 $1024 \times 48000 / 44100 \approx 1114.56$ 个输出采样。`swr` 会在内部维护分数相位，逐帧输出 `1115`、`1114`、`1115` 的抖动序列；这正是不需要自己写“整数倍步进”的原因。
+4. **输出采样数不是整数倍时要做决策**：44.1 kHz → 48 kHz 时，每 1024 个输入采样对应约 1114.56 个输出采样。`swr` 会在内部维护分数相位，逐帧输出 1115、1114、1115 的抖动序列；这正是不需要自己写“整数倍步进”的原因。
 
 ### 用 FIFO 把 480 采样拼成 1024 的帧
 
@@ -443,13 +475,25 @@ AVAudioFifo *fifo = av_audio_fifo_alloc(AV_SAMPLE_FMT_S16, 2, 1024 * 4);
 | 8 | 768 | 3 | 768 |
 | 9 | 1248 | 4 | 224 |
 
-守恒关系可以写成：
+9 帧输入总共 4320 采样，输出 4 帧共 4096 采样，余 224 采样，恰好等待后续输入。FIFO 带来的端到端延迟上限是 1023 采样，约 21.31 ms；如果做实时语音，这个延迟必须与编码帧长、网络抖动一起计入总延迟预算。守恒式与时间对账的完整推导见折叠块。
+
+<details>
+<summary>数学推导（可选看）：FIFO 守恒式、延迟上限与时间对账</summary>
+
+设输入帧数为 $N_{\text{in}}$、输出帧数为 $N_{\text{out}}$、FIFO 余量为 $R$，则守恒关系为：
 
 $$
 N_{\text{in}} \times 480 = N_{\text{out}} \times 1024 + R, \qquad 0 \le R < 1024
 $$
 
-9 帧输入总共 4320 采样，输出 4 帧共 4096 采样，余 224 采样，恰好等待后续输入。FIFO 带来的端到端延迟上限是 $1023$ 采样，即 $1023/48000 \approx 21.31\text{ ms}$；如果做实时语音，这个延迟必须与编码帧长、网络抖动一起计入总延迟预算。
+- 9 帧输入：$480 \times 9 = 4320$；$N_{\text{out}} = \lfloor 4320 / 1024 \rfloor = 4$；$R = 4320 - 4096 = 224$。
+- 第 4 帧首次可输出要求累计 4096 采样，$N_{\text{in}} \ge \lceil 4096 / 480 \rceil = 9$，即至少 9 帧输入。
+- 时间对账：9 帧 × 10.00 ms = 90.00 ms；4 个输出帧 × 21.33 ms = 85.33 ms；余量 $224 / 48000 \approx 4.67\text{ ms}$；合计 90.00 ms。
+- 延迟上限：FIFO 最多滞留 1023 采样，即 $1023 / 48000 \approx 21.31\text{ ms}$。这是“攒够一帧才发”的固有代价；要降延迟应缩短编码帧长（如 Opus 960 采样 = 20 ms），而不是绕过 FIFO。
+
+**重采样为什么会有分数相位。** 44.1 kHz → 48 kHz 的比例是 $48000/44100 = 160/147$。每 1024 个输入采样对应 $1024 \times 160/147 \approx 1114.56$ 个输出采样，不是整数；`swr` 内部保存分数相位，在相邻帧间输出 1114、1115 交替的样本数，长期平均严格等于 160/147。流结束时相位里可能还压着样本，所以必须用 `NULL` 输入反复冲刷到返回 0。
+
+</details>
 
 流结束时，正确的收尾顺序是：**先冲刷解码器与 `swr`，再把 `swr` 冲出的采样写入 FIFO，最后把 FIFO 中不足 1024 的余量也写出去**。很多实现只读 `FIFO >= 1024` 的整帧，结果丢掉末尾几百个采样，表现为音频比视频短几十毫秒。完整的 `flush_audio()` 会在下一节的程序中给出。
 
@@ -956,9 +1000,43 @@ gcc -O2 -Wall -Wextra -std=c11 decode_to_ppm_pcm.c \
 
 验证三件事，缺一不可：
 
-1. **PPM 头部与行长度**：`head -c 16 frame_000.ppm | xxd` 应得到 `50 36 0a 31 32 38 30 20 37 32 30 0a 32 35 35 0a`，即 `P6\n1280 720\n255\n`；图像文件大小应为 $16 + 1280 \times 720 \times 3 = 2{,}764{,}816$ 字节。若大小不符，多半是按 `linesize` 写多了；若画面斜切，则是行指针用错了 stride。
+1. **PPM 头部与行长度**：`head -c 16 frame_000.ppm | xxd` 应得到 `50 36 0a 31 32 38 30 20 37 32 30 0a 32 35 35 0a`，即 `P6\n1280 720\n255\n`；图像文件大小应为 16 字节头部 + 1280×720×3 像素 = 2,764,816 字节。若大小不符，多半是按 `linesize` 写多了；若画面斜切，则是行指针用错了 stride。
 2. **音频时长与尾填充**：`ffprobe -v error -f s16le -ar 48000 -ac 2 -show_entries format=duration,size -of default=nw=1 audio_48k_stereo.pcm` 应显示 `size=1921024`、`duration=10.005333`。AAC 按 1024 采样一帧，编码器会在头尾加入 priming/padding；本例 470 个包解出 469 帧 × 1024 = 480,256 采样，比 10.000 s 的 480,000 多出 256 个尾填充，而本例的 FFmpeg 解码/输出路径没有自动按容器时长裁掉它。若需精确 10.000 s，应在写 PCM 时按容器时长截断，或依据 `discard_padding` 自行裁剪。
 3. **帧数闭合**：`视频解码帧数` 必须等于容器内视频帧数（本例 300）。如果只有 298，优先检查 `flush_decoder` 是否漏了 `NULL` 或漏了最后一次 `receive`。
+
+## 面试高频与速查
+
+**Q：300 帧的 H.264 视频只解出 298 帧，最后两个 PTS 不见了，为什么？**
+A：`av_read_frame` 返回 EOF 只说明输入端没包了，解码器内部还有 B 帧再排序缓冲。必须发 `avcodec_send_packet(ctx, NULL)` 触发排空，再循环 `receive` 到 `AVERROR_EOF`。漏掉的话，`has_b_frames` 为 2 时通常少最后 2 帧；若开了 B 帧金字塔，可能少 1～3 帧。用 `ffprobe -count_frames` 对照 `nb_read_frames` 可以快速确认。
+
+**Q：`send_packet` 和 `receive_frame` 返回 `EAGAIN` 分别意味着什么？**
+A：`send` 返回 `EAGAIN` 表示输出队列没排空、这个包**还没被接收**，应先 `receive` 到 `EAGAIN` 再重发同一个包；`receive` 返回 `EAGAIN` 表示暂时没有帧、需要更多输入，应回到外层继续读包/送包。`AVERROR_EOF` 才是“所有缓冲已清空”，且之后不能再 send。
+
+**Q：能不能每 `send` 一次只 `receive` 一次？**
+A：不能。解码是“一进多出”：一个包可能产出 0 帧、1 帧或多帧（音频尤其明显，某些封装一个包含多个编码帧），B 帧场景下前几个包还可能只进不出。规范写法是 `send` 后循环 `receive` 直到 `EAGAIN`；收到 EOF 后 `send(NULL)` 再循环 `receive` 到 EOF。
+
+**Q：`linesize` 和 `width` 是什么关系？为什么不能直接 `fwrite(frame->data[0], width*height*3)`？**
+A：`width` 是一行有效像素数，`linesize` 是相邻两行起始地址的字节跨度，通常大于有效字节数（SIMD 对齐填充）。直接按 `width*height*3` 连续写，会把每行尾部填充当像素、且从第二行起整体错位，结果是斜切/花屏/越界读。正确做法是按 `linesize` 定位每行，只写有效字节；或者用 `av_image_copy_to_buffer(..., align=1)`。若 `linesize` 为负，表示从下到上存储，行指针要按 `height-1-y` 反算。
+
+**Q：画面发灰、对比度低，是 `sws_scale` 的 Bug 吗？**
+A：多数是 Range/矩阵不匹配。`YUV420P` 默认 Limited（Y 16～235、Cb/Cr 16～240），`YUVJ420P` 是 Full（Y 0～255，常见于 MJPEG/手机照片）。把 Full 当 Limited 转会发灰；反过来会死白/死黑。保留 `frame->format` 与 `color_range`，必要时用 `sws_setColorspaceDetails` 显式指定输入输出范围与 BT.601/709 系数；不要手动硬改 `format`。
+
+**Q：重采样后结尾总是短几十毫秒，问题在哪？**
+A：`swr` 内部有滤波器延迟和分数相位，流结束时要反复用 `swr_convert(swr, out, cap, NULL, 0)` 冲刷到返回 0，再把冲出的采样写进 FIFO，并处理 FIFO 里不足一帧的余量。只按 `>= 帧长` 取整帧、或漏掉 `swr` 冲刷，都会截掉尾部。另外 AAC 有 priming/tail padding，若要求精确时长还要按容器时长或 `discard_padding` 裁剪。
+
+**Q：为什么 AAC 编码前要用 `AVAudioFifo`，不能直接把解码出来的 480 采样送进去？**
+A：编码器有固定帧长（AAC-LC 常见 1024 采样/帧），解码器/采集设备输出的帧长却不固定（480、960、各种大小）。FIFO 负责“来多少写多少，攒够 1024 切一块”，保证输入帧长稳定；`swr` 只负责格式/采样率/声道转换和连续重采样，不负责拼帧。两者职责别混。
+
+**Q：一个 `AVCodecContext` 能被多个线程同时解码吗？**
+A：不能。解码器上下文不是线程安全的，一个上下文只能由一个线程驱动；多路并行就每路各建一个上下文。上下文内部可以用 `thread_count`/`thread_type` 开帧级或片级并行，那是解码器自己的线程，不是调用方并发同一个 `send/receive`。
+
+**一句话记住：**
+
+- 解码是状态机：`send` 一次、`receive` 多次；`EAGAIN`=暂时没有，EOF=永远没有。
+- 输入结束三件套：收空 → `send(NULL)` → receive 到 EOF；音频同样要排空。
+- `linesize` 是行距不是宽度；有效字节数限制写多少，`linesize` 决定下一行在哪。
+- 颜色先看 Range 与矩阵；`YUVJ420P` 是 Full，`YUV420P` 是 Limited。
+- 音频收尾三件套：冲刷 `swr` → 写入 FIFO → 连不足一帧的余量一起读出。
 
 ## 常见坑与失效场景
 
@@ -974,14 +1052,113 @@ gcc -O2 -Wall -Wextra -std=c11 decode_to_ppm_pcm.c \
 | 音频变成尖声/慢放，或左右声道错位 | 声道布局与采样率未参与重采样，或 Planar 数据被当成 Packed 直接写文件 | 用 `swr_alloc_set_opts2` 明确输入/输出的 `AVChannelLayout`、格式与采样率；按 `extended_data` 传输入指针 |
 | `avcodec_send_packet(NULL)` 返回错误 | 输入尚未排空就发 NULL，或解码器已处于 EOF；也可能误把 `avcodec_flush_buffers` 当排空 | 发 NULL 前先 `receive` 到 `EAGAIN`；收到 `AVERROR_EOF` 后不再喂包，也不重复发 NULL |
 
+### 排错命令与定位步骤
+
+1. **先核对“应该多少帧/多少采样”**：用 `ffprobe` 的计数模式建立基准，再和程序输出对比；差 1～3 帧优先怀疑排空，差很多优先怀疑 `EAGAIN` 被当 EOF。
+   ```bash
+   ffprobe -v error -select_streams v:0 -count_frames -count_packets \
+     -show_entries stream=nb_read_frames,nb_read_packets -of default=nw=1 main.mp4
+   ffprobe -v error -select_streams v:0 -show_entries frame=pts_time,pict_type,color_range,pix_fmt \
+     -of csv=p=0 main.mp4 | head -10
+   ```
+2. **PPM 先看头部与大小，再看画面**：`xxd` 确认 `P6` 与宽高，`stat` 确认大小等于“头部 + 宽×高×3”；若大小对但画面斜切，基本是读 PPM 的查看器或生成端 stride 用错；若大小多出几十 KB，通常是按 `linesize` 逐行整段写了。
+   ```bash
+   xxd -l 16 frame_000.ppm
+   stat -c '%n %s bytes' frame_000.ppm
+   # 1366×768 的 PPM 应为 16 + 1366×768×3 = 3147280 字节（头部长度以实际为准）
+   ```
+3. **跟参考帧对比颜色/内容**：用 `ffmpeg` 直接导出一帧 PNG 作为基准，再和 PPM 做 SSIM 或像素差；发灰通常是 Range，偏红/偏绿通常是 BT.601/709 矩阵。
+   ```bash
+   ffmpeg -y -v error -i main.mp4 -frames:v 1 ref.png
+   ffmpeg -hide_banner -i frame_000.ppm -i ref.png -lavfi "[0:v][1:v]ssim" -f null - 2>&1 | grep -i ssim
+   ```
+4. **音频结尾对账**：`ffprobe` 直接读裸 PCM 的时长与字节数，和“解码帧数 × 1024 × 声道 × 2”对照；差几百采样优先查 `swr` 冲刷与 FIFO 余量，差整帧优先查 `flush_decoder`。
+   ```bash
+   ffprobe -v error -f s16le -ar 48000 -ac 2 -show_entries format=duration,size \
+     -of default=nw=1 audio_48k_stereo.pcm
+   ffmpeg -v error -f s16le -ar 48000 -ac 2 -i audio_48k_stereo.pcm -f null -
+   ```
+5. **内存与越界用 sanitizer**：`-fsanitize=address,undefined` 重跑最短样例；PPM 越界、`av_frame_unref` 漏调、排空阶段重复 `send(NULL)` 都容易被抓出来。
+
+### 工程实践建议
+
+- **把解码循环封装成函数**：正常阶段返回“需要更多输入/已到 EOF/真错误”三态，排空单独一个函数；`send(NULL)` 前先收空输出，`AVERROR_EOF` 后不再喂包。
+- **不要手写 stride 运算**：能不手写就不手写，用 `av_image_copy_to_buffer(..., align=1)` 或 `sws_scale`；必须手写时，用“有效字节数做长度、`linesize` 做步进”。
+- **颜色参数显式化**：保留解码器给的 `format`/`color_range`，需要时查 `frame->colorspace` 决定 601 还是 709；只改 `sws_setColorspaceDetails` 的输入输出范围，别反复叠加。
+- **重采样器与 FIFO 复用**：`SwsContext`/`SwrContext` 是重对象，按流创建一次并复用；每帧新建会让 CPU 飙高且延迟抖动。音频统一落到 48 kHz/S16/固定声道后再进后续链路。
+- **把验收写成断言**：帧数、PPM 字节数、PCM 采样数、0 泄漏都进自动化测试；每次升级 FFmpeg 大版本先跑一遍。
+
+## 实战小任务：1366×768 非对齐帧的 PPM 验收
+
+**目标（15～30 分钟）**：用一条 1366×768（不是 32 字节对齐的“漂亮宽度”）的 2 秒测试视频跑通 `decode_to_ppm_pcm`，验证输出 PPM 的头部、字节数、画面内容与音频尾样本都正确，亲手踩一次 `linesize` 填充。
+
+**步骤 1：生成非对齐测试素材**
+
+```bash
+ffmpeg -y -f lavfi -i testsrc2=size=1366x768:rate=30 \
+  -f lavfi -i sine=frequency=440:sample_rate=48000 -t 2 \
+  -c:v libx264 -preset veryfast -pix_fmt yuv420p \
+  -g 30 -keyint_min 30 -sc_threshold 0 -bf 2 \
+  -c:a aac -b:a 96k -ar 48000 -ac 1 -movflags +faststart small_1366.mp4
+```
+
+**步骤 2：编译并运行本章程序**
+
+```bash
+gcc -O2 -Wall -Wextra -std=c11 decode_to_ppm_pcm.c \
+  $(pkg-config --cflags --libs libavformat libavcodec libavutil libswscale libswresample) \
+  -o decode_to_ppm_pcm
+./decode_to_ppm_pcm small_1366.mp4
+```
+
+**步骤 3：用 Python 做文件级验收**
+
+```python
+# check_ppm.py：校验 PPM 头与像素字节数，并与“宽×高×3”对账
+from pathlib import Path
+raw = Path("frame_000.ppm").read_bytes()
+parts = raw.split(b"\n", 3)          # [b'P6', b'1366 768', b'255', pixels]
+assert parts[0] == b"P6" and parts[2] == b"255", parts[:3]
+w, h = map(int, parts[1].split())
+pixels = parts[3]
+assert len(pixels) == w * h * 3, (len(pixels), w * h * 3)
+print(f"OK: {w}x{h}, pixels={len(pixels)} B, total={len(raw)} B")
+```
+
+```bash
+python3 check_ppm.py
+ffmpeg -y -v error -i small_1366.mp4 -frames:v 1 ref.png
+ffmpeg -hide_banner -i frame_000.ppm -i ref.png -lavfi "[0:v][1:v]ssim" -f null - 2>&1 | grep -i ssim
+stat -c '%s' frame_000.ppm
+```
+
+**预期输出（示意）**
+
+```text
+OK: 1366x768, pixels=3147264 B, total=3147280 B
+SSIM ... All:0.98xxxx（或更高；若明显偏低，先核对两边的颜色矩阵/范围）
+3147280
+视频解码帧数: 60, 保存 PPM: 5 张
+音频解码帧数: ..., 写出采样/声道: ...
+```
+
+**验收标准**
+
+- PPM 头部严格为 `P6\n1366 768\n255\n`，文件总大小为 3,147,280 字节；若得到 3,170,320 字节左右，说明把行尾 30 字节填充也写进去了。
+- 与 `ffmpeg` 参考帧的 SSIM 不低于 0.95（编码损失与色彩转换会有细微差异；不应出现斜切、整幅错位或明显偏色。若 SSIM 异常低，先核对两边的像素格式与 BT.601/709 矩阵是否一致，再怀疑 `linesize`）。
+- 视频总帧数 = 60；音频时长落在 2.000～2.030 秒（AAC priming/尾填充会带来几十毫秒差异），且 `ffprobe` 的 `size` 等于“写出采样数 × 2 声道 × 2 字节”。
+- 再用 ASan 跑一次（`-g -O1 -fsanitize=address`），无泄漏、无越界。
+
+**可选扩展**：把 `frame->format` 强制改成 `AV_PIX_FMT_YUV420P` 前的错误版本与正确版本各跑一次，比较 SSIM 与肉眼观感，记录“发灰”的量化差异；再把输出改成 1280×720，观察 `linesize` 填充变化对文件大小与 SSIM 的影响。
+
 ## 本章小结
 
-- 解码是**状态机**而非纯函数：`send` 一次、`receive` 多次；`EAGAIN` 是“暂时没有”，`AVERROR_EOF` 是“永远没有”，真错误才应中断。
-- 输入结束后必须执行 **“收空 → `send_packet(NULL)` → receive 到 `AVERROR_EOF`”** 三步排空；漏写会让 B 帧再排序缓冲中的最后 1～2 帧永久滞留。
-- `AVFrame::linesize` 是**行距而非有效宽度**，包含 SIMD 对齐填充；行拷贝、PPM 写出、手写 YUV 处理都必须以 `linesize` 前进，以有效字节数限制写入。
-- **`libswscale`** 用 `sws_getContext` + `sws_scale` 完成格式、尺寸与色域转换；注意 `YUVJ420P`（Full）与 `YUV420P`（Limited）以及 BT.601/BT.709 矩阵，避免发灰、偏色。
-- **`libswresample`** 用 `swr_alloc_set_opts2` + `swr_convert` 完成格式/声道/采样率转换，并需在末尾用 `NULL` 输入冲刷延迟；**`AVAudioFifo`** 负责把不规则帧长拼成编码器要求的固定帧长。
-- 完整的 `decode_to_ppm_pcm.c` 把上述环节串成可运行闭环：视频 300 帧、5 张 PPM、音频 469 帧解码、480,256 采样/声道、1,921,024 字节；这些数字必须彼此自洽，若需精确时长还要处理 AAC 尾填充。
+- **解码循环模板**：`send` 后循环 `receive` 到 `EAGAIN`；`send` 返回 `EAGAIN` 时先收空再重发同一包；输入结束做“收空 → `send(NULL)` → 收到 EOF”。`EAGAIN` 不是结束，`EOF` 才是。
+- **排空与音频**：B 帧再排序会让最后 1～2 帧滞留；音频解码器同样要排空，否则结尾短 20～40 ms。`avcodec_flush_buffers` 用于 seek 后丢弃旧状态，不能替代排空。
+- **`linesize` 是行距**：有效宽度决定写多少，`linesize` 决定下一行从哪开始；负 `linesize` 要按 `height-1-y` 反算；不手写就用 `av_image_copy_to_buffer(..., align=1)` 或 `sws_scale`。
+- **颜色与缩放**：`YUV420P` 是 Limited、`YUVJ420P` 是 Full，矩阵看 BT.601/709；保留 `frame->format`/`color_range`，只按真实参数设置 `sws_setColorspaceDetails`，别硬改格式。
+- **重采样与拼帧**：`swr` 管格式/声道/采样率与分数相位，`AVAudioFifo` 管把不规则帧长攒成 1024；流结束按“冲刷 `swr` → 写 FIFO → 读出余量”收尾，否则结尾丢采样。
+- **验收与排查**：用 `ffprobe -count_frames` 对帧数、用 PPM 大小对 stride、用裸 PCM 的 `size` 对采样数、用 ASan 对内存；几项数字自洽，链路才算真的通。
 
 下一章我们将反向走完同一条管线：把原始帧送入 `libx264`，调好 CRF、preset、GOP 与 B 帧，理解 SPS/PPS 与 NALU 字节流结构，并把生成的 H.264 封装成 MP4、RTMP 推流或 HLS 切片。
 

@@ -7,31 +7,38 @@ series_order: 7
 series_title: FFmpeg
 tags: [FFmpeg, 音视频, C/C++]
 title: FFmpeg 07 · 编码、x264 参数调优、NALU 结构与推流切片
-summary: 厘清 CRF/CBR/VBR/ABR 码控与 preset/tune 调参本质，对比 Annex-B 起始码与 MP4 AVCC 长度前缀，给出 H.264+MP4 编码程序及 RTMP/HLS 推流切片要点。
+summary: 从码控到推流：用 C 把原始帧编成 H.264 并封装 MP4，讲清码率、画质与延迟的取舍，读懂 Annex-B/AVCC 装箱与参数集，附切片调参、排错命令与面试速查。
 ---
 
 ## 本章目标与前置知识
 
 第 6 章把压缩包还原成原始帧；本章反向把 YUV420p 帧交给 `libx264`，压缩成 H.264 码流，再装进 MP4、RTMP 实时流或 HLS 切片。工程里最烧脑的往往是“**码率为什么压不住、HLS 为什么每片开头黑屏、推流为什么越播越卡**”。读完本章后，你应当能够：
 
-- 从量化步长与 QP 的指数关系出发，解释 **CRF、CBR、VBR、ABR** 四种码控的本质差异，并手算目标码率对应的文件体积与 CRF 档位带来的码率变化。
-- 量化 **preset / tune / profile / level / bf / g** 对编码速度、压缩率、兼容性、延迟与随机访问点的影响，能根据 HLS、RTMP、点播等场景反推参数。
-- 区分 H.264 的 **Annex-B 起始码** 与 MP4 的 **AVCC 长度前缀**，看懂 `avcC` 中 SPS/PPS 的装箱与 `lengthSizeMinusOne` 字段。
-- 说清 **SPS/PPS 参数集**为解码器提供了哪些“开机配置”，解释为什么参数集必须随每个 IDR 可达，并能手算 1920×1080 的宏块数、裁剪偏移与所需 Level。
-- 编写、编译并运行完整的 C 程序 `encode_h264_mp4.c`，用 `ffprobe` 验证码流，并用 `h264_mp4toannexb` 观察 Annex-B 字节流。
-- 设计 RTMP/FLV 低延迟推流与 HLS（TS/fMP4）切片的参数组合，掌握**关键帧对齐切片边界**的定量关系与端到端延迟估算。
+- **能选码控**：面对“要画质”“要体积”“要稳定带宽”“要低延迟”四种需求，选对 CRF / CBR / VBR / ABR，并说清 `-qp` 与 `-crf` 不是一回事。
+- **能调参数**：根据场景选 preset/tune，能用 `-profile:v`/`-level` 卡兼容性，用 `-bf`/`-g` 控制延迟与关键帧；能估算 10 秒/1 小时文件的体积和码率。
+- **能看懂码流**：区分 Annex-B 的起始码与 MP4 的 AVCC 长度前缀，解析 `avcC` 的 profile/level/lengthSize/SPS 数量，知道 SPS/PPS 在 MP4、TS、FLV 里各自放在哪。
+- **能写编码程序**：用 `libavcodec` + `libavformat` 写 `encode_h264_mp4.c`，正确设置 `GLOBAL_HEADER`、收包与排空，并用 `ffprobe`/`xxd` 验收。
+- **能配推流切片**：写出 RTMP/FLV 低延迟与 HLS（TS/fMP4）两套参数，理解 HLS 的 GOP–分片对齐与延迟来源，能排查首屏黑屏、分片抖动和 `-c copy` 花屏。
+- **面试能答**：CRF 与 CBR 的取舍、Level 的硬约束、Annex-B/AVCC 互换、关键帧与 IDR 的区别、为什么推流切片不能随便 `-c copy`。
 
 **前置知识**：第 3 章的 DCT、QP、I/P/B 帧与 GOP、第 4 章的 `time_base`/负 DTS、第 6 章的 `AVFrame` 与 `linesize`、第 5 章的封装流程，以及 C 语言与 `pkg-config` 构建常识。
 
+## 程序员视角：这章用在哪
+
+**不做算法工程师，学编码参数有什么意义？** 因为线上绝大多数“视频糊、文件大、直播卡、网页打不开”的问题，不是编码算法写错了，而是参数组合错了：拿 CRF 当码率用、把 `-g` 和分片时长对不上、忘了 `faststart`、给只支持 baseline 的盒子推了 High、用 `-c copy` 硬切 HLS。你不需要会写 DCT，但必须知道每个旋钮**牺牲什么、换来什么**，这章就是参数决策表 + 排障手册。
+
+**真实工作场景。** 点播平台：离线转码用 CRF/slow 归档，或用 2-pass ABR 卡文件体积，再用 `-movflags +faststart` 让网页边下边播；直播平台：RTMP 推流用 `-tune zerolatency -bf 0 -g 30`，HLS/CDN 分发用固定 GOP 的 2 秒分片，低延迟场景考虑 LL-HLS；在线教育/会议：录播转 HLS，课件录屏常用低帧率 + 固定关键帧；安防/车载：DVR 录像要按时长切片、按事件抽关键帧，硬件盒子还要卡 profile/level；AI 视频管线：抽帧前用 `-g` 保证每个片段都有 IDR，或用 `-force_key_frames` 在指定时刻插入关键帧。
+
+**常见技术栈。** 服务端常用 FFmpeg CLI 做转码任务（由 Go/Java/Python 调度）、`libavcodec` 做长驻服务；推流侧是 OBS/ffmpeg + SRS/nginx-rtmp/MediaMTX，播放侧是 hls.js/video.js/ExoPlayer/AVPlayer；转码云和 CDN 会提供封装好的 HLS/DASH/CMAF；开源工具链里 `ffmpeg`、`MP4Box`、`Bento4`、`hls.js` 常一起出现。面试时能说清“为什么快手上行 2.5 Mbps、HLS 要用 2 秒片”的人，通常真的在线上处理过事故。
+
+- **面试怎么问**：CRF/CBR/VBR/ABR、preset/tune、profile/level、GOP 与 `hls_time` 对齐、Annex-B vs AVCC、`avcC` 字段、SPS/PPS 可达性、IDR 与普通 I 帧、`faststart`、`-c copy` 的边界，都是音视频/直播/客户端岗位的必问项。面试官常用“1080p60 为什么 Level 4.1 播不了”“HLS 延迟为什么总是 6～9 秒”“MP4 网页端为什么不能边下边播”来区分“背过概念”和“做过项目”。
+- **可以先跳过**：码控内部 lookahead/rate factor 的具体算法、PPS 每个字段的完整语法、HRD/VBV 的严格数学模型、FFmpeg muxer 的时间戳重排细节可以先略过；第一次读只需记住“CRF 看画质、CBR 钉带宽、VBR 控峰值、ABR 卡体积”和“GOP 对齐分片、IDR 边界可解码”。
+- **为什么值得投入**：编码参数是“画质、体积、延迟、兼容性”四角权衡的旋钮；调参和排查能力直接决定线上视频能不能播、卡不卡、贵不贵。
+- **动手顺序**：先跑 `encode_h264_mp4.c` + `ffprobe`/`xxd` 验证两种装箱，再做本章 HLS 2 秒切片任务，最后用 2-pass ABR 与 CRF 做一次实测对比。
+
 ## 码控四兄弟：CRF、CBR、VBR、ABR 的本质
 
-视频编码器每编一个块都要在“花多少比特”与“保留多少细节”之间做交易，交易价格由量化参数 QP 决定。第 3 章已经给出结论：H.264 的量化步长随 QP 指数增长，
-
-$$
-Q_{\text{step}} \propto 2^{(\text{QP}-4)/6}
-$$
-
-因此 **QP 每增加 6，量化步长翻倍，同样画面所需的残差比特数大致减半**；反过来，QP 减 6，码率约翻倍。码控的任务是根据复杂度、缓冲约束与目标决定每帧乃至每个宏块的 QP；CRF、CBR、VBR、ABR 不是四种算法，而是**四种约束目标**：
+视频编码器每编一个块都要在“花多少比特”与“保留多少细节”之间做交易，交易价格由量化参数 QP 决定。第 3 章已经给出结论：**QP 每增加 6，量化步长约翻倍，同样画面所需的残差比特数大致减半**；反过来，QP 减 6，码率约翻倍。码控的任务是根据复杂度、缓冲约束与目标决定每帧乃至每个宏块的 QP；CRF、CBR、VBR、ABR 不是四种算法，而是**四种约束目标**：
 
 | 模式 | 约束对象 | 码率行为 | 画质行为 | 典型用途 |
 | --- | --- | --- | --- | --- |
@@ -42,13 +49,7 @@ $$
 
 ### CRF：不是“固定 QP”，而是“固定质量目标”
 
-`-crf` 取 0～51，越小画质越好、码率越高；x264 默认 23，18～23 是高画质甜点区；`-crf 0` 为无损，体积没有实用价值。**CRF 的关键在于“自适应”**：编码器先用 rate factor 推导基础 QP，再按帧内复杂度、参考帧质量与 AQ 微调每个宏块，使主观失真尽量均匀；同样的 CRF 下，新闻播报可能只有 1.5 Mbps，运动大片却可能飙到 8 Mbps。经验上：
-
-$$
-R(\text{CRF} + 6) \approx 0.5 \cdot R(\text{CRF})
-$$
-
-但这只是同一内容、同一 preset 下的粗略估计，复杂纹理与场景切换都会让实际落点偏离。另一个常被忽略的点是：**CRF 与固定码率参数在语义上互斥**，用它时不必再设 `-b:v`。
+`-crf` 取 0～51，越小画质越好、码率越高；x264 默认 23，18～23 是高画质甜点区；`-crf 0` 为无损，体积没有实用价值。**CRF 的关键在于“自适应”**：编码器先用 rate factor 推导基础 QP，再按帧内复杂度、参考帧质量与 AQ 微调每个宏块，使主观失真尽量均匀；同样的 CRF 下，新闻播报可能只有 1.5 Mbps，运动大片却可能飙到 8 Mbps。经验上，同一内容、同一 preset 下，CRF 每增加 6 档，码率大约减半；但这只是粗略估计，复杂纹理与场景切换都会让实际落点偏离（推导与适用边界见折叠块）。另一个常被忽略的点是：**CRF 与固定码率参数在语义上互斥**，用它时不必再设 `-b:v`。
 
 ### CBR、VBR 与 ABR：三种“码率锚”
 
@@ -63,13 +64,36 @@ ffmpeg -y -i input.mp4 -c:v libx264 -preset slow -b:v 4M \
        -pass 2 -passlogfile x264_2pass -c:a aac -b:a 128k out.mp4
 ```
 
-码率与体积的换算永远遵守：
+码率与体积的换算是每个视频工程师的肌肉记忆：**字节数 = 码率（bit/s）× 时长（s）÷ 8**。几个必须能脱口而出的数：10 秒、4 Mbps 的纯视频约 5,000,000 字节（约 4.77 MiB）；1 小时、8 Mbps 约 3.6 GB；若把 CRF 从 23 调到 29，码率约减半，10 秒文件从约 5 MB 变成 2.5 MB。完整式子和“这些经验值在什么条件下才成立”见折叠块。
+
+<details>
+<summary>数学推导（可选看）：QP–步长关系、CRF 经验式与文件体积换算</summary>
+
+**QP 与量化步长。** H.264 的量化步长随 QP 近似指数增长：
+
+$$
+Q_{\text{step}} \propto 2^{(\text{QP}-4)/6}
+$$
+
+QP 每加 6，指数项乘以 $2$，量化步长翻倍；残差系数量化得更粗，同样画面所需比特数大致减半。乘性关系不是精确等式，因为死区、RDO 与熵编码都在起作用；但“QP +6 ≈ 码率减半”在中等码率区间是可靠的量级估计。
+
+**CRF 的经验关系。** x264 让 CRF 作为“质量目标”去反推每帧的 QP，所以码率对 CRF 的响应近似为：
+
+$$
+R(\text{CRF}+6) \approx 0.5 \cdot R(\text{CRF})
+$$
+
+它成立的前提是：**同一内容、同一 preset、同一分辨率与帧率**。换内容（新闻 vs 运动）、换 preset、开/关 B 帧，都会让落点偏离；不要拿它当码率控制保证。
+
+**体积换算。**
 
 $$
 S = \frac{R \cdot T}{8}, \qquad R = \frac{8S}{T}
 $$
 
-其中 $S$ 为字节数、$R$ 为比特率、$T$ 为秒数。几个必须能脱口而出的数：10 秒、4 Mbps 的纯视频约 $4 \times 10^6 \times 10 / 8 = 5{,}000{,}000$ 字节（约 4.77 MiB）；1 小时、8 Mbps 约 $3.6$ GB；若把 CRF 从 23 调到 29，码率约减半，10 秒文件从 5 MB 变成 2.5 MB。
+其中 $S$ 是字节数、$R$ 是 bit/s、$T$ 是秒。代入：10 秒 × 4 Mbps 得 $4 \times 10^6 \times 10 / 8 = 5{,}000{,}000$ 字节（$5{,}000{,}000 / 1024^2 \approx 4.77$ MiB）；1 小时 × 8 Mbps 得 $8 \times 10^6 \times 3600 / 8 = 3.6 \times 10^9$ 字节 ≈ 3.6 GB（十进制）；CRF 23→29 若码率减半，10 秒从 5 MB 变 2.5 MB。注意 MB 与 MiB、GB 与 GiB 的差别，做容量规划时写清单位。
+
+</details>
 
 ```svg
 <!-- caption: 图 7-1：同一段 10 秒素材上 CRF、ABR/VBR 与 CBR 的瞬时码率行为对比 -->
@@ -171,13 +195,47 @@ $$
 ### profile 与 level：兼容性天花板
 
 - **profile** 约束工具集：`baseline` 不支持 B 帧与 CABAC；`main` 支持 B 帧与 CABAC；`high` 增加 8×8 变换、自定义量化矩阵等（现代设备默认）；再往上是 `high10`、`high422`、`high444`。只认 `baseline` 的硬解盒子必须用 `-profile:v baseline`，B 帧与 CABAC 都会被禁用，码率上升。
-- **level** 约束分辨率、帧率、码率与 DPB 大小。以 H.264 的 Level 4.0 为例：最大帧尺寸 `MaxFS = 8192` 宏块，最大宏块速率 `MaxMBPS = 245,760`。1080p30 一帧有 $120 \times 68 = 8160$ 个宏块，宏块速率为 $8160 \times 30 = 244{,}800$，**恰好卡在 4.0 的上限内**（8160 < 8192，244800 < 245760）；而 1080p60 需要 $8160 \times 60 = 489{,}600$，超过 4.0/4.1 的 245,760，必须升到 **Level 4.2**（`MaxMBPS = 522,240`）。可见 level 不是随便填的“档次”，而是硬约束。
+- **level** 约束分辨率、帧率、码率与 DPB 大小，是一组**硬上限**（如 `MaxFS` 最大帧宏块数、`MaxMBPS` 每秒宏块数），不是“越高越好”的档位。1080p30 一帧 8,160 个宏块、每秒 244,800 个宏块，刚好卡进 Level 4.0；1080p60 每秒 489,600 个宏块，必须到 Level 4.2 才放得下。填低了，严格解码器会直接报错或不播；填高了浪费兼容性，完整换算见折叠块。
 
 ### bf 与 g：延迟和切片的调节旋钮
 
 - **`-bf N`**：B 帧数量，x264 默认 3。B 帧越多压缩率越好，但再排序延迟越大，`has_b_frames` 与 DTS 负偏移也越大；直播常用 `-bf 0`，点播可用 `-bf 3`，第 6 章 Flush 与第 8 章同步都受它影响。
 - **`-g N`**：最大关键帧间隔（GOP）。默认 250；HLS 2 秒切片在 30 fps 下要 `-g 60`；RTMP 低延迟常用 `-g 30` 或 `-g 60`。**`-g` 只是上限**，x264 仍会在场景切换处插关键帧；要严格对齐切片，应同时设 `-keyint_min` 与 `-sc_threshold 0`，或用 `-force_key_frames` 强制每 2 秒一个 IDR。
-- **GOP 开销手算**：设 I 帧 40 KB、P 帧 5 KB、B 帧 2 KB，B 帧按 2:1 的 P/B 比例分布。GOP 60 时每 2 秒有 1 个 I、约 20 个 P、39 个 B，合计 $40 + 20 \times 5 + 39 \times 2 = 218$ KB，折合 872 kbps；GOP 250 时每 8.33 秒 1 个 I、约 83 个 P、166 个 B，合计 $40 + 83 \times 5 + 166 \times 2 = 787$ KB，折合 756 kbps。GOP 从 250 缩到 60，码率约增 15%，换来更快的起播与切片能力。
+- **GOP 开销**：I 帧远大于 P/B 帧，GOP 越短，I 帧占比越高、码率越高。按 I 帧 40 KB、P 帧 5 KB、B 帧 2 KB 粗算，GOP 从 250 缩到 60，码率约增 15%（约 756 → 872 kbps），换来更快的起播与稳定的 2 秒切片能力（算式见折叠块）。
+
+<details>
+<summary>数学推导（可选看）：宏块数、Level 上限与 GOP 开销手算</summary>
+
+**宏块数与分辨率。** H.264 以 16×16 宏块编码，宽高都要向上取整到 16 的倍数。1920×1080：
+
+- 宽：$1920 / 16 = 120$ 个宏块；
+- 高：$1080 / 16 = 67.5$，向上取整为 $68$ 个宏块；
+- 每帧宏块数：$120 \times 68 = 8160$。
+
+**宏块速率与 Level。** 每秒宏块数 $= 8160 \times \text{fps}$：
+
+- 1080p30：$8160 \times 30 = 244{,}800$，小于 Level 4.0/4.1 的 `MaxMBPS = 245,760`，且 $8160 < \text{MaxFS} = 8192$，所以刚好放得下。
+- 1080p60：$8160 \times 60 = 489{,}600$，比 4.0/4.1 的 245,760 高约一倍；Level 4.2 的 `MaxMBPS = 522{,}240`、`MaxFS = 8704` 才能容纳。
+
+**GOP 开销（按 1 KB = 1000 B 粗算，30 fps）。** 设每 GOP 有 1 个 I 帧（40 KB），其余帧按 P:B = 1:2 分配。
+
+- GOP 60（2 秒）：20 个 P、39 个 B，
+
+$$
+40 + 20 \times 5 + 39 \times 2 = 218\ \text{KB}, \qquad
+R = \frac{218{,}000 \times 8}{2} = 872\ \text{kbps}
+$$
+
+- GOP 250（约 8.33 秒）：83 个 P、166 个 B，
+
+$$
+40 + 83 \times 5 + 166 \times 2 = 787\ \text{KB}, \qquad
+R = \frac{787{,}000 \times 8}{250/30} \approx 756\ \text{kbps}
+$$
+
+- 代价：$872 / 756 - 1 \approx 15.3\%$ 的码率增量。这组数字用于建立“短 GOP 更贵”的量级感，实际帧大小随内容和 QP 波动，应以编码实测为准。
+
+</details>
 
 ## H.264 码流结构：NALU、Annex-B 与 AVCC
 
@@ -373,12 +431,19 @@ xxd -p out.h264 | tr -d '\n' | grep -o "0000016764001f"   # 确认 SPS 存在
 
 ### 手算 1920×1080 的分辨率与裁剪
 
-SPS 里的宽高不是直接写 `1920` 和 `1080`，而是以 16×16 宏块为单位：
+SPS 里的宽高不是直接写 `1920` 和 `1080`，而是以 16×16 宏块为单位。1080 不能被 16 整除，所以编码器实际按 1088 行编码，再通过 `frame_cropping_flag` 与裁剪偏移把底部 8 行裁掉。若手写 SPS 忘了裁剪，播放器会多出 8 行边缘。完整算式见折叠块。
 
-- 宽度：`pic_width_in_mbs_minus1 = 119`，故宽度为 $(119 + 1) \times 16 = 1920$；
-- 高度：`pic_height_in_map_units_minus1 = 67`，先得到 $68 \times 16 = 1088$；但真实高度是 1080，因此还要设置 `frame_cropping_flag = 1` 与 `frame_crop_bottom_offset = 4`。在逐行 4:2:0 下，裁剪单位是 2 个亮度采样，底部裁掉 $4 \times 2 = 8$ 行，$1088 - 8 = 1080$。
+<details>
+<summary>数学推导（可选看）：1920×1080 的宏块编码与 SPS 裁剪偏移</summary>
 
-所以 1080p 实际编码高度是 1088，再由 SPS 裁剪到 1080；若手写 SPS 忘了裁剪，播放器会多出 8 行边缘。
+- 宽度：`pic_width_in_mbs_minus1 = 119`，宽度为 $(119 + 1) \times 16 = 1920$。
+- 高度：`pic_height_in_map_units_minus1 = 67`，先得到 $68 \times 16 = 1088$；真实高度是 1080，差 8 行。
+- 在逐行 4:2:0 下，`frame_crop_bottom_offset` 的裁剪单位是 2 个亮度采样：设偏移为 4，则裁掉 $4 \times 2 = 8$ 行，$1088 - 8 = 1080$。
+- 也可以从“宏块对齐”直接理解：$\lceil 1080 / 16 \rceil = 68$，$68 \times 16 = 1088$，多出的 8 行必须靠 SPS 裁剪声明，否则解码器会按 1088 输出。
+
+**顺带解释 Level 4.0 的“卡线”**：1080p30 每帧 8160 个宏块、每秒 244,800 个宏块，刚好低于 4.0 的 8192 与 245,760；1080p60 翻倍到 489,600，因此必须 Level 4.2。
+
+</details>
 
 ### 为什么参数集必须可达
 
@@ -751,13 +816,22 @@ ffmpeg -i out_h264.mp4 -c:v libx264 -preset veryfast -crf 23 \
   -hls_segment_filename "m4s_%03d.m4s" live_fmp4.m3u8
 ```
 
-HLS 的延迟确定性来自分片长度：播放器至少拿到一个**完整**分片才能起播；直播还要预留 2～3 个分片的安全距离与播放列表刷新。设分片时长 $T_{\text{seg}}$、缓存分片数 $N_{\text{seg}}$，粗略有：
+HLS 的延迟确定性来自分片长度：播放器至少拿到一个**完整**分片才能起播；直播还要预留 2～3 个分片的安全距离与播放列表刷新。粗算：分片 2 秒、缓冲 3 片、编码/网络/播放器缓冲合计约 1 秒，端到端约 7 秒——这就是“HLS 延迟 6～9 秒”的来源。把 `hls_time` 减到 1 秒并保持 `-g 30`，延迟可压到 3～5 秒，但分片数、请求数与码率切换开销都会上升。标准 LL-HLS 通过 0.2～0.5 秒的 part、阻塞式播放列表刷新把延迟压到 1～3 秒；FFmpeg 的 HLS muxer 以完整分片为主，若需要严格的 LL-HLS，通常要配合专门的打包器或服务器。延迟分解与取值边界见折叠块。
+
+<details>
+<summary>数学推导（可选看）：HLS 端到端延迟分解与分片对齐</summary>
+
+设分片时长为 $T_{\text{seg}}$、播放器稳态落后 $N_{\text{seg}}$ 个分片，其余开销（编码、网络、播放器缓冲）合计 $T_{\text{other}}$，则
 
 $$
-L_{\text{HLS}} \approx N_{\text{seg}} \cdot T_{\text{seg}} + T_{\text{encode}} + T_{\text{net}} + T_{\text{buf}}
+L_{\text{HLS}} \approx N_{\text{seg}} \cdot T_{\text{seg}} + T_{\text{other}}
 $$
 
-取 $T_{\text{seg}} = 2\text{ s}$、$N_{\text{seg}} = 3$、其余开销约 1 s，端到端约 7 s；这就是“HLS 延迟 6～9 秒”的来源。把 `hls_time` 减到 1 秒并保持 `-g 30`，延迟可压到 3～5 秒，但分片数、请求数与码率切换开销都会上升。标准 LL-HLS 通过 0.2～0.5 秒的 part、阻塞式播放列表刷新把延迟压到 1～3 秒；FFmpeg 的 HLS muxer 以完整分片为主，若需要严格的 LL-HLS，通常要配合专门的打包器或服务器。
+- 取 $T_{\text{seg}} = 2\text{ s}$、$N_{\text{seg}} = 3$、$T_{\text{other}} \approx 1\text{ s}$，得 $L \approx 7\text{ s}$。
+- 取 $T_{\text{seg}} = 1\text{ s}$、仍落后 3 片，则约 $4\text{ s}$；代价是分片数量翻倍、请求与切换开销上升。
+- 关键帧对齐：30 fps 下要 2 秒分片，必须每 60 帧一个 IDR。若 `-g 90`，分片被拖到 3 秒；若保留场景切换检测，激烈片段会在任意时刻插 IDR，造成分片时长抖动。注意 `-hls_list_size 6` 只是播放列表保留窗口，不代表起播要等 6 片。
+
+</details>
 
 ```svg
 <!-- caption: 图 7-3：RTMP/FLV、HLS（2 s 分片）与 LL-HLS 的端到端延迟结构对比 -->
@@ -851,6 +925,43 @@ $$
 > [!CAUTION]
 > 推流与切片场景一律不要用 `-c copy` 直接把任意输入转成 HLS/RTMP：输入的关键帧间隔、SPS/PPS 位置、时间戳连续性未必满足目标协议；轻则首屏黑屏、切片时长抖动，重则连不上或花屏。必须重编码时，确保 `-g`/`-keyint_min`/`-sc_threshold`、SPS/PPS 与音频编码参数成套配置。
 
+## 面试高频与速查
+
+**Q：CRF、CBR、VBR、ABR 怎么选？**
+A：CRF 盯主观质量，码率随内容波动，适合点播/归档/画质优先；CBR 钉死瞬时码率并用 filler 填充，适合广电、卫星、严格带宽；VBR 在平均与峰值间分配（`-b:v` + `-maxrate` + `-bufsize`），直播最常用；ABR 以目标平均码率为锚，1-pass 不可控，2-pass 才能把体积压准，适合要控文件大小的点播。
+
+**Q：`-crf 23` 和 `-qp 23` 是一回事吗？**
+A：不是。CRF 是质量目标，编码器按帧复杂度自适应调整 QP（并考虑 AQ、psy 等）；`-qp` 是固定 QP，不做主观质量自适应，容易在简单帧浪费比特、复杂帧画质塌方，通常只用于码流分析、质量评测或特殊硬件管线。`-crf 0` 是无损，同样不等于“固定 QP 0”。
+
+**Q：1080p60 为什么在只支持 Level 4.1 的设备上播不了？**
+A：Level 是硬上限。1080p60 每帧 8,160 个宏块、每秒 489,600 个宏块，超过 Level 4.1 的 `MaxMBPS = 245,760`；Level 4.2 的 `MaxMBPS = 522,240` 才放得下。1080p30 每秒 244,800 个宏块，刚好卡进 4.0/4.1。填错 level 时，严格解码器会直接拒播。
+
+**Q：Annex-B 和 AVCC 有什么区别？怎么互换？**
+A：Annex-B 在每个 NALU 前放 `00 00 00 01`（或 3 字节）起始码，靠扫描切分，TS/FLV/裸流常用；AVCC 用 4 字节（由 `lengthSizeMinusOne` 决定）大端长度前缀，MP4 样本常用，参数集放在 `avcC`。MP4→Annex-B 用 `-bsf:v h264_mp4toannexb`（或自己把长度换起始码）；反方向由 MP4 muxer 完成，**这个 BSF 是单向的**。
+
+**Q：为什么 TS/FLV 里 SPS/PPS 要反复出现，而 MP4 只放一次？**
+A：MP4 有 `avcC` 全局配置盒（`AV_CODEC_FLAG_GLOBAL_HEADER` 让编码器把参数集写进 `extradata`），解码器打开文件就能拿到；TS 没有这种全局盒，观众可能中途加入或切档，所以 SPS/PPS 必须在每个 IDR 前带内可达；FLV 用第一个 `AVCPacketType=0` 的序列头承载 `avcC`，丢失序列头会黑屏到下一个 IDR。
+
+**Q：HLS 延迟为什么总在 6～9 秒？怎么降？**
+A：播放器要拿到完整分片才能起播，还要落后 2～3 片防抖；2 秒片 × 3 片 + 约 1 秒开销 ≈ 7 秒。降延迟靠缩短分片/使用 LL-HLS 的 part 与阻塞式刷新，同时 `-g` 必须等于 `hls_time × fps`（30 fps × 2 s = 60 帧），并关掉场景切换插帧，否则分片被拖长、延迟更糟。
+
+**Q：为什么推流/HLS 不能随便 `-c copy`？**
+A：`-c copy` 不改码流，只重新封装。如果输入的关键帧间隔、SPS/PPS 位置、时间戳连续性不满足目标协议，就会出现首屏黑屏、分片抖动、花屏或连不上。只有当你确认输入已经按目标 GOP/参数集/时间基生产（例如自己编的 `-g 60` 源），才适合 copy；否则必须重编码，并把 `-g/-keyint_min/-sc_threshold` 与音频参数成套配置。
+
+**Q：MP4 网页端为什么不能边下边播？`+faststart` 做了什么？**
+A：MP4 的索引在 `moov` 盒里。普通封装把 `moov` 写在文件末尾，浏览器必须拿到末尾才能开始播放；`-movflags +faststart` 会在写完后把 `moov` 前移到 `mdat` 之前（需要二次读写），于是拿到头部即可起播。
+
+**Q：`-preset` 和 `-tune` 怎么选？`zerolatency` 牺牲了什么？**
+A：preset 用编码时间换压缩率，越慢通常同画质码率越低但收益递减；tune 是内容/目标偏置，`film`/`animation` 针对内容，`zerolatency` 关闭 B 帧、lookahead 并改用切片线程，牺牲压缩率换最低编码延迟；`fastdecode` 关 CABAC/去块/加权预测，方便低端解码设备但码率上升。
+
+**一句话记住：**
+
+- 要画质用 CRF，要体积用 2-pass ABR，要稳定带宽用 CBR/capped VBR，不要把 CRF 当码率用。
+- `-g` 对齐分片，`-keyint_min` 固定最短 GOP，`-sc_threshold 0` 防场景切换打乱；新观众从 IDR 开始。
+- MP4 参数集在 `avcC`；TS/FLV 参数集随 IDR 带内；MP4→TS 用 `h264_mp4toannexb`。
+- `+faststart` 把 `moov` 前移；`-tune zerolatency` 关 B 帧与 lookahead。
+- 推流切片先保证关键帧、参数集、时间戳三件事，再谈码率和画质。
+
 ## 常见坑与失效场景
 
 | 症状 | 根本原因 | 排查与修复方案 |
@@ -865,14 +976,125 @@ $$
 | 推流延迟始终 2 秒以上，设 `-tune zerolatency` 也没用 | 只改了编码器，但没关 B 帧/lookahead，或 GOP 过大；播放器缓冲也在拖后腿 | 同时设 `-tune zerolatency -bf 0 -g 30 -keyint_min 30`；检查播放器缓冲与服务器 GOP 缓存 |
 | 视频用 `-c copy` 转 TS 后花屏 | MP4 的 AVCC 样本被直接 TS 封装，缺少起始码与参数集 | 使用 `-bsf:v h264_mp4toannexb`；或重编码 |
 
+### 排错命令与定位步骤
+
+1. **先核对编码参数是否符合预期**：`profile`、`level`、分辨率、像素格式、帧率、总帧数、码率，一条命令全部拿到；与 `-g`、`-bf`、`-crf` 的预期对照。
+   ```bash
+   ffprobe -v error -select_streams v:0 \
+     -show_entries stream=codec_name,profile,level,width,height,pix_fmt,r_frame_rate,avg_frame_rate,nb_frames,bit_rate \
+     -of default=nw=1 out_h264.mp4
+   ffprobe -v error -show_entries format=duration,size,bit_rate -of default=nw=1 out_h264.mp4
+   ```
+2. **查关键帧位置与 GOP 是否符合切片要求**：列出所有带 `K` 的包的时间戳，间隔应约等于 `hls_time`；如果间隔忽长忽短，优先查 `-sc_threshold` 与 `-keyint_min`。
+   ```bash
+   ffprobe -v error -select_streams v:0 -show_entries packet=pts_time,flags \
+     -of csv=p=0 out_h264.mp4 | awk -F, '$2 ~ /K/ {print $1}'
+   ffprobe -v error -select_streams v:0 -count_frames \
+     -show_entries stream=nb_read_frames -of default=nw=1 out_h264.mp4
+   ```
+3. **查两种装箱与 SPS/PPS**：把 MP4 抽成 Annex-B 后看起始码与 NAL 头；开头是 `06`（SEI）还是 `67`（SPS）都正常，但 SPS 必须最终可达。
+   ```bash
+   ffmpeg -y -v error -i out_h264.mp4 -c copy -bsf:v h264_mp4toannexb -f h264 out.h264
+   xxd -l 64 out.h264
+   xxd -p out.h264 | tr -d '\n' | grep -o "0000016764001f" | head -3
+   ```
+4. **查 HLS 分片时长与首帧**：逐片打印时长并检查首包是否关键帧；`TARGETDURATION` 是播放列表对最大分片时长的取整声明，`hls_time=2` 时通常为 2，若某版本/素材实测分片略超 2.0 s 而显示 3，先以实测为准并在验收记录里注明。
+   ```bash
+   for f in seg_*.ts; do
+     dur=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$f")
+     first=$(ffprobe -v error -select_streams v:0 -show_entries packet=flags -of csv=p=0 "$f" | head -1)
+     printf '%s duration=%s first_flags=%s\n' "$f" "$dur" "$first"
+   done
+   grep -E 'EXT-X-(TARGETDURATION|MEDIA-SEQUENCE|ENDLIST)' live.m3u8
+   ffmpeg -v error -i live.m3u8 -f null -
+   ```
+5. **查“码率/体积对不上”与推流异常**：先看单遍/两遍日志中的实际输出码率，再用 `ffprobe` 验文件；推流卡顿用 `-v verbose` 与 `-stats` 观察 `speed`、丢帧和重连，必要时用 `ffprobe` 分析录制下来的 FLV 时间戳与关键帧间隔。
+   ```bash
+   ffmpeg -v info -i src.mp4 -c:v libx264 -preset fast -b:v 2M -pass 1 -passlogfile x264log -an -f null /dev/null
+   ffmpeg -v info -i src.mp4 -c:v libx264 -preset fast -b:v 2M -pass 2 -passlogfile x264log -c:a aac -b:a 128k out_2m.mp4
+   ffprobe -v error -show_entries format=duration,size,bit_rate -show_entries stream=codec_name,bit_rate -of default=nw=1 out_2m.mp4
+   ```
+
+### 工程实践建议
+
+- **码控按交付目标选**：画质优先用 CRF（可配 `-maxrate`/`-bufsize` 做 capped CRF）；体积优先用 2-pass ABR；带宽硬约束用 CBR 并接受 filler 与画质起伏。不要把 CRF 与 `-b:v` 混着当“保险”。
+- **GOP 与分片时长做成一个配置项**：`gop = hls_time × fps`，同时固定 `-keyint_min`、关场景切换，或直接 `-force_key_frames "expr:gte(t,n_forced*2)"`；改帧率时记得同步改 GOP。
+- **兼容性清单**：目标设备支持什么 profile/level、是否支持 B 帧与 CABAC、容器是 TS 还是 fMP4、音频是 AAC-LC 还是别的、分辨率/像素格式是否 `yuv420p`，上线前在真实设备上抽测。
+- **封装细节**：MP4 点播加 `-movflags +faststart`；TS 注意 SPS/PPS 与时间戳连续性；HLS 点播加 `-hls_playlist_type vod`；RTMP 推流加 `-flvflags no_duration_filesize` 并确认服务器支持。
+- **可观测性**：记录输出帧率、实际码率、关键帧间隔、分片时长、`ffmpeg` 的 `speed` 与丢帧数；HLS 额外看播放列表刷新与 404/首片耗时。事故复盘时这些指标比“感觉卡”有用得多。
+- **不要用 shell 拼不可信输入**：URL、文件名、滤镜参数都可能来自用户；服务端用参数数组调用（如 Python `subprocess.run([...])`），限制协议与重定向，避免命令注入。
+
+## 实战小任务：HLS 2 秒切片与关键帧对齐验收
+
+**目标（20～30 分钟）**：自己生成 6 秒、30 fps、GOP 60 的素材，切成 3 个 2 秒 TS 分片，逐片验证“首帧是关键帧、时长约 2 秒、播放列表合法、端到端可解码”，再亲手制造一次 `-g` 与 `hls_time` 不匹配的分片抖动。
+
+**步骤 1：生成受控源**
+
+```bash
+ffmpeg -y -f lavfi -i testsrc2=size=1280x720:rate=30 \
+  -f lavfi -i sine=frequency=440:sample_rate=48000 -t 6 \
+  -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p \
+  -g 60 -keyint_min 60 -sc_threshold 0 -bf 2 \
+  -c:a aac -b:a 128k -ar 48000 -ac 2 \
+  -movflags +faststart src.mp4
+```
+
+**步骤 2：按 2 秒分片做 VOD HLS**
+
+```bash
+ffmpeg -y -i src.mp4 -c:v libx264 -preset veryfast -crf 23 \
+  -profile:v high -level 4.0 -pix_fmt yuv420p \
+  -g 60 -keyint_min 60 -sc_threshold 0 \
+  -c:a aac -b:a 128k -ar 48000 -ac 2 \
+  -f hls -hls_time 2 -hls_playlist_type vod \
+  -hls_segment_filename "seg_%03d.ts" live.m3u8
+```
+
+**步骤 3：逐片验收**
+
+```bash
+ls -lh seg_*.ts live.m3u8
+grep -E 'EXT-X-(TARGETDURATION|MEDIA-SEQUENCE|ENDLIST)' live.m3u8
+for f in seg_*.ts; do
+  dur=$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$f")
+  first=$(ffprobe -v error -select_streams v:0 -show_entries packet=flags -of csv=p=0 "$f" | head -1)
+  printf '%s duration=%s first_flags=%s\n' "$f" "$dur" "$first"
+done
+ffprobe -v error -show_entries format=duration -of default=nw=1 live.m3u8
+ffmpeg -v error -i live.m3u8 -f null -
+```
+
+**预期输出（示意，TS 时长与 flags 字符串随版本略有差异）**
+
+```text
+seg_000.ts  duration=2.000000  first_flags=K__
+seg_001.ts  duration=2.000000  first_flags=K__
+seg_002.ts  duration=2.000000  first_flags=K__
+#EXT-X-TARGETDURATION:2
+#EXT-X-MEDIA-SEQUENCE:0
+#EXT-X-ENDLIST
+duration≈6.0
+# 最后一条 ffmpeg 命令无错误输出即通过
+```
+
+若实测最大分片略超 2.0 s，个别版本会把 `TARGETDURATION` 写成 3；以 `grep` 到的值和实测时长为准，关键是“每个分片都以关键帧开头、时长稳定在 2 秒附近”，并在验收记录里写明版本与取值。
+
+**验收标准**
+
+- 通常 3 个分片，每个时长在 1.9～2.1 秒之间；每个分片的首个视频包 flags 含 `K`（IDR 开头）；播放列表以 `ENDLIST` 结束，`TARGETDURATION` 与实测最大分片时长一致（2 秒片通常为 2，超出时见上注）。
+- `ffmpeg -v error -i live.m3u8 -f null -` 无报错；整条播放列表时长约 6 秒；关键帧位置为 0/2/4 秒（30 fps × 2 s = 60 帧）。
+- 能解释：为什么这里用 `-g 60` 而不是默认 250；`-keyint_min` 与 `-sc_threshold 0` 各自防的是什么；为什么 `-hls_playlist_type vod` 会补 `ENDLIST`。
+
+**可选扩展（挑一个）**：① 把源改成 `-g 90 -keyint_min 90` 再打包，观察分片变成约 3 秒、`TARGETDURATION` 随之增大到约 3，记录延迟变化；② 用同一素材做 CRF 23 与 2-pass `-b:v 2M` 两版，比较体积、码率与主观画质，回答“固定体积该选哪个”；③ 改成 fMP4 分片（`-hls_segment_type fmp4 -hls_fmp4_init_filename init.mp4`），检查 `init.mp4` 与 `#EXT-X-MAP`。
+
 ## 本章小结
 
-- 码控是“约束目标”的选择：**CRF** 盯主观质量、码率随内容波动；**CBR** 钉死瞬时码率并用 filler 填充；**VBR** 在平均与峰值之间分配；**ABR** 以 2-pass 统计逼近平均目标。体积换算始终是 $S = RT/8$。
-- **preset** 用时间换压缩率、**tune** 针对内容/延迟做偏置；**profile/level** 是兼容性硬约束（1080p30 恰好卡在 Level 4.0，1080p60 需 4.2）；**bf** 影响压缩率与重排延迟，**g** 决定关键帧间隔与切片能力。
-- H.264 的 NALU 由 1 字节头（`nal_ref_idc` + `nal_unit_type`）标识；Annex-B 用 `00 00 00 01` 起始码与 `03` 防竞争；AVCC 用 4 字节长度前缀，参数集放在 `avcC`，`lengthSizeMinusOne` 决定解析方式。
-- **SPS/PPS** 是解码器的开机配置；MP4 带外存放、TS 随 IDR 重复、RTMP 用 FLV 序列头。任何随机访问点都必须有可达的 SPS/PPS，且 IDR 才能提供干净的解码边界。
-- 编码程序的关键纪律：`AV_CODEC_FLAG_GLOBAL_HEADER` 写 `avcC`；`send_frame` 后持续 `receive_packet`，最后用 `NULL` 排空；`av_packet_rescale_ts` 使用写头后的实际流时间基。
-- 推流与切片是延迟与确定性的权衡：RTMP/FLV 逐帧低延迟（0.8～2 s），HLS 以分片换可靠（2 s × 3 片约 6～9 s）；`-g` 必须与分片时长对齐（30 fps × 2 s = 60 帧），并用 `scenecut=0` 或 `force_key_frames` 消除边界抖动。
+- **码控是选约束**：CRF 盯主观质量、码率随内容波动；CBR 钉死瞬时码率并用 filler 填充；VBR 在平均与峰值间分配；ABR 用 2-pass 统计逼近平均目标。体积换算就是“字节 = 码率 × 时长 ÷ 8”。
+- **参数各管一段**：preset 用时间换压缩率，tune 做内容/延迟偏置；profile/level 是兼容性硬上限（1080p30 卡 Level 4.0，1080p60 需 4.2）；bf 影响压缩率与重排延迟，g 决定关键帧间隔与切片能力。
+- **两种装箱**：Annex-B 用 `00 00 00 01` 起始码和 `03` 防竞争，TS/FLV/裸流常用；AVCC 用长度前缀，参数集放 `avcC`，MP4 常用。MP4→TS 用 `h264_mp4toannexb`，反方向由 muxer 完成。
+- **参数集必须可达**：MP4 带外（`avcC`/`GLOBAL_HEADER`）、TS 随 IDR 重复、RTMP 走 FLV 序列头；随机访问点要从 IDR 开始，普通 I 帧不保证干净边界。
+- **编码程序纪律**：`AV_CODEC_FLAG_GLOBAL_HEADER` 写 `avcC`；`send_frame` 后持续 `receive_packet` 并在末尾 `NULL` 排空；`av_packet_rescale_ts` 用写头后的实际 `st->time_base`；`av_interleaved_write_frame` 会接管包所有权。
+- **推流切片**：RTMP/FLV 逐帧低延迟（约 0.8～2 s），HLS 用分片换可靠（2 s × 3 片约 6～9 s）；`-g` 必须与分片时长对齐，用 `-keyint_min` 与 `-sc_threshold 0` 或 `force_key_frames` 消除抖动；`faststart` 让 MP4 网页端可边下边播。
 
 下一章我们把编码后的包、解码后的帧与音频采样全部接入时间轴：为什么各自播放必然失步？Audio/Video/External 三种主时钟如何选择？解码线程、渲染线程与音频回调如何用有界安全队列协作？我们将在迷你播放器核心代码中把同步公式与队列一一兑现。
 

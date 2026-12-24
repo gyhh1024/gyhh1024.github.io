@@ -7,198 +7,287 @@ series_order: 2
 series_title: 计算机图形学
 tags: [齐次坐标, 四元数, 透视投影]
 title: 计算机图形学 02 · 齐次坐标、旋转四元数与透视投影矩阵
-summary: 揭示齐次坐标统一平移与仿射变换的代数本质，完整推导 TRS、Rodrigues、四元数与 SLERP、LookAt 及透视投影矩阵，并剖析非线性深度 Z 精度分布。
+summary: 把 MVP 变换写成能跑的代码：齐次坐标、TRS、四元数与 SLERP、LookAt、透视投影逐项落地；附深度精度脚本、Z-fighting 排错步骤、面试高频题与练习，长推导折叠。
 ---
 
 ## 本章目标与前置知识
 
-第 1 章确立了点与向量在三维空间中的几何关系；本章我们要解决计算机图形学的核心流水线命题——**如何将成千上万个三维模型顶点，高效地从各自局部坐标系一路送入 GPU 的规范化设备坐标（NDC）立方体 $[-1, 1]^3$？** 这就是著名的 MVP（Model–View–Projection）变换链条。
+第 1 章确立了点与向量在三维空间中的几何关系。本章解决图形流水线最核心的工程命题：**如何把成千上万个三维模型顶点，从各自的局部坐标系一路送进 GPU 的规范化设备坐标（NDC）？** 这就是 MVP（Model–View–Projection）变换链。你不需要先成为数学系学生；先把它当成三段可以单独测试、单独打印的代码，再回头理解矩阵为什么长这样。
 
-学完本章后，你应当能够独立做到：
+学完本章，你应当能独立完成下面这些任务：
 
-1. 解释为什么仅靠 $3\times 3$ 矩阵无法表达平移，以及**齐次坐标**（$w=1$ vs $w=0$）如何在 $4\times 4$ 空间中统一所有仿射变换与透视投影。
-2. 正确把握 **TRS 变换矩阵顺序**，理解列向量右乘约定下的非交换性。
-3. 推导 **Rodrigues 轴角旋转公式**，并用代数秩降证明欧拉角的**万向锁（Gimbal Lock）**现象。
-4. 掌握**四元数**乘法、共轭与旋转推导 $q v q^{-1}$，理解双倍覆盖性质，并推导 **SLERP 球面线性插值**。
-5. 从零推导出 **LookAt 视图矩阵**、正交投影矩阵与**透视投影矩阵** $M_{\text{persp}\to\text{ortho}}$（兼顾 OpenGL $[-1,1]$ 与 DirectX/Vulkan $[0,1]$ 两种约定）。
-6. 定量分析透视深度 **$z_{\text{ndc}}$ 的非线性分布**，理解 Z-fighting 根源与 **Reversed-Z** 精度革命。
+1. **能写出并解释** `T · R · S` 模型矩阵：知道为什么列向量约定下先缩放、再旋转、最后平移；遇到“模型绕世界原点公转”“被斜向拉扁”时，能定位到矩阵顺序或乘法方向写反。
+2. **能用四元数做旋转**：完成组合、求逆、按轴角构造与 SLERP 插值；能处理点积为负、退化、归一化漂移；能解释欧拉角万向锁以及为什么动画/相机更偏好四元数。
+3. **能实现或核对** LookAt 视图矩阵与透视投影矩阵：区分 OpenGL 的 `[-1, 1]` 深度和 Direct3D/Vulkan 的 `[0, 1]` 深度，保证可见点的 `w_clip > 0`。
+4. **能估算深度精度**：根据近平面 `n`、远平面 `f` 和深度位数，判断 Z-fighting 风险；知道 Reversed-Z 要同时改投影、深度测试函数和清屏值。
+5. **能读懂资产与引擎约定**：glTF 的四元数分量顺序、OpenGL/GLM 的列主序、DirectX/HLSL 的行向量写法、左手系/右手系差异，不再是“复制矩阵后祈祷”。
+6. **面试能答**：齐次坐标的 `w`、TRS 顺序、万向锁、`q` 与 `-q`、SLERP 最短弧、LookAt 为什么转置、透视矩阵第 4 行、深度为什么非线性、Reversed-Z 怎么接。
 
-前置知识：第 1 章的点积、叉积、正交基性质以及基础矩阵乘法。
+前置知识：第 1 章的点积、叉积、正交基，以及基础矩阵乘法。忘了矩阵乘法也没关系，本章所有关键推导都在折叠块里；主流程优先保留直觉、代码、数值例子和排错方法。
+
+---
+
+## 程序员视角：这章用在哪
+
+只要产品里出现“相机”和“三维物体”，这章就会出现在你的代码里。游戏客户端里，每个节点都在算 `localToWorld`，相机每帧更新 View，渲染器把 Projection 传给 GPU；骨骼动画在四元数之间插值；物理和射线检测把屏幕点击反投影回世界；AR/SLAM 把位姿写成刚体变换；数字孪生、CAD、三维可视化虽然不追求 60 帧，但一样要处理视角、选取和剖切。three.js 的 `Object3D.matrixWorld`、Unity 的 `Transform.localToWorldMatrix`、Unreal 的 `FTransform`、GLM 的 `lookAt` / `perspective`，名字不同，数学结构相同。MVP 错一个符号，现象是物体不见了、倒了、贴地飞了；能读矩阵的人五分钟定位，不能的人可能调一下午。
+
+不做图形岗位，这些知识也会以别的名字出现。机器人/无人机里的位姿就是旋转加平移，姿态解算常用四元数；3D 重建、NeRF、3D Gaussian Splatting 的输入是相机内外参，本质就是 View 和 Projection；SLAM 里要比较两个位姿、插值轨迹；数据可视化和 WebGL 地图用到透视投影；做 ML 基础设施的人读论文时也会遇到相机矩阵和坐标约定。面试方面，引擎岗、图形客户端、AR/VR、GPU 驱动、仿真岗位会把齐次坐标、TRS、四元数、深度精度当基础题；哪怕不考推导，也会问“这个画面为什么抖”“这个模型为什么反了”。
+
+这一章最容易劝退人的是 Rodrigues 推导、四元数三明治乘法和透视矩阵求解。建议第一遍这样读：**先看每节的直觉、代码和数值表；把推导全部跳过；能用后面的“MVP 与深度体检器”解释每个输出，再回头点开折叠块。** 可以晚点深入的包括：欧拉角矩阵的完整展开、SLERP 的几何推导、双倍覆盖的严格证明；但 `w` 的含义、TRS 顺序、四元数 SLERP 的边界处理、Reversed-Z 的配套修改必须掌握。
+
+- **真实场景**：相机控制器、角色移动与动画、模型导入导出、射线拾取、骨骼蒙皮、AR 位姿、离线渲染相机参数。
+- **技术栈**：GLM / Eigen / three.js / Unity / Unreal / Blender / PBRT；glTF 资产的 `node.matrix` 与 `rotation` 四元数；WebGL/WebGPU、OpenGL、Vulkan、Direct3D。
+- **面试关联**：齐次坐标、TRS 与矩阵乘法顺序、万向锁、四元数双倍覆盖、LookAt、透视投影、深度非线性、Reversed-Z、行列主序。
+- **可以晚点看**：Rodrigues 的完整展开、欧拉角矩阵证明、SLERP 推导、四元数双覆盖的证明；先记住结论和代码边界。
+- **最快自检**：相机 `eye` 经 View 必须落在 `(0, 0, 0)`；视图空间 `z = -n` 和 `z = -f` 经投影后必须落在 NDC 的近平/远平面；可见点的 `w_clip` 必须为正。
 
 ---
 
 ## 齐次坐标：统一平移与仿射变换的钥匙
 
-在二维或三维欧氏空间里，缩放（Scale）、旋转（Rotate）、错切（Shear）都是**线性变换**，它们始终保持原点不动（$M\mathbf{0}=\mathbf{0}$），因此都能写成 $3\times 3$ 矩阵乘向量。但**平移（Translation）**破坏了这一性质——它要把原点搬到 $(t_x, t_y, t_z)^\top$，只能写成“先乘再加”的仿射形式：
-
-$$
-\mathbf{x}' = A\mathbf{x} + \mathbf{t}
-$$
-
-如果场景中一个角色手臂挂着五层骨骼节点，每次变换都拖着一个加法项，我们无法把五步变换预先合并成单一矩阵。**齐次坐标（Homogeneous Coordinates）**通过把三维空间嵌入四维射影空间 $\mathbb{RP}^3$ 的一个超平面 $w=1$ 上，把“平移”巧妙地变成四维空间里的“错切（Shear）”！
+缩放、旋转、错切都是**线性变换**，它们保持原点不动，能用 3×3 矩阵乘以向量完成。平移不一样：它要把原点搬到 `(tx, ty, tz)`，只能写成“先乘再加”的仿射形式 `x' = A·x + t`。问题在于，如果场景里一个手臂挂着五层骨骼，每层都带一个加法项，就没法把五步变换预先合并成一个矩阵。齐次坐标的思路是：把三维空间嵌入四维，用多出来的一维把平移也变成乘法。
 
 ### 点补 1，向量补 0
 
-我们在三维坐标末尾追加第四个分量 $w$：
+在三维坐标末尾追加第四个分量 `w`：
 
-- **三维点**：$(x, y, z, 1)^\top$（表示位于 $w=1$ 超平面上的位置）。
-- **三维向量**：$(x, y, z, 0)^\top$（表示方向或位移，亦可视作射影空间里的无穷远点）。
-- **一般齐次坐标**：$(x, y, z, w)^\top$（当 $w \ne 0$ 时，等价映射回三维欧氏点 $\left(\frac{x}{w}, \frac{y}{w}, \frac{z}{w}\right)^\top$）。
+- **三维点**：`(x, y, z, 1)`，位于 `w = 1` 的超平面上。
+- **三维向量**：`(x, y, z, 0)`，表示方向或位移，平移不应该影响它。
+- **一般齐次坐标**：`(x, y, z, w)`，当 `w ≠ 0` 时映射回三维点 `(x/w, y/w, z/w)`；这一步除法正是透视投影的来源。
 
-现在构造如下 $4\times 4$ 仿射变换矩阵，分别作用在点和向量上：
+一个 4×4 仿射变换矩阵长这样：左上角是 3×3 线性部分 `A`，最后一列是平移 `t`，最后一行是 `(0, 0, 0, 1)`。它作用在点和向量上的结果分别是：
 
 $$
-\begin{bmatrix} A_{3\times 3} & \mathbf{t} \\ \mathbf{0}^\top & 1 \end{bmatrix}
+\begin{bmatrix} A & \mathbf{t} \\ \mathbf{0}^\top & 1 \end{bmatrix}
 \begin{bmatrix} \mathbf{p} \\ 1 \end{bmatrix}
 =
-\begin{bmatrix} A\mathbf{p} + \mathbf{t} \\ 1 \end{bmatrix},
+\begin{bmatrix} A\mathbf{p}+\mathbf{t} \\ 1 \end{bmatrix},
 \qquad
-\begin{bmatrix} A_{3\times 3} & \mathbf{t} \\ \mathbf{0}^\top & 1 \end{bmatrix}
+\begin{bmatrix} A & \mathbf{t} \\ \mathbf{0}^\top & 1 \end{bmatrix}
 \begin{bmatrix} \mathbf{v} \\ 0 \end{bmatrix}
 =
 \begin{bmatrix} A\mathbf{v} \\ 0 \end{bmatrix}
 $$
 
-奇迹般的自洽性出现了！不仅平移被无缝纳入了矩阵乘法，而且：
+这段乘法一次性解释了四件事：
 
-1. **点减点** $(P_2, 1)^\top - (P_1, 1)^\top = (P_2 - P_1, 0)^\top$，自动退化为向量！
-2. **点加向量** $(P, 1)^\top + (\mathbf{v}, 0)^\top = (P + \mathbf{v}, 1)^\top$，自动保持为点！
-3. **向量加向量** 依然是 $w=0$ 的向量，且平移分量 $\mathbf{t}$ 乘上 $0$ 自动失效——平移不会扭曲任何方向向量！
-4. **矩阵结合律** 让我们能在 CPU 上预先算出单一 $4\times 4$ 矩阵 $M_{\text{MVP}} = P \cdot V \cdot M$，再让 GPU 对百万个顶点只做一次矩阵向量乘法。
+1. **点减点得向量**：`(P2,1) - (P1,1) = (P2-P1, 0)`。
+2. **点加向量得点**：`(P,1) + (v,0) = (P+v, 1)`。
+3. **平移对方向失效**：向量末尾是 0，最后一列的 `t` 被乘成 0，所以平移不会扭曲法线或速度。
+4. **矩阵可以预乘**：在 CPU 上先把 `P · V · M` 合成一个矩阵，GPU 对每个顶点只做一次矩阵向量乘法。
+
+<details>
+<summary>数学推导（可选看）：4×4 矩阵如何把平移变成乘法</summary>
+
+**为什么 3×3 不够。** 线性变换总把零向量映到零向量，即 $A\mathbf{0}=\mathbf{0}$；而平移会把原点搬到 $\mathbf{t}\ne\mathbf{0}$，所以不存在 $3\times3$ 矩阵 $T$ 使 $T\mathbf{0}=\mathbf{t}$。这就是平移无法写进 3×3 矩阵的根本原因。
+
+**齐次坐标的嵌入。** 将点写成 $(\mathbf{p},1)$、向量写成 $(\mathbf{v},0)$，构造
+
+$$
+M=\begin{bmatrix} A_{3\times3} & \mathbf{t} \\ \mathbf{0}^\top & 1 \end{bmatrix}
+$$
+
+则
+
+$$
+M\begin{bmatrix}\mathbf{p}\\1\end{bmatrix}
+=\begin{bmatrix}A\mathbf{p}+\mathbf{t}\\1\end{bmatrix},
+\qquad
+M\begin{bmatrix}\mathbf{v}\\0\end{bmatrix}
+=\begin{bmatrix}A\mathbf{v}\\0\end{bmatrix}
+$$
+
+**基础矩阵。** 缩放、平移与绕 $Z$ 轴旋转分别为
+
+$$
+S=\begin{bmatrix}s_x&0&0&0\\0&s_y&0&0\\0&0&s_z&0\\0&0&0&1\end{bmatrix},\quad
+T=\begin{bmatrix}1&0&0&t_x\\0&1&0&t_y\\0&0&1&t_z\\0&0&0&1\end{bmatrix},\quad
+R_z(\theta)=\begin{bmatrix}\cos\theta&-\sin\theta&0&0\\\sin\theta&\cos\theta&0&0\\0&0&1&0\\0&0&0&1\end{bmatrix}
+$$
+
+任意多个仿射变换相乘仍是“左上 3×3 + 最后一列平移 + 最后一行 `(0,0,0,1)`”的形式，因此可以不断合并，不需要在每次变换时额外加向量。这是 GPU 能高效处理场景层级的基础。
+
+</details>
 
 ### 基础变换与 TRS 顺序
 
-本文全系列采用现代数学与 OpenGL / GLM 通行的**列向量右乘约定**（$\mathbf{v}' = M_2 M_1 \mathbf{v}$ 表示先做 $M_1$ 再做 $M_2$；注意 DirectX HLSL 常使用行向量左乘，所有矩阵需转置并逆序相乘）。缩放、平移与绕 $Z$ 轴旋转的 $4\times 4$ 矩阵分别为：
+本系列采用现代数学与 OpenGL/GLM 通行的**列向量右乘约定**：`v' = M2 · M1 · v` 表示先做 `M1` 再做 `M2`。DirectX/HLSL 代码里常见行向量左乘的写法，此时矩阵要转置、相乘顺序也要反过来；两者只是写法差异，不要混着抄。内存里“行主序 / 列主序”又是另一回事：OpenGL 上传矩阵时默认按列主序解释，传给 shader 前要确认布局。
 
-$$
-S = \begin{bmatrix} s_x & 0 & 0 & 0 \\ 0 & s_y & 0 & 0 \\ 0 & 0 & s_z & 0 \\ 0 & 0 & 0 & 1 \end{bmatrix}, \quad
-T = \begin{bmatrix} 1 & 0 & 0 & t_x \\ 0 & 1 & 0 & t_y \\ 0 & 0 & 1 & t_z \\ 0 & 0 & 0 & 1 \end{bmatrix}, \quad
-R_z(\theta) = \begin{bmatrix} \cos\theta & -\sin\theta & 0 & 0 \\ \sin\theta & \cos\theta & 0 & 0 \\ 0 & 0 & 1 & 0 \\ 0 & 0 & 0 & 1 \end{bmatrix}
-$$
+构建物体模型矩阵时，标准顺序是**先缩放 `S`、再旋转 `R`、最后平移 `T`**，即 `M = T · R · S`。为什么？设想你先平移再旋转：物体不会原地自转，而会绕着世界原点“公转”；先旋转再做非均匀缩放：沿 X 拉的 2 倍会作用在旋转后的倾斜方向上，模型被意外斜切。按 `T · R · S` 从右向左执行，模型先按自身局部轴缩放，再原地转朝向，最后搬到世界位置。若绕非原点 `C` 旋转，用“三明治”写法 `T(C) · R · T(-C)` 把中心搬到旋转轴再搬回去。
 
-矩阵乘法**不满足交换律**。构建物体 Model 矩阵时，标准顺序是 **先缩放（S），再旋转（R），最后平移（T）**，即写成右乘形式：
+下面这段小实验直接打印两种顺序的差异，跑一遍比背十遍结论有用：
 
-$$
-M_{\text{model}} = T \cdot R \cdot S
-$$
+```python
+import math
 
-为什么必须这样排？设想你先平移再旋转：物体会围绕世界原点做公转，而不是原地自转！设想你先旋转再做非均匀缩放（例如沿 X 轴拉长 2 倍）：拉长会作用在旋转后的倾斜方向上，导致模型被意外“压扁斜切（Shear）”。只有按 $T\cdot R\cdot S$ 从右到左执行，模型才能先按自身局部轴缩放形状，再原地转朝向，最后搬到世界指定位置。若确实需要绕某个非原点中心 $C$ 旋转，只需遵循经典的“三明治技巧”：$M = T(C) \cdot R(\theta) \cdot T(-C)$。
+def mat_mul(a, b):
+    return [[sum(a[r][k] * b[k][c] for k in range(4)) for c in range(4)] for r in range(4)]
+
+def mat_vec(m, v):
+    return [sum(m[r][c] * v[c] for c in range(4)) for r in range(4)]
+
+def translate(x, y, z):
+    return [[1, 0, 0, x], [0, 1, 0, y], [0, 0, 1, z], [0, 0, 0, 1]]
+
+def scale(x, y, z):
+    return [[x, 0, 0, 0], [0, y, 0, 0], [0, 0, z, 0], [0, 0, 0, 1]]
+
+def rot_z(deg):
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    return [[c, -s, 0, 0], [s, c, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+
+p = (2.0, 0.0, 0.0, 1.0)  # 局部空间点 (2, 0, 0)
+good = mat_mul(translate(3, 0, 0), mat_mul(rot_z(90), scale(1, 1, 1)))  # T * R * S
+bad = mat_mul(rot_z(90), mat_mul(translate(3, 0, 0), scale(1, 1, 1)))   # R * T * S
+print("T*R*S:", [round(v, 3) for v in mat_vec(good, p)[:3]])  # [3.0, 2.0, 0.0] 先转后移
+print("R*T*S:", [round(v, 3) for v in mat_vec(bad, p)[:3]])   # [0.0, 5.0, 0.0] 先移后转
+```
 
 ---
 
 ## 三维旋转：Rodrigues 公式与欧拉角万向锁
 
-平移和缩放都极其平庸，三维变换真正充满数学美感与工程陷阱的，是**旋转群 $SO(3)$**。
+平移和缩放都很直接，三维旋转才是工程陷阱的集中地。表示旋转有三条常见路线：欧拉角（好读、好调，但顺序敏感、有万向锁）、轴角 / Rodrigues（适合“绕某轴转多少度”）、四元数（插值友好、组合便宜）。下面先看轴角公式的直觉，再看欧拉角到底坏在哪。
 
-### Rodrigues 轴角旋转公式严格推导
+### Rodrigues 轴角旋转
 
-给定单位旋转轴 $\hat{\mathbf{k}}$（$\|\hat{\mathbf{k}}\|=1$）和右手定则旋转角 $\theta$，如何把任意向量 $\mathbf{v}$ 绕 $\hat{\mathbf{k}}$ 旋转 $\theta$ 得到 $\mathbf{v}_{\text{rot}}$？
-
-利用第 1 章的点积正交分解，先把 $\mathbf{v}$ 拆成平行于转轴的分量 $\mathbf{v}_{\parallel}$ 和垂直于转轴的分量 $\mathbf{v}_{\perp}$：
+给定单位轴 `k` 和右手旋转角 `θ`，把任意向量 `v` 绕 `k` 旋转。直觉是：把 `v` 拆成平行于 `k` 和垂直于 `k` 的分量；平行分量纹丝不动，垂直分量在垂直平面内转 `θ`。于是：
 
 $$
-\mathbf{v}_{\parallel} = (\hat{\mathbf{k}} \cdot \mathbf{v})\hat{\mathbf{k}}, \qquad \mathbf{v}_{\perp} = \mathbf{v} - \mathbf{v}_{\parallel}
+\mathbf{v}_{\text{rot}}
+=\mathbf{v}\cos\theta+(\hat{\mathbf{k}}\times\mathbf{v})\sin\theta
++\hat{\mathbf{k}}(\hat{\mathbf{k}}\cdot\mathbf{v})(1-\cos\theta)
 $$
 
-旋转时，$\mathbf{v}_{\parallel}$ 沿转轴纹丝不动；而 $\mathbf{v}_{\perp}$ 所在的垂直平面上，我们可用 $\mathbf{w} = \hat{\mathbf{k}} \times \mathbf{v}_{\perp} = \hat{\mathbf{k}} \times \mathbf{v}$ 构造一个与 $\mathbf{v}_{\perp}$ 等长且逆时针垂直 $90^\circ$ 的正交基向量（因为 $\|\hat{\mathbf{k}}\|=1$ 且 $\hat{\mathbf{k}}\perp\mathbf{v}_{\perp}$）。于是在该二维平面里旋转 $\theta$ 就是直接写 $\cos\theta\,\mathbf{v}_{\perp} + \sin\theta\,\mathbf{w}$：
+第一项负责整体缩放，第二项负责绕轴转，第三项把被压短的平行分量补回来。代码实现只要三行向量运算（本章末尾的 `rodrigues_rotate`）。手算验证与矩阵形式放在折叠块里。
+
+### 欧拉角与万向锁
+
+欧拉角把姿态写成三次绕轴旋转。不同引擎的轴命名和顺序不同，这里以 Z-up 航空惯例为例：`roll` 绕 X、`pitch` 绕 Y、`yaw` 绕 Z，内旋顺序为 `R = Rz(yaw) · Ry(pitch) · Rx(roll)`。它直观、容易在 Inspector 里调，但当中间那个俯仰角到达 `±90°` 时，会丢失一个旋转自由度，这就是**万向锁（Gimbal Lock）**。
+
+不用背矩阵证明，直接跑下面的数值实验：`pitch = 90°` 时，`(yaw, roll) = (0, 0)` 和 `(30, 30)` 得到完全相同的矩阵；`(30, 0)` 和 `(60, 30)` 也相同。不同的 `yaw`、`roll` 组合产生了同一个姿态，说明有一个自由度“塌缩”了，这就是万向锁的代数表现。
+
+```python
+import math
+
+def mul3(a, b):
+    return [[sum(a[r][k] * b[k][c] for k in range(3)) for c in range(3)] for r in range(3)]
+
+def rx(deg):
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    return [[1, 0, 0], [0, c, -s], [0, s, c]]
+
+def ry(deg):
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    return [[c, 0, s], [0, 1, 0], [-s, 0, c]]
+
+def rz(deg):
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    return [[c, -s, 0], [s, c, 0], [0, 0, 1]]
+
+# 内旋 R = Rz(yaw) * Ry(pitch) * Rx(roll)，pitch 固定在 90 度（万向锁位置）
+for yaw, roll in [(0, 0), (30, 30), (30, 0), (60, 30)]:
+    m = mul3(rz(yaw), mul3(ry(90), rx(roll)))
+    print(f"yaw={yaw:>2} roll={roll:>2} -> {[[round(v, 3) for v in row] for row in m]}")
+# yaw= 0 roll= 0 -> [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]]
+# yaw=30 roll=30 -> 同上：两个自由度塌缩成一个
+# yaw=30 roll= 0 -> [[0.0, -0.5, 0.866], [0.0, 0.866, 0.5], [-1.0, 0.0, 0.0]]
+# yaw=60 roll=30 -> 同上
+```
+
+除了万向锁，欧拉角直接线性插值还会产生“诡异摆动”：两个朝向之间的最短路径未必是三个角度各自线性插值的结果。因此骨骼动画、相机平滑、物理引擎普遍用四元数；欧拉角主要留给编辑器和 UI 输入。
+
+<details>
+<summary>数学推导（可选看）：Rodrigues 公式与万向锁矩阵证明</summary>
+
+**Rodrigues 推导。** 利用点积把 $\mathbf{v}$ 分解为平行与垂直于转轴的两部分：
 
 $$
-\begin{aligned}
-\mathbf{v}_{\text{rot}} &= \mathbf{v}_{\parallel} + \cos\theta\,\mathbf{v}_{\perp} + \sin\theta\,(\hat{\mathbf{k}} \times \mathbf{v}) \\
-&= \mathbf{v}\cos\theta + (\hat{\mathbf{k}} \times \mathbf{v})\sin\theta + \hat{\mathbf{k}}(\hat{\mathbf{k}}\cdot\mathbf{v})(1 - \cos\theta)
-\end{aligned}
+\mathbf{v}_{\parallel}=(\hat{\mathbf{k}}\cdot\mathbf{v})\hat{\mathbf{k}},\qquad
+\mathbf{v}_{\perp}=\mathbf{v}-\mathbf{v}_{\parallel}
 $$
 
-这就是著名的 **Rodrigues 旋转公式**。利用第 1 章引入的反对称矩阵 $[\hat{\mathbf{k}}]_{\times}$ 以及 $\hat{\mathbf{k}}(\hat{\mathbf{k}}\cdot\mathbf{v}) = (\hat{\mathbf{k}}\hat{\mathbf{k}}^\top)\mathbf{v}$，还能直接抽出其 $3\times 3$ 旋转矩阵形态：
+旋转时 $\mathbf{v}_{\parallel}$ 不变。令 $\mathbf{w}=\hat{\mathbf{k}}\times\mathbf{v}_{\perp}=\hat{\mathbf{k}}\times\mathbf{v}$，它与 $\mathbf{v}_{\perp}$ 等长且垂直，因此垂直平面内旋转 $\theta$ 可写成：
 
 $$
-R(\hat{\mathbf{k}}, \theta) = I\cos\theta + (1 - \cos\theta)\hat{\mathbf{k}}\hat{\mathbf{k}}^\top + \sin\theta\,[\hat{\mathbf{k}}]_{\times}
+\mathbf{v}_{\text{rot}}
+=\mathbf{v}_{\parallel}+\cos\theta\,\mathbf{v}_{\perp}+\sin\theta\,\mathbf{w}
 $$
 
-手算验证：取单位转轴 $\hat{\mathbf{k}} = \frac{1}{\sqrt{2}}(0, 1, 1)^\top$，旋转向量 $\mathbf{v} = (1, 0, 0)^\top$ 角度 $\theta = 90^\circ$。此时 $\cos\theta = 0, \sin\theta = 1, \hat{\mathbf{k}}\cdot\mathbf{v} = 0$，而 $\hat{\mathbf{k}}\times\mathbf{v} = \frac{1}{\sqrt{2}}(0, 1, -1)^\top \approx (0, 0.7071, -0.7071)^\top$，因此 $\mathbf{v}_{\text{rot}} = (0, 0.7071, -0.7071)^\top$。用右手大拇指沿 $(0,1,1)$ 指向，X 轴确实被掰到了 $+Y, -Z$ 的角平分线位置！
-
-### 欧拉角与万向锁（Gimbal Lock）代数证明
-
-欧拉角（Euler Angles）用三次绕坐标轴的旋转组合（如 Yaw 偏航 $Y$、Pitch 俯仰 $X$、Roll 滚转 $Z$）描述姿态，人类直觉非常友好。例如内旋 $R = R_z(\gamma) R_y(\beta) R_x(\alpha)$，展开三阶矩阵乘积后，当中间的俯仰角取特殊值 **$\beta = \frac{\pi}{2}$**（$\cos\beta = 0, \sin\beta = 1$）时：
+展开并合并 $\mathbf{v}_{\parallel}$ 与 $\cos\theta(\mathbf{v}-\mathbf{v}_{\parallel})$：
 
 $$
-R_z(\gamma) R_y\!\left(\frac{\pi}{2}\right) R_x(\alpha) =
-\begin{bmatrix} c_\gamma & -s_\gamma & 0 \\ s_\gamma & c_\gamma & 0 \\ 0 & 0 & 1 \end{bmatrix}
-\begin{bmatrix} 0 & 0 & 1 \\ 0 & 1 & 0 \\ -1 & 0 & 0 \end{bmatrix}
-\begin{bmatrix} 1 & 0 & 0 \\ 0 & c_\alpha & -s_\alpha \\ 0 & s_\alpha & c_\alpha \end{bmatrix}
-=
-\begin{bmatrix}
-0 & s_{\alpha-\gamma} & c_{\alpha-\gamma} \\
-0 & c_{\alpha-\gamma} & -s_{\alpha-\gamma} \\
+\mathbf{v}_{\text{rot}}
+=\mathbf{v}\cos\theta+(\hat{\mathbf{k}}\times\mathbf{v})\sin\theta
++\hat{\mathbf{k}}(\hat{\mathbf{k}}\cdot\mathbf{v})(1-\cos\theta)
+$$
+
+写成矩阵形式，利用 $[\hat{\mathbf{k}}]_{\times}$ 与 $\hat{\mathbf{k}}(\hat{\mathbf{k}}\cdot\mathbf{v})=(\hat{\mathbf{k}}\hat{\mathbf{k}}^\top)\mathbf{v}$：
+
+$$
+R(\hat{\mathbf{k}},\theta)
+=I\cos\theta+(1-\cos\theta)\hat{\mathbf{k}}\hat{\mathbf{k}}^\top
++\sin\theta\,[\hat{\mathbf{k}}]_{\times}
+$$
+
+**手算验证。** 取 $\hat{\mathbf{k}}=(0,1,1)/\sqrt{2}$、$\mathbf{v}=(1,0,0)$、$\theta=90^\circ$。此时 $\cos\theta=0,\sin\theta=1$，$\hat{\mathbf{k}}\cdot\mathbf{v}=0$，$\hat{\mathbf{k}}\times\mathbf{v}=(0,1,-1)/\sqrt{2}$，所以
+
+$$
+\mathbf{v}_{\text{rot}}=(0,0.7071,-0.7071)
+$$
+
+**万向锁。** 按内旋顺序 $R=R_z(\gamma)R_y(\beta)R_x(\alpha)$，当 $\beta=\pi/2$ 时：
+
+$$
+R_z(\gamma)R_y\!\left(\frac{\pi}{2}\right)R_x(\alpha)
+=\begin{bmatrix}
+0 & \sin(\alpha-\gamma) & \cos(\alpha-\gamma)\\
+0 & \cos(\alpha-\gamma) & -\sin(\alpha-\gamma)\\
 -1 & 0 & 0
 \end{bmatrix}
 $$
 
-（注：上式利用了和角公式 $c_\gamma s_\alpha - s_\gamma c_\alpha = \sin(\alpha - \gamma)$ 与 $c_\gamma c_\alpha + s_\gamma s_\alpha = \cos(\alpha - \gamma)$。）惊人的一幕发生了：独立参数 $\alpha$ 与 $\gamma$ 塌缩成了**同一个组合角** $\alpha - \gamma$！你不管单独怎么拧 $\alpha$ 还是 $\gamma$，物体都只能绕**同一个世界轴**旋转，**瞬间丢失了一个旋转自由度**，雅可比矩阵降秩（秩从 $3$ 降到 $2$）。这就是臭名昭著的**万向锁（Gimbal Lock）**！除此之外，对欧拉角做线性插值会产生诡异的摆动路径，因此现代骨骼动画、相机平滑与物理引擎几乎清一色采用**四元数**。
+推导时用了和角公式：$c_\gamma s_\alpha-s_\gamma c_\alpha=\sin(\alpha-\gamma)$，$c_\gamma c_\alpha+s_\gamma s_\alpha=\cos(\alpha-\gamma)$。可以看到，矩阵只依赖组合角 $\alpha-\gamma$：单独改变 $\alpha$ 或 $\gamma$，只要差值不变，姿态就不变，两个参数塌缩成一个，雅可比秩从 3 降到 2。不同引擎的欧拉角轴命名与顺序不同，但“中间旋转接近 ±90° 时丢失一个自由度”的现象是一样的。
+
+</details>
 
 ---
 
 ## 四元数代数、旋转推导与 SLERP 插值
 
-1843 年 Hamilton 在都柏林布鲁厄姆桥上刻下了四元数（Quaternion）的基本法则，它将二维复数表示平面旋转的魔法完美推广到了三维空间。
+四元数（Quaternion）把“轴 + 角”编码成四个数，是三维旋转群 `SO(3)` 的常用工程表示。对写代码的人来说，先记住四个使用结论：**单位四元数表示旋转；乘法组合旋转；共轭表示逆；SLERP 做平滑插值**。为什么是四个数、为什么是半角，可以看折叠块。
 
-### 定义、共轭与乘法规则
+### 表示、乘法与单位化
 
-四元数是一个四维超复数 $q = w + x\mathbf{i} + y\mathbf{j} + z\mathbf{k}$，常简记为标量与三维向量对 $q = (w, \mathbf{v})$，其中虚部满足：
+四元数通常写成 `(w, x, y, z)` 或标量 + 向量 `(w, v)`，虚部满足 `i² = j² = k² = ijk = -1`。**不同库的分量顺序不同**：glTF 存 `[x, y, z, w]`，three.js / Unity 的 `Quaternion` 访问 `.x/.y/.z/.w`，GLM 的 `glm::quat` 构造函数常按 `(w, x, y, z)` 传入。复制粘贴前先确认顺序，这是非常真实的线上 bug 来源。
 
-$$
-\mathbf{i}^2 = \mathbf{j}^2 = \mathbf{k}^2 = \mathbf{i}\mathbf{j}\mathbf{k} = -1
-$$
-
-由此可推出反交换循环规则 $\mathbf{i}\mathbf{j} = \mathbf{k}, \mathbf{j}\mathbf{i} = -\mathbf{k}$ 等。把两个四元数 $q_1 = (w_1, \mathbf{v}_1)$ 与 $q_2 = (w_2, \mathbf{v}_2)$ 按分配律展开，就能得到极其凝练的 **Grassmann 积**：
+绕单位轴 `k` 旋转 `θ` 的单位四元数为：
 
 $$
-q_1 q_2 = \big(w_1 w_2 - \mathbf{v}_1\cdot\mathbf{v}_2,\; w_1\mathbf{v}_2 + w_2\mathbf{v}_1 + \mathbf{v}_1\times\mathbf{v}_2\big)
+q=\left(\cos\frac{\theta}{2},\ \hat{\mathbf{k}}\sin\frac{\theta}{2}\right)
 $$
 
-同时定义共轭（Conjugate）、模长（Norm）与逆（Inverse）：
+单位四元数的逆等于共轭 `q* = (w, -v)`；组合旋转用四元数乘法（代码里就是 16 次乘加展开，本章末尾的 `Quat.__mul__`）。把向量 `v` 看作纯虚四元数 `(0, v)`，旋转结果为 `q · (0, v) · q*`。因为中间乘了两次，实际转角是构造时角度的两倍，所以构造时存**半角**。
+
+**双倍覆盖**：`q` 与 `-q` 表示同一个三维旋转。这不是 bug：它让“从朝向 A 平滑转到朝向 B”有两条路径可选。做 SLERP 时如果 `q1·q2 < 0`，说明两个四元数落在超球面两侧，直接插值会绕远路转大半圈（超过 180°）；先把 `q2` 取反，就能强制走最短弧。
+
+### SLERP 与 NLERP
+
+如果对两个四元数直接线性插值再归一化（NLERP），插值点沿着弦走，结果“两头慢、中间快”，角速度不均匀；SLERP 沿单位超球面上的大圆弧走，角速度恒定：
 
 $$
-q^* = (w, -\mathbf{v}), \qquad \|q\| = \sqrt{w^2 + x^2 + y^2 + z^2}, \qquad q^{-1} = \frac{q^*}{\|q\|^2}
+\operatorname{SLERP}(q_1,q_2;t)
+=\frac{\sin((1-t)\Omega)}{\sin\Omega}q_1
++\frac{\sin(t\Omega)}{\sin\Omega}q_2,
+\qquad \cos\Omega=q_1\cdot q_2
 $$
 
-对于**单位四元数**（$\|q\|=1$），其逆直接等于共轭 $q^{-1} = q^*$，计算成本仅仅是给虚部取负号！
+实现时必须处理两个边界：
 
-### 为什么旋转公式是 $q v q^{-1}$ 且取半角 $\frac{\theta}{2}$？
+1. **最短弧修正**：`q1·q2 < 0` 时翻转 `q2`，并把点积取反；翻转后的四元数表示同一旋转。
+2. **退化回退**：当 `q1·q2 > 0.9995` 时，`sin Ω` 接近 0，直接除会产生数值问题；此时改用 NLERP（线性插值后归一化）。极小角度下弦和弧几乎重合，肉眼没有区别。
 
-将任意单位转轴 $\hat{\mathbf{k}}$ 和旋转角 $\theta$ 编码为单位四元数：
-
-$$
-q = \left(\cos\frac{\theta}{2},\; \hat{\mathbf{k}}\sin\frac{\theta}{2}\right)
-$$
-
-把待旋转的三维向量 $\mathbf{v}$ 嵌入为纯虚四元数 $p = (0, \mathbf{v})$，执行“三明治”乘法 $p' = q p q^*$。让我们直接用 Grassmann 积证明它等价于 Rodrigues 公式！先把 $\mathbf{v}$ 拆成平行于 $\hat{\mathbf{k}}$ 的 $\mathbf{v}_{\parallel}$ 与垂直的 $\mathbf{v}_{\perp}$：
-
-1. **平行分量**：因 $\hat{\mathbf{k}}\times\mathbf{v}_{\parallel}=\mathbf{0}$，纯虚四元数 $(0, \mathbf{v}_{\parallel})$ 与 $q$ 可交换，于是：
-   $$q(0, \mathbf{v}_{\parallel})q^* = qq^*(0, \mathbf{v}_{\parallel}) = (0, \mathbf{v}_{\parallel})$$
-2. **垂直分量**：因 $\hat{\mathbf{k}}\cdot\mathbf{v}_{\perp}=0$，先算左乘 $q(0, \mathbf{v}_{\perp}) = (0, \cos\frac{\theta}{2}\mathbf{v}_{\perp} + \sin\frac{\theta}{2}\hat{\mathbf{k}}\times\mathbf{v}_{\perp})$，易知它与 $q^*$ **反对易**（即 $p_{\perp}q^* = q p_{\perp}$）！证明只需检查虚部交叉项反转：
-   $$q(0, \mathbf{v}_{\perp})q^* = q^2(0, \mathbf{v}_{\perp})$$
-   而根据倍角公式，$q^2 = (\cos^2\frac{\theta}{2} - \sin^2\frac{\theta}{2},\; 2\sin\frac{\theta}{2}\cos\frac{\theta}{2}\hat{\mathbf{k}}) = (\cos\theta, \hat{\mathbf{k}}\sin\theta)$！再乘一次 $(0, \mathbf{v}_{\perp})$ 得：
-   $$q^2(0, \mathbf{v}_{\perp}) = \big(0,\; \cos\theta\,\mathbf{v}_{\perp} + \sin\theta\,(\hat{\mathbf{k}}\times\mathbf{v}_{\perp})\big)$$
-
-两项合起来，恰好一字不差地还原了 Rodrigues 公式 $\mathbf{v}_{\parallel} + \cos\theta\,\mathbf{v}_{\perp} + \sin\theta\,(\hat{\mathbf{k}}\times\mathbf{v})$！因为夹在 $q$ 和 $q^*$ 之间相乘会让旋转角**倍增一次**，所以构造 $q$ 时必须存入**半角** $\frac{\theta}{2}$。这同时揭示了单位四元数对三维旋转群 $SO(3)$ 的**双倍覆盖（Double Cover）**：$q$ 和 $-q$ 代表完全相同的三维旋转（转 $\theta$ 与反轴转 $2\pi-\theta$ 等价）。
-
-沿用刚才的 Rodrigues 数值算例验证：$\hat{\mathbf{k}} = \frac{1}{\sqrt{2}}(0,1,1)^\top$，$\theta = 90^\circ$，半角 $45^\circ$，故 $q = (\frac{\sqrt{2}}{2}, 0, \frac{1}{2}, \frac{1}{2}) \approx (0.7071, 0, 0.5, 0.5)$。代入 $q(0,1,0,0)q^*$ 可得 $(0, 0, 0.7071, -0.7071)$，与 Rodrigues 结果完全吻合。
-
-### SLERP 球面线性插值
-
-所有单位四元数躺在四维单位超球面 $S^3$ 上。如果想把姿态 $q_1$ 平滑过渡到 $q_2$，直接线性插值再归一化（NLERP）会沿着弦走，导致**两头慢、中间快**（角速度不均匀）。**球面线性插值（SLERP）**则让插值点沿着超球面上的大圆弧以**恒定角速度**推进。
-
-设两单位四元数夹角 $\Omega$ 满足 $\cos\Omega = q_1 \cdot q_2$（四维点积）。从二维圆周大圆弧几何推广可得：
-
-$$
-\operatorname{SLERP}(q_1, q_2; t) = \frac{\sin((1 - t)\Omega)}{\sin\Omega}\,q_1 + \frac{\sin(t\Omega)}{\sin\Omega}\,q_2, \qquad t \in [0, 1]
-$$
-
-工程实现中必须处理两个关键边界：
-
-1. **最短弧修正（双倍覆盖陷阱）**：如果发现 $q_1 \cdot q_2 < 0$，说明两四元数分居半球两侧，直接插值会绕地球“远路”转大半圈（$>180^\circ$）。只需先将 $q_2 \leftarrow -q_2$（不改变三维旋转语义）并取反点积，即可强制走最短弧。
-2. **退化零除回退**：当 $q_1\cdot q_2 > 0.9995$ 时，$\Omega \to 0$，分母 $\sin\Omega \to 0$ 会造成严重的浮点取消误差。此时应平滑退回 **NLERP**（`normalize((1 - t) * q1 + t * q2)`），因为极小弧长下弦与弧几乎重合。
+另外，多次四元数乘法会累积浮点误差，导致 `|q| ≠ 1`；每帧或每隔几帧 `normalize` 一次，否则旋转会慢慢缩放模型或引入剪切感。
 
 ```svg
 <!-- caption: 图 2-2：单位四元数超球面弧线插值——SLERP 保持恒定角速度，NLERP 沿弦投影导致中段角速度加快；若 q1·q2 < 0 需翻转 -q2 走最短弧 -->
@@ -278,83 +367,127 @@ $$
 </svg>
 ```
 
+<details>
+<summary>数学推导（可选看）：为什么旋转是 q v q*、为什么取半角、双倍覆盖与 SLERP</summary>
+
+**1. 从 Rodrigues 到四元数。** 令 $q=(\cos\frac{\theta}{2},\hat{\mathbf{k}}\sin\frac{\theta}{2})$，$p=(0,\mathbf{v})$。把 $\mathbf{v}$ 拆成平行和垂直于 $\hat{\mathbf{k}}$ 的两部分。
+
+平行部分：因 $\hat{\mathbf{k}}\times\mathbf{v}_{\parallel}=0$，$(0,\mathbf{v}_{\parallel})$ 与 $q$ 可交换，于是
+
+$$
+q(0,\mathbf{v}_{\parallel})q^*=qq^*(0,\mathbf{v}_{\parallel})=(0,\mathbf{v}_{\parallel})
+$$
+
+垂直部分：因 $\hat{\mathbf{k}}\cdot\mathbf{v}_{\perp}=0$，有 $q(0,\mathbf{v}_{\perp})q^*=q^2(0,\mathbf{v}_{\perp})$。由倍角公式：
+
+$$
+q^2=\left(\cos^2\frac{\theta}{2}-\sin^2\frac{\theta}{2},\ 2\sin\frac{\theta}{2}\cos\frac{\theta}{2}\hat{\mathbf{k}}\right)
+=(\cos\theta,\hat{\mathbf{k}}\sin\theta)
+$$
+
+于是
+
+$$
+q^2(0,\mathbf{v}_{\perp})
+=\big(0,\ \cos\theta\,\mathbf{v}_{\perp}+\sin\theta(\hat{\mathbf{k}}\times\mathbf{v}_{\perp})\big)
+$$
+
+两项相加正好是 Rodrigues 公式 $\mathbf{v}_{\parallel}+\cos\theta\,\mathbf{v}_{\perp}+\sin\theta(\hat{\mathbf{k}}\times\mathbf{v})$。因为乘了两次 $q$（真正作用的是 $q^2$），转角会被倍增，所以构造时存半角。
+
+**2. 双倍覆盖。** 把 $\theta$ 换成 $\theta+2\pi$，$\cos\frac{\theta}{2}$ 与 $\sin\frac{\theta}{2}$ 同时变号，得到 $-q$；而 $q$ 与 $-q$ 在 $q(0,\mathbf{v})q^*$ 中同时出现在分子和共轭里，负号抵消，表示同一个旋转。几何上，单位四元数是四维单位超球面 $S^3$，$q$ 与 $-q$ 是球面上的一对对径点，它们都映射到同一个 $SO(3)$ 旋转，这就是“双倍覆盖”。
+
+**3. SLERP 推导。** 在二维圆弧上，沿单位圆从角度 $0$ 到角度 $\Omega$ 匀速插值，可写成 $\frac{\sin((1-t)\Omega)}{\sin\Omega}q_1+\frac{\sin(t\Omega)}{\sin\Omega}q_2$；四维超球面上的大圆也是同一个公式，其中 $\cos\Omega=q_1\cdot q_2$。两端点 $t=0,1$ 分别还原 $q_1,q_2$，中间项线性组合后仍落在超球面上。若 $q_1\cdot q_2<0$，则 $\Omega>90^\circ$，对应远弧；翻转 $q_2$ 后点积变为正，走短弧。
+
+**4. NLERP 退化。** 当 $\Omega$ 很小时，$\sin\Omega\approx\Omega$，SLERP 的权重近似为 $(1-t),t$，与 NLERP 一致；因此阈值 `0.9995` 以内用 NLERP 不会造成可见误差，还避免除以接近 0 的数。
+
+</details>
+
 ---
 
 ## LookAt 视图矩阵推导
 
-相机变换（View Transform）的物理哲学是**相对运动**：把整座世界连同相机一起搬家，直到相机恰好坐落在原点 $(0,0,0)$、头顶朝 $+Y$、眼睛沿 $-Z$ 看向前方（OpenGL 右手系约定）。
+视图变换的物理直觉是**相对运动**：把整个世界连同相机一起搬，直到相机落在原点、头顶朝 `+Y`、视线沿 `-Z`（OpenGL 右手系约定）。给定相机位置 `eye`、观察目标 `center` 和参考上方向 `worldUp`：
 
-给定相机位置 $\mathbf{e}$ (`eye`)、目标点 $\mathbf{c}$ (`center`) 与世界上方向参考 $\mathbf{u}_{\text{ref}}$ (`up`)，利用第 1 章的 Gram-Schmidt 思想构造相机局部标准正交基 $\{\mathbf{r}, \mathbf{u}, \mathbf{f}\}$：
+1. 相机 `+Z` 轴指向相机后方：`z = normalize(eye - center)`。
+2. 相机 `+X` 轴（右）：`x = normalize(worldUp × z)`。
+3. 相机 `+Y` 轴（真实上）：`y = z × x`。
 
-1. **相机 $+Z$ 轴（指向相机后方）**：$\mathbf{z} = \frac{\mathbf{e} - \mathbf{c}}{\|\mathbf{e} - \mathbf{c}\|}$
-2. **相机 $+X$ 轴（右向量）**：$\mathbf{x} = \frac{\mathbf{u}_{\text{ref}} \times \mathbf{z}}{\|\mathbf{u}_{\text{ref}} \times \mathbf{z}\|}$
-3. **相机 $+Y$ 轴（真实上向量）**：$\mathbf{y} = \mathbf{z} \times \mathbf{x}$
-
-把世界搬到相机坐标系，分两步走：**第一步**先用 $T_{\text{view}} = T(-\mathbf{e})$ 将相机位置平移至原点；**第二步**把旋转基 $R_{\text{cam}} = [\mathbf{x}\;\mathbf{y}\;\mathbf{z}]$ 扳回世界标准轴 $(I)$，这一步正是求 $R_{\text{cam}}$ 的逆。由于正交阵的逆等于转置，直接把 $\mathbf{x}^\top, \mathbf{y}^\top, \mathbf{z}^\top$ 排成三行！乘起来即得大名鼎鼎的 **LookAt 矩阵**：
+这正是一组 Gram-Schmidt：先固定 `z`，再把 `worldUp` 投影到垂直于 `z` 的平面上得到 `x`，最后叉积补 `y`。把相机坐标系里的点变回世界，用矩阵 `R = [x y z]`；反过来把世界变到相机，由于 `R` 是正交矩阵，逆等于转置。先平移相机到原点，再旋转对齐坐标轴，得到：
 
 $$
-V = R_{\text{cam}}^\top T(-\mathbf{e}) =
+V=R^\top T(-\mathbf{e})=
 \begin{bmatrix}
-x_x & x_y & x_z & 0 \\
-y_x & y_y & y_z & 0 \\
-z_x & z_y & z_z & 0 \\
-0 & 0 & 0 & 1
-\end{bmatrix}
-\begin{bmatrix}
-1 & 0 & 0 & -e_x \\
-0 & 1 & 0 & -e_y \\
-0 & 0 & 1 & -e_z \\
-0 & 0 & 0 & 1
-\end{bmatrix}
-=
-\begin{bmatrix}
-x_x & x_y & x_z & -\mathbf{x}\cdot\mathbf{e} \\
-y_x & y_y & y_z & -\mathbf{y}\cdot\mathbf{e} \\
-z_x & z_y & z_z & -\mathbf{z}\cdot\mathbf{e} \\
+x_x & x_y & x_z & -\mathbf{x}\cdot\mathbf{e}\\
+y_x & y_y & y_z & -\mathbf{y}\cdot\mathbf{e}\\
+z_x & z_y & z_z & -\mathbf{z}\cdot\mathbf{e}\\
 0 & 0 & 0 & 1
 \end{bmatrix}
 $$
 
-快速验算：代入相机自身位置 $\mathbf{e}$，得到 $(-\mathbf{x}\cdot\mathbf{e} + \mathbf{x}\cdot\mathbf{e}, \dots, 1)^\top = (0, 0, 0, 1)^\top$，确实精准落回原点！
+把 `eye` 自己代进去，平移项与旋转项抵消，结果必为 `(0, 0, 0, 1)`——这是排查相机矩阵的第一条断言。若 `worldUp` 与 `eye - center` 共线（例如垂直俯视），`worldUp × z` 退化为零向量，`x` 无法归一化；工程上检测 `|dot(forward, up)| > 0.999` 并改用备用上方向。若使用“前向向量”而不是“相机 +Z”，等价的右手写法是 `right = normalize(forward × up)`、`trueUp = right × forward`；两套写法不能混用。
+
+<details>
+<summary>数学推导（可选看）：LookAt 矩阵的完整推导与验证</summary>
+
+**第一步：平移。** 把相机位置 $\mathbf{e}$ 移到原点：
+
+$$
+T(-\mathbf{e})=\begin{bmatrix}1&0&0&-e_x\\0&1&0&-e_y\\0&0&1&-e_z\\0&0&0&1\end{bmatrix}
+$$
+
+**第二步：旋转。** 相机基在世界坐标中为 $R_{\text{cam}}=[\mathbf{x}\ \mathbf{y}\ \mathbf{z}]$。它把相机局部坐标映到世界；我们需要其逆，把世界映到相机。因为 $\mathbf{x},\mathbf{y},\mathbf{z}$ 是单位正交基，$R_{\text{cam}}^\top R_{\text{cam}}=I$，所以
+
+$$
+R_{\text{cam}}^\top=
+\begin{bmatrix}
+x_x & x_y & x_z\\
+y_x & y_y & y_z\\
+z_x & z_y & z_z
+\end{bmatrix}
+$$
+
+**第三步：合并。**
+
+$$
+V=R_{\text{cam}}^\top T(-\mathbf{e})
+=\begin{bmatrix}
+\mathbf{x}^\top & -\mathbf{x}\cdot\mathbf{e}\\
+\mathbf{y}^\top & -\mathbf{y}\cdot\mathbf{e}\\
+\mathbf{z}^\top & -\mathbf{z}\cdot\mathbf{e}\\
+0 & 0 & 0 & 1
+\end{bmatrix}
+$$
+
+**验证。** 把 $\mathbf{e}$ 作用上去：
+
+$$
+V\begin{bmatrix}\mathbf{e}\\1\end{bmatrix}
+=\begin{bmatrix}\mathbf{x}\cdot\mathbf{e}-\mathbf{x}\cdot\mathbf{e}\\ \mathbf{y}\cdot\mathbf{e}-\mathbf{y}\cdot\mathbf{e}\\ \mathbf{z}\cdot\mathbf{e}-\mathbf{z}\cdot\mathbf{e}\\1\end{bmatrix}
+=\begin{bmatrix}0\\0\\0\\1\end{bmatrix}
+$$
+
+这就是 `look_at` 输出的第一行测试必须为 `[0, 0, 0, 1]` 的原因。
+
+**左手系与行向量变体。** Direct3D 风格视图通常看向 $+Z$，相机 $+Z$ 轴等于 $\text{normalize}(\text{center}-\text{eye})$，`x` 的叉积顺序也要相应调整；否则画面会左右镜像或前后颠倒。行向量约定下，矩阵要转置、相乘顺序也要反过来；不同引擎的 `lookAt` 参数顺序与左右手约定都不同，接入时先看文档，再用 `eye → (0,0,0)` 这个断言验证。
+
+</details>
 
 ---
 
 ## 正交投影与透视投影矩阵完整推导
 
-经过视图矩阵后，场景来到**观察空间（View Space）**。相机在原点沿 $-Z$ 方向望出去，所能看到的是一座**视锥体（Frustum）**——近裁剪面在 $z = -n$（注意 $n, f$ 通常记作正的距离标量，且 $0 < n < f$），远裁剪面在 $z = -f$，近截面矩形边界为 $x \in [l, r], y \in [b, t]$。
+经过 View 矩阵后，场景位于**观察空间**：相机在原点，沿 `-Z` 看出去。可见范围是一个**视锥体（Frustum）**：近裁剪面 `z = -n`、远裁剪面 `z = -f`，其中 `n`、`f` 是正的距离，且 `0 < n < f`；在近平面上的矩形边界为 `x ∈ [l, r]`、`y ∈ [b, t]`。投影矩阵的目标是把这个视锥体变成 NDC 立方体：OpenGL 是 `[-1, 1]³`，Direct3D/Vulkan 是 `x, y ∈ [-1, 1]`、`z ∈ [0, 1]`。
 
-### 正交投影 $M_{\text{ortho}}$
+### 正交投影
 
-如果忽略“近大远小”，视盒是一个轴对齐长方体 $[l, r] \times [b, t] \times [-f, -n]$。将其搬到 OpenGL 规范立方体 $[-1, 1]^3$ 只需先移中心到原点，再缩放到半宽 $1$（即边长 $2$）：
+正交投影不考虑“近大远小”，视盒是一个轴对齐长方体 `[l, r] × [b, t] × [-f, -n]`。把长方体搬到 `[-1, 1]³` 只需要“移到中心，再缩放到半边长 2”。它常用于 UI、阴影贴图、CAD 正交视图，也是透视投影的最后一步。
 
-$$
-M_{\text{ortho}} =
-\begin{bmatrix}
-\frac{2}{r - l} & 0 & 0 & 0 \\
-0 & \frac{2}{t - b} & 0 & 0 \\
-0 & 0 & \frac{2}{n - f} & 0 \\
-0 & 0 & 0 & 1
-\end{bmatrix}
-\begin{bmatrix}
-1 & 0 & 0 & -\frac{r + l}{2} \\
-0 & 1 & 0 & -\frac{t + b}{2} \\
-0 & 0 & 1 & \frac{n + f}{2} \\
-0 & 0 & 0 & 1
-\end{bmatrix}
-=
-\begin{bmatrix}
-\frac{2}{r - l} & 0 & 0 & -\frac{r + l}{r - l} \\
-0 & \frac{2}{t - b} & 0 & -\frac{t + b}{t - b} \\
-0 & 0 & -\frac{2}{f - n} & -\frac{f + n}{f - n} \\
-0 & 0 & 0 & 1
-\end{bmatrix}
-$$
+### 透视投影：先挤压，再正交
 
-注意 $z$ 项的符号：近平面 $z=-n$ 映射后为 $\frac{2n - (f+n)}{f-n} = \frac{n-f}{f-n} = -1$；远平面 $z=-f$ 映射后为 $+1$。这意味着 OpenGL 的规范设备坐标（NDC）其实是**左手系**（$+Z$ 指向屏幕深处），而视图空间是右手系。
+透视投影的难点是远处物体要按距离缩小。工程上沿用 Games101 的教学路线，把问题拆成两步：
 
-### 透视挤压矩阵 $M_{\text{persp}\to\text{ortho}}$ 推导
-
-透视投影之所以难，是因为远处物体要按比例缩小。解决之道极具天才想象力（Games101 经典路线）：**先用矩阵 $M_{\text{persp}\to\text{ortho}}$ 把视锥体“挤压”成一个近截面大小不变的长方体，再接上正交投影矩阵 $M_{\text{ortho}}$！**
+1. 用 `M_persp→ortho` 把视锥体“挤压”成长方体：近平面不动，远平面向中心收缩，中间点的 `x, y` 按比例收缩。
+2. 再乘 `M_ortho`，把长方体映射进 NDC。
 
 ```svg
 <!-- caption: 图 2-1：透视视锥体挤压为正交规范立方体——近平面不变、远平面向中心收缩，最后经正交映射进入 NDC [-1, 1]³ -->
@@ -413,84 +546,121 @@ $$
 </svg>
 ```
 
-按照相似三角形几何关系（注意此时坐标 $z < 0$），观察空间点 $(x, y, z, 1)^\top$ 投到近平面 $z=-n$ 上的坐标满足：
+对视图空间的点 `(x, y, z)`，投到近平面 `z = -n` 上的坐标为 `x' = n·x / (-z)`、`y' = n·y / (-z)`。为了让这个除法变成齐次矩阵的一次乘法，我们让结果的 `w_clip = -z`，于是可见点（`z < 0`）的 `w_clip > 0`；最后一步“除以 `w`”就是透视除法。近平面和远平面上的 `z` 保持不动，这两个约束唯一确定矩阵第三行；联立后得到 OpenGL 透视矩阵：
 
 $$
-x' = \frac{-n}{z}\,x = \frac{n}{-z}\,x, \qquad y' = \frac{n}{-z}\,y
-$$
-
-为了让 $x', y'$ 变成线性的齐次矩阵乘法，我们利用齐次坐标的缩放等价性，把目标向量**全体乘以 $-z$**（确保近平面和视锥内 $w_{\text{clip}} = -z > 0$，方便后续第 3 章统一符号的裁剪测试！）：
-
-$$
-M_{\text{persp}\to\text{ortho}} \begin{bmatrix} x \\ y \\ z \\ 1 \end{bmatrix} = \begin{bmatrix} n x \\ n y \\ ? \\ -z \end{bmatrix}
-$$
-
-立刻确定出第 1、2、4 行：
-
-$$
-M_{\text{persp}\to\text{ortho}} = \begin{bmatrix} n & 0 & 0 & 0 \\ 0 & n & 0 & 0 \\ 0 & 0 & A & B \\ 0 & 0 & -1 & 0 \end{bmatrix}
-$$
-
-第 3 行的未知数 $A, B$ 由两个铁律约束唯一决定——**近平面和远平面上的任意点在挤压后 $z$ 坐标保持不变**（即除回 $w=-z$ 后仍等于 $-n$ 和 $-f$）：
-
-1. 代入近平面点 $(x, y, -n, 1)^\top$，第 3 行要求 $A(-n) + B = (-n)\cdot(-(-n)) = -n^2$；
-2. 代入远平面点 $(x, y, -f, 1)^\top$，第 3 行要求 $A(-f) + B = -f^2$。
-
-（验证一下符号：若目标齐次坐标第 3 行除以 $w=-z$ 后要等于 $z$ 本身，则分子必须是 $z \cdot (-z) = -z^2$！代入 $z=-n$ 与 $z=-f$ 分别得 $-n^2$ 与 $-f^2$。）两式联立求解：
-
-$$
-\begin{cases} -nA + B = -n^2 \\ -fA + B = -f^2 \end{cases}
-\implies (f - n)A = f^2 - n^2 = (f-n)(f+n)
-\implies A = n + f, \quad B = nf
-$$
-
-把 $M_{\text{ortho}}$ 与 $M_{\text{persp}\to\text{ortho}}$ 相乘（以对称视锥 $l = -r,\; b = -t$ 为例，其中 $t = n\tan\frac{\text{fovY}}{2},\; r = t\cdot\text{aspect}$）：
-
-$$
-P_{\text{OpenGL}} = M_{\text{ortho}} M_{\text{persp}\to\text{ortho}} =
+P_{\text{GL}}=
 \begin{bmatrix}
-\frac{1}{\text{aspect}\cdot\tan(\text{fovY}/2)} & 0 & 0 & 0 \\
-0 & \frac{1}{\tan(\text{fovY}/2)} & 0 & 0 \\
-0 & 0 & -\frac{f + n}{f - n} & -\frac{2fn}{f - n} \\
+\frac{1}{\text{aspect}\tan(\text{fovY}/2)} & 0 & 0 & 0\\
+0 & \frac{1}{\tan(\text{fovY}/2)} & 0 & 0\\
+0 & 0 & -\frac{f+n}{f-n} & -\frac{2fn}{f-n}\\
 0 & 0 & -1 & 0
 \end{bmatrix}
 $$
 
-我们来验证第 3 行乘上 $z=-n$ 与 $z=-f$ 后的结果：
+其中 `aspect = width / height`，`fovY` 是垂直视场角。矩阵第 4 行是 `(0, 0, -1, 0)`：它把 `-z` 放进 `w_clip`。近平面 `z = -n` 最终映到 NDC 的 `-1`，远平面 `z = -f` 映到 `+1`。Direct3D/Vulkan 只需把第三行改成映射到 `[0, 1]`；Reversed-Z 再把近平面映到 `1`、远平面映到 `0`。
 
-- $z=-n$ 时：$z_{\text{clip}} = \frac{f+n}{f-n}n - \frac{2fn}{f-n} = \frac{n^2 - fn}{f-n} = -n$，除以 $w = n$ 得 **$z_{\text{ndc}} = -1$**。
-- $z=-f$ 时：$z_{\text{clip}} = \frac{f+n}{f-n}f - \frac{2fn}{f-n} = \frac{f^2 - fn}{f-n} = +f$，除以 $w = f$ 得 **$z_{\text{ndc}} = +1$**。
+> [!IMPORTANT]
+> 透视矩阵本身不知道“深度范围约定”。使用现成库时先确认：`perspective` 默认是 GL 还是 VK/DX？`near/far` 是正距离还是带符号的 `z`？`z` 轴是否已经翻转？这三件事任何一件错，现象都是“物体被裁掉/全黑/深度测试全错”，不是模型本身的问题。
 
-而对于 **DirectX / Vulkan** 的 $[0, 1]$ 深度范围（视口无需做 $0.5z+0.5$ 映射），只需将 $z$ 映射到 $[0, 1]$，标准矩阵与 **Reversed-Z**（近映射到 $1$、远映射到 $0$）矩阵分别为：
+<details>
+<summary>数学推导（可选看）：正交矩阵、视锥挤压与 [0,1] / Reversed-Z 变体</summary>
+
+**正交投影矩阵。** 先把盒子中心移到原点，再缩放：
 
 $$
-P_{\text{VK/DX}}^{(3,4\text{行})} =
-\begin{bmatrix} 0 & 0 & -\frac{f}{f-n} & -\frac{fn}{f-n} \\ 0 & 0 & -1 & 0 \end{bmatrix},
-\qquad
-P_{\text{Reversed-Z}}^{(3,4\text{行})} =
-\begin{bmatrix} 0 & 0 & \frac{n}{f-n} & \frac{fn}{f-n} \\ 0 & 0 & -1 & 0 \end{bmatrix}
+M_{\text{ortho}}
+=\begin{bmatrix}
+\frac{2}{r-l} & 0 & 0 & -\frac{r+l}{r-l}\\
+0 & \frac{2}{t-b} & 0 & -\frac{t+b}{t-b}\\
+0 & 0 & -\frac{2}{f-n} & -\frac{f+n}{f-n}\\
+0 & 0 & 0 & 1
+\end{bmatrix}
 $$
+
+把 $z=-n$ 代入第三行：$\frac{2n}{f-n}-\frac{f+n}{f-n}=-1$；把 $z=-f$ 代入得到 $+1$。注意 OpenGL 的 NDC 是左手系（$+Z$ 进屏），而视图空间是右手系。
+
+**挤压矩阵。** 设
+
+$$
+M_{\text{persp}\to\text{ortho}}=
+\begin{bmatrix}
+n&0&0&0\\
+0&n&0&0\\
+0&0&A&B\\
+0&0&-1&0
+\end{bmatrix}
+$$
+
+它作用在 $(x,y,z,1)$ 上得到 $(nx,ny,Az+B,-z)$，透视除法后 $x'=nx/(-z)$、$y'=ny/(-z)$，正好是近平面投影的相似三角形关系。要保证近、远平面的 $z$ 在除法后不变：
+
+$$
+\begin{cases}
+-nA+B=-n^2\\
+-fA+B=-f^2
+\end{cases}
+\implies
+A=n+f,\quad B=nf
+$$
+
+**与正交矩阵相乘。** 对称视锥下 $l=-r$、$b=-t$，并有 $t=n\tan(\text{fovY}/2)$、$r=t\cdot\text{aspect}$，于是
+
+$$
+P_{\text{GL}}=M_{\text{ortho}}M_{\text{persp}\to\text{ortho}}
+=\begin{bmatrix}
+\frac{1}{\text{aspect}\tan(\text{fovY}/2)} & 0 & 0 & 0\\
+0 & \frac{1}{\tan(\text{fovY}/2)} & 0 & 0\\
+0 & 0 & -\frac{f+n}{f-n} & -\frac{2fn}{f-n}\\
+0 & 0 & -1 & 0
+\end{bmatrix}
+$$
+
+检验：$z=-n$ 时 $z_{\text{clip}}=-n$、$w=n$，所以 $z_{\text{ndc}}=-1$；$z=-f$ 时 $z_{\text{clip}}=f$、$w=f$，所以 $z_{\text{ndc}}=+1$。
+
+**Direct3D/Vulkan 的 $[0,1]$ 深度。** 只需要第三行把 $z=-n$ 映到 $0$、$z=-f$ 映到 $1$：
+
+$$
+P_{\text{VK/DX}}^{(3,4)}=
+\begin{bmatrix}
+0&0&-\frac{f}{f-n}&-\frac{fn}{f-n}\\
+0&0&-1&0
+\end{bmatrix}
+$$
+
+**Reversed-Z。** 令近平面映到 $1$、远平面映到 $0$：
+
+$$
+P_{\text{RevZ}}^{(3,4)}=
+\begin{bmatrix}
+0&0&\frac{n}{f-n}&\frac{fn}{f-n}\\
+0&0&-1&0
+\end{bmatrix}
+$$
+
+注意这里第三行给出的 NDC 深度落在 $[0,1]$。如果后端是传统 OpenGL 的 $[-1,1]$ 深度，除了改第三行，还要保证深度映射区间一致（例如使用 `glClipControl(GL_ZERO_TO_ONE)`，或把深度再映射到 $[-1,1]$ 并对深度测试/清屏值做对应调整）；OpenGL ES/WebGL 要确认是否可用 `EXT_clip_control`。**只改投影矩阵、不改深度测试函数和清屏值，是最常见的 Reversed-Z 翻车方式。**
+
+</details>
 
 ---
 
 ## 非线性深度 Z 精度分布与 Reversed-Z
 
-经过透视除法 $z_{\text{ndc}} = z_{\text{clip}} / w_{\text{clip}}$（记观察距离 $d = -z \in [n, f]$）后，深度值 $z_{\text{ndc}}$ 并不是 $d$ 的线性函数，而是呈 $\frac{1}{d}$ 形状剧烈弯曲！以映射进 $[0, 1]$ 深度缓冲的值 $D(d)$ 为例（神奇的是，OpenGL 的 $0.5 z_{\text{ndc}}+0.5$ 与 Vulkan/DX 的 $[0,1]$ 公式完全一致！）：
+投影矩阵有一个反直觉的后果：**NDC 深度不是观察距离的线性函数，而是呈 `1/d` 形状剧烈弯曲**。以映射到 `[0, 1]` 的深度缓冲值 `D(d)` 为例（OpenGL 的 `0.5·z_ndc + 0.5` 与 Vulkan/DX 的 `[0,1]` 公式一致）：
 
 $$
-D(d) = \frac{f}{f - n} - \frac{fn}{(f - n)\,d} = \frac{f(d - n)}{d(f - n)}
+D(d)=\frac{f}{f-n}-\frac{fn}{(f-n)d}=\frac{f(d-n)}{d(f-n)}
 $$
 
-代入一组真实游戏场景的参数 $n = 0.1,\; f = 100.0$ 来看看有多触目惊心：
+取常见参数 `n = 0.1`、`f = 100.0`，结果非常触目惊心：
 
-| 观察距离 $d$ | OpenGL $z_{\text{ndc}}\in[-1,1]$ | 常规深度 $D \in [0, 1]$ | Reversed-Z $D_{\text{rev}} \in [0, 1]$ | 深度空间占用解读 |
+| 观察距离 `d` | OpenGL `z_ndc ∈ [-1,1]` | 常规深度 `D ∈ [0,1]` | Reversed-Z `D_rev ∈ [0,1]` | 解读 |
 | :--- | :--- | :--- | :--- | :--- |
-| $0.1$（近平面） | $-1.000000$ | $0.000000$ | $1.000000$ | 起点 |
-| $0.2$ | $+0.001001$ | $0.500501$ | $0.499499$ | **仅 $0.1\text{m}$ 区间吃掉了 $50\%$ 深度值域！** |
-| $1.0$ | $+0.801802$ | $0.900901$ | $0.099099$ | 前 $1\text{m}$ 吃掉了 $90.1\%$ |
-| $10.0$ | $+0.981982$ | $0.990991$ | $0.009009$ | $10\text{m}\sim 100\text{m}$ 只剩 **$0.9\%$** 值域 |
-| $50.0$ | $+0.997998$ | $0.998999$ | $0.001001$ | 极其拥挤，极易 Z-fighting |
-| $100.0$（远平面） | $+1.000000$ | $1.000000$ | $0.000000$ | 终点 |
+| `0.1`（近平面） | `-1.000000` | `0.000000` | `1.000000` | 起点 |
+| `0.2` | `+0.001001` | `0.500501` | `0.499499` | 仅 `0.1m` 区间吃掉 `50%` 深度值域 |
+| `1.0` | `+0.801802` | `0.900901` | `0.099099` | 前 `1m` 吃掉 `90.1%` |
+| `10.0` | `+0.981982` | `0.990991` | `0.009009` | `10m` 到 `100m` 只剩约 `0.9%` 值域 |
+| `50.0` | `+0.997998` | `0.998999` | `0.001001` | 远处极度拥挤，容易 Z-fighting |
+| `100.0`（远平面） | `+1.000000` | `1.000000` | `0.000000` | 终点 |
 
 ```svg
 <!-- caption: 图 2-3：透视投影非线性深度 D(d) 随距离 d 的分布（n=0.1, f=100）——常规深度将 99% 值域挤在前 10% 距离，Reversed-Z 则让 1/d 弯曲与浮点近零高密度相互抵消 -->
@@ -548,13 +718,113 @@ $$
 </svg>
 ```
 
-**为什么 Reversed-Z（配合 32 位浮点深度缓冲 `D32_SFLOAT`）如此强悍？** 因为 IEEE-754 浮点数在靠近 $0$ 处拥有极密指数档位（$[2^{-10}, 2^{-9}]$ 与 $[0.5, 1.0]$ 拥有的可表示刻度数量完全相同！），而在靠近 $1.0$ 处是均匀分布的。常规深度把最需要精度的远处物体全挤在 $0.99\sim 1.0$，等于白白浪费了浮点数靠近 $0$ 的巨大红利；**Reversed-Z 把远平面映到 $0$、近平面映到 $1$（并把深度测试改为 `GREATER_OR_EQUAL`、清屏值为 `0.0`）**，恰好让透视 $\frac{1}{d}$ 曲线的压缩与浮点数靠近 $0$ 的指数加密完美抵消，在几公里大世界中几乎实现了全距离近乎均匀的深度精度！甚至可以将远平面设为无穷大（Infinite Far Plane）！
+**为什么会这样？** 因为透视除法让 `z_ndc` 正比于 `1/d`，近处一小段距离对应巨大的深度变化，远处一大段距离只对应极小的深度变化。**近平面设得越小，远处精度越差**（`n = 0.001` 比 `n = 0.1` 糟得多）。这也是“Z-fighting 为什么总在远处”“为什么把近平面从 0.001 调到 0.1 就缓解了”的根源。
+
+**Reversed-Z 的思路**是反着来：把远平面映到 `0`、近平面映到 `1`，并使用 32 位浮点深度缓冲（如 `D32_SFLOAT`）。IEEE-754 浮点数在靠近 0 处指数档位更密，`[0.5, 1.0]` 与 `[2^-10, 2^-9]` 的刻度数量相同；把远距离映射到接近 0 的区域，恰好与 `1/d` 曲线“远处被压缩”的趋势相互抵消。配合 **深度测试改为 `GREATER` / `GREATER_OR_EQUAL`、清屏值设为 `0.0`**，深度的有效精度在大部分距离上更均匀；甚至可以设置无限远平面（见练习 4）。
+
+Reversed-Z 不是“改一个矩阵就完事”，落地时要一起检查：
+
+- 投影矩阵把 near 映到 1、far 映到 0；
+- 深度测试函数改为 `GREATER`（或 `GREATER_OR_EQUAL`，视是否等值通过而定）；
+- 深度清屏值为 `0.0`；
+- 深度缓冲格式为浮点（通常 32F）；
+- 若使用阴影贴图/自定义深度比较，所有相关的比较方向都要同步；
+- 后处理、粒子、透明排序里显式比较深度的 Shader 也要改。
+
+下面这段脚本能直接打印上表，并计算 24 位整数深度缓冲的最小可分辨距离：
+
+```python
+def z_ndc_gl(d, n, f):
+    """OpenGL 常规投影的 z_ndc（d = -z_view 为正距离）"""
+    return ((f + n) * d - 2 * f * n) / ((f - n) * d)
+
+def depth_01(d, n, f):
+    """映射到 [0,1] 的常规深度；Reversed-Z 下为 1 - depth_01"""
+    return f * (d - n) / (d * (f - n))
+
+def min_resolvable_delta(d, n, f, bits=24):
+    """24 位整数深度在距离 d 处能分辨的最小物理距离增量"""
+    dd_dd = f * n / ((f - n) * d * d)  # D(d) 对 d 的导数
+    return (1.0 / ((1 << bits) - 1)) / dd_dd
+
+n, f = 0.1, 100.0
+print("   d      z_ndc       D_std      D_rev")
+for d in (0.1, 0.2, 1.0, 10.0, 50.0, 100.0):
+    val = depth_01(d, n, f)
+    print(f"{d:5.1f}  {z_ndc_gl(d, n, f):+9.6f}  {val:9.6f}  {1.0 - val:9.6f}")
+
+print("24-bit, n=0.1, f=1000:")
+for d in (1.0, 10.0, 500.0):
+    print(f"  d={d:>5g}m -> delta_d ~ {min_resolvable_delta(d, 0.1, 1000.0):.3g} m")
+```
+
+预期输出（数值与上表一致）：
+
+```text
+   d      z_ndc       D_std      D_rev
+  0.1  -1.000000   0.000000   1.000000
+  0.2  +0.001001   0.500501   0.499499
+  1.0  +0.801802   0.900901   0.099099
+ 10.0  +0.981982   0.990991   0.009009
+ 50.0  +0.997998   0.998999   0.001001
+100.0  +1.000000   1.000000   0.000000
+24-bit, n=0.1, f=1000:
+  d=    1m -> delta_d ~ 5.96e-07 m
+  d=   10m -> delta_d ~ 5.96e-05 m
+  d=  500m -> delta_d ~ 0.149 m
+```
+
+这张表还解释了为什么“24 位深度看起来很多”却仍然会在远距离打架：`500m` 处一个深度刻度已经对应约 `15cm` 的物理距离。换用 32F 深度 + Reversed-Z，或调整 `n/f`，往往比换模型、换渲染顺序更有效。
+
+<details>
+<summary>数学推导（可选看）：1/d 深度分布、导数与 Reversed-Z 的精度</summary>
+
+**常规深度公式。** 令 $d=-z$。OpenGL 投影下：
+
+$$
+z_{\text{ndc}}=\frac{(f+n)d-2fn}{(f-n)d},\qquad
+D=\frac{z_{\text{ndc}}+1}{2}=\frac{f(d-n)}{d(f-n)}
+$$
+
+**导数与可分辨距离。** 对 $d$ 求导：
+
+$$
+\frac{\mathrm{d}D}{\mathrm{d}d}=\frac{fn}{(f-n)d^2}
+$$
+
+24 位整数的深度步长为 $\Delta D=1/(2^{24}-1)\approx5.96\times10^{-8}$，对应物理距离：
+
+$$
+\Delta d\approx\frac{(f-n)d^2}{fn}\Delta D
+$$
+
+代入 $n=0.1$、$f=1000$，得 $(f-n)/(fn)\approx9.999$。于是 $d=1$ 时约 $6\times10^{-7}$ 米，$d=500$ 时约 $0.149$ 米。误差随距离平方增长，这是 $1/d$ 曲线的直接结果。
+
+**Reversed-Z 的浮点密度。** 常规深度把远处的有效值挤在靠近 $1$ 的区间，而 32 位浮点数在 $[0.5,1]$ 的指数档位比 $[2^{-10},2^{-9}]$ 少得多；远处值需要很精细时，浮点尾数不够用。Reversed-Z 把远平面映到 $0$，远处深度落在浮点密度高的区间，因此“同样的物理距离差”在远处也能分到更多可表示值。
+
+**无限远平面。** 令 $f\to\infty$。Reversed-Z 的第三行系数：
+
+$$
+\lim_{f\to\infty}\frac{n}{f-n}=0,\qquad
+\lim_{f\to\infty}\frac{fn}{f-n}=n
+$$
+
+因此第三、四行化为
+
+$$
+P_{\text{RevZ},\infty}^{(3,4)}
+=\begin{bmatrix}0&0&0&n\\0&0&-1&0\end{bmatrix}
+$$
+
+于是 $z_{\text{ndc}}=n/d$：近平面处为 1，距离趋于无穷时为 0。好处是再也不必权衡“远平面放 1km 还是 100km”，远处山脉和天空盒不会被误裁；但近平面仍然决定近处精度，不能无脑设成极小值。
+
+</details>
 
 ---
 
 ## 完整可运行代码实现
 
-下面的 Python 3 程序完整实现了四元数（含 SLERP 与退化处理）、Rodrigues 旋转、LookAt 视图矩阵、OpenGL 透视投影以及深度精度分析，并与本章所有手算数值逐位对齐。
+下面的 Python 3 程序实现了四元数（含 SLERP 与退化处理）、Rodrigues 旋转、LookAt 视图矩阵、OpenGL 透视投影以及 4×4 矩阵向量乘，数值与本章手算结果对齐。把代码保存为 `cg_math.py`，后续排错和实战任务会直接导入它：
 
 ```python
 import math
@@ -688,7 +958,7 @@ if __name__ == "__main__":
     print(f"Clip: {[round(c, 4) for c in clip]}  NDC: {[round(c, 4) for c in ndc]}")
 ```
 
-预期输出如下：
+预期输出：
 
 ```text
 Rodrigues: (0.0000, 0.7071, -0.7071)
@@ -700,115 +970,322 @@ LookAt eye mapped: [0.0, 0.0, 0.0, 1.0]
 Clip: [1.9486, 1.7321, 3.08, 5.0]  NDC: [0.3897, 0.3464, 0.616]
 ```
 
+几个可核对的点：`Rodrigues` 与 `Quat` 的输出一致；SLERP 在 `t = 0.25/0.5/0.75` 时给出 `30°/60°/90°`，角度线性变化；`LookAt` 把 `eye` 精确映到 `(0, 0, 0, 1)`；测试点的 `w_clip = 5`，NDC 深度 `0.616` 在 `[-1, 1]` 内。若输出与这里不同，先查 `math.radians` 是否漏写、矩阵行列顺序是否弄反、四元数分量顺序是否写成了 `(x, y, z, w)`。
+
+---
+
+## 面试高频与速查
+
+**Q：齐次坐标的 `w` 是什么？为什么点补 1、向量补 0？**
+A：`w` 是齐次坐标的缩放分量，`(x, y, z, w)` 表示三维点 `(x/w, y/w, z/w)`。点需要被平移影响，所以补 1，让矩阵最后一列的平移项生效；向量表示方向，不应被平移影响，所以补 0。投影后再除以 `w`，就得到透视除法后的坐标。
+
+**Q：为什么模型矩阵顺序是 `T · R · S`？行向量和列向量怎么换？**
+A：先在局部空间缩放形状，再原地旋转朝向，最后搬到世界位置；如果先平移再旋转，物体会绕世界原点公转。列向量约定下是 `T · R · S`，行向量约定下矩阵转置、顺序反过来写。内存里的行主序/列主序又是存储问题，不要和乘法方向混为一谈。
+
+**Q：万向锁是什么？四元数为什么没有万向锁？**
+A：欧拉角在某次旋转接近 `±90°` 时，另外两个轴的旋转效果塌缩成同一个组合，丢失一个自由度；表现为不同角度组合得到同一姿态。四元数用四个数在单位超球面上表示旋转，不存在这种参数化奇点；但用四元数转欧拉角、或对欧拉角做约束时仍可能遇到相关问题。
+
+**Q：`q` 和 `-q` 表示同一个旋转，为什么 SLERP 还要处理点积符号？**
+A：它们是四元数双倍覆盖的两端，旋转结果相同，但在四维超球面上是对径点。若 `q1·q2 < 0`，直接插值会走超过 180° 的长弧；翻转 `q2` 可以走短弧。注意翻转不改变姿态，只改变插值路径。
+
+**Q：为什么四元数旋转是 `q v q*` 且构造时用半角？**
+A：向量嵌入为纯虚四元数后，夹在 `q` 和 `q*` 之间相当于在垂直平面内乘了两次旋转，实际转角是构造角的两倍；所以构造时存 `θ/2`，最终得到 `θ`。推导结果与 Rodrigues 公式完全一致。
+
+**Q：LookAt 矩阵为什么是转置？怎么快速验证？**
+A：由相机右、上、后三个轴拼成的矩阵把相机局部坐标映到世界；世界到相机是它的逆。正交基矩阵的逆等于转置，所以旋转部分直接转置。验证：把 `eye` 乘进去必须得到 `(0, 0, 0, 1)`。
+
+**Q：透视矩阵第 4 行为什么是 `(0, 0, -1, 0)`？**
+A：它让 `w_clip = -z_view`，即观察距离。可见点在相机前方 `z < 0`，所以 `w_clip > 0`；除以 `w` 后，`x`、`y` 按 `1/距离` 缩小，实现近大远小。若把近远平面或符号搞错，会出现画面翻转、物体被裁掉或 `w` 为负。
+
+**Q：为什么深度值非线性？怎么选 `n/f`？**
+A：透视除法后 `z_ndc ∝ 1/d`，近处一大段距离对应大深度变化，远处一大段距离只对应极小变化。`n` 越小远处越挤，`f` 越大远处越挤。实践上尽量增大 `n`、收紧 `f`；开放世界优先考虑 32F + Reversed-Z；用 24 位整数深度时尤其要控制 `f/n` 比值。
+
+**Q：Reversed-Z 要改哪些东西？最容易漏什么？**
+A：投影矩阵（near→1、far→0）、深度测试函数（`GREATER`/`GREATER_OR_EQUAL`）、清屏值（0.0）、浮点深度缓冲；另外所有手写深度比较的 Shader、阴影/后处理 pass 都要同步。最容易漏的是测试函数和清屏值，表现为全黑或全穿。
+
+**Q：拿到一个引擎/库，怎么确认它的矩阵约定？**
+A：三件事：列向量还是行向量（`v' = M v` 还是 `v' = v M`）；矩阵在内存里是列主序还是行主序；相机看 `-Z` 还是 `+Z`、NDC 深度是 `[-1,1]` 还是 `[0,1]`。用单位测试点跑一遍：`eye → 原点`、近平面 → NDC 近端、`x` 轴正向 → 屏幕右侧。
+
+**一句话记住：**
+
+- `w` 让平移变成乘法：点补 1、向量补 0，投影后除以 `w`。
+- 列向量右乘、先缩放后旋转再平移：`T · R · S`。
+- 四元数：单位化、半角构造、`q` 与 `-q` 同旋转、SLERP 先判点积走短弧。
+- LookAt 是“平移后转置”`RᵀT(-eye)`；用 `eye → (0,0,0)` 验算。
+- 深度是 `1/d` 曲线：近处精度过剩、远处精度崩溃；Reversed-Z 要连测试函数和清屏值一起换。
+
 ---
 
 ## 常见坑与失效场景
 
 | 症状 | 根本原因 | 排查与修复方案 |
 | :--- | :--- | :--- |
-| 物体绕世界原点公转或被斜向拉扁 | 矩阵乘法顺序写反（写成 $S\cdot R\cdot T$），或混淆了行主序/列主序与左乘/右乘 | 列向量右乘务必按 `T * R * S`；上传 GPU 时确认 GLSL/HLSL 存储布局（OpenGL 默认列主序） |
-| 角色骨骼动画切换时突然原地转 $360^\circ$ | 两个单位四元数 $q_1\cdot q_2 < 0$，SLERP 沿着超球面走了远弧 | 插值前检测点积符号，为负时翻转 $q_2 \leftarrow -q_2$ 强制走最短弧 |
-| 连续累计四元数旋转后模型缓慢膨胀或缩小 | 多次浮点四元数乘法累积漂移，导致 $\|q\| \ne 1$ | 每帧或定期执行 `q = q.normalized()` 保持单位超球面约束 |
-| 远景墙壁与贴花剧烈闪烁（Z-fighting） | 近平面 $n$ 设得过小（如 `0.001`）且 $f$ 很大，常规深度值域在远处坍缩 | 尽量增大 $n$（如 `0.1`~`0.5`）并控制 $f/n$；现代引擎强烈建议改用浮点 **Reversed-Z** |
-| 透视矩阵投影后物体上下左右全反转 | 把正数近远距 $n,f$ 与视图空间负 $z$ 混用，导致 `w_clip = z < 0` | 严格检查推导约定：视图空间沿 $-Z$ 观看时，第 4 行必须为 `(0, 0, -1, 0)`，确保可见点 $w_{\text{clip}} > 0$ |
+| 物体绕世界原点公转，或被斜向拉扁 | 矩阵乘法顺序写反（写成 `S·R·T`），或混淆行/列向量与左右乘 | 列向量右乘坚持 `T·R·S`；上传 GPU 前确认列主序/行主序；用单位点打印结果核对 |
+| 角色切换动画时突然原地转 360° | 两单位四元数点积为负，SLERP 走了超球面远弧 | 插值前 `if (q1·q2 < 0) q2 = -q2`，并把点积取反；翻转不改变旋转语义 |
+| 连续旋转后模型慢慢膨胀/缩小 | 多次四元数乘法/插值累积漂移，`|q| ≠ 1` | 每帧或定期 `normalize`；SLERP 输出也归一化；不要在未归一化的四元数上做 `q v q*` |
+| 远景墙壁与贴花剧烈闪烁（Z-fighting） | 近平面太小、远平面太大，常规深度在远处坍缩 | 增大 `n`、收紧 `f`；贴花用 polygon offset/深度偏移；现代引擎用 32F + Reversed-Z |
+| 透视投影后物体上下左右全反，或全被裁掉 | 正数 `n/f` 与视图空间负 `z` 混用，`w_clip` 为负；或深度范围约定不一致 | 确认视图沿 `-Z`、第 4 行为 `(0,0,-1,0)`；检查 `near/far` 传入形式；打印 `w_clip` 与 NDC |
+| 接入 Reversed-Z 后画面全黑或全穿 | 只改了投影矩阵，深度测试仍是 `LESS`、清屏仍是 `1.0` | 同步改 `GREATER`、清屏 `0.0`、浮点深度缓冲；阴影/后处理中的手写比较一起改 |
+| 相机垂直俯视/仰视时画面消失 | `up` 与视线共线，`up × z` 退化为零向量，基向量无法归一化 | 检测 `|dot(forward, up)| > 0.999` 时切换备用 up；对 `eye == center` 直接报错 |
+| 模型导入后翻转/左右镜像，或“正面”判断反了 | 源资产与引擎手性不同，或 `lookAt` / 投影沿用了另一套约定 | 导入层统一做手性转换；核对 `eye`、`center`、`up` 顺序与轴方向；用测试模型验证 |
+| 交互旋转手感发飘、有抖动 | 直接对欧拉角做插值/累积；或四元数未归一化、SLERP 阈值处理不当 | 姿态存储用四元数，展示层再转欧拉角；SLERP 处理点积符号与 `0.9995` 退化回退 |
+
+### 排错命令与定位步骤
+
+**第 1 步：先做“相机 / 近远平面”最小复现。** 把本章代码保存为 `cg_math.py` 后运行下面的检查。只要 `eye` 不到原点、或近/远平面不到 `-1/+1`，问题就在 View/Projection 约定，而不是模型或光照：
+
+```python
+from cg_math import Vec3, look_at, perspective_gl, mul_mat4_vec4
+
+V = look_at(Vec3(3, 2, 5), Vec3(0, 0, 0), Vec3(0, 1, 0))
+print("eye ->", [round(c, 4) for c in mul_mat4_vec4(V, (3, 2, 5, 1))])  # [0.0, 0.0, 0.0, 1.0]
+
+P = perspective_gl(60.0, 16.0 / 9.0, 1.0, 101.0)
+for z, name in [(-1.0, "near"), (-5.0, "mid"), (-101.0, "far")]:
+    clip = mul_mat4_vec4(P, (0.0, 0.0, z, 1.0))
+    print(f"{name:>4}: w={clip[3]:.2f}, z_ndc={clip[2] / clip[3]:+.4f}")
+# near: w=1.00, z_ndc=-1.0000
+# mid:  w=5.00, z_ndc=+0.6160
+# far:  w=101.00, z_ndc=+1.0000
+```
+
+**第 2 步：怀疑 Reversed-Z 状态不一致时，搜深度状态与清屏值。** 这是“全黑/全穿”的高频原因：
+
+```bash
+# 查深度比较函数与清屏值；确认它们与投影矩阵使用同一套约定
+rg -n "depthFunc|DepthFunc|DepthCompare|GL_LESS|GL_GREATER|GREATER_OR_EQUAL" src
+rg -n "clearDepth|ClearDepth|depthClear|clearValue|DepthStencilAttachment" src
+rg -n "reversed|Reversed|REVERSE_Z|D32_SFLOAT|Depth32Float" src
+```
+
+若投影是 Reversed-Z，而搜索结果还是 `LESS` / 清屏 `1.0`，先别调模型；把该 pass 的深度状态统一改掉。注意只改需要 Reversed-Z 的 pass，阴影贴图或自定义深度预通道可能有自己的约定。
+
+**第 3 步：怀疑模型矩阵顺序时，用探针点打印。** 取模型局部空间里一个不对称的点（如 `(2, 0, 0)`），分别用“正确顺序”和“可疑顺序”乘一遍，和屏幕上的实际位置对照。上面的 TRS 小实验就是最小复现；实际项目里把打印放在节点更新之后、上传 GPU 之前。
+
+**第 4 步：检查四元数状态。** 在动画/相机插值处打印 `dot(q, q)` 与单次 SLERP 前后的点积：
+
+```python
+import math
+from cg_math import Quat, Vec3
+
+# 在动画/相机插值处构造两个四元数，打印模长与点积
+q1 = Quat(1, 0, 0, 0)  # 单位旋转
+q2 = Quat.from_axis_angle(Vec3(0, 1, 0), math.radians(60))
+d = q1.dot(q2)
+print("dot(q1,q2)=", round(d, 4), "|q1|^2=", round(q1.dot(q1), 4), "|q2|^2=", round(q2.dot(q2), 4))
+# 预期：dot(q1,q2)= 0.866 |q1|^2= 1 |q2|^2= 1.0
+# 若实际 d < 0，确认 slerp 内已翻转 q2 走最短弧；若 d > 0.9995，确认走了 NLERP 分支
+# 若 |q|^2 明显偏离 1，说明连续乘法累积漂移，需要重新归一化
+```
+
+**第 5 步：用渲染调试器抓一帧。** 在 RenderDoc（Windows/Linux，支持 D3D11/12、Vulkan、OpenGL）或浏览器 WebGL Inspector 里看顶点着色器输出的 `gl_Position`：`w` 是否为负、NDC 是否落在合理范围、相机位置是否在预期一侧。这比只盯着最终画面猜快得多；如果你用移动端 GPU，还可以用厂商工具查看 tile 的深度/覆盖统计。
+
+### 工程实践建议
+
+- **把约定写死并测试**：相机看 `-Z` 还是 `+Z`、深度范围是 `[-1,1]` 还是 `[0,1]`、矩阵列主序还是行主序、四元数分量顺序。做成 `CONVENTIONS.md` 和一组最小单测，比口口相传可靠。
+- **相机参数集中管理**：`fovY`、`aspect`、`near`、`far` 不要散落在渲染代码里；`near` 尽量大、`far` 尽量小。每帧或每次 resize 后检查 `aspect` 与视口一致。
+- **优先使用成熟库但有验证意识**：GLM、Eigen、three.js、引擎内置数学库比手写可靠；但跨引擎传递矩阵/四元数时，先做一次 `eye → 原点`、`near/far → NDC`、`点 → 屏幕` 的黄金测试。
+- **对插值边界做单测**：`q1·q2 < 0`、`q1 ≈ q2`、`q1 ≈ -q2`、连续 1000 次相乘后的模长；这些边界比“正常旋转”更容易出线上问题。
+- **深度策略按平台选**：优先 32F + Reversed-Z；不支持时用 24 位整数并收紧 `n/f`；阴影贴图单独评估深度偏移与分辨率，不要和主相机的深度策略混为一谈。
+- **矩阵打印要带标签**：调试时输出 `M_model`、`V`、`P`、`MVP`、`clip`、`ndc` 六个阶段，比只打印最终 `gl_Position` 更容易定位是哪一段出了问题。
+
+---
+
+## 实战小任务
+
+**任务：写一个 MVP 与深度精度体检器（约 25 分钟）**
+
+**目标**：复用 `cg_math.py`，验证 LookAt、透视投影、近远平面映射和深度分辨率，最终输出一份可直接用于项目自检的 PASS/FAIL 报告。
+
+**步骤**：
+
+1. 把本章“完整可运行代码实现”整段保存为 `cg_math.py`，确认它可以直接运行并得到与预期一致的输出。
+2. 新建 `mvp_check.py`，写入以下代码并执行：
+
+```python
+from cg_math import Vec3, look_at, perspective_gl, mul_mat4_vec4
+
+eye, center, up = Vec3(3, 2, 5), Vec3(0, 0, 0), Vec3(0, 1, 0)
+V = look_at(eye, center, up)
+P = perspective_gl(60.0, 16.0 / 9.0, 1.0, 101.0)
+
+# 1) eye 必须在视图空间落到原点
+eye_v = mul_mat4_vec4(V, (eye.x, eye.y, eye.z, 1.0))
+print("eye ->", [round(c, 4) for c in eye_v])
+
+# 2) 视图空间测试点 (x=2, y=1, z=-5)：只做 Projection，打印 clip 与 NDC
+clip = mul_mat4_vec4(P, (2.0, 1.0, -5.0, 1.0))
+ndc = [clip[i] / clip[3] for i in range(3)]
+print("clip =", [round(c, 4) for c in clip], "ndc =", [round(c, 4) for c in ndc])
+
+# 3) 近/远平面：视图空间 (0,0,-n) 与 (0,0,-f)
+for z, label in [(-1.0, "near"), (-101.0, "far")]:
+    c = mul_mat4_vec4(P, (0.0, 0.0, z, 1.0))
+    print(f"{label}: w={c[3]:.1f}, z_ndc={c[2] / c[3]:+.4f}")
+
+# 4) 24 位整数深度、n=0.1、f=1000 的最小可分辨物理距离
+def min_resolvable_delta(d, n=0.1, f=1000.0, bits=24):
+    dd_dd = f * n / ((f - n) * d * d)
+    return (1.0 / ((1 << bits) - 1)) / dd_dd
+
+for d in (1.0, 10.0, 500.0):
+    print(f"d={d:>5g}m -> ~{min_resolvable_delta(d):.3g} m")
+
+# 5) 验收断言
+ok = (abs(eye_v[0]) < 1e-9 and abs(eye_v[1]) < 1e-9 and abs(eye_v[2]) < 1e-9
+      and abs(ndc[0] - 0.3897) < 1e-3 and abs(ndc[1] - 0.3464) < 1e-3
+      and abs(ndc[2] - 0.6160) < 1e-3)
+print("MVP CHECK:", "PASS" if ok else "FAIL")
+```
+
+3. 运行：
+
+```bash
+python mvp_check.py
+```
+
+**预期输出**：
+
+```text
+eye -> [0.0, 0.0, 0.0, 1.0]
+clip = [1.9486, 1.7321, 3.08, 5.0] ndc = [0.3897, 0.3464, 0.616]
+near: w=1.0, z_ndc=-1.0000
+far: w=101.0, z_ndc=+1.0000
+d=    1m -> ~5.96e-07 m
+d=   10m -> ~5.96e-05 m
+d=  500m -> ~0.149 m
+MVP CHECK: PASS
+```
+
+**验收标准**：
+
+- `eye -> [0,0,0,1]`；测试点 clip 的 `w = 5.0` 为正，NDC 与预期在 `1e-3` 内一致。
+- `near` 的 `w = 1.0`、`z_ndc = -1`，`far` 的 `w = 101.0`、`z_ndc = +1`；这说明 `n/f` 映射与 `w_clip` 约定正确。
+- 深度分辨率输出随距离平方增长，`500m` 处约 `0.149m`，与“24 位也不够用”的结论一致。
+- 最后打印 `MVP CHECK: PASS`；若把 `look_at` 的 `up × z` 改成 `z × up` 或把 `n/f` 传反，至少有一项断言失败并输出可解释的差异。
+
+**可选扩展**：
+
+- 增加 `perspective_vk(fov, aspect, n, f)`，验证 near→0、far→1；再实现 Reversed-Z 行，验证 near→1、far→0。
+- 把 `look_at` 的 `eye` 换成 `center`，解释输出为何是 `(-eye)` 经旋转后的结果。
+- 用 `n = 0.001` 与 `n = 0.1` 各跑一遍深度分辨率，保存两组数值并观察差距。
+- 把 `mul_mat4_vec4` 换成行向量写法，验证转置 + 反序后结果一致。
 
 ---
 
 ## 本章小结
 
-本章完整贯通了现代三维图形流水线从局部空间到规范化设备坐标（NDC）的代数链条：
+- **齐次坐标**：`w = 1` 是点、`w = 0` 是向量；4×4 矩阵把平移变成乘法，使层级变换可预乘。投影后除以 `w` 得到 NDC，这是“近大远小”的来源。
+- **TRS 顺序**：列向量约定下 `T · R · S`，先缩放、再旋转、最后平移；绕非原点旋转用三明治 `T(C) R T(-C)`。行向量/列主序是另外两件事，别混。
+- **旋转**：Rodrigues 给出轴角公式；欧拉角在中间角 `±90°` 处万向锁；四元数用半角、`q v q*`、`q/-q` 双倍覆盖，SLERP 处理最短弧和 `0.9995` 退化。
+- **相机与投影**：LookAt 是正交基转置加反向平移，`eye` 必须映到原点；透视矩阵第 4 行给出 `w_clip = -z`，近远平面约束确定第三行，深度范围 `[-1,1]` 与 `[0,1]` 要显式统一。
+- **深度与 Reversed-Z**：`D(d)` 是 `1/d` 曲线，远处精度按距离平方恶化；Reversed-Z 用 32F 把远处映射到浮点密集区，但要同步改测试函数、清屏值、手写深度比较。
+- **遇到问题先查哪里**：相机不显示 → “排错第 1 步”的 eye/near/far 断言；全黑/全穿 → 深度状态；模型公转/拉扁 → TRS 顺序；翻转/镜像 → 手性与 LookAt 约定；旋转抖动 → 四元数归一化与 SLERP 边界。
 
-- **齐次坐标**通过 $w=1$（点）和 $w=0$（向量）将平移转化为四维错切，使得 $M_{\text{MVP}} = P\cdot V\cdot M$ 得以用矩阵结合律一次合成。
-- **旋转表示演进**：Rodrigues 公式给出了轴角旋转的闭式解；欧拉角存在 $\beta=\pm 90^\circ$ 的万向锁秩降；单位四元数借助半角三明治积 $q v q^*$ 与 SLERP 插值实现无死锁、恒角速度的平滑旋转。
-- **LookAt 与透视投影**：视图矩阵是相机正交基的转置加反向平移；透视矩阵先用 $M_{\text{persp}\to\text{ortho}}$ 挤压视锥再接正交矩阵，并引入关键的 $w_{\text{clip}} = -z$。
-- **非线性深度**：透视除法后的深度呈 $\frac{1}{d}$ 剧烈前密后疏，工程上使用 Reversed-Z 配合 `D32_SFLOAT` 可完美抵消精度坍缩。
-
-至此，顶点已经抵达裁剪空间（Clip Space）。下一章我们将接过接力棒，深入 **齐次裁剪、透视除法、Bresenham 画线、Edge Function 三角形光栅化、$\frac{1}{z}$ 透视矫正插值以及 MSAA/FXAA 抗锯齿**，亲手写出一个能输出 PPM 图像的迷你软件光栅化器！
+下一章，顶点将进入裁剪空间。我们会接手这根接力棒，处理**齐次裁剪、透视除法、Bresenham、Edge Function 光栅化、`1/z` 透视矫正插值与 MSAA/FXAA**，并亲手写一个输出 PPM 图像的迷你软件光栅化器。
 
 ---
 
 ## 动手练习与思考题
 
-**练习 1（齐次坐标仿射验证与矩阵顺序）**：设点 $P = (2, 0, 0, 1)^\top$，先绕 $Z$ 轴逆时针旋转 $90^\circ$ 再沿 $X$ 轴平移 $3$ 个单位，与先平移再旋转相比，分别算出两种情况下的结果，并说明哪一个对应 $T(3,0,0)R_z(90^\circ)$。
+**练习 1（矩阵顺序与手算）**：点 `P = (2, 0, 0, 1)`，先绕 Z 轴逆时针旋转 90°，再沿 X 轴平移 3 个单位。分别算出“先旋转再平移”和“先平移再旋转”的结果，并说明哪一个对应 `T(3,0,0) · Rz(90°)`。
 
 <details>
 <summary>参考答案与解题思路</summary>
 
-1. 先旋转再平移，对应右乘表达式 $P_1 = T(3,0,0) R_z(90^\circ) P$：
-   - $R_z(90^\circ)(2,0,0,1)^\top = (0, 2, 0, 1)^\top$
-   - $T(3,0,0)(0,2,0,1)^\top = (3, 2, 0, 1)^\top$
-2. 先平移再旋转，对应 $P_2 = R_z(90^\circ) T(3,0,0) P$：
-   - $T(3,0,0)(2,0,0,1)^\top = (5, 0, 0, 1)^\top$
-   - $R_z(90^\circ)(5,0,0,1)^\top = (0, 5, 0, 1)^\top$
+1. 先旋转再平移，对应 `T(3,0,0) · Rz(90°)`：
+   - `Rz(90°)(2,0,0,1) = (0,2,0,1)`；
+   - `T(3,0,0)(0,2,0,1) = (3,2,0,1)`。
+2. 先平移再旋转，对应 `Rz(90°) · T(3,0,0)`：
+   - `T(3,0,0)(2,0,0,1) = (5,0,0,1)`；
+   - `Rz(90°)(5,0,0,1) = (0,5,0,1)`。
 
-可见 $P_1 \ne P_2$，矩阵乘法不可交换。
+两种结果不同，说明矩阵乘法不可交换。`T · R` 读作“先做右边的 `R`，再做左边的 `T`”。
 
 </details>
 
-**练习 2（四元数旋转组合验证）**：分别绕 $X$ 轴旋转 $90^\circ$ 的四元数 $q_x$ 与绕 $Y$ 轴旋转 $90^\circ$ 的四元数 $q_y$，写出它们的值并计算先绕 $X$ 再绕 $Y$ 旋转的组合四元数 $q = q_y q_x$，再用 $q$ 作用到向量 $(0, 1, 0)^\top$ 验证结果。
+**练习 2（四元数组合）**：分别绕 X 轴、Y 轴旋转 90° 的四元数 `qx`、`qy` 是什么？计算先绕 X 再绕 Y 的组合四元数 `q = qy · qx`，并用它作用到向量 `(0, 1, 0)` 验证结果。
 
 <details>
 <summary>参考答案与解题思路</summary>
 
-半角为 $45^\circ$（记 $s = \frac{\sqrt{2}}{2}$）：
+半角为 45°，记 `s = √2/2`：
 
 $$
-q_x = (s, s, 0, 0), \qquad q_y = (s, 0, s, 0)
+q_x=(s,s,0,0),\qquad q_y=(s,0,s,0)
 $$
 
-按 Grassmann 积展开 $q = q_y q_x$（注意 $\mathbf{j}\mathbf{i} = -\mathbf{k}$）：
+按四元数乘法（注意 `j·i = -k`）展开：
 
 $$
-q = (s^2,\; s^2,\; s^2,\; -s^2) = \left(\frac{1}{2},\; \frac{1}{2},\; \frac{1}{2},\; -\frac{1}{2}\right)
+q=q_yq_x=\left(\frac{1}{2},\frac{1}{2},\frac{1}{2},-\frac{1}{2}\right)
 $$
 
-直觉校验：$(0, 1, 0)$ 先绕 $+X$ 旋 $90^\circ$ 到 $(0, 0, 1)$；再绕 $+Y$ 旋 $90^\circ$ 到 $(1, 0, 0)$。
+直觉校验：`(0,1,0)` 先绕 `+X` 转 90° 到 `(0,0,1)`，再绕 `+Y` 转 90° 到 `(1,0,0)`。
 
-用四元数验算：先算 $q(0,0,1,0) = (\frac{1}{2}, \frac{1}{2}, \frac{1}{2}, -\frac{1}{2})(0,0,1,0) = (-\frac{1}{2}, \frac{1}{2}, \frac{1}{2}, \frac{1}{2})$；再右乘 $q^* = (\frac{1}{2}, -\frac{1}{2}, -\frac{1}{2}, \frac{1}{2})$，实部为 $-\frac{1}{4}+\frac{1}{4}+\frac{1}{4}-\frac{1}{4}=0$，虚部为 $(1, 0, 0)$！严格吻合。
+用四元数验算：先算 `q(0,0,1,0)`（把 `(0,1,0)` 旋转后得到 `(0,0,1)` 的纯虚四元数），再右乘 `q* = (1/2, -1/2, -1/2, 1/2)`。实部为 `-1/4+1/4+1/4-1/4=0`，虚部为 `(1,0,0)`，与直觉一致。
 
 </details>
 
-**练习 3（深度分辨率定量估算）**：使用 24 位无符号整数深度缓冲（`UNORM24`，共 $2^{24}-1 \approx 1.677\times 10^7$ 个离散刻度），配合 OpenGL 常规投影 $n=0.1, f=1000$。请用导数 $\left|\frac{dD}{dd}\right|$ 估算在距离 $d = 1\text{m}$ 与 $d = 500\text{m}$ 处，相邻两个深度刻度所能分辨的最小物理距离 $\Delta d$ 各是多少？
+**练习 3（深度分辨率定量估算）**：使用 24 位无符号整数深度缓冲（`UNORM24`，约 `1.677×10^7` 个刻度），OpenGL 常规投影 `n=0.1`、`f=1000`。用导数估算在 `d=1m` 与 `d=500m` 处，相邻深度刻度能分辨的最小物理距离各是多少？
 
 <details>
 <summary>参考答案与解题思路</summary>
 
-已知 $D(d) = \frac{f}{f-n} - \frac{fn}{(f-n)d}$，对 $d$ 求导得：
+常规深度：
 
 $$
-\frac{dD}{dd} = \frac{fn}{(f - n)\,d^2}
+D(d)=\frac{f}{f-n}-\frac{fn}{(f-n)d}
 $$
 
-反过来，一个深度最小步长 $\Delta D = \frac{1}{2^{24}-1} \approx 5.96\times 10^{-8}$ 对应的最小可分辨物理距离约为：
+对 `d` 求导：
 
 $$
-\Delta d \approx \frac{(f - n)\,d^2}{fn}\,\Delta D
+\frac{\mathrm{d}D}{\mathrm{d}d}=\frac{fn}{(f-n)d^2}
 $$
 
-代入 $n=0.1, f=1000 \implies \frac{f-n}{fn} = \frac{999.9}{100} \approx 9.999$：
+深度步长 `ΔD = 1/(2^24 - 1) ≈ 5.96×10^-8`，故
 
-- 在 $d = 1\text{m}$ 处：$\Delta d \approx 9.999 \times 1^2 \times 5.96\times 10^{-8} \approx 5.96\times 10^{-7}\text{m}$（约 $0.6$ 微米，精度过剩）。
-- 在 $d = 500\text{m}$ 处：$\Delta d \approx 9.999 \times 250000 \times 5.96\times 10^{-8} \approx 0.149\text{m}$（约 **$15$ 厘米**！如果两层墙纸间距小于 $15\text{cm}$，远处必然剧烈 Z-fighting！）。
+$$
+\Delta d\approx\frac{(f-n)d^2}{fn}\Delta D
+$$
+
+代入 `n=0.1`、`f=1000`，得 `(f-n)/(fn) ≈ 9.999`：
+
+- `d=1m`：`Δd ≈ 9.999 × 1 × 5.96×10^-8 ≈ 5.96×10^-7 m`（约 0.6 微米，精度过剩）。
+- `d=500m`：`Δd ≈ 9.999 × 250000 × 5.96×10^-8 ≈ 0.149 m`（约 15 厘米；远处两层间距小于这个值就会闪烁）。
+
+这也说明“把近平面从 0.001 提高到 0.1”能显著改善远处精度。
 
 </details>
 
-**练习 4（无穷远平面的 Reversed-Z 矩阵）**：当我们将远平面推向极限 $f \to +\infty$ 时，请化简 Reversed-Z 的投影矩阵第 3、4 行，说明这在开放世界渲染中有何优势，并检验近平面 $z=-n$ 和无穷远处 $z\to -\infty$ 的映射值。
+**练习 4（无限远平面的 Reversed-Z）**：当 `f → +∞` 时，化简 Reversed-Z 投影矩阵的第三、四行，说明开放世界渲染中它有什么优势，并检验近平面 `z=-n` 与无穷远处的映射值。
 
 <details>
 <summary>参考答案与解题思路</summary>
 
-对常规 Reversed-Z 第 3 行元素取 $f \to +\infty$ 的极限：
+Reversed-Z 的第三、四行（`[0,1]` 深度）为
 
 $$
-\lim_{f\to\infty} \frac{n}{f - n} = 0, \qquad \lim_{f\to\infty} \frac{fn}{f - n} = n
+P_{\text{RevZ}}^{(3,4)}
+=\begin{bmatrix}0&0&\frac{n}{f-n}&\frac{fn}{f-n}\\0&0&-1&0\end{bmatrix}
 $$
 
-因此第 3、4 行坍缩成极其简洁优雅的形式：
+令 `f → ∞`：
 
 $$
-P_{\text{RevZ},\infty}^{(3,4\text{行})} = \begin{bmatrix} 0 & 0 & 0 & n \\ 0 & 0 & -1 & 0 \end{bmatrix}
+\lim_{f\to\infty}\frac{n}{f-n}=0,\qquad
+\lim_{f\to\infty}\frac{fn}{f-n}=n
 $$
 
-这意味着 $z_{\text{ndc}} = \frac{n}{-z} = \frac{n}{d}$！检验边界：$z=-n$ 时 $z_{\text{ndc}} = 1.0$；$z\to -\infty$ 时 $z_{\text{ndc}} \to 0.0$。优势极其明显：再也无需纠结远裁剪面放 1km 还是 100km、无需担心远处山脉和天空盒被远平面裁掉，而且浮点深度精度只取决于 $n$！
+所以
+
+$$
+P_{\text{RevZ},\infty}^{(3,4)}
+=\begin{bmatrix}0&0&0&n\\0&0&-1&0\end{bmatrix}
+$$
+
+此时 `z_ndc = n / (-z) = n/d`。检验：`z=-n` 时 `z_ndc=1`；`z→-∞` 时 `z_ndc→0`。优势是无需在“远平面放 1km 还是 100km”之间反复权衡，远处山脉、天空盒不会被误裁；但近平面仍然决定近处精度，不能无脑设成极小值。
 
 </details>
+

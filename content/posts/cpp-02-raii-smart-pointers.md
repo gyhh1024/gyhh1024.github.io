@@ -7,12 +7,12 @@ series_order: 2
 series_title: C++
 tags: [C++, 现代C++, 系统编程]
 title: C++ 02 · RAII 与智能指针：控制块内存布局
-summary: 从异常安全与资源泄漏出发建立 RAII 心智模型，拆解 unique_ptr/shared_ptr/weak_ptr 的所有权语义、控制块内存布局与引用计数开销，并手写一个简易 shared_ptr。
+summary: 从线上内存泄漏、句柄耗尽与重复释放出发，用程序员视角讲透 RAII、智能指针控制块、引用计数与 weak_ptr 破环；含手写 shared_ptr、ASan 排错、面试速查和实战。
 ---
 
 ## 本章目标与前置知识
 
-C++ 把内存、文件描述符、互斥锁、网络连接统称为**资源**。手工管理资源最危险的地方不是忘记释放，而是“释放语句写对了，却执行不到”：函数提前 `return`、循环里 `break`、某次 `new` 抛 `bad_alloc`、异常穿过三层调用栈……任何一条路径漏掉 `delete`，资源就泄漏；任何一条路径多执行一次 `delete`，程序就崩溃。RAII（Resource Acquisition Is Initialization）把资源交给对象，让“作用域结束”自动触发析构，把正确性从程序员的自律变成语言规则的约束。
+C++ 把内存、文件描述符、互斥锁、网络连接统称为**资源**。手工管理资源最危险的地方不是忘记释放，而是“释放语句写对了，却执行不到”：函数提前 `return`、循环里 `break`、某次 `new` 抛 `bad_alloc`、异常穿过三层调用栈……任何一条路径漏掉 `delete`，资源就泄漏；任何一条路径多执行一次 `delete`，程序就崩溃。线上表现通常很直白：内存只涨不降、进程 fd 数打满、偶发 `double free`、服务在发布后几小时被 OOM kill。RAII（Resource Acquisition Is Initialization）把资源交给对象，让“作用域结束”自动触发析构，把正确性从程序员的自律变成语言规则的约束。
 
 读完本章你应当能够：
 
@@ -21,8 +21,23 @@ C++ 把内存、文件描述符、互斥锁、网络连接统称为**资源**。
 - 掌握 `unique_ptr` 的独占语义、自定义删除器与数组特化，理解它为何通常是零开销的。
 - 画出 `shared_ptr` 的对象指针、控制块、强/弱计数与对象/控制块销毁时序，解释原子计数开销与 `make_shared` 的单次分配优势。
 - 用 `weak_ptr` 打破循环引用、正确处理 `enable_shared_from_this`，并独立实现一个带控制块的简易 `shared_ptr`。
+- 遇到泄漏、double free、`bad_weak_ptr` 或对象“该析构却不析构”时，能用 ASan、日志与 `use_count` 定位到所有权问题。
 
 **前置知识**：本章第 1 章的翻译单元、链接与 ODR 概念；熟悉构造函数、析构函数、异常与 `noexcept` 基础语法。以下代码以 C++17 为准，`shared_ptr`/`weak_ptr` 均来自标准库。
+
+## 程序员视角：这章用在哪
+
+**后端服务：资源泄漏几乎都长一个样。** 一次请求里打开数据库连接、加分布式锁、写临时文件，中间任何一步抛异常或提前返回，只要清理逻辑写在函数末尾，就会漏。线上排查通常是：RSS 持续上涨、`ls /proc/<pid>/fd | wc -l` 只增不减、连接池打满、发布后几小时被 OOM kill。RAII 的写法（锁用 `lock_guard`，连接和句柄包成对象，事务析构时未提交就回滚）能把清理从“每条路径都记得写”变成“离开作用域自动执行”。这是 C++ 工程里最值钱的习惯之一。
+
+**共享所有权：`shared_ptr` 用错比不用更贵。** 微服务里共享配置、缓存条目、异步任务的上下文，常需要多个持有者；但一旦对象图里出现双向强引用（会话与回调、父节点与子节点、缓存与被缓存对象），强计数永远降不到 0，表现为“对象怎么都不析构”。另一类事故是同一裸指针交给两个 `shared_ptr`，或对象内部用 `shared_ptr(this)` 取回自身，最终两次 `delete`，ASan 直接报 `double-free`。客户端/图形/音视频里还会遇到性能问题：`shared_ptr` 是 16 字节且拷贝要走原子操作，每帧传递几百万次就会在火焰图里显形；此时 `unique_ptr`、引用或 `intrusive_ptr` 更合适。
+
+**面试与取舍。** `shared_ptr` 到底线程安全在哪、`make_shared` 省了什么、`weak_ptr` 怎么破环、`enable_shared_from_this` 为什么会在构造里抛 `bad_weak_ptr`、为什么 `unique_ptr` 零开销——这些是 C++ 岗从初级到高级都会问的题。能结合控制块结构、计数协议和一个真实故障讲清楚，比背定义有说服力。
+
+- **后端/基础架构**：连接、锁、事务、临时文件、socket 的 RAII 封装；缓存与异步任务的生命周期；用 ASan/LSan 在 CI 里兜底。
+- **客户端/图形/音视频**：场景图父子节点、渲染资源、事件回调常用 `shared_ptr` + `weak_ptr`；热路径尽量用 `unique_ptr` 或引用，避免原子计数争用。
+- **嵌入式/实时**：优先 `unique_ptr` 和自定义删除器，尽量不引入堆分配与原子操作；`shared_ptr` 的控制块分配与原子 RMW 在硬实时和内存受限场景要慎重。
+- **面试**：`shared_ptr` 线程安全边界、循环引用、`make_shared` 取舍、`weak_ptr::lock`、`enable_shared_from_this`、`unique_ptr` 自定义删除器是高频考点。
+- **可以先跳过**：严格内存序（`memory_order_acquire/release`）的证明式推导、标准库控制块的具体 ABI 布局、手写 `weak_ptr` 的无锁细节；先把 RAII 顺序、控制块生命周期与选型原则吃透。
 
 ## RAII：把资源的生命周期交给作用域
 
@@ -133,6 +148,17 @@ caught: disk full
 
 异常路径里没有执行 `commit()`，但 `Transaction` 析构时看到 `committed_ == false`，自动回滚；`tmp`、`file_`、`db_` 的释放顺序与构造顺序严格相反。真实工程中的事务、锁、连接池、临时文件都遵循这个模式：**把“必须成对出现的操作”交给构造函数与析构函数，把“正常路径的提交”交给显式方法**。
 
+工程里，RAII 已经沉淀成一批现成类型，不必每次都手写：
+
+| 资源 | 常见 RAII 封装 |
+| --- | --- |
+| 互斥锁 | `std::lock_guard`、`std::unique_lock`、`std::scoped_lock` |
+| 堆对象 | `std::unique_ptr`、`std::shared_ptr` |
+| 文件流 | `std::ifstream`/`std::ofstream`/`std::fstream` |
+| C 风格句柄（`FILE*`、`sqlite3*`、`curl*`） | `std::unique_ptr<T, Deleter>` 或库自带的 RAII 包装 |
+| 事务 | 析构时未提交则回滚，提交走显式 `commit()`（如本例） |
+| 临时目录/文件 | 析构时删除的自定义 guard |
+
 ### 异常安全的三档承诺与 `noexcept`
 
 异常安全不是“别抛异常”这么简单，而是函数抛出异常后，对象与资源处于什么状态：
@@ -189,13 +215,22 @@ FilePtr fp(std::fopen("data.bin", "rb"));
 1. **对象指针**：`get()` 返回的地址，用于访问对象；支持别名构造时，它甚至可以不指向控制块所属对象的首地址。
 2. **控制块指针**：指向堆上的控制块，里面有强计数、弱计数、删除器/分配器信息，以及对象指针（`make_shared` 时对象直接构造在控制块之后）。
 
-所以 `shared_ptr` 的尺寸满足一个简洁关系：
+所以 `shared_ptr` 通常是两个机器字；在 x86-64 上通常为 16 字节，`sizeof(std::weak_ptr<T>)` 也是 16 字节。前者多出的 8 字节不是“对象大小”，而是控制块指针；控制块本身通常为几十字节。为什么是两个机器字、弱计数为什么要额外加一，展开看下面的推导。
+
+<details>
+<summary>数学推导（可选看）：shared_ptr 为什么是两个机器字、弱计数为什么 +1</summary>
+
+典型实现中，`shared_ptr` 持有对象指针与控制块指针，因此尺寸满足一个简洁关系：
 
 $$
 S_{\text{shared}} = 2 \times S_{\text{ptr}}
 $$
 
-在 x86-64 上 $S_{\text{ptr}} = 8$，于是 `sizeof(std::shared_ptr<T>)` 通常为 16 字节，`sizeof(std::weak_ptr<T>)` 也是 16 字节；前者多出的 8 字节不是“对象大小”，而是控制块指针。控制块本身至少包含两个原子计数，常见布局还包括类型擦除用的虚表指针或函数指针、删除器、对象指针，因此通常是几十字节。
+在 x86-64 上 $S_{\text{ptr}} = 8$，于是 `sizeof(std::shared_ptr<T>)` 通常为 16 字节，`sizeof(std::weak_ptr<T>)` 也是 16 字节。控制块本身至少包含两个原子计数，常见布局还包括类型擦除用的虚表指针或函数指针、删除器、对象指针，因此通常是几十字节。
+
+为什么弱计数要额外 +1？只要还有 `shared_ptr` 持有对象，控制块就必须活着，否则最后一个强引用析构时无处可减，也无法完成“析构对象后释放控制块”。实现把“强引用存在期间的隐式弱引用”记进弱计数：初始时强计数为 1、弱计数为 1；最后一个强引用释放时先析构对象，再释放这份隐式弱引用；之后每个 `weak_ptr` 的销毁继续减弱计数，减到 0 才释放控制块。这样对象在强计数归零时销毁，控制块则等到所有 `weak_ptr` 消失才释放，两者生命周期解耦。`weak_ptr::lock()` 只有在强计数仍大于 0 时才能原子地把强计数加 1 并返回有效 `shared_ptr`；若强计数已归零，只能返回空。
+
+</details>
 
 ```svg
 <!-- caption: 图 2-1：shared_ptr / weak_ptr 的双指针结构、控制块字段与 make_shared 单次分配布局 -->
@@ -618,6 +653,52 @@ leaving main
 - **`weak_ptr` 未判空**：`lock()` 可能返回空，直接解引用会崩溃；`expired()` 只是瞬时判断，应先 `lock()` 再检查。
 - **悬垂引用**：`shared_ptr` 只保护被它拥有的对象；若它指向的对象内部又保存了指向其他对象的裸引用/引用，而那个对象先被销毁，访问仍会悬垂。智能指针不解决所有生命周期问题，所有权边界仍要设计。
 
+## 面试高频与速查
+
+**Q：`shared_ptr` 是线程安全的吗？**
+
+A：要分三层。多个线程各自持有不同的 `shared_ptr` 副本，并发拷贝/销毁/`reset` 是安全的，因为强/弱计数是原子的；被指向的对象本身不是线程安全的，多线程读写 `*p` 仍需同步；同一个 `shared_ptr` 实例被多个线程同时读写（比如一个线程 `reset`、另一个线程拷贝）不是线程安全的，需要外部锁，C++20 可用 `std::atomic<std::shared_ptr<T>>`。`weak_ptr::lock()` 对计数是原子操作，但 `expired()` 之后再 `lock()` 仍可能失败，必须直接检查 `lock()` 的返回值。
+
+**Q：`make_shared` 和 `shared_ptr<T>(new T)` 怎么选？**
+
+A：优先 `make_shared`：控制块和对象一次分配，少一次 `malloc`/`free`，缓存局部性更好，也消除了“裸指针已分配但还没交给智能指针”的异常安全窗口。需要自定义删除器、数组（C++17 用 `shared_ptr<T[]>(new T[])`，C++20 可用 `make_shared<T[]>`）或希望对象内存在强计数归零时立刻归还时，用两次分配的版本，或 `allocate_shared` 配自定义分配器。`make_shared` 的代价是：只要有 `weak_ptr` 活着，整块内存（包括对象槽位）就不能释放。
+
+**Q：循环引用是怎么产生的？怎么排查和打破？**
+
+A：两个或多个对象通过 `shared_ptr` 互相强引用，外部引用消失后强计数仍至少为 1。典型是父节点持有子节点、子节点又强引用父节点，或对象把自己注册进回调/缓存后又被回调强持有。排查时画出强引用图，检查 `use_count` 是否长期大于预期；用弱引用打断回指方向（如 `prev` 用 `weak_ptr`、缓存用 `weak_ptr` 指向被缓存对象），或者在关闭/销毁时显式 `reset` 断链。`weak_ptr` 不参与强计数，访问前用 `lock()` 升级并判空。
+
+**Q：`shared_ptr(this)` 为什么危险？`shared_from_this()` 为什么会在构造函数里抛 `bad_weak_ptr`？**
+
+A：`shared_ptr(this)` 会新建一个控制块，而外部已经有一个 `shared_ptr` 管着同一对象，二者互不知情，各自计数归零时各删一次，导致 double free。`enable_shared_from_this` 在基类里埋了弱引用；只有对象被 `shared_ptr`/`make_shared` 接管后，标准库才把它绑定到正确的控制块。在构造函数执行期间对象还没交给 `shared_ptr`，弱引用未绑定，此时调用 `shared_from_this()` 就没有可升级的对象，于是抛 `bad_weak_ptr`。需要“从对象内部拿自身指针”时，应推迟到构造完成后的成员函数（如 `start()`）中调用，并确保创建方式是 `make_shared`/`shared_ptr`。
+
+**Q：`unique_ptr` 为什么被称为零开销？删除器怎么影响大小？**
+
+A：无状态删除器（默认 `default_delete`、无捕获 lambda、空函数对象）不占存储，配合空基类优化，`sizeof(unique_ptr<T>)` 通常等于裸指针大小；移动只是指针赋值，且所有操作可内联，编译期禁止拷贝。删除器若是函数指针会多占一个指针，有状态删除器则按其数据大小增加存储；数组要用 `unique_ptr<T[]>`，删除器必须匹配 `new[]`。`unique_ptr` 表达独占所有权，是工厂返回值和 RAII 成员的默认选择。
+
+**Q：异常安全的三档保证是什么？为什么移动/`swap`/析构要 `noexcept`？**
+
+A：基本保证保证不泄漏、不破坏不变量，但状态可能改变；强保证保证失败时回滚到调用前状态（copy-and-swap）；不抛异常保证承诺不抛异常。`vector` 扩容时用 `move_if_noexcept` 决策：元素的移动构造若不 `noexcept` 且可拷贝，为保证强保证会改用拷贝；`swap` 不抛异常，copy-and-swap 才能实现强保证；析构函数在栈展开期间抛出通常直接 `std::terminate`。所以移动构造/赋值、`swap` 应尽量标 `noexcept`，但前提是内部实现确实不抛——只加标签不改实现会让异常直接终止程序。
+
+**Q：手写一个 `shared_ptr`，控制块里要放什么？对象和控制块分别何时释放？**
+
+A：控制块至少要有强计数、弱计数、对象指针（或对象存储）以及释放对象/控制块的方式（常见是类型擦除的删除器或虚函数）。计数协议：初始强计数 1、弱计数 1（隐式弱引用）；拷贝强引用 atomic +1，销毁 atomic -1，强计数从 1 变 0 时析构对象并释放隐式弱引用（弱计数 -1）；每个 `weak_ptr` 构造时弱计数 +1、销毁时 -1，弱计数归零才释放控制块。`lock()` 要避免“读到强计数 > 0 之后对象被销毁”的竞态，常见做法是用 `compare_exchange` 循环，在当前强计数仍大于 0 时尝试把它加 1，失败则重试或返回空；0 表示对象已析构，不允许再增加强引用。
+
+**Q：线上怀疑 `shared_ptr` 泄漏，你怎么定位？**
+
+A：先区分“对象没析构”与“对象析构了但内存没还”。`shared_ptr` 循环引用通常表现为析构函数/日志完全没触发；在调试构建里给关键类型加析构日志，或在检查点打印 `use_count()`，画出所有者关系图；Linux 上用 ASan 的 LSan（`-fsanitize=address` 配合 `ASAN_OPTIONS=detect_leaks=1`）或 `valgrind --leak-check=full` 找不可达分配；`make_shared` 的延迟释放则要检查是否还有 `weak_ptr` 存活。若计数操作成为热点，用 `perf`/火焰图看原子指令与缓存行争用，而不是只看堆内存。生产环境还可以监控进程 RSS、fd 数与连接池占用，作为泄漏的前置信号。
+
+**Q：`weak_ptr::expired()` 已经判断过了，为什么还要用 `lock()`？**
+
+A：`expired()` 是一次瞬时快照，多线程下另一个线程可能在你判断之后立刻销毁最后一个强引用；只有 `lock()` 是原子的“检查并加一”，返回的 `shared_ptr` 只要还在手上就能保证对象存活。正确写法是 `if (auto sp = wp.lock()) { sp->use(); }`，不要 `if (!wp.expired()) { auto sp = wp.lock(); sp->use(); }`。单线程里 `expired()` 可用于日志或调试，但访问对象仍应通过 `lock()` 的结果。
+
+### 一句话记住
+
+- RAII 的核心不是“记得释放”，而是“让析构函数替你释放”；异常栈展开也会执行析构。
+- 默认 `unique_ptr`；确实共享所有权的才用 `shared_ptr`；只观察的用 `weak_ptr`、`T*` 或引用。
+- `shared_ptr` 的计数线程安全，对象不线程安全，同一个 `shared_ptr` 实例的并发读写也不安全。
+- 循环引用 = 强计数永远不归零；把回指/观察方向改成 `weak_ptr`，访问前 `lock()` 并判空。
+- `shared_ptr(this)` 与同一裸指针造两个 `shared_ptr` 都会产生第二个控制块，最终 double free；用 `make_shared` + `enable_shared_from_this`。
+
 ## 常见坑与失效场景
 
 | 症状 | 根因 | 排查与修复 |
@@ -630,14 +711,160 @@ leaving main
 | 用 `unique_ptr<T>` 管理 `new T[n]`，ASan 报分配/释放不匹配 | 删除器类型与分配方式不一致 | 改用 `unique_ptr<T[]>`、`std::vector` 或 `std::array` |
 | 构造函数抛出后资源泄漏 | 构造过程中已获取裸资源，但对象析构函数不会执行 | 用智能指针成员托管；构造失败时成员会自动析构；避免在构造函数体里裸 `new` |
 | `weak_ptr` 对象已失效但代码仍解引用 | `lock()` 返回空未检查，或缓存了裸指针 | 每次用 `lock()` 取临时 `shared_ptr` 并判空；不要长期缓存 `get()` |
+| 析构函数里抛异常或释放动作失败，程序直接终止 | 析构默认 `noexcept`，栈展开期间抛出触发 `std::terminate` | 析构中记录日志并吞掉可恢复错误；把可能失败的清理设计成显式 `close()`；不要在析构里抛 |
+| 手写资源类只写了析构，没禁拷贝/移动 | 默认拷贝是浅拷贝，两个对象析构同一资源 | 删除拷贝或实现深拷贝/移动（五法则）；更优是零法则，把资源放进 `unique_ptr` 成员 |
+| 锁或事务在异常/提前返回路径未释放 | 清理逻辑写在函数末尾，没走到的路径就漏 | 用 `lock_guard`/`unique_lock`、事务析构回滚、scope guard；禁止裸 `lock()`/`unlock()` 配对 |
+| 释放后用 `get()` 保存的裸指针继续访问 | `shared_ptr` 只延长“被持有对象”的寿命，不保护裸地址 | 不长期保存 `get()`；观察者用 `weak_ptr`；跨线程传所有权时传 `shared_ptr` 副本 |
+
+### 排错命令与定位步骤
+
+1. **先用 ASan/UBSan 抓释放类错误**：`double-free`、`heap-use-after-free`、`new-delete-type-mismatch` 这类问题，ASan 的报告通常直接给出两次释放的调用栈，比读代码快得多。Linux 上加 `ASAN_OPTIONS=detect_leaks=1` 同时开启泄漏检测。
+2. **区分“没析构”和“析构了但内存没还”**：在关键类型的析构函数打日志，或在 `reset()` 前后打日志；若日志从不出现，优先怀疑循环引用或某个 `shared_ptr` 副本被长期持有；若析构出现但 `make_shared` 的内存没还，检查 `weak_ptr` 是否一直存活。
+3. **查看引用计数要选对时机**：调试构建里在检查点打印 `use_count()`，只作为“谁还在持有”的线索；多线程下它只是瞬时值，不能用于正确性判断。`weak_ptr::use_count()` 同样只适合观察。
+4. **泄漏工具兜底**：Linux 下 `valgrind --leak-check=full --show-leak-kinds=all ./app` 可看不可达分配与仍可达但未释放的块；`heaptrack`/`massif` 可看分配热点。macOS 的 ASan 对泄漏检测支持有限，以析构日志与 Instruments/`leaks` 为主。
+5. **资源句柄看操作系统指标**：fd 泄漏用 `ls /proc/<pid>/fd | wc -l` 或 `lsof -p <pid> | wc -l`；连接泄漏看连接池活跃数、数据库 `pg_stat_activity`/`SHOW PROCESSLIST`；服务 RSS 与堆分配趋势结合看，避免把缓存增长误判为泄漏。
+
+```bash
+# 1. 带 ASan/UBSan 构建（Linux / macOS 均可）
+g++ -std=c++17 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer app.cpp -o app_asan
+./app_asan
+
+# 2. 打开泄漏检测（Linux；ASan 内置 LSan）
+ASAN_OPTIONS=detect_leaks=1 ./app_asan
+
+# 3. 第三方工具对照（Linux）
+valgrind --leak-check=full --show-leak-kinds=all ./app
+
+# 4. 句柄/连接泄漏的现场指标
+ls /proc/<pid>/fd | wc -l
+lsof -p <pid> | wc -l
+```
+
+### 工程实践建议
+
+- **所有权先写清楚**：接口参数用 `T&`/`const T&`/`T*`/`weak_ptr` 表达“不拥有”；返回值用 `unique_ptr` 表达“交给你了”；只有确实多方共享才用 `shared_ptr`，并在注释或类型别名里说明所有权方向。
+- **RAII 封装 C 接口**：`FILE*`、`sqlite3*`、`curl*`、`SDL_*` 句柄统一用 `unique_ptr<T, Deleter>` 包装，删除器只写一次；不要在各个函数里成对写 `open/close`。
+- **对“只读共享”避免按值传 `shared_ptr`**：热点路径传 `const T&`、`T*` 或 `const shared_ptr<T>&`，减少原子计数与缓存行争用；确需延寿时再拷贝。
+- **图结构先定方向**：树/场景图/观察者/缓存，先决定哪条边是强所有权、哪条是观察；默认“父持有子、子弱回指父”“缓存弱指向被缓存对象”。销毁时如果要立即断链，显式 `reset`。
+- **善用 `make_shared` 与工厂函数**：把 `enable_shared_from_this` 类型限制为只能通过工厂（`create()` 返回 `shared_ptr`）构造，避免栈对象或 `new` 出来的对象误用 `shared_from_this()`。
+- **CI 里跑 sanitizer**：Debug/CI 至少跑 ASan+UBSan；有并发再加 TSan；把 `-fsanitize=address` 作为可开关选项，不要带进发布二进制。测试里断言析构次数/顺序，比只看内存数字更稳定。
+- **不要依赖 `use_count()` 做业务控制**：它只是快照；需要“对象是否还在”用 `weak_ptr::lock()`，需要“独占”用 `unique_ptr`，需要“共享计数”在业务层显式管理。
+
+## 实战小任务
+
+**目标**：20 分钟内用两个小文件复现“循环引用不析构”和“同一裸指针造两个 `shared_ptr`”，看懂 ASan 报告的关键行，并分别修好。
+
+**步骤 1：循环引用**。新建 `cycle.cpp`：
+
+```cpp
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+
+struct Node {
+    std::string name;
+    std::shared_ptr<Node> next;
+    std::shared_ptr<Node> prev;   // 待修：回指也用强引用，形成 A ⇄ B
+    explicit Node(std::string n) : name(std::move(n)) {}
+    ~Node() { std::cout << "~Node(" << name << ")\n"; }
+};
+
+int main() {
+    {
+        auto a = std::make_shared<Node>("A");
+        auto b = std::make_shared<Node>("B");
+        a->next = b;
+        b->prev = a;
+        std::cout << "a.use_count=" << a.use_count()
+                  << ", b.use_count=" << b.use_count() << '\n';
+    }
+    std::cout << "scope ended\n";
+}
+```
+
+构建（Linux/macOS；Linux 上 ASan 默认带 LSan）：
+
+```bash
+g++ -std=c++17 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer cycle.cpp -o cycle_asan
+./cycle_asan
+```
+
+**预期输出**：先打印 `a.use_count=2, b.use_count=2`，再打印 `scope ended`，但**没有任何 `~Node` 输出**；Linux 上进程退出时 LSan 会报告两个泄漏的分配（`LeakSanitizer: detected memory leaks`），并给出 `make_shared` 的分配栈。如果没有 LSan 报告，只靠“析构没执行”也能确认循环。
+
+**步骤 2：修好循环引用**。把 `prev` 改为 `std::weak_ptr<Node>`，重新构建运行：
+
+```bash
+# 修改后重新编译
+g++ -std=c++17 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer cycle.cpp -o cycle_asan
+./cycle_asan
+```
+
+**预期输出**：
+
+```text
+a.use_count=1, b.use_count=2
+~Node(A)
+~Node(B)
+scope ended
+```
+
+解释：变量 `b` 先于 `a` 析构，`b` 释放后 B 的强计数从 2 降为 1（仍在 `a->next` 里）；`a` 析构后 A 的强计数归零，`~Node(A)` 释放 `next`，B 的强计数归零，`~Node(B)` 执行。`a.use_count` 是 1、`b.use_count` 是 2，符合“回指不增加强计数”的模型。
+
+**步骤 3：double free**。新建 `double_free.cpp`：
+
+```cpp
+#include <iostream>
+#include <memory>
+
+struct Node {
+    ~Node() { std::cout << "~Node()\n"; }
+};
+
+int main() {
+    Node* raw = new Node;
+    std::shared_ptr<Node> p1(raw);
+    std::shared_ptr<Node> p2(raw);   // 第二个控制块，各自 delete 一次
+    std::cout << "p1.use_count=" << p1.use_count()
+              << ", p2.use_count=" << p2.use_count() << '\n';
+}
+```
+
+```bash
+g++ -std=c++17 -g -O1 -fsanitize=address -fno-omit-frame-pointer double_free.cpp -o df_asan
+./df_asan
+```
+
+**预期输出**：打印 `p1.use_count=1, p2.use_count=1`，随后 ASan 报 `attempting double-free` 或 `heap-use-after-free`（报告里通常能看到 `shared_ptr` 的析构与 `delete` 调用栈）；`~Node()` 可能打印一次或两次，取决于析构与释放检查的先后。无 sanitizer 时这类未定义行为**可能看似正常退出**（例如空析构函数恰好没被 malloc 检出），所以不能凭“程序没崩”判断没问题。修复版本改成共享同一个控制块：
+
+```cpp
+auto p1 = std::make_shared<Node>();
+auto p2 = p1;                       // 拷贝共享同一控制块
+```
+
+重新运行应输出 `p1.use_count=2, p2.use_count=2`，`~Node()` 只出现一次，进程正常退出，ASan 无报错。
+
+**验收标准**：
+
+- 能说出循环引用版本中 `a.use_count` 与 `b.use_count` 的数值来源，以及为什么两个析构都不执行。
+- 能从 ASan 报告里读出 `double-free`/`heap-use-after-free` 的关键行，并解释两个 `shared_ptr` 各有一个控制块。
+- 修复后 `cycle.cpp` 输出 `~Node(A)`、`~Node(B)`，`double_free.cpp` 只析构一次，两个程序在 ASan 下均无错误。
+- 能口述“为什么 `shared_ptr(this)` 与同一裸指针造两个 `shared_ptr` 是同一类错误”。
+
+**可选扩展**：
+
+1. 写一个带 `enable_shared_from_this` 的类，在构造函数里调用 `shared_from_this()` 观察 `bad_weak_ptr`，再把调用移到 `start()` 成员函数中修好。
+2. 观察者/缓存小练习：用 `weak_ptr` 保存回调上下文或缓存索引，在目标 `reset()` 后调用 `lock()`，验证返回空并安全跳过。
+3. 写一个 20 行程序打印 `sizeof(unique_ptr<Node>)`、`sizeof(shared_ptr<Node>)`、`sizeof(weak_ptr<Node>)`，并用 `std::function`/函数指针/无捕获 lambda 三种删除器比较 `unique_ptr` 的大小。
 
 ## 本章小结
 
-- RAII 将资源的获取绑定到构造、释放绑定到析构；C++ 保证已构造对象在正常返回与异常栈展开时逆序析构，这是异常安全的基础。
-- 区分基本保证、强保证与不抛异常保证；`copy-and-swap` 用 `noexcept` 的 `swap` 实现强保证；移动、交换、析构应尽量避免抛异常。
+- RAII 将资源的获取绑定到构造、释放绑定到析构；C++ 保证已构造对象在正常返回与异常栈展开时逆序析构，这是异常安全的基础。构造函数失败时不会调用自身析构，已构造的成员/基类才会被清理。
+- 区分基本保证、强保证与不抛异常保证；copy-and-swap 用 `noexcept` 的 `swap` 实现强保证；移动、交换、析构应尽量避免抛异常，但给函数标 `noexcept` 前要确保实现真的不抛。
 - `unique_ptr` 是独占所有权、仅可移动、通常与裸指针同大小的零开销抽象；自定义删除器要匹配分配方式，数组用 `unique_ptr<T[]>`。
 - `shared_ptr` 由对象指针与控制块指针组成；控制块维护强/弱原子计数，对象在强计数归零时销毁，控制块在弱计数归零后释放；拷贝 `shared_ptr` 有原子 RMW 开销。
 - `make_shared` 合并控制块与对象为单次分配；`weak_ptr` 不增加强计数，用 `lock()` 安全升级，是打破循环引用与观察者模式的首选；`enable_shared_from_this` 解决“从对象内部取回正确 `shared_ptr`”。
+- 排查顺序：先用 ASan/UBSan 区分 double free 与泄漏，再用析构日志和 `use_count` 理清所有权图；`shared_ptr` 计数线程安全但对象和同一个 `shared_ptr` 实例的并发读写不安全。
 
 ## 动手练习与思考题
 

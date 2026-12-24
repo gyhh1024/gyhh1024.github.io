@@ -7,7 +7,7 @@ series_order: 8
 series_title: 嵌入式
 tags: [嵌入式, STM32, FreeRTOS]
 title: 嵌入式 08 · 综合项目：环境监测站与低功耗工程
-summary: 串联传感器采集、RTOS 多任务与串口上报构建环境监测站，并覆盖低功耗模式、看门狗、Bootloader/OTA 与软硬件联合调试方法论。
+summary: 把前七章装成一台能长期运行的环境监测站：传感器采集、FreeRTOS 队列上报、低功耗与看门狗、A/B OTA 与 HardFault 定位，附项目结构、构建烧录与验收脚本。
 ---
 
 ## 本章目标与前置知识
@@ -16,14 +16,28 @@ summary: 串联传感器采集、RTOS 多任务与串口上报构建环境监测
 
 阅读并完成本章练习后，你应当能够：
 
-- 设计环境监测站的分层架构：传感器采集、队列通信、OLED/串口上报与 Python 上位机画曲线。
-- 驱动 DHT11 单总线与 BMP280（I2C 强制模式），完成光敏 ADC 采集、气压补偿与单位换算。
-- 比较 Sleep、Stop、Standby 的取舍，用 RTC 闹钟实现占空比唤醒，计算平均电流与电池寿命，并实测 µA 级电流。
-- 配置 IWDG 超时与“心跳正常才喂狗”策略，记录复位原因，理解低功耗睡眠与看门狗超时的冲突。
-- 设计 Bootloader 与 A/B 双槽 OTA，处理向量表跳转、CRC 校验、试运行确认与回滚。
-- 用逻辑分析仪、分级日志与 HardFault 现场（栈帧、CFSR/HFSR/BFAR）定位软硬件故障。
+- 能把需求写成可验收条目，画出“采集 → 队列 → 上报 → 上位机”的任务与数据流，并完成 RAM/Flash/电流预算。
+- 能独立写出 DHT11 单总线读取、BMP280 强制模式补偿、光敏 ADC 采集，并对每个失败返回可诊断的错误码或哨兵值。
+- 能按占空比估算平均电流与电池寿命，在 Standby+RTC 与连续运行+IWDG 两种方案间做取舍，并实测 µA 级睡眠电流。
+- 能实现 IWDG 心跳聚合、记录复位原因，并解释 60 s 睡眠与看门狗超时的硬冲突及工程解法。
+- 能实现 A/B 双槽 Bootloader 的向量表/CRC32 校验、跳转与试运行回滚，说清 VTOR、MSP、中断与元数据原子写。
+- 能用逻辑分析仪、分级日志、HardFault 现场（`EXC_RETURN`/`CFSR`/`HFSR`/`BFAR`）与 `addr2line` 定位故障，并交付可复现的工程与验收脚本。
 
 **前置知识**：第 4 章 ADC；第 5 章 UART 协议；第 6 章 I2C/SPI 与 W25Q64；第 7 章 FreeRTOS 任务、队列、互斥量；第 1 章启动与链接；了解 Flash 擦写、Bootloader 与向量表。示例以 STM32F103C8（F1，72 MHz，64 KB Flash，20 KB RAM）为主，OTA 双槽用 F103CB（128 KB）；F4 差异在文中标注。
+
+## 程序员视角：这章用在哪
+
+这一章对应的是“能把一台设备交出去”的能力：环境监测站只是载体，真正的产品形态是农业大棚节点、冷链温度记录仪、楼宇空气质量面板、仓库资产标签、野外气象站、电池供电的远程采集终端。它们共同的要求不是“能采到数”，而是“连续跑几个月不崩、电池撑得住、坏了能看出来、固件能远程升级、出了问题能定位”。
+
+真实工作中，这类项目最容易在四处翻车：功耗预算只停留在纸面，LDO 和调试器把 µA 级电流抬到 mA；看门狗“定时喂”却不知道任务已经死；OTA 升级时掉电把设备变砖；现场偶发 HardFault 却只看到“又重启了”。所以工程师的日常是：写需求与验收清单、画任务与数据流、算 RAM/Flash/电流预算、用逻辑分析仪和电流计做台架验证、做断电/坏包/回滚演练、读复位原因与 HardFault 现场。工具链上常见 `arm-none-eabi-gcc` + Makefile/CMake、OpenOCD/ST-Link、J-Link、`pyserial`/matplotlib、逻辑分析仪、INA219/Joulescope 或 Nordic PPK2、SEGGER SystemView。
+
+开源对照可以看 FreeRTOS、Zephyr、PlatformIO、ST 的 STM32Cube 例程、`littlefs` 与 `mcuboot`（A/B 升级与回滚思路）、各家的 BMP280/BME280 与 DHT 驱动。面试里这一章最容易被追问细节：“你项目里功耗怎么算、怎么测”“看门狗怎么喂”“OTA 怎么防变砖”“HardFault 怎么定位”“为什么用 FreeRTOS 而不是裸机”“如果量产你要补什么”。能拿出数字、波形、日志和复盘，比罗列框架名字有说服力。第一次读可先跳过 LSE 起振与 RTC 校准细节、F4 的 Stop 子模式和 Bootloader 串口升级协议，先把连续版跑通、把功耗与 OTA 验收剧本写出来。
+
+- **真实场景**：环境/农业/冷链监测节点、电池供电采集终端、楼宇面板、资产标签、带 OTA 的传感器网关。
+- **常用栈**：STM32F1/F4 + FreeRTOS、`arm-none-eabi-gcc` + Makefile、OpenOCD/ST-Link、逻辑分析仪、电流计、`pyserial`/matplotlib。
+- **开源对照**：FreeRTOS、Zephyr、`mcuboot`、`littlefs`、BMP280/DHT 驱动、ST 与社区 Bootloader 示例。
+- **面试关联**：项目复盘、功耗预算与实测、看门狗策略、OTA 防变砖、HardFault 定位、RTOS 取舍、量产测试。
+- **可以先跳过**：RTC 校准与 LSE 起振细节、F4 Stop 子模式、Bootloader 串口升级协议细节、tickless idle 移植；先把连续版、功耗估算和验收脚本跑通。
 
 ## 项目需求与系统架构
 
@@ -296,7 +310,26 @@ int bmp280_read(int32_t *temp_c_x100, int32_t *press_pa)
 }
 ```
 
-在程序一里调用 `bmp280_init()`/`bmp280_read()`，预期 BMP 温度 `2500`（25.00 °C）、气压 `101325` Pa（1013.25 hPa）。读不到 ID `0x58` 时查地址、PB6/PB7 上拉、供电与焊接；气压乱跳时确认 `0xF4=0x25` 后等了 10 ms、64 位中间量未溢出、Q24.8 已右移 8 位。海拔估算 $h \approx 44330\left(1 - (p/p_0)^{1/5.255}\right)$，$p_0=101325\ \text{Pa}$；100000 Pa 约 111 m，适合看趋势，不宜当精密高度计。
+在程序一里调用 `bmp280_init()`/`bmp280_read()`，预期 BMP 温度 `2500`（25.00 °C）、气压 `101325` Pa（1013.25 hPa）。读不到 ID `0x58` 时查地址、PB6/PB7 上拉、供电与焊接；气压乱跳时确认 `0xF4=0x25` 后等了 10 ms、64 位中间量未溢出、Q24.8 已右移 8 位。海拔可按标准气压公式估算（100000 Pa 约 111 m），适合看趋势，不宜当精密高度计；公式与误差来源见折叠块。
+
+<details>
+<summary>数学推导（可选看）：气压高度换算与量程限制</summary>
+
+**1. 国际标准大气近似**
+
+海平面标准气压 $p_0 = 101325\ \text{Pa}$，常用近似为
+
+$$h \approx 44330\left(1 - \left(\frac{p}{p_0}\right)^{1/5.255}\right)$$
+
+其中 $h$ 单位为 m，$p$ 为实测气压。代入 $p = 100000\ \text{Pa}$：
+
+$$h \approx 44330\left(1 - \left(\frac{100000}{101325}\right)^{1/5.255}\right) \approx 111\ \text{m}$$
+
+**2. 为什么只适合看趋势**
+
+该公式假设标准大气温度递减率，实际天气、温度与海拔基准都会带来偏差；BMP280 的气压精度又受校准与噪声影响，换算高度对气压误差敏感（近海平面约 1 hPa 对应 8–9 m）。需要精密高度时要做基准校准、滤波，甚至融合 GPS/IMU。
+
+</details>
 
 ### 光敏电阻与 ADC
 
@@ -324,15 +357,61 @@ STM32F1 提供三级低功耗模式，取舍在于“关掉多少”和“唤醒
 
 $$I_{\text{avg}} = \frac{t_{\text{on}} I_{\text{on}} + (T - t_{\text{on}}) I_{\text{sleep}}}{T}$$
 
+代入一组典型值（60 s 周期、醒 80 ms、醒时 28 mA、睡时 12 µA），平均电流约 49 µA，用 2000 mAh 电池理论续航约 4.6 年，实际按 2–3 年评估更稳妥。醒着时间从 80 ms 拉到 300 ms，平均电流约 162 µA，续航掉到 1.4 年——**缩短唤醒窗口与减少每轮工作量比换更大电池更有效**。若用静态电流约 5 mA 的 AMS1117，平均电流立刻被抬到 5 mA 以上，2000 mAh 只能撑约 17 天。完整代入过程与续航换算见折叠块。
+
+<details>
+<summary>数学推导（可选看）：占空比平均电流、电池寿命与 LDO 静态电流的影响</summary>
+
+**1. 平均电流公式**
+
+$$I_{\text{avg}} = \frac{t_{\text{on}} I_{\text{on}} + (T - t_{\text{on}}) I_{\text{sleep}}}{T}$$
+
+**2. 代入典型值**
+
 取 $T = 60\ \text{s}$、$t_{\text{on}} = 80\ \text{ms}$、$I_{\text{on}} = 28\ \text{mA}$、$I_{\text{sleep}} = 12\ \mu\text{A}$，则
 
 $$I_{\text{avg}} = \frac{0.08 \times 28 + 59.92 \times 0.012}{60} \approx 0.0493\ \text{mA} = 49.3\ \mu\text{A}$$
 
-用 2000 mAh 锂电池，理论续航约 $2000/0.0493 \approx 4.1\times10^4\ \text{h} \approx 4.6$ 年，实际按 2–3 年评估更稳妥。醒着时间从 80 ms 拉到 300 ms，平均电流约 162 µA，续航掉到 1.4 年——**缩短唤醒窗口与减少每轮工作量比换更大电池更有效**。若用静态电流约 5 mA 的 AMS1117，平均电流立刻升到 5 mA 以上，2000 mAh 只能撑约 17 天。
+**3. 电池寿命**
+
+用 2000 mAh 锂电池，理论续航约
+
+$$t = \frac{2000\ \text{mAh}}{0.0493\ \text{mA}} \approx 4.1 \times 10^4\ \text{h}$$
+
+约 4.6 年。实际要扣自放电、温度、电池老化与 LDO 效率，按 2–3 年评估更稳妥。醒着时间从 80 ms 拉到 300 ms：
+
+$$I_{\text{avg}} = \frac{0.3 \times 28 + 59.7 \times 0.012}{60} \approx 0.162\ \text{mA} = 162\ \mu\text{A}$$
+
+续航掉到约 1.4 年，说明缩短唤醒窗口比换更大电池更有效。
+
+**4. LDO 静态电流的影响**
+
+若用静态电流约 5 mA 的 AMS1117，平均电流变成约 5.05 mA，2000 mAh 只能撑约
+
+$$t = \frac{2000}{5.05} \approx 396\ \text{h}$$
+
+约 16.5 天，与正文“约 17 天”一致。所以电池供电产品必须选低 Iq 的 LDO/DC-DC，或让 MCU 直接由电池供电。
+
+</details>
 
 ### 电流实测思路
 
-µA 级电流不能用万用表 mA 档测：分辨率不够，取样电阻的 burden voltage 还会让 MCU 欠压。可用：① **高边采样电流计**（INA219/INA226、Joulescope）串在电源与板子之间，同时看平均电流与唤醒脉冲，注意压降与采样率能否抓住 20 ms 脉冲；② **大取样电阻 + 低失调运放/差分 ADC**，10 Ω 上 10 µA 仅 0.1 mV，需放大并标定；③ **电容法**测平均：$I = C\,\Delta V/\Delta t$，1000 µF 在 60 s 内从 3.30 V 降到 2.85 V 约 7.5 µA；只测平均，漏电/ESR/电压依赖有误差，适合快速对照。
+µA 级电流不能用万用表 mA 档测：分辨率不够，取样电阻的 burden voltage 还会让 MCU 欠压。可用：① **高边采样电流计**（INA219/INA226、Joulescope）串在电源与板子之间，同时看平均电流与唤醒脉冲，注意压降与采样率能否抓住 20 ms 脉冲；② **大取样电阻 + 低失调运放/差分 ADC**，10 Ω 上 10 µA 仅 0.1 mV，需放大并标定；③ **电容法**测平均：原理是 $I = C\,\Delta V/\Delta t$，1000 µF 在 60 s 内从 3.30 V 降到 2.85 V 约 7.5 µA；它只测平均，漏电/ESR/电压依赖都有误差，适合快速对照，推导与算例见折叠块。
+
+<details>
+<summary>数学推导（可选看）：电容放电法估算平均电流</summary>
+
+电容法把板子当恒流负载，测一段时间内电容电压的下降：
+
+$$I = C\,\frac{\Delta V}{\Delta t}$$
+
+取 $C = 1000\ \mu\text{F}$、$t = 60\ \text{s}$、3.30 V 降到 2.85 V，即 $\Delta V = 0.45\ \text{V}$：
+
+$$I = 1000 \times 10^{-6} \times \frac{0.45}{60} = 7.5\ \mu\text{A}$$
+
+注意：电容自身漏电、ESR、电压依赖与测量点位置都会带来误差；该方法只给平均电流，抓不到 20 ms 级的唤醒脉冲，也不适合带稳压器的电路。若结果与理论差很多，先查是否还有一路电源没断开、测量点是否在稳压前、电容是否真的在给 MCU 供电。
+
+</details>
 
 测前断开调试器与 USB 转串口（CH340 会吃几 mA），逐项排除电源灯、LDO 静态电流、I2C 上拉、DHT11/BMP280 待机电流、BOOT 与未用引脚是否悬空。记录“睡眠电流、唤醒平均电流、单次唤醒电荷量”三项。
 
@@ -342,13 +421,48 @@ IWDG 由内部低速时钟 LSI（F1 典型 40 kHz，datasheet 范围约 30–60 
 
 $$T_{\text{IWDG}} = \frac{(\text{RLR}+1)\times \text{prescaler}}{f_{\text{LSI}}}$$
 
-预分频可选 4、8、16、32、64、128、256（`IWDG->PR` 写 0–6），`RLR` 为 12 位重装值。取 `PR=4`（/64）、`RLR=1249`：标称 $1250 \times 64 / 40000 = 2.0\ \text{s}$；按 LSI 最坏情况 60 kHz 约 1.33 s，30 kHz 约 2.67 s。启动序列：`KR=0xCCCC` 启动、`KR=0x5555` 解锁、写 `PR`/`RLR`、等 `SR` 的 `PVU/RVU` 清零、`KR=0xAAAA` 喂狗；之后每次喂狗写 `0xAAAA`。
+预分频可选 4、8、16、32、64、128、256（`IWDG->PR` 写 0–6），`RLR` 为 12 位重装值。取 `PR=4`（/64）、`RLR=1249`：标称约 2.0 s，LSI 最坏情况 60 kHz 时约 1.33 s、30 kHz 时约 2.67 s；完整代入与最长超时推算见折叠块。启动序列：`KR=0xCCCC` 启动、`KR=0x5555` 解锁、写 `PR`/`RLR`、等 `SR` 的 `PVU/RVU` 清零、`KR=0xAAAA` 喂狗；之后每次喂狗写 `0xAAAA`。
+
+<details>
+<summary>数学推导（可选看）：IWDG 超时、LSI 偏差与最长可设时间</summary>
+
+**1. 超时公式**
+
+$$T_{\text{IWDG}} = \frac{(\text{RLR}+1)\times \text{prescaler}}{f_{\text{LSI}}}$$
+
+预分频可选 4、8、16、32、64、128、256（`IWDG->PR` 写 0–6），`RLR` 为 12 位重装值（0–4095）。
+
+**2. PR=4、RLR=1249 的三组数字**
+
+标称 LSI 40 kHz：
+
+$$T = \frac{1250 \times 64}{40000} = 2.0\ \text{s}$$
+
+LSI 跑到 60 kHz（偏快，超时变短）：
+
+$$T = \frac{1250 \times 64}{60000} \approx 1.33\ \text{s}$$
+
+LSI 掉到 30 kHz（偏慢，超时变长）：
+
+$$T = \frac{1250 \times 64}{30000} \approx 2.67\ \text{s}$$
+
+所以看门狗超时不是“2 s”，而是约 1.33–2.67 s 的窗口；阈值设计必须按最坏情况留余量。
+
+**3. 最长可设时间**
+
+取最大重装 `RLR=4095`、最大预分频 `/256`：
+
+$$T_{\max} = \frac{4096 \times 256}{40000} \approx 26.2\ \text{s}$$
+
+若 LSI 跑到 60 kHz，则约 17.5 s。这就是“睡 60 s + IWDG 2 s”不可能同时成立的根本原因。
+
+</details>
 
 单纯的“定时喂狗”没有意义：如果采集任务卡死、但喂狗任务照跑，系统照样带病运行。正确策略是**心跳聚合**：采集任务每次成功采样更新 `g_sensor_tick`，上报任务每次发完更新 `g_uplink_tick`；守护任务每 500 ms 检查两个时间戳，只有都在 5 s 内才喂狗。任一任务卡死超过阈值，看门狗在 1.3–2.7 s 内复位系统。阈值要大于正常周期（2 s）加抖动，又要小于看门狗超时，避免误复位。
 
 复位后要能知道“是不是看门狗干的”：`RCC->CSR` 有 `IWDGRSTF`、`SFTRSTF`、`PORRSTF` 等标志，开机时读取并写入 `BKP->DRx` 或日志，再清 `RMVF`。调试时置位 `DBGMCU->CR` 的 `DBG_IWDG_STOP` 可冻结 IWDG，发布版本务必清掉。窗口看门狗 WWDG 由 APB1 时钟驱动、带窗口约束（喂早也复位），在 Stop/Standby 中停止，深睡眠仍靠 IWDG 或外部看门狗。
 
-**低功耗与看门狗有一个硬冲突**：IWDG 一旦启动无法关闭，通常认为它在 Stop/Standby 下仍继续计数（以参考手册低功耗章节为准），而 12 位 IWDG 的最长标称超时只有 $4096 \times 256 / 40000 \approx 26.2\ \text{s}$（60 kHz 时仅 17.5 s）。因此“睡 60 s + IWDG 2 s”不可能同时成立。可选方案：① 低功耗构建不启用 IWDG，靠 RTC 唤醒与上电复位自愈，或外接长超时看门狗（如 TPL5010）；② 唤醒周期压到 15 s 以内并留够 LSI 余量；③ 用 IWDG 复位本身作为唤醒/自愈手段（会反复重启，需备份寄存器记录）；④ 连续供电版启用 IWDG，电池版用外部监控。
+**低功耗与看门狗有一个硬冲突**：IWDG 一旦启动无法关闭，通常认为它在 Stop/Standby 下仍继续计数（以参考手册低功耗章节为准），而 12 位 IWDG 的最长标称超时只有约 26 s（60 kHz 时仅 17.5 s）。因此“睡 60 s + IWDG 2 s”不可能同时成立。可选方案：① 低功耗构建不启用 IWDG，靠 RTC 唤醒与上电复位自愈，或外接长超时看门狗（如 TPL5010）；② 唤醒周期压到 15 s 以内并留够 LSI 余量；③ 用 IWDG 复位本身作为唤醒/自愈手段（会反复重启，需备份寄存器记录）；④ 连续供电版启用 IWDG，电池版用外部监控。
 
 ## Bootloader、A/B 分区与 OTA
 
@@ -440,7 +554,32 @@ OTA 的第一问题是 Flash 怎么分。以 F103CB（128 KB，1 KB 页）为例
 2. **写元数据**：整包 CRC 与长度通过后，写“活动槽、trial=1、版本、两槽 CRC32”；用两页交替写，防止写一半掉电损坏。
 3. **软复位**：`NVIC_SystemReset()`；Bootloader 校验目标槽向量表与 CRC32，失败则尝试另一槽。
 4. **试运行与确认**：新固件 30 s 内自检并写 `trial=0`；若看门狗复位、HardFault 或连续重启，Bootloader 见 `trial` 仍为 1 且尝试次数超限，就把活动槽切回旧槽（旧槽未动）。可用 `BKP->DRx` 记尝试次数。
-5. **资源约束**：F1 擦写 Flash 时 CPU 停顿，Bootloader 要按页喂狗；1 KB 页、16 位半字写入；115200 传 52 KB 约 $52 \times 1024 \times 10 / 115200 \approx 4.6\ \text{s}$，加协议与写 Flash 更久，换 921600 或无线时重新核算。
+5. **资源约束**：F1 擦写 Flash 时 CPU 停顿，Bootloader 要按页喂狗；1 KB 页、16 位半字写入；115200 传 52 KB 约 4.6 s，加协议与写 Flash 更久，换 921600 或无线时重新核算（推导见折叠块）。
+
+<details>
+<summary>数学推导（可选看）：OTA 传输时间与分区容量核算</summary>
+
+**1. 串口传输时间**
+
+8N1 每字节占 10 位。传 52 KB（52 × 1024 字节）在 115200 bit/s 下至少需要
+
+$$t = \frac{52 \times 1024 \times 10}{115200} \approx 4.62\ \text{s}$$
+
+这还没算帧头、应答、重传与 Flash 擦写时间。若应用只有 40 KB，则
+
+$$t = \frac{40 \times 1024 \times 10}{115200} \approx 3.56\ \text{s}$$
+
+换 921600 理论约 0.45 s，但无线链路、协议开销与 Flash 擦写会成为新瓶颈。
+
+**2. 分区容量**
+
+F103CB 共 128 KB：Boot 16 KB + Slot A 52 KB + Slot B 52 KB + 元数据 8 KB = 128 KB。52 KB 槽放应用，40 KB 镜像余 12 KB；F103C8 只有 64 KB，放不下双槽，需要外挂 W25Q64 或改用 CB/ZE。
+
+**3. 擦写时间与传输时间的关系**
+
+NOR Flash 按扇区擦除（4 KB，典型 45 ms、最大约 400 ms）、按页编程（256 B），擦写期间 CPU 取指停顿，Bootloader 要按页喂狗；升级总时长由“串口传输 + 擦写等待 + 协议开销”共同决定，不能只按串口时间估。
+
+</details>
 
 下面给出 Bootloader 的校验与跳转核心，适用于 F103CB（A/B 双槽）；元数据由 App 在升级完成时写入。若要首次烧录无元数据的固件，Bootloader 会按“A 优先、B 备选”只校验向量表后跳转。
 
@@ -985,6 +1124,46 @@ if __name__ == "__main__":
 - **调试与验证**：SWD/JTAG、ETM/SWO、逻辑分析仪解码、单元测试（Unity/cmock）、静态分析（cppcheck）、MISRA C、故障注入、HIL 台架与老化测试。
 - **资料与项目**：ST 的 RM0008、数据手册与勘误表、FreeRTOS 文档与《Mastering the FreeRTOS Real Time Kernel》、BMP280 数据手册；动手做 LoRa 环境节点、电池记录仪、无刷电机控制或带 OTA 的传感器网关。
 
+## 面试高频与速查
+
+**Q：用两分钟介绍这个环境监测站：需求、架构、关键取舍和指标？**
+A：需求是 2 s 采集 DHT11、BMP280 与光敏，经 USART1 以 115200 输出 CSV，另做 60 s 唤醒的低功耗版。架构是“采集任务（优先级 3）→ 4 项队列 → 上报任务（优先级 2）→ 串口”，BMP280/OLED 共享 I2C 用互斥量；可靠性有 IWDG 2 s 心跳聚合与 A/B 双槽 OTA。指标：连续版约 20–30 KB Flash、约 12 KB RAM，低功耗版 60 s 占空比平均约 49 µA，2000 mAh 理论约 4.6 年，采集卡死约 7 s 内看门狗复位。取舍：低功耗选 Standby+RTC 而不是 tickless；电池版不开 IWDG（与 60 s 睡眠冲突）；OTA 用 A/B 双槽换防变砖。
+
+**Q：为什么用 FreeRTOS，而不是裸机大循环？不用 RTOS 能不能做？**
+A：采集、上报、看门狗守护、显示、按键多事件并存；DHT11 单次读要 20–30 ms、BMP280 强制模式要等 10 ms。裸机用状态机加定时器当然能做，但等待逻辑会拆得很碎，新增功能容易互相拖慢；RTOS 把等待变成阻塞、把周期和优先级显式化。代价是 8 KB 堆、任务栈、tick 与优先级设计；F1 的 20 KB RAM 仍可跑 3–5 个任务。选型要看团队与维护成本，不是“上 RTOS 就更专业”。
+
+**Q：低功耗怎么做到约 49 µA？Sleep、Stop、Standby 怎么选？为什么不用 tickless？**
+A：Sleep 只停 CPU，外设仍耗电，适合短睡；Stop 保留 SRAM 与寄存器，但要恢复时钟、UART、ADC；Standby 断 1.8 V 域、只留备份域，唤醒即复位，典型 µA 级。60 s 周期用 Standby+RTC 最干净：醒 80 ms 采完发完，设 60 s 闹钟进 Standby；平均电流按占空比约 49 µA。tickless 要让移植层用 RTC 补偿 tick，Stop 下 UART/DMA 停止、恢复要重初始化，建议先跑通连续版再评估。注意实测时断开调试器、USB-TTL 与 LED，并换低 Iq LDO。
+
+**Q：60 s 睡眠和 IWDG 怎么共存？**
+A：不共存。IWDG 启动后不能关，Stop/Standby 下仍计数；12 位最长标称约 26 s（60 kHz 时约 17.5 s），60 s 必然复位。可选方案：① 低功耗版不开 IWDG，靠 RTC 唤醒与上电复位自愈；② 唤醒周期压到 15 s 内并留 LSI 余量；③ 外接长超时看门狗（如 TPL5010）；④ 用 IWDG 复位本身当唤醒/自愈手段（备份寄存器记轮次，注意频繁重启）。连续供电版保留 IWDG。这个冲突必须在方案阶段决定，不能最后硬加。
+
+**Q：看门狗怎么喂才不是“白喂”？复位原因怎么记录？**
+A：不是守护任务定时喂，而是心跳聚合：采集成功更新一个时间戳、上报成功更新另一个，守护任务每 500 ms 检查两个时间戳都在 5 s 内才喂；任一任务卡死，看门狗在 1.33–2.67 s 内复位。开机读 `RCC->CSR` 的 `IWDGRSTF`/`SFTRSTF`/`PORRSTF`，清 `RMVF`，把复位原因与轮次写入 `BKP->DRx` 或日志。调试时可置位 `DBGMCU->CR` 的 `DBG_IWDG_STOP` 冻结看门狗，发布版务必清掉。阈值要大于正常周期加抖动，又要小于看门狗超时。
+
+**Q：DHT11 的时序和临界区怎么处理？BMP280 为什么用强制模式？**
+A：DHT11 是单总线：主机拉低至少 18 ms，释放后从机回低 80 µs、高 80 µs，随后 40 位；每位先低 50 µs，高电平 26–28 µs 为 0、70 µs 为 1，最后 8 位是校验和。上电等约 1 s、读取间隔至少 1 s。40 位约 4–5 ms，被中断打断会采样错位，所以用 `taskENTER_CRITICAL()` 包住；代价是 tick 与串口推迟 5 ms，2 s 周期可接受，更高采样率应改输入捕获或专用库。BMP280 选强制模式：写 `0xF4=0x25` 触发一次温度+气压转换，等 10 ms 读 6 字节，然后自动回睡眠，适合 2 s 周期省电；补偿按手册 4.2.2 的 64 位定点，温度单位 0.01 °C、气压 Q24.8 右移 8 位得 Pa。
+
+**Q：A/B 双槽 OTA 怎么防变砖？掉电在三个阶段怎么恢复？跳转前要做什么？**
+A：新固件只写非活动槽，整包 CRC32 与长度校验通过才写元数据并切换；元数据双页交替写 + magic；新固件以 trial=1 试运行，30 s 内自检成功写 trial=0，否则看门狗/连续重启后回退旧槽（旧槽一直保留）。掉电恢复：写 B 槽中途掉电→B 不完整、元数据仍指 A，重启跑 A，B 作废重写；元数据写一半→双页交替取有效页；试运行中掉电→trial 仍为 1，尝试次数超限则回退。跳转前：关中断、停 SysTick、清 PendSV/SysTick 挂起、设 VTOR、`__DSB()`/`__ISB()`、设 MSP，并校验 MSP 在 RAM 范围、复位向量在槽内，最后跳槽内复位向量。App 必须按槽地址链接。
+
+**Q：HardFault 现场怎么定位？**
+A：先看 `EXC_RETURN`（在 LR 里）：`0xFFFFFFFD` 表示线程模式用 PSP（故障在任务里），`0xFFFFFFF9` 线程 MSP，`0xFFFFFFF1` 处理模式 MSP；bit4 为 0（如 `0xFFFFFFED`）表示栈帧含 18 字浮点现场，先 `frame += 18`。基本帧里 `frame[6]` 是 PC、`frame[5]` 是 LR、`frame[7]` 是 xPSR，再打印 R0–R3/R12。读 `CFSR`：`BFARVALID`（bit15）+`PRECISERR`（bit9）表示精确总线错误，看 `BFAR`；`UNALIGNED`（bit24）、`INVSTATE`（bit17）也常见。读 `HFSR` 的 `FORCED`（bit30）判断是否由可配置故障升级。最后用 `arm-none-eabi-addr2line -e app.elf <PC>` 与 `.map` 定位到函数/行；PC 随机时优先怀疑栈溢出、野指针或数组越界；`CFSR=0` 但 `HFSR.FORCED=1` 时查取指/向量表/栈帧是否被破坏。
+
+**Q：电池寿命怎么算？为什么万用表测不准 µA？实际怎么测？**
+A：平均电流按占空比加权：2000 mAh ÷ 49.3 µA ≈ 4.1×10⁴ h ≈ 4.6 年，实际按 2–3 年评估。万用表 mA 档分辨率不够，取样电阻的 burden voltage 会让 MCU 欠压甚至复位，也抓不到 20 ms 级脉冲。可用高边电流计（INA219/INA226、Joulescope）或大取样电阻 + 低失调运放/差分 ADC；快速对照可用 1000 µF 电容放电法（只测平均）。测前断开调试器、USB 串口（CH340 吃几 mA）与 LED，逐项排除 LDO 静态电流（AMS1117 约 5 mA）、I2C 上拉、传感器待机与悬空引脚；记录“睡眠电流、唤醒平均电流、单次唤醒电荷量”。
+
+**Q：如果要把这台设备量产，你会补什么？**
+A：验收脚本化与产线治具（通信、传感器、Flash 读写、电流、LED、序列号）；校准与配置写入（传感器零偏、版本、设备 ID）；Bootloader 验签与防回滚、安全启动；复位原因与故障码上报；日志限速与远程诊断；电源/EMC 与结构复核；传感器一致性与长期漂移；老化、断电循环、串口热插拔测试；文档（pinmap、协议、测试计划、故障码表）。低功耗还要逐台测睡眠电流，不能只测首件。
+
+**一句话记住**
+
+- 先定验收口径（2 s 采样、CSV 七字段、60 s 唤醒、故障 7 s 内复位），再写任务与预算。
+- DHT11 是微秒级单总线，读 40 位关中断；BMP280 强制模式 `0xF4=0x25` 等 10 ms，Q24.8 右移 8 位。
+- 平均电流 = 醒着电荷 + 睡着电荷 除以周期；缩短唤醒窗口比换大电池更有效。
+- IWDG 最长约 26 s，60 s 睡眠与它硬冲突；心跳聚合后再喂狗，开机读复位原因。
+- OTA 只动非活动槽、整包 CRC32、trial 试运行、失败回滚，跳转前设 VTOR/MSP 并关中断；HardFault 先读 `EXC_RETURN`/`CFSR`/`HFSR`/`BFAR`，再用 `addr2line` 对 PC。
+
 ## 常见坑与失效场景
 
 | 症状 | 根因 | 修复 |
@@ -996,16 +1175,509 @@ if __name__ == "__main__":
 | 看门狗误复位 | 喂狗任务优先级低或被阻塞；DHT11 临界区过长；心跳阈值小于正常周期；LSI 偏快 | 提高守护任务优先级或独立喂狗；阈值取 2–3 倍周期；核算 LSI 30–60 kHz 的最坏超时 |
 | OTA 后设备变砖 | 擦活动槽前未校验新槽；元数据写一半掉电；App 未按槽地址链接；VTOR/MSP 未设 | 先写非活动槽并整包 CRC；元数据双页交替；校验向量表与 MSP；App 设 `VTOR` |
 | HardFault 只看到随机 PC | 栈溢出破坏栈帧；扩展帧偏移未处理；优化内联导致 PC 对应不准；HardFault 里再触发异常 | 处理 `EXC_RETURN` 扩展帧；用未优化构建；开栈溢出检测；先定位 BFAR/CFSR 再查 PC |
+| 串口只打印 `[boot]` 就停住或反复重启 | 任务创建失败（堆不足/栈过大）；`bmp280_init()` 在 I2C 无 ACK 时死等；看门狗在初始化阶段就启动并超时 | 检查 `xTaskCreate`/`xQueueCreate` 返回值与堆余量；I2C/单总线加超时；初始化完成后再启动 IWDG |
+| CSV 中温度为 `-9999` 或气压为 `-1` | DHT11 读取失败（上拉、时序、间隔不足）或 BMP280 地址/补偿问题 | 看返回码与错误日志；量上拉与供电；确认 `0xF4=0x25` 后等 10 ms；先读 ID `0x58` 再谈换算 |
+| 低功耗版唤醒后串口乱码或首行丢失 | Standby 唤醒即复位，时钟未稳就初始化；RTC/EXTI17 未配好；串口未重新初始化 | 启动后先等时钟稳定再初始化 UART/传感器；检查 `BDCR` 的 LSE 与 RTC 配置；先打印 `[boot]` 再初始化慢外设 |
+| 回滚后仍反复重启或升级状态错乱 | 元数据写一半/双页未交替；trial 计数逻辑错误；旧槽也被擦坏 | 元数据双页 + magic/CRC；trial 计数存备份寄存器；新槽校验通过前不擦旧槽；做断电演练 |
+
+### 排错命令与定位步骤
+
+1. **开机先读复位原因与版本**：把复位原因打印放在 `main` 里、初始化慢外设之前；低功耗版要等 `round_boot_init()` 读完 `SBF` 再清 `RMVF`，否则会误判“首次上电”。
+
+   ```c
+   /* 启动日志：版本与复位原因（放在 main 里；低功耗版在 round_boot_init() 之后调用） */
+   uint32_t csr = RCC->CSR;
+   printf("[boot] ver=%s rst=", FW_VERSION);
+   if (csr & RCC_CSR_IWDGRSTF) printf("IWDG ");
+   if (csr & RCC_CSR_SFTRSTF)  printf("SW ");
+   if (csr & RCC_CSR_PORRSTF)  printf("POR ");
+   printf("\r\n");
+   /* 连续版可在此后 RCC->CSR |= RCC_CSR_RMVF; 低功耗版交给 round_boot_init() 统一清 */
+   ```
+
+   期望：冷启动 `[boot] ver=1.0.0 rst=POR`；看门狗复位 `rst=IWDG`；OTA 软复位 `rst=SW`。如果每次都是 `POR` 却怀疑看门狗，检查是否在打印前就清了 `RMVF`，或 `IWDG` 根本没启动。
+
+   如果启动后进了 HardFault，把串口打印的 PC 交给 `addr2line`，配合 `.map` 与 GDB 栈帧；确认故障发生在任务（PSP）还是中断（MSP），再决定查栈溢出还是查外设。
+
+   ```bash
+   # 1) 串口打印过 PC（如 0x08001234）时，直接定位函数与源码行；需 -g 构建且未被完全优化掉
+   arm-none-eabi-addr2line -e build/continuous/env_station.elf -f -C 0x08001234
+   # 期望输出形如：vSensorTask / src/main.c:209（行号依编译产物而变）
+   # 2) 没有串口现场时，用 OpenOCD + GDB 读栈帧（另开终端先启动 OpenOCD）
+   # openocd -f interface/stlink.cfg -f target/stm32f1x.cfg
+   arm-none-eabi-gdb build/continuous/env_station.elf \
+     -ex "target extended-remote :3333" \
+     -ex "monitor reset halt" \
+     -ex "bt" -ex "info registers" \
+     -ex "p/x \$lr" -ex "p/x \$psp" -ex "x/8wx \$psp"
+   ```
+
+   期望：`$lr` 为 `0xfffffffd` 时表示故障在任务、`$psp` 指向任务栈；`x/8wx $psp` 的第 7 个字（`frame[6]`）是 PC。若 `$lr` 的 bit4 为 0（如 `0xffffffed`），说明栈帧含 18 字浮点现场，取 PC 前要 `frame += 18`。PC 落在任务栈附近或随机值时，先查栈溢出与数组越界，再查外设地址。
+
+2. **逻辑分析仪抓三路信号**：BMP280（软件 I2C，地址 `0x76`）写 `0xF4=0x25` 后等 10 ms，再读 `0xF7` 起 6 字节，解码应看到 `S 0xEC ACK 0xF4 ACK 0x25 ACK P` 与 `S 0xEC ACK 0xF7 ACK Sr 0xED ACK 6 字节 NACK P`；DHT11（PA1）主机拉低 ≥18 ms、从机回 80 µs 低 + 80 µs 高、随后 40 位，每位先低 50 µs、高 26–28 µs 为 0、70 µs 为 1，采样率建议 ≥2 Msps；USART1 按 115200 8N1 解码，核对 `ENV` 行的字段与位宽。DHT 波形被拉长或中断，优先查临界区是否覆盖了 40 位。
+
+3. **测电流要在“真实负载”下测**：断开调试器与 USB-TTL，用高边电流计串在电池/稳压输出与板子之间；记录睡眠电流、唤醒平均电流、单次唤醒电荷量（mA × ms ≈ µC）。按 80 ms、28 mA 算，单轮约 2240 µC，60 s 周期平均约 49 µA（含 12 µA 睡眠电流）。若测到几百 µA，先查 LDO 静态电流、上拉、LED、悬空引脚与调试器；若测到几 mA，查是否还在 Standby 之外、串口是否没关。
+
+4. **OTA 回滚演练**：先算镜像长度与 CRC32（`zlib.crc32` 与 Bootloader 的 `crc32` 实现一致），再分别把“写槽中途断电”“元数据写一半”“试运行不确认”三种故障注入进去；每次重新上电确认实际启动的槽与版本。
+
+   ```bash
+   # 镜像长度与标准 CRC-32（与 bootloader.c 的 crc32 实现一致）
+   python -c "import pathlib,zlib; b=pathlib.Path('build/ota/env_station.bin').read_bytes(); print(len(b), hex(zlib.crc32(b) & 0xffffffff))"
+   # 期望输出示例（长度随镜像变化）：24308 0x1a2b3c4d
+   ```
+
+   验收口径：坏 CRC 的新槽不切换；写槽中途掉电仍启动旧槽；试运行不确认且重试次数超限后回退旧槽；Bootloader 跳转前可翻转一个 GPIO，用示波器确认“校验 → 跳转”的时序。若 App 启动后立刻 HardFault，回到“App 是否按槽地址链接、VTOR 是否设置、跳转前是否关中断”三项检查。
+
+5. **CSV 采集与离线验收**：把“肉眼看着对”变成脚本判定，正常与异常日志都要覆盖。
+
+   ```bash
+   # 采集 6 行 ENV 并离线验收；期望 PASS 且序号检查通过
+   python tools/capture_env.py COM3 --lines 6 --out capture.log
+   python tools/check_env_log.py capture.log --min-lines 5
+   ```
+
+   期望输出类似 `PASS 6 行；序号检查通过（分 1 段）；DHT11 有效 6/6；BMP280 有效 6/6；光照 2398..2422`。把 `capture.log` 中某行序号改跳变、`light` 改成 `5000`、DHT 温度改 `900`，脚本应分别报 FAIL 并返回非 0；这比“再烧一次看看”可靠。
+
+### 工程实践建议
+
+- **需求先写成验收脚本**：把“2 s 采样、7 字段 CSV、60 s 唤醒、故障 7 s 内复位”等变成可执行断言（`check_env_log.py`）和台架步骤（`test-plan.md`），而不是口头约定；每次改固件后重跑同一套验收。
+- **预算表跟着代码走**：RAM（内核堆 8 KB、主栈 1 KB、全局/队列/任务栈）、Flash（连续版 20–30 KB、Boot 16 KB + A/B 各 52 KB）、电流（睡眠/唤醒/平均）各一张表，版本迭代时更新；超预算先砍功能或改方案，不要等联调才发现。
+- **失败要可见、可分类**：每个传感器读取返回明确错误码，CSV 用哨兵值，启动日志打版本/复位原因/传感器 ID；不要静默返回 0 或沿用旧值。看门狗复位原因、OTA 槽号、升级结果都要可查询。
+- **看门狗与低功耗在方案阶段定**：先决定“电池版不开 IWDG”“连续版心跳聚合”，再写代码；不要在最后一天给 60 s 睡眠硬加 2 s 看门狗。喂狗必须依赖“关键任务都活着”，而不是“守护任务还活着”。
+- **OTA 只动非活动槽，元数据原子写**：新镜像整包 CRC32、向量表与 MSP 校验通过才切换；trial + 尝试次数 + 双页元数据；旧槽永远保留到新槽确认。台架必须做“断电/坏包/不确认”三种演练，不能只测成功路径。
+- **日志与可观测性**：`[boot]`/`[warn]`/`[pwr]`/`ENV` 前缀固定；调试日志限速、量产可关；保留一个工程模式（如长按按键或特定串口命令）查看版本、任务高水位、堆余量与复位原因；日志本身也要能进 `check_env_log.py` 验收。
+- **低功耗是系统工程**：LDO/DC-DC 静态电流、上拉、LED、调试器、传感器待机、悬空引脚都会毁掉 µA 级预算；先做电流预算与选型，再谈代码优化；实测用高边电流计与电容法交叉验证，记录每轮电荷量。
+- **台架与量产测试提前想**：产线治具要能自动完成烧录、串口握手、传感器读数范围检查、Flash 读写、电流测试、LED 与序列号写入；测试点与测试命令在原理图阶段就留出来（测试焊盘、串口、SWD）。
+
+## 项目实战：环境监测站
+
+前面几节给出了固件主体；这一节把它收成一个可交付工程：目录结构、构建与烧录、采集与验收脚本、运行方式、预期输出与验收标准。默认硬件是 STM32F103C8 最小系统板 + USB-TTL；有 F103CB（128 KB Flash）时再启用 OTA 版。固件源码在“综合项目实现与预期结果”一节，Bootloader 在“Bootloader、A/B 分区与 OTA”一节，FreeRTOS 配置沿用第 7 章。
+
+### 项目目标与交付物
+
+**必做（连续版）**：
+
+- 2 s 周期采集 DHT11 温湿度、BMP280 温度/气压、光敏 ADC（PA0），经 USART1（115200 8N1）输出 7 字段 CSV；
+- FreeRTOS 三任务（采集 384 字、上报 512 字、守护 256 字）+ 4 项队列 + 事件组；I2C 用软件实现，PB6/PB7；
+- 连续版启用 IWDG 2 s，心跳聚合喂狗；采集或上报卡死约 7 s 内复位，并在开机日志中标注 `IWDG`；
+- 交付构建脚本、CSV 采集与验收脚本、`docs/pinmap.md`、`docs/protocol.md`、`docs/test-plan.md` 与一份实测验收记录。
+
+**选做（低功耗版）**：把 `LOW_POWER_MODE` 置 1，每 60 s 由 RTC 唤醒一轮，采完发完进 Standby；该版本不启用 IWDG（原因见“独立看门狗 IWDG”）。
+
+**选做（OTA 版）**：F103CB + Bootloader + A/B 双槽，验证“新槽校验 → 跳转 → 试运行确认 → 失败回滚”。升级接收端可复用第 5 章二进制协议扩展；没有接收端时，也可用调试器写入槽与元数据做板级验证。
+
+### 项目结构
+
+```text
+env-station/
+├── Makefile                      # 构建/烧录/清理；MODE=ota 构建 Bootloader + 槽 A 应用
+├── linker/
+│   ├── stm32f103c8.ld            # 连续版：App 链接到 0x08000000（64 KB）
+│   ├── stm32f103cb_ota.ld        # OTA 版：App 链接到 0x08004000（Slot A，52 KB）
+│   └── stm32f103cb_boot.ld       # OTA 版：Bootloader 16 KB @0x08000000
+├── startup/
+│   └── startup_stm32f10x_md.s    # 向量表、Reset_Handler，调用 SystemInit
+├── vendor/                       # ST CMSIS/StdPeriph（stm32f10x.h、system_stm32f10x.c 等）
+├── freertos/
+│   ├── FreeRTOSConfig.h          # 第 7 章配置：1 ms tick、8 KB heap、4 位优先级
+│   ├── tasks.c  queue.c  list.c  event_groups.c  timers.c
+│   ├── include/                  # FreeRTOS.h、task.h、queue.h、semphr.h、event_groups.h 等
+│   └── portable/
+│       ├── GCC/ARM_CM3/          # port.c、portmacro.h
+│       └── MemMang/heap_4.c      # 内核堆实现
+├── bootloader/
+│   └── bootloader.c              # A/B 校验与跳转；仅 MODE=ota 编译
+├── src/
+│   ├── board.h                   # 引脚、版本号 FW_VERSION、常量
+│   ├── main.c                    # 任务、DHT11、ADC、低功耗、IWDG、CSV 上报
+│   └── bmp280.c / bmp280.h       # 强制模式 + 64 位补偿
+├── tools/
+│   ├── capture_env.py            # 串口采集 N 行 ENV 到文件
+│   └── check_env_log.py          # 离线验收：字段、序号、范围、哨兵值
+├── host/
+│   ├── host_plot.py              # 实时四路曲线
+│   └── host_uart.py              # 第 5 章二进制协议联调（可选）
+├── docs/
+│   ├── pinmap.md                 # 引脚与外设分配
+│   ├── protocol.md               # CSV 字段/单位/哨兵值；二进制协议（如用）
+│   └── test-plan.md              # 功能/功耗/可靠性/OTA 验收项
+└── build/                        # 生成物：.elf/.bin/.hex/.map，不入库
+```
+
+引脚分配以 `docs/pinmap.md` 为准，代码里用宏引用：
+
+| 功能 | 引脚/外设 | 说明 |
+| --- | --- | --- |
+| 光敏分压 | PA0 / ADC1_IN0 | 模拟输入，55.5 周期采样，原始值 0–4095 |
+| DHT11 | PA1 | 开漏输出 + 4.7–10 kΩ 上拉；上电等 1 s，周期 ≥2 s |
+| USART1 | PA9 TX / PA10 RX | 115200 8N1，启动日志与 CSV |
+| BMP280 | PB6 SCL / PB7 SDA | 软件 I2C，7 位地址 `0x76`（SDO 接低） |
+| 状态 LED | PB13 | 推挽输出，低电平点亮；守护任务 500 ms 翻转 |
+| 调试口 | SWDIO / SWCLK | ST-Link + OpenOCD；发布固件保留 SWD，量产可加读保护 |
+
+### 关键代码：构建、采集与验收
+
+固件主体不重复粘贴，对应关系如下：
+
+| 模块 | 代码位置 | 职责 |
+| --- | --- | --- |
+| 任务与采集 | 本章“综合项目实现与预期结果”的 `main.c`（工程中 `src/main.c`） | DHT11/ADC 采集、三任务、CSV、IWDG、Standby |
+| BMP280 驱动 | 本章 `bmp280.c`（工程中 `src/bmp280.c`） | 强制模式、64 位补偿、Q24.8 输出 Pa |
+| Bootloader | 本章 `bootloader.c`（工程中 `bootloader/bootloader.c`） | 向量表/CRC32 校验、槽选择、跳转 |
+| FreeRTOS 配置 | 第 7 章 `FreeRTOSConfig.h`（工程中 `freertos/FreeRTOSConfig.h`） | 1 ms tick、8 KB 堆、溢出/分配失败钩子 |
+| 上位机曲线 | 本章 `host_plot.py`（工程中 `host/host_plot.py`） | 解析 CSV 并实时画四路曲线 |
+
+`Makefile`（节选，直接可改路径使用）：
+
+```makefile
+# Makefile —— 环境监测站（默认 MODE=continuous；make MODE=ota 构建 A/B OTA 版）
+CC      := arm-none-eabi-gcc
+OBJCOPY := arm-none-eabi-objcopy
+SIZE    := arm-none-eabi-size
+MODE    ?= continuous
+BUILD   := build/$(MODE)
+
+CFLAGS  := -mcpu=cortex-m3 -mthumb -O2 -g -Wall -Wextra \
+           -ffunction-sections -fdata-sections \
+           -DSTM32F10X_MD -DUSE_STDPERIPH_DRIVER \
+           -Ivendor/CMSIS -Ivendor/StdPeriph/inc -Ifreertos -Ifreertos/include -Isrc
+LDFLAGS := -nostartfiles -Wl,--gc-sections -specs=nano.specs -specs=nosys.specs
+
+# 启动文件会调用 SystemInit（默认 8 MHz HSE × 9 = 72 MHz），必须把 system_stm32f10x.c 编进来
+COMMON_SRCS := startup/startup_stm32f10x_md.s \
+               vendor/StdPeriph/src/system_stm32f10x.c \
+               freertos/tasks.c freertos/queue.c freertos/list.c \
+               freertos/event_groups.c freertos/timers.c \
+               freertos/portable/GCC/ARM_CM3/port.c \
+               freertos/portable/MemMang/heap_4.c
+APP_SRCS    := $(COMMON_SRCS) src/main.c src/bmp280.c
+BOOT_SRCS   := $(COMMON_SRCS) bootloader/bootloader.c
+
+ifeq ($(MODE),ota)
+  APP_LD   := linker/stm32f103cb_ota.ld
+  APP_ADDR := 0x08004000
+  GOALS    := $(BUILD)/bootloader.bin $(BUILD)/env_station.bin
+else
+  APP_LD   := linker/stm32f103c8.ld
+  APP_ADDR := 0x08000000
+  GOALS    := $(BUILD)/env_station.bin
+endif
+
+APP_OBJS  := $(patsubst %.c,$(BUILD)/app/%.o,$(patsubst %.s,$(BUILD)/app/%.o,$(APP_SRCS)))
+BOOT_OBJS := $(patsubst %.c,$(BUILD)/boot/%.o,$(patsubst %.s,$(BUILD)/boot/%.o,$(BOOT_SRCS)))
+
+all: $(GOALS)
+	$(SIZE) $(BUILD)/env_station.elf
+
+$(BUILD)/app/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/app/%.o: %.s
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/boot/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/boot/%.o: %.s
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/env_station.elf: $(APP_OBJS) $(APP_LD)
+	$(CC) $(CFLAGS) $(APP_OBJS) -T $(APP_LD) $(LDFLAGS) \
+	      -Wl,-Map=$(BUILD)/env_station.map -o $@
+
+$(BUILD)/bootloader.elf: $(BOOT_OBJS) linker/stm32f103cb_boot.ld
+	$(CC) $(CFLAGS) $(BOOT_OBJS) -T linker/stm32f103cb_boot.ld $(LDFLAGS) \
+	      -Wl,-Map=$(BUILD)/bootloader.map -o $@
+
+%.bin: %.elf
+	$(OBJCOPY) -O binary $< $@
+
+%.hex: %.elf
+	$(OBJCOPY) -O ihex $< $@
+
+ifeq ($(MODE),ota)
+flash: $(BUILD)/bootloader.bin $(BUILD)/env_station.bin
+	openocd -f interface/stlink.cfg -f target/stm32f1x.cfg \
+	  -c "init; reset halt" \
+	  -c "program $(BUILD)/bootloader.bin 0x08000000 verify" \
+	  -c "program $(BUILD)/env_station.bin $(APP_ADDR) verify" \
+	  -c "reset; exit"
+else
+flash: $(BUILD)/env_station.bin
+	openocd -f interface/stlink.cfg -f target/stm32f1x.cfg \
+	  -c "program $(BUILD)/env_station.bin $(APP_ADDR) verify reset exit"
+endif
+
+clean:
+	rm -rf build
+```
+
+这里 `-nostartfiles` 是因为 `startup_stm32f10x_md.s` 已经提供 `Reset_Handler`；`-specs=nano.specs -specs=nosys.specs` 用 newlib-nano 并补齐底层桩，`_write` 由 `main.c` 提供。代码只用整数格式化，所以不需要 `-u _printf_float`。**注意**：`main.c` 里的波特率、DWT 延时都按 72 MHz 写死，若 HSE 未起振或 `SystemInit` 没被调用，芯片会跑在 HSI 8 MHz，串口必然乱码——先把时钟跑对，再查串口。
+
+`tools/capture_env.py`（串口采集，需 `pip install pyserial`）：
+
+```python
+#!/usr/bin/env python3
+# tools/capture_env.py —— 从串口采集若干行 ENV CSV 写文件（pip install pyserial）
+# 用法：python tools/capture_env.py COM3 --lines 6 --out capture.log
+import argparse
+import serial
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("port", help="串口号，如 COM3 或 /dev/ttyUSB0")
+    ap.add_argument("--lines", type=int, default=6, help="采集多少行 ENV 记录")
+    ap.add_argument("--out", default="capture.log", help="输出文件")
+    ap.add_argument("--baud", type=int, default=115200)
+    args = ap.parse_args()
+
+    got = 0
+    with serial.Serial(args.port, args.baud, timeout=2) as ser, \
+            open(args.out, "w", encoding="utf-8") as f:
+        while got < args.lines:
+            line = ser.readline().decode("utf-8", errors="ignore").strip()
+            if not line:
+                continue
+            print(line)
+            if line.startswith("ENV,"):
+                f.write(line + "\n")
+                got += 1
+    print(f"saved {got} lines -> {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+```
+
+`tools/check_env_log.py`（离线验收，只依赖标准库）：
+
+```python
+#!/usr/bin/env python3
+# tools/check_env_log.py —— 离线验收 ENV CSV 日志（只依赖标准库）
+# 用法：python tools/check_env_log.py capture.log [--min-lines 5]
+# 规则：每行 7 字段；序号在段内从 1 连续；[boot] 行视为分段边界（重启/新一轮）
+import argparse
+import sys
+
+DHT_T_RANGE = (0, 500)         # 0.1 °C，DHT11 量程 0–50 °C
+DHT_H_RANGE = (200, 900)       # 0.1 %RH，DHT11 量程 20–90 %RH
+BMP_T_RANGE = (0, 5000)        # 0.01 °C
+PRESS_RANGE = (30000, 110000)  # Pa
+LIGHT_RANGE = (0, 4095)        # 12 位 ADC
+DHT_FAIL = -9999
+BMP_FAIL = -9999
+PRESS_FAIL = -1
+
+
+def parse(line: str):
+    parts = line.strip().split(",")
+    if len(parts) != 7 or parts[0] != "ENV":
+        return None
+    try:
+        seq, dht_t, dht_h, bmp_t, press, light = (int(x) for x in parts[1:])
+    except ValueError:
+        return None
+    return seq, dht_t, dht_h, bmp_t, press, light
+
+
+def in_range(v: int, lo_hi) -> bool:
+    return lo_hi[0] <= v <= lo_hi[1]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("log", help="串口抓取或保存的日志文件")
+    ap.add_argument("--min-lines", type=int, default=5)
+    args = ap.parse_args()
+
+    errors = []
+    rows = valid_dht = valid_bmp = 0
+    last_seq = 0
+    light_lo, light_hi = 10**9, -1
+    restart_pending = False       # 见到 [boot] 后，下一条 ENV 允许从序号 1 重新开始
+    segments = 0
+
+    with open(args.log, encoding="utf-8-sig", errors="ignore") as f:
+        for lineno, line in enumerate(f, 1):
+            s = line.strip()
+            if not s:
+                continue
+            rec = parse(s)
+            if rec is None:
+                if s.startswith("ENV,"):
+                    errors.append(f"第 {lineno} 行格式错误：{s}")
+                elif s.startswith("[boot]"):
+                    restart_pending = True      # 重启/新一轮，序号从 1 重新计
+                continue                        # 忽略 [boot]/[pwr] 等日志行
+
+            seq, dht_t, dht_h, bmp_t, press, light = rec
+            rows += 1
+            if restart_pending or rows == 1:
+                last_seq = 0
+                restart_pending = False
+                segments += 1
+            if seq != last_seq + 1:
+                errors.append(f"第 {lineno} 行序号不连续：{last_seq} -> {seq}")
+            last_seq = seq
+
+            if dht_t == DHT_FAIL:
+                if dht_h != DHT_FAIL:
+                    errors.append(f"第 {lineno} 行 DHT 哨兵不一致：t={dht_t} h={dht_h}")
+            else:
+                valid_dht += 1
+                if not (in_range(dht_t, DHT_T_RANGE) and in_range(dht_h, DHT_H_RANGE)):
+                    errors.append(f"第 {lineno} 行 DHT 越界：t={dht_t} h={dht_h}")
+            if bmp_t == BMP_FAIL:
+                if press != PRESS_FAIL:
+                    errors.append(f"第 {lineno} 行 BMP 哨兵不一致：t={bmp_t} p={press}")
+            else:
+                valid_bmp += 1
+                if not (in_range(bmp_t, BMP_T_RANGE) and in_range(press, PRESS_RANGE)):
+                    errors.append(f"第 {lineno} 行 BMP 越界：t={bmp_t} p={press}")
+            if not in_range(light, LIGHT_RANGE):
+                errors.append(f"第 {lineno} 行光照越界：{light}")
+            light_lo, light_hi = min(light_lo, light), max(light_hi, light)
+
+    if rows < args.min_lines:
+        errors.append(f"有效 ENV 行数 {rows} < {args.min_lines}")
+
+    if errors:
+        for e in errors:
+            print(f"[FAIL] {e}")
+        print(f"FAIL：共 {len(errors)} 个问题（有效行 {rows}）")
+        return 1
+    print(f"PASS {rows} 行；序号检查通过（分 {segments} 段）；"
+          f"DHT11 有效 {valid_dht}/{rows}；BMP280 有效 {valid_bmp}/{rows}；"
+          f"光照 {light_lo}..{light_hi}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+```
+
+这两个脚本都不依赖第三方库（`capture_env.py` 依赖 `pyserial`），既能接真实串口，也能对已有日志做离线回归；`check_env_log.py` 把 `[boot]` 当作分段边界：连续版一段内序号必须从 1 连续递增，低功耗版每轮重新打印 `[boot]`，多轮日志也能分段校验。把它们纳入仓库，验收就从“看一眼”变成可重复的判定。
+
+### 运行方式
+
+**连续版（F103C8）**：
+
+```bash
+# 构建、烧录并观察（ST-Link + OpenOCD；也可用 STM32CubeProgrammer 烧 .bin）
+make
+make flash
+python -m serial.tools.miniterm COM3 115200
+
+# 另开终端：采集 6 行、离线验收、画曲线
+python tools/capture_env.py COM3 --lines 6 --out capture.log
+python tools/check_env_log.py capture.log --min-lines 5
+python host/host_plot.py COM3
+```
+
+**低功耗版（F103C8）**：把 `src/main.c` 里的 `#define LOW_POWER_MODE 0` 改为 `1`，重新 `make && make flash`。串口每 60 s 出现一轮 `[boot] round=N`、`ENV` 与 `[pwr] round N done, standby 60 s`；测电流时断开 USB-TTL 与调试器，调试完把宏改回 0。
+
+**OTA 版（F103CB）**：
+
+```bash
+make MODE=ota            # 生成 build/ota/bootloader.bin 与 build/ota/env_station.bin（链接到 0x08004000）
+make MODE=ota flash      # 烧 Bootloader @0x08000000 与初始 Slot A @0x08004000
+```
+
+之后由 App 接收新镜像、写非活动槽并更新元数据后软复位；接收端按第 5 章帧协议扩展命令即可。没有接收端时，可用调试器把镜像写入另一槽并写元数据做板级验证。无论哪种方式，都要做“写槽中途断电、元数据写一半、试运行不确认”三种演练并确认能回滚。
+
+### 预期输出
+
+构建（数值随工具链与 FreeRTOS 版本浮动，重点看 RAM/Flash 是否在预算内）：
+
+```text
+$ make
+...
+   text    data     bss     dec     hex filename
+  24176     132   11240   35548    8adc build/continuous/env_station.elf
+```
+
+连续版启动与上报（启动日志已按“排错命令与定位步骤”补上 `ver` 与 `rst`）：
+
+```text
+[boot] ver=1.0.0 rst=POR
+[boot] env station continuous, IWDG 2 s
+ENV,1,260,550,2500,101325,2410
+ENV,2,261,550,2500,101324,2398
+ENV,3,260,549,2501,101326,2422
+...
+```
+
+采集与验收：
+
+```text
+saved 6 lines -> capture.log
+PASS 6 行；序号检查通过（分 1 段）；DHT11 有效 6/6；BMP280 有效 6/6；光照 2398..2422
+```
+
+低功耗版（约 60 s 一轮；首次启动不带 `wake from standby`）：
+
+```text
+[boot] ver=1.0.0 rst=POR
+[boot] round=1
+ENV,1,260,550,2500,101325,2410
+[pwr] round 1 done, standby 60 s
+（约 60 s 后）
+[boot] ver=1.0.0 rst=POR
+[boot] round=2 (wake from standby)
+ENV,1,260,550,2500,101325,2410
+[pwr] round 2 done, standby 60 s
+```
+
+看门狗复位（拔掉 DHT11 或让采集卡死）：
+
+```text
+[boot] ver=1.0.0 rst=IWDG
+[boot] env station continuous, IWDG 2 s
+ENV,1,260,550,2500,101325,2410
+```
+
+`host/host_plot.py` 运行时弹出 2×2 窗口，温度、湿度、气压、光照四条曲线每 2 s 更新；若某路为 `-999.9` 之类，对照串口日志与哨兵值查对应传感器。
+
+### 验收标准
+
+| 类别 | 验收项 | 判定标准 |
+| --- | --- | --- |
+| 功能 | 采样与上报 | 上电 3 s 内出现 `[boot]` 与首行 `ENV`；之后每 2 s ±0.5 s 一行，连续 30 分钟无断行 |
+| 功能 | CSV 字段与序号 | 每行 7 字段、以 `ENV` 开头；段内序号从 1 连续递增（重启/新一轮按 `[boot]` 重新从 1 计）；采集失败时哨兵为 `-9999/-9999/-9999/-1` 且该行仍完整 |
+| 功能 | 传感器响应 | 遮挡/照射光敏，`light` 明显变化；改变温湿度/气压环境，对应通道趋势正确；BMP280 与参考气压计在合理误差内 |
+| 可靠性 | 看门狗自愈 | 连续版拔掉 DHT11 或让采集卡死，约 7 s 内复位；复位后 `rst=IWDG`，随后自动恢复采集 |
+| 可靠性 | 长时间稳定 | 连续运行 24 h 无 HardFault、无无法解释的复位；全程日志经 `check_env_log.py` 判定 PASS |
+| 功耗 | 低功耗一轮 | 60 s 周期下串口出现 `[boot] round=N`、`ENV`、`[pwr] ... standby 60 s`；连续 5 轮正常 |
+| 功耗 | 电流指标 | 断开调试器/USB-TTL、低 Iq LDO 供电：睡眠 ≤ 50 µA、唤醒平均 ≤ 35 mA、60 s 平均 ≤ 80 µA（参考设计约 49 µA），有原始测量记录 |
+| 可靠性（选做） | OTA 防变砖 | 坏 CRC、写槽断电、试运行不确认三种场景均能回到可用旧槽；正常升级后版本与元数据一致 |
+| 工程 | 可复现构建 | 干净环境执行 `make` 与 `make MODE=ota` 成功；记录工具链版本、git 提交与 `arm-none-eabi-size`；RAM/Flash 在预算内 |
+| 工程 | 验收脚本 | 正常日志 PASS；人为构造序号跳变、越界、哨兵不一致时返回非 0 并指出行号；脚本与日志纳入仓库 |
+| 工程 | 文档与记录 | `pinmap.md`、`protocol.md`、`test-plan.md` 与实际一致；验收记录含实测电流、波形截图、失败与修复过程 |
+
+### 扩展方向
+
+- **本地显示**：接 SSD1306 或 ILI9341，2 Hz 局部刷新；与 BMP280 共享 I2C 时用互斥量包整次事务，显示任务放低优先级。
+- **联网上报**：ESP8266/ESP32 AT、4G Cat.1、LoRa 或 MQTT；断网缓存、序号、ACK/重传，把第 5 章协议升级成带分片的可靠传输。
+- **OTA 工程化**：升级接收端协议（开始/分片/结束/查询）、签名与防回滚（版本单调）、差分升级、Bootloader 自身的更新策略。
+- **更低功耗**：对比 tickless idle、Stop 模式 + RTC、外设时钟门控与更低 Iq 电源；建立“每轮电荷量”模型并做温漂测试。
+- **传感器扩展**：SHT30/BME280/BH1750 等数字传感器，按 WHO_AM_I/ID 自动识别；增加校准参数存储（双页元数据 + CRC）。
+- **产线测试**：治具自动烧录、串口握手、传感器读数范围检查、Flash 读写、电流测试、LED 与序列号写入；测试点与命令在原理图阶段预留。
+- **测试与观测**：Unity/cmock 单元测试（CSV 解析、CRC32、槽选择逻辑）、故障注入、HIL 台架、长期老化；保留工程模式查看高水位、堆余量与复位原因。
 
 ## 本章小结
 
-- 环境监测站按“采集 → 队列 → 上报 → 上位机”分层：2 s 采样、CSV 上报；DHT11 的 5 ms 临界区与 BMP280 的 10 ms 等待都在采集任务内。
-- DHT11 是微秒级单总线协议（起始 ≥18 ms、40 位、校验和），BMP280 用强制模式 + 64 位补偿（温度 0.01 °C、气压 Q24.8），光敏 ADC 只适合相对光照。
-- 低功耗按占空比核算：Sleep 仅停 CPU，Stop 保留 RAM 但需恢复时钟，Standby 唤醒即复位；60 s 周期选 Standby + RTC，49 µA 平均电流对应 2000 mAh 约 4.6 年理论续航。
-- 实测 µA 电流要避开万用表 burden voltage 与调试器/LDO/指示灯等隐形负载，可用高边采样电流计或电容充电法交叉验证。
-- IWDG 用 LSI（30–60 kHz），最长标称超时约 26 s；必须“心跳聚合”后才喂狗，并记录 `IWDGRSTF`；60 s 睡眠与看门狗超时存在硬冲突，需在方案层解决。
-- OTA 用 A/B 双槽 + 元数据 + CRC32 + 试运行确认：App 写非活动槽，Bootloader 校验向量表与 CRC 后跳转，失败回滚；F1 C8 需外挂 Flash 或换 CB/ZE。
-- 调试先看电源、时钟与复位，再用逻辑分析仪看波形、用分级日志看时序，HardFault 时结合 `EXC_RETURN`、栈帧、`CFSR/HFSR/BFAR` 与 `.map` 定位到语句。
+- 环境监测站按“采集 → 队列 → 上报 → 上位机”分层：2 s 采样、7 字段 CSV；DHT11 的 5 ms 临界区与 BMP280 的 10 ms 等待都在采集任务内。DHT11 是微秒级单总线（起始 ≥18 ms、40 位、校验和），BMP280 用强制模式 + 64 位补偿（温度 0.01 °C、气压 Q24.8 右移 8 位），光敏 ADC 只适合相对光照；失败用哨兵值显式暴露。
+- 低功耗按占空比核算：Sleep 仅停 CPU，Stop 保留 RAM 但需恢复时钟，Standby 唤醒即复位；60 s 周期选 Standby + RTC，约 49 µA 平均电流对应 2000 mAh 约 4.6 年理论续航，缩短唤醒窗口比换更大电池更有效。
+- 实测 µA 电流要避开万用表 burden voltage 与调试器/LDO/指示灯等隐形负载，可用高边采样电流计或电容放电法交叉验证；先断开 CH340 与调试器，再逐路排除。
+- IWDG 用 LSI（30–60 kHz），2 s 配置实际是约 1.33–2.67 s 的窗口，最长标称约 26 s；必须“心跳聚合”后才喂狗，并记录 `IWDGRSTF`；60 s 睡眠与看门狗超时存在硬冲突，需在方案层解决。
+- OTA 用 A/B 双槽 + 元数据 + CRC32 + 试运行确认：App 写非活动槽，Bootloader 校验向量表与 CRC 后跳转，失败回滚；跳转前关中断、停 SysTick、设 VTOR/MSP；F1 C8 需外挂 Flash 或换 CB/ZE。
+- 调试先看电源、时钟与复位，再用逻辑分析仪看波形、用分级日志看时序；HardFault 时结合 `EXC_RETURN`、栈帧、`CFSR/HFSR/BFAR` 与 `.map`/`addr2line` 定位到语句，把每次故障变成一条可复用的排查记录。
 
 ## 动手练习与思考题
 

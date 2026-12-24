@@ -7,20 +7,34 @@ series_order: 5
 series_title: FFmpeg
 tags: [FFmpeg, libavformat, C API, 引用计数]
 title: FFmpeg 05 · libavformat 解封装 C API 与引用计数纪律
-summary: 系统梳理 FFmpeg 七大核心库与 4.x~7.x API 演进，图解 AVFormatContext 对象关系与 AVPacket 零拷贝引用计数，附完整可编译 C 解封装程序与自定义 AVIO 思路。
+summary: 用 C 跑通 libavformat 解封装：读懂核心对象与引用计数，处理 EAGAIN 和超时取消，自定义 AVIO 读取内存或加密源，附完整可编译程序、排错命令与面试速查。
 ---
 
 ## 本章目标与前置知识
 
 当你决定把音视频能力真正嵌进自己的桌面软件、游戏引擎、AI 推理服务或移动端播放器时，`ffmpeg` 命令行进程往往不够用了——你需要零拷贝内存对接、毫秒级自定义网络流控制与精准的错误恢复，这时必须直接调用 **FFmpeg C API**。本章聚焦第一道大门 **`libavformat`（解封装与 I/O 层）**。读完本章后，你应当能够：
 
-- 清晰区分 FFmpeg **七大核心库**的职责边界，并掌握 FFmpeg 4.x → 5.x → 6.x → 7.x 的关键废弃 API 替代方案。
-- 准确画出 `AVFormatContext`、`AVIOContext`、`AVStream`、`AVCodecParameters`、`AVPacket` 的**所有权与指针引用关系**。
-- 深刻理解 `AVBufferRef` 支撑的 **`AVPacket` 引用计数机制**，分清 `av_packet_ref`、`av_packet_unref` 与 `av_packet_move_ref` 的内存语义，杜绝泄漏与野指针。
-- 掌握自定义 **`AVIOContext`** 的核心回调设计（`read_packet` / `seek` / `AVSEEK_SIZE`），实现从内存缓冲区、AES 解密流或对象存储直接解封装。
-- 编写、编译并运行完整的 C 解封装检测程序 `demux_inspect.c`（附 `Makefile` 与 `CMakeLists.txt`）。
+- **能选型**：说清 FFmpeg 七大核心库各管什么，遇到旧教程里的 `av_register_all`、`st->codec`、`av_init_packet` 能一眼识别并改成 5.x～7.x 的现代写法。
+- **能写对所有权**：画出 `AVFormatContext → AVStream → AVCodecParameters` 与 `AVPacket → AVBufferRef` 的关系，正确使用 `av_packet_alloc/ref/move_ref/unref/free`，写出长时间运行不泄漏、不 Double Free 的循环。
+- **能处理返回码**：区分 `0`、`EAGAIN`、`AVERROR_EOF`、`AVERROR_EXIT` 与真实 I/O 错误，并给阻塞的网络打开/读包加上可取消的 `interrupt_callback`。
+- **能接管数据源**：用自定义 `AVIOContext` 从内存、ZIP、对象存储或解密流解封装，正确实现 `seek` 与 `AVSEEK_SIZE`，按正确顺序释放 `avio->buffer`。
+- **能排错**：面对 OOM、Double Free、起播慢、取消失效、时长对不上，能用 ASan/Valgrind、`ffprobe`、日志与 RSS 监控定位到具体调用。
+- **面试能答**：讲清 AVPacket 零拷贝、返回码语义、`duration` 与 `pts` 的单位差异，以及“什么时候该用 C API 而不是命令行”。
 
 **前置知识**：C 语言指针/结构体/动态内存管理、Linux 或 MinGW 下的 `gcc`/`pkg-config` 编译常识，以及第 1、4 章的容器与 `time_base` 概念。
+
+## 程序员视角：这章用在哪
+
+**先回答“不做算法工程师，为什么还要学解封装”。** 因为 `libavformat` 不是算法课，它是系统编程课：一堆对象、字节缓冲、引用计数、阻塞 I/O、超时与取消。你做后端转发、客户端播放、嵌入式采集、AI 视频预处理，只要数据是“文件/网络流里的音视频”，入口都是这一层。算法工程师关心“怎么压得更小”，你关心的是“怎么把包稳定、零拷贝、可取消地送到下游”，后者才是工程交付的硬门槛。
+
+**真实工作场景。** 客户端播放器（mpv、VLC、自研播放器）用 `libavformat` 读本地文件、HTTP、RTSP 或 RTMP，再自己管时钟与渲染；转码/切片服务（点播转码、直播录制、监控录像）用它在服务端拉流、探测格式、按时间切包；AI 视频管线（抽帧做检测、多模态训练数据清洗）用它从 MP4/摄像头流里取出压缩包或关键帧，而不是先落盘再跑命令行；嵌入式设备（行车记录仪、无人机图传、智能音箱）常在弱网与受限内存下工作，必须自己控制超时、重连与缓冲上限。对象存储上的视频、CDN 鉴权 URL、加密分片，则需要自定义 `AVIOContext` 或 `io_open` 回调来接管读取。
+
+**常见技术栈与开源项目。** C/C++ 侧有 FFmpeg 自身的 `ffplay`、mpv、VLC、OBS（输出/录制链路会用到 FFmpeg 库）、各家的转码服务；Python 生态的 PyAV 是对 libavformat/libavcodec 的封装，`imageio-ffmpeg`、`decord` 等抽帧工具内部也会调用 FFmpeg；Node.js 的 `fluent-ffmpeg` 多数只是拼 CLI，Go 的 `goav` 是 cgo 薄封装，遇到精细控制仍要回到 C API。Android 的 MediaExtractor、iOS 的 AVFoundation 是平台替代品，但跨平台统一管线常选 FFmpeg。
+
+- **面试怎么问**：为什么不能 `*dst = *src`；`av_read_frame` 返回 `EAGAIN` 和 `AVERROR_EOF` 怎么区分；`fmt_ctx->duration` 和 `pkt->pts` 单位为什么不一致；怎么取消一个卡住的网络打开；`probesize` 调小为什么可能误判；`avformat_close_input` 为什么不用 `avformat_free_context`。答得出来，面试官就知道你真的写过，而不是只会敲命令行。
+- **可以先跳过**：`AVFormatContext` 里上百个冷门字段、探测器的内部打分策略、`io_open/io_close` 子 IO 回调、写模式（`write_flag=1`）可以先跳过；1.2 MB 缓冲重填次数的手算也只需知道结论。
+- **为什么值得投入**：解封装是音视频链路的入口，也是 C 指针、阻塞 I/O、超时与取消的综合训练；把这层写稳，客户端取流、服务端拉流、AI 抽流都能复用。
+- **动手顺序**：先编译跑通 `demux_inspect.c`，再改超时与自定义 `AVIOContext`，最后带着问题回看字段表与手算折叠块。
 
 ## FFmpeg 七大核心库与现代 API 演进
 
@@ -393,11 +407,44 @@ static int64_t mem_seek(void *opaque, int64_t offset, int whence) {
 | 4. 顺序读包 | `av_read_frame` 循环 | 缓冲耗尽即重填，每次最多 32 KB；末尾为短读 | 剩余约 1,134,464 B，约需 35 次重填 |
 | 5. 输入结束 | 下一次 `av_read_frame` | `read_packet` 发现 `remaining == 0`，返回 `AVERROR_EOF` | 返回 `AVERROR_EOF` |
 
-第 4 步的重填次数可手算：$\lceil (1{,}200{,}000 - 65{,}536) / 32{,}768 \rceil = \lceil 1{,}134{,}464 / 32{,}768 \rceil = 35$ 次。这里要强调三点：
+按 32 KB 缓冲和 1.2 MB 的文件粗算，第 4 步大约要重填 35 次。这个数字只用来建立“缓冲区被反复填满”的直觉，精确重填次数以实际格式与探测策略为准（推导见下方折叠块）。这里要强调三点：
 
 1. **这只是示意**。FFmpeg 的探测策略、索引读取与预读包数随格式、版本和输入内容变化；`read_packet` 的 `buf_size` 也可能小于 32 KB（例如探测阶段只请求几百字节），回调必须按 `buf_size` 截断，并在末尾返回实际字节数，绝不能假设“每次都要填满”。
 2. **`moov` 在尾部时最考验 `seek`**：`AVSEEK_SIZE` 要在 `whence` 分派前单独判断，随后 `SEEK_SET`/`SEEK_CUR`/`SEEK_END` 都要按 `BufferData` 的位置正确换算并检查越界；只实现顺序读的话，MP4 往往直接打开失败，或被迫用极慢的“边读边找尾部”策略。
 3. **释放时管的是 `avio->buffer` 而不是原始指针**：把 `AVIOContext *avio` 另存一个局部变量，`avformat_close_input(&fmt_ctx)` 之后执行 `av_freep(&avio->buffer); avio_context_free(&avio);`。如果内存源是加密块，可以在 `read_packet` 里边读边解密，但 `seek` 落到某块时必须重新解密；更稳妥的做法是先把所需范围解密到临时缓冲，再交给自定义 `AVIOContext`。
+
+<details>
+<summary>数学推导（可选看）：缓冲重填次数、时长与码率口径的手算</summary>
+
+**重填次数为什么是 35 次。** 已知 `find_stream_info` 结束时读位置约在第 65,536 字节，剩余待读字节为
+
+$$
+1{,}200{,}000 - 65{,}536 = 1{,}134{,}464
+$$
+
+每次缓冲最多装 32,768 字节，因此需要向上取整：
+
+$$
+\left\lceil \frac{1{,}134{,}464}{32{,}768} \right\rceil = \left\lceil 34.625 \right\rceil = 35
+$$
+
+最后一次只读到剩余字节，属于“短读”，`read_packet` 返回实际字节数而不是 `buf_size`。
+
+**解封装统计里的三类口径。**
+
+- 容器时长：`fmt_ctx->duration` 以 `AV_TIME_BASE`（微秒）计，换算成秒是 $T = \text{duration} / 10^6$；它取所有流覆盖范围的最大值，可能比某一条流更长。
+- 流内时间：`pkt->pts`、`pkt->dts` 以该流 `st->time_base` 计，换算成秒是 $t = \text{pts} \times \text{num} / \text{den}$；`AV_NOPTS_VALUE` 要先判空，不能直接参与乘法。
+- 流码率：按首尾 PTS 跨度统计时，$R = \frac{8 \times \text{bytes}}{T_{\text{span}} \times 1000}$，单位 kbps；跨度接近 0（直播、只有一包）时必须跳过除法，否则会得到无穷大或 NaN。
+
+**为什么总时长 10.022 s 比视频 10.000 s 长。** 音频共 480,000 个采样，AAC-LC 每帧 1024 采样，有效帧数向上取整：
+
+$$
+\left\lceil \frac{480{,}000}{1024} \right\rceil = 469
+$$
+
+再加 1 帧编码预热（priming），共 470 帧，覆盖 $470 \times 1024 / 48000 \approx 10.0267\text{ s}$；经 Edit List 裁掉开头预热后落在 10.022 s 左右。所以“容器时长 ÷ 帧数”不能当每帧精确时长，VFR 素材更是如此。
+
+</details>
 
 ## 完整可编译实战：`demux_inspect.c`
 
@@ -598,6 +645,43 @@ target_link_libraries(demux_inspect PRIVATE PkgConfig::FFMPEG)
 
 注意最后两行输出与前四章理论完全严丝合缝：视频 10 秒 300 帧、GOP=60 所以恰好 5 个关键帧、因开启 B 帧出现了 101 次 PTS 回退、`extradata = 46 B` 正是 H.264 MP4 的 `avcC`（SPS+PPS 参数集）；音频 470 包中 `PTS` 从 **`-0.021s`**（正是 `-1024/48000` 的 AAC Priming Samples！）起步，且每一帧 AAC 都能独立解码，因此全部 470 包都标记为关键包。
 
+## 面试高频与速查
+
+**Q：解封装时为什么推荐 `av_packet_move_ref`，而不是 `*dst = *src`？**
+A：`AVPacket` 里的 `buf` 指向带原子引用计数的 `AVBufferRef`。裸结构体赋值只是浅拷贝指针，两个包各自 `unref` 时会对同一块缓冲减两次引用，直接 Double Free；`move_ref` 转移所有权并把源包置空，零拷贝且不会重复释放。一对多分发时才先用 `ref` 给副本加一次引用。
+
+**Q：`av_read_frame` 返回 `AVERROR(EAGAIN)` 和 `AVERROR_EOF` 有什么区别？**
+A：`EAGAIN` 是“现在没数据，稍后再试”，常见于非阻塞、RTSP/RTMP 或自定义 IO；`AVERROR_EOF` 是“输入端永久结束”。两者都不是错误。`AVERROR_EXIT` 表示被 `interrupt_callback` 叫停，应按取消/超时处理，不能当 EOF 去 flush 解码器；只有 `EOF` 才进入排空流程。
+
+**Q：怎么取消一个卡在 `avformat_open_input` 或 `av_read_frame` 上的网络请求？**
+A：先 `avformat_alloc_context()`，在 `avformat_open_input` **之前**设置 `fmt_ctx->interrupt_callback.callback` 与 `opaque`，回调返回非 0 即中断。读包阶段要把 deadline 做成“最近一次成功读包时间 + 超时”，每次成功读到包就刷新；只在打开前设一次，播放几秒后就会把正常读取也取消掉。
+
+**Q：`fmt_ctx->duration` 和 `pkt->pts` 能直接相加比较吗？**
+A：不能。`duration`、`start_time` 的单位是 `AV_TIME_BASE`（微秒）；`pkt->pts/dts` 与 `st->duration` 的单位是 `st->time_base`。比较前统一用 `av_rescale_q` 或分别换算成秒；还要先处理 `AV_NOPTS_VALUE`，它参与算术会溢出。
+
+**Q：为什么自定义 `AVIOContext` 一定要实现 `seek` 和 `AVSEEK_SIZE`？**
+A：MP4/MOV 常把 `moov` 放在文件尾部，解封装器需要跳到末尾读索引并校验边界；`AVSEEK_SIZE` 返回总长度，`SEEK_SET/CUR/END` 负责换算位置。只实现顺序读，常见结果是打开失败、起播极慢或无法 seek。清理时还要释放 `avio->buffer`，因为 FFmpeg 可能内部重新分配过它。
+
+**Q：什么时候继续用 `ffmpeg` 命令行，什么时候必须上 C API？**
+A：一次性转码、批量脚本、运维排查优先命令行，开发快、参数透明；需要内存零拷贝、自定义鉴权/解密 IO、毫秒级取消、精细进度回调、多路复用或嵌入客户端时，才值得承担 C API 的复杂度。用 `system("ffmpeg ...")` 拼参数还有命令注入与路径转义风险。
+
+**Q：旧教程在 5.x/6.x/7.x 下编译失败，最常见的迁移点有哪些？**
+A：`av_register_all`/`avcodec_register_all` 已删；`st->codec` 换成 `st->codecpar`，解码上下文要自行 `avcodec_alloc_context3`；`av_init_packet` 换成 `av_packet_alloc`；解码 API 换成 `send_packet/receive_frame`；声道字段换成 `AVChannelLayout`（5.1+，7.0 移除旧字段）；编码器指针改为 `const AVCodec *`。
+
+**Q：线上 OOM 或偶发段错误，怎么快速定位是引用计数问题？**
+A：先看是否在 `continue/break/goto` 前漏了 `av_packet_unref`；再看是否裸赋值了 `AVPacket`；用 ASan 或 Valgrind 跑一遍最短复现，泄漏会指出分配栈，Double Free 会指出第二次释放的调用点；同时监控进程 RSS 是否随包数线性上涨。修完后把“每轮无条件 unref、所有权只用 ref/move_ref 转移”写进代码评审清单。
+
+**Q：`probesize` 和 `max_analyze_duration` 怎么调？**
+A：它们是“起播速度 vs 探测准确度”的旋钮。默认值更准；低延迟直播可逐步调小，但可能漏掉 SPS/PPS、误判格式或算错帧率。正确顺序是先用默认值确认功能正确，再按场景做 A/B 压测，同时准备“探测失败后重开/等待更多数据”的兜底。
+
+**一句话记住：**
+
+- 谁 `alloc` 谁 `free`，每读一包必 `unref`，跨线程转移所有权只认 `move_ref`。
+- `EAGAIN` 是“还没好”，`EOF` 是“永远没有了”，`EXIT` 是“被叫停了”。
+- `duration` 看微秒，`pts` 看流自己的 `time_base`。
+- 网络 I/O 没有取消钩子，就等于没有超时。
+- 自定义 IO 三件套：`read`、`seek`、`AVSEEK_SIZE`；释放认 `avio->buffer`。
+
 ## 常见坑与失效场景
 
 | 症状 | 根本原因 | 排查与修复方案 |
@@ -610,15 +694,131 @@ target_link_libraries(demux_inspect PRIVATE PkgConfig::FFMPEG)
 | 取消播放/超时后线程仍卡在打开或读包十几秒 | 没有设置 `interrupt_callback`，I/O 阻塞期间无法被叫停 | 先 `avformat_alloc_context()`，设置回调后再 `avformat_open_input`；`AVERROR_EXIT` 按取消处理 |
 | 编译旧教程报 `error: 'AVStream' has no member named 'codec'` | FFmpeg 5.0+ 已彻底移除 `AVStream::codec` | 改用 `st->codecpar` 获取参数，独立 `avcodec_alloc_context3` 创建解码上下文 |
 
+### 排错命令与定位步骤
+
+以下命令在 Linux / WSL / MSYS2 下执行；Windows 原生环境可把 `./demux_inspect` 换成 `demux_inspect.exe`，`ffprobe`/`ffmpeg` 命令不变。
+
+1. **泄漏与越界先上 sanitizer**：用 `-g -O1 -fsanitize=address,undefined` 重编译，再跑一遍能复现问题的最短输入。ASan 会在退出时列出泄漏分配栈，UBSan 会指出溢出位置。
+   ```bash
+   gcc -g -O1 -fsanitize=address,undefined -std=c11 demux_inspect.c \
+       $(pkg-config --cflags --libs libavformat libavcodec libavutil) -o demux_inspect_asan
+   ASAN_OPTIONS=detect_leaks=1 ./demux_inspect_asan main.mp4
+   ```
+2. **用 `ffprobe` 建立“标准答案”**：先拿到容器与各流的真实 `format_name`、`time_base`、`start_time`、`duration`、包数，再和程序输出逐项对账。
+   ```bash
+   ffprobe -v error -show_entries format=format_name,duration,start_time,bit_rate \
+     -show_entries stream=index,codec_name,codec_type,time_base,start_time,duration,nb_frames \
+     -of default=nw=1 main.mp4
+   ffprobe -v error -select_streams v:0 -count_packets \
+     -show_entries stream=nb_read_packets -of default=nw=1 main.mp4
+   ```
+3. **查包级异常与关键帧位置**：首尾 PTS、关键帧间隔、时间戳回退都能直接从 packet 列表看出来；如果程序统计和 `ffprobe` 不一致，先确认是不是把 `AV_NOPTS_VALUE` 算进了首尾。
+   ```bash
+   ffprobe -v error -select_streams v:0 -show_entries packet=pts_time,dts_time,flags,size \
+     -of csv=p=0 main.mp4 | head -20
+   ffprobe -v error -select_streams v:0 -show_entries packet=flags -of csv=p=0 main.mp4 \
+     | grep -c 'K'
+   ```
+4. **查“卡住/取消失效”与内存上涨**：看进程是否阻塞在 `read/poll/recv`，看 RSS 是否随包数线性增长，看取消后是否返回 `AVERROR_EXIT`。网络问题用 `strace` 与 `ss` 交叉验证；线上环境至少记录“最近成功读包时间 + 重连次数 + 当前 RSS”。
+   ```bash
+   timeout 10s strace -f -tt -e trace=network,read,poll -o demux.strace ./demux_inspect input.flv
+   /usr/bin/time -v ./demux_inspect main.mp4 2>&1 | grep -E "Maximum resident|Elapsed"
+   valgrind --leak-check=full --show-leak-kinds=all ./demux_inspect main.mp4
+   ```
+5. **查“起播慢/格式误判”**：`ffmpeg -v debug -i input` 会打印探测与读包过程；对比调小 `probesize`/`max_analyze_duration` 前后的输出差异，确认是探测不足还是网络本身慢。
+
+### 工程实践建议
+
+- **清理统一走 `cleanup:` 或 C++ RAII**：`open`、`find_stream_info` 任一步失败都跳到同一个出口，`av_packet_free`、`avformat_close_input` 对 `NULL` 安全，不必写多套分支。
+- **错误信息用 `av_strerror` 落日志**：`av_err2str` 是 GCC 复合字面量宏，C++ 下会编译失败；日志里同时带返回码与可读串，便于检索。
+- **超时是“活动截止时间”而非固定总时长**：打开阶段给 5 秒；读包阶段用“最近一次成功读包 + 超时”并在每次成功后刷新。重连做指数退避与最大次数，不要原地无限重试。
+- **边界与配额**：先校验 `pkt->stream_index < nb_streams`；服务端要限制单包大小、队列长度和总码率，防止恶意/损坏输入把内存打满。
+- **把 ASan 和 `ffprobe` 对账纳入 CI**：每个样本跑一遍无泄漏检查与包数/关键帧数断言，比上线后看 OOM 便宜得多。
+
+## 实战小任务：给 `demux_inspect` 加“时长对账 + 泄漏体检”
+
+**目标（15～30 分钟）**：用一份自己生成的 5 秒 H.264+AAC MP4，扩展 `demux_inspect.c` 打印流级 `start_time/duration` 与“容器时长 − 视频 PTS 跨度”，用 `ffprobe` 对账，并在 ASan 下确认零泄漏。做完你能独立回答“为什么容器时长和视频时长对不上”。
+
+**步骤 1：生成可复现素材（固定 GOP，避免场景切换插帧）**
+
+```bash
+ffmpeg -y -f lavfi -i testsrc2=size=640x360:rate=30 \
+  -f lavfi -i sine=frequency=440:sample_rate=48000 -t 5 \
+  -c:v libx264 -preset veryfast -pix_fmt yuv420p \
+  -g 60 -keyint_min 60 -sc_threshold 0 -bf 2 \
+  -c:a aac -b:a 96k -movflags +faststart sample.mp4
+```
+
+**步骤 2：在流详情里补充流级时间字段**
+
+在打印 `Stream #%u ...` 的循环里加一行（保留原有字段）：
+
+```c
+/* 插在流详情循环内：流时间基下的 start_time / duration，以及平均帧率 */
+printf("    start_time=%lld, stream_duration=%lld, tb=%d/%d, avg_fps=%.3f\n",
+       (long long)st->start_time, (long long)st->duration,
+       st->time_base.num, st->time_base.den, av_q2d(st->avg_frame_rate));
+```
+
+**步骤 3：在统计循环里做“容器 vs 视频”对账**
+
+```c
+/* 插在打印 Stream #%u 统计之后（容器时长以微秒计） */
+double container_s = fmt_ctx->duration != AV_NOPTS_VALUE
+                   ? fmt_ctx->duration / (double)AV_TIME_BASE : 0.0;
+for (unsigned int i = 0; i < fmt_ctx->nb_streams; i++) {
+    StreamStat *s = &stats[i];
+    double tb = av_q2d(fmt_ctx->streams[i]->time_base);
+    double span = (s->has_pts && s->last_pts != AV_NOPTS_VALUE)
+                ? (s->last_pts - s->first_pts) * tb : 0.0;
+    printf("  [对账] Stream #%u: pts_span=%.3fs, container=%.3fs, diff=%+.1f ms\n",
+           i, span, container_s, (container_s - span) * 1000.0);
+}
+```
+
+**步骤 4：编译、运行、对账**
+
+```bash
+gcc -g -O1 -fsanitize=address -std=c11 demux_inspect.c \
+  $(pkg-config --cflags --libs libavformat libavcodec libavutil) -o demux_inspect_asan
+ASAN_OPTIONS=detect_leaks=1 ./demux_inspect_asan sample.mp4
+ffprobe -v error -show_entries format=duration:stream=index,codec_type,time_base,start_time,duration \
+  -of default=nw=1 sample.mp4
+ffprobe -v error -select_streams v:0 -count_packets -show_entries stream=nb_read_packets \
+  -of default=nw=1 sample.mp4
+```
+
+**预期输出（示意，毫秒数随 FFmpeg 版本略有差异，以实测为准）**
+
+```text
+=== 数据包统计 ===
+  Stream #0: pkts=150, key=3, ..., PTS=[0.000s..4.967s], PTS回退=...
+  Stream #1: pkts≈236, ..., PTS=[-0.021s..约 5.0s], PTS回退=0
+  [对账] Stream #0: pts_span=4.967s, container≈5.02s, diff≈+50 ms
+  [对账] Stream #1: pts_span≈5.0s, container≈5.02s, diff≈0 ms
+```
+
+音频包数与末包 PTS 会随编码器的 priming/padding 略有差异；验收看的是“容器时长取各流覆盖的最大值、音频起点为负、视频 PTS 跨度约 4.967 s”这三条关系，而不是死背某个毫秒数。
+
+**验收标准**
+
+- ASan 输出没有 `LeakSanitizer` 报告、没有 heap-use-after-free；程序正常退出码为 0。
+- 视频包数 = 150，关键帧数 = 3（IDR 在 0/60/120 帧），与 `ffprobe -count_packets` 一致。
+- 容器时长略大于视频 PTS 跨度（差异约为 1～2 帧量级），且音频 PTS 起点为负（AAC priming），能口头解释这两个现象。
+- 能说出 `fmt_ctx->duration` 与 `st->duration` 的单位差异，以及为什么不能拿容器时长除以帧数算单帧时长。
+
+**可选扩展**：把 `sample.mp4` 整体读入内存，用自定义 `AVIOContext` 重跑同一程序，确认包数一致、ASan 不报 `avio->buffer` 释放错误；再对比带/不带 `-movflags +faststart` 时 `moov` 盒的位置，用 `python -c` 查找 `b"moov"` 的文件偏移，解释为什么尾部 `moov` 更依赖 `seek`。
+
 ## 本章小结
 
-- FFmpeg 由七大职责正交的库构成；现代工程务必抛弃 `av_register_all`、`st->codec`、`av_init_packet` 等遗留写法，全面拥抱 **`codecpar` + `const AVCodec*` + `AVChannelLayout` + `send/receive`**。
-- **`AVFormatContext`** 仅负责容器与字节流 I/O（可经自定义 **`AVIOContext`** 无缝接管内存与加密流），解出的每个 `AVPacket` 通过 **`AVBufferRef` 引用计数**实现跨线程零拷贝。
-- 打开前先看 `probesize`/`max_analyze_duration`（起播速度 vs 探测准确度）与 `interrupt_callback`（网络流能否被取消）；`av_read_frame` 的 `0`、`EAGAIN`、`EOF`、`AVERROR_EXIT` 与普通 I/O 错误必须分型处理，`EAGAIN` 与 `EXIT` 都不是流结束。
-- 引用计数时序是 `move_ref` 入队 → `send_packet` 取引用 → 逐次 `unref` 归零；自定义 `AVIOContext` 的 `AVSEEK_SIZE` 与 `SEEK_SET/CUR/END` 缺一不可，清理时释放 `avio->buffer` 而非最初传入的指针。
-- 严格遵循“**谁 `alloc` 谁 `free`，每读一次必 `unref`，转移所有权用 `move_ref`**”三条内存铁律，就能写出工业级零泄漏 C 代码。
+- **选库与版本**：`libavformat` 只负责容器与 I/O，编解码归 `libavcodec`，转换归 `libswscale`/`libswresample`；新代码统一用 `codecpar`、`const AVCodec*`、`AVChannelLayout` 和 `send/receive` 体系。
+- **所有权纪律**：`AVFormatContext → AVStream → AVCodecParameters` 只是只读描述，解码上下文要自己建；`AVPacket` 的数据在 `AVBufferRef` 里，跨线程只用 `ref`/`move_ref` 传递，每轮读完无条件 `unref`。
+- **返回码纪律**：`0` 成功、`EAGAIN` 稍后重试、`AVERROR_EOF` 输入结束、`AVERROR_EXIT` 被取消；只有 EOF 才排空解码器，取消和 I/O 错误按重连或退出处理。
+- **工程化要点**：网络打开/读包都要有可刷新的超时回调；自定义 IO 实现 `read` + `seek` + `AVSEEK_SIZE`，退出释放 `avio->buffer`；探测参数先保正确再收紧。
+- **排错入口**：泄漏/越界先跑 ASan/Valgrind，统计对不上先跑 `ffprobe`，卡住先看 `strace`/日志里的最近成功读包时间与 RSS。
+- **面试落点**：能解释零拷贝、返回码、时间基、取消与 CLI/C API 取舍，基本就覆盖了解封装岗位的核心追问。
 
-下一章我们将接过本章读出的 `AVPacket`，送入 **`libavcodec`** 解码为原始 `AVFrame`，亲手攻克 `EAGAIN`/EOF 状态机、B 帧 Flush 丢帧、`linesize` 对齐填充、`libswscale` 转换与 `libswresample` + `AVAudioFifo` 重采样实战。
+**下一章预告**：下一章我们把本章读出的 `AVPacket` 送进 **`libavcodec`**，亲手处理 `EAGAIN`/EOF 状态机、B 帧 Flush 丢帧、`linesize` 对齐填充、`libswscale` 转换与 `libswresample` + `AVAudioFifo` 重采样实战。
 
 ## 动手练习与思考题
 

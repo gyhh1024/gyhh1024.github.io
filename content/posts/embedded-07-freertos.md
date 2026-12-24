@@ -7,7 +7,7 @@ series_order: 7
 series_title: 嵌入式
 tags: [嵌入式, STM32, FreeRTOS]
 title: 嵌入式 07 · FreeRTOS 任务调度与同步机制
-summary: 对比裸机大循环与 RTOS，深入任务状态机、抢占/时间片调度，掌握队列、信号量、互斥量与事件组，并能处理优先级翻转与栈溢出。
+summary: 从裸机大循环的阻塞痛点讲到 FreeRTOS 调度：任务状态、队列/信号量/互斥量/事件组怎么选，优先级翻转与栈溢出怎么复现和定位，附可运行多任务示例、排错手段与面试速查。
 ---
 
 ## 本章目标与前置知识
@@ -16,14 +16,28 @@ summary: 对比裸机大循环与 RTOS，深入任务状态机、抢占/时间�
 
 阅读并完成本章练习后，你应当能够：
 
-- 区分硬/软实时，判断何时用裸机、何时上 RTOS，并估算 RAM 与 CPU 开销。
-- 说明四态迁移条件，解释优先级抢占、时间片轮转与 `vTaskDelayUntil` 的周期精度。
-- 使用队列、二值/计数信号量、互斥量、递归互斥量、事件组与任务通知，并说清各自的语义与适用边界。
-- 解释优先级翻转的成因、继承如何缓解，以及为何“用二值信号量当锁”是典型错误。
-- 正确使用 `FromISR` API、`pxHigherPriorityTaskWoken` 与中断优先级上限。
-- 配置 `FreeRTOSConfig.h`，检测栈溢出与堆耗尽，读懂 heap_1..5 并做 RAM 预算。
+- 能判断一个项目该不该上 RTOS，并把“大循环 + 标志位”拆成任务、队列与优先级。
+- 能说清运行/就绪/阻塞/挂起四态、抢占与时间片，写出不漂移的周期任务（`vTaskDelayUntil`）。
+- 能按场景选队列、二值/计数信号量、互斥量、递归互斥量、事件组、任务通知，并写出关键 API。
+- 能写 ISR 安全的 `FromISR` 代码，解释 `pxHigherPriorityTaskWoken`、`portYIELD_FROM_ISR` 与中断优先级上限。
+- 能用互斥量/二值信号量对比复现优先级翻转，用高水位、溢出钩子、堆余量与 `configASSERT` 定位栈/堆/中断优先级问题。
+- 面试被问调度策略、优先级翻转、互斥量 vs 信号量、栈溢出、`heap_1..5` 与中断安全时，能结合数字和代码回答。
 
 **前置知识**：第 2 章的 SysTick 与 GPIO；第 3 章的 NVIC 优先级分组与中断响应；第 5 章的 UART；第 6 章的 I2C/SPI；C 语言的函数指针、结构体与 `volatile`；了解任务、阻塞与上下文切换的概念。示例以 STM32F103C8（F1，72 MHz，20 KB RAM，64 KB Flash）与 FreeRTOS V10.x（ARM_CM3 移植）为主；F4 用 ARM_CM4F（168 MHz、128 KB RAM），优先级位同样为 4 位。
+
+## 程序员视角：这章用在哪
+
+RTOS 不是“更高级的裸机”，而是把“谁先跑、等什么、共享资源怎么保护”从程序员脑子里的隐式约定，变成内核里可检查的规则。真实产品里它几乎无处不在：物联网网关（串口/LoRa/4G 多路并发）、智能手表与穿戴、打印机、空调/洗衣机面板、无人机飞控的辅助任务、工业 HMI、传感器集线器。ESP32 的 ESP-IDF、nRF52 的 nRF Connect SDK、树莓派 Pico 的 FreeRTOS 示例、STM32 的 CubeMX 工程，默认就是“任务 + 队列 + 信号量”的世界。
+
+工作中最先撞上的不是“怎么写任务”，而是“为什么任务不跑/跑飞/日志乱”：`xTaskCreate` 忘了查返回值、栈按字节传导致堆耗尽、ISR 里调了非 `FromISR` API 或优先级配成 0–4、多个任务同时 `printf`、周期任务用 `vTaskDelay` 越跑越慢、优先级翻转把高优先级任务饿死。排查工具是 FreeRTOS 自带的高水位、堆统计、`configASSERT`、`vTaskList`，以及 SEGGER SystemView、Percepio Tracealyzer 这类 trace 工具；硬件侧用 GPIO 翻转 + 示波器、DWT 周期计数器、OpenOCD/GDB 看 HardFault。
+
+开源对照可以看 FreeRTOS-Kernel 的 `tasks.c`/`queue.c`/`heap_4.c`、CMSIS-RTOS2 包装层、ESP-IDF 与 Zephyr 的任务模型、RT-Thread 的组件生态。面试里“RTOS 和裸机怎么选”“任务状态与调度”“优先级翻转”“二值信号量为什么不能当锁”“ISR 里怎么用 API”“栈怎么算”几乎必问。第一次读可先跳过 tickless idle 移植层、队列集/流缓冲、MPU 内存保护与事件组 ISR 的定时器守护细节，先把任务、队列、互斥量、通知四样跑起来并读懂优先级翻转。
+
+- **真实场景**：物联网网关、穿戴设备、家电面板、打印机、工业 HMI、传感器集线器、飞控辅助任务。
+- **常用栈**：STM32F1/F4 + FreeRTOS V10.x、ESP-IDF、nRF Connect SDK、Zephyr、SystemView/Tracealyzer、OpenOCD/GDB、DWT。
+- **开源对照**：FreeRTOS-Kernel、CMSIS-RTOS2、ESP-IDF、Zephyr、RT-Thread。
+- **面试关联**：裸机 vs RTOS、四态与调度、优先级翻转与继承、信号量 vs 互斥量、`FromISR`、栈与 heap。
+- **可以先跳过**：tickless idle 移植、队列集/流缓冲、MPU 内存保护、事件组 ISR 的定时器任务细节；先把任务、队列、互斥量与通知跑通。
 
 ## 裸机大循环、RTOS 与实时性
 
@@ -188,10 +202,25 @@ FreeRTOS 用 SysTick 产生周期节拍（tick），`configTICK_RATE_HZ=1000` �
 
 优先级翻转（priority inversion）是实时系统最经典的陷阱：低优先级任务 L 持有锁，高优先级任务 H 需要这把锁而阻塞；此时中优先级任务 M 就绪并抢占 L，L 无法运行也就无法释放锁，H 只能一直等。若 M 是长循环或不断有新 M 到来，H 的等待时间就没有上界，即**无界优先级翻转**。
 
-取一组具体数字：L（优先级 1）在 t=0 取得互斥量，临界区共 4 ms；H（优先级 3）在 t=1 就绪并尝试取锁；M（优先级 2）在 t=2 就绪并忙 10 ms：
+取一组具体数字：L（优先级 1）持锁后临界区共 4 ms，H（优先级 3）在 t=1 就绪并等锁，M（优先级 2）在 t=2 就绪并忙 10 ms。无继承时 H 要等 M 跑完、L 补完临界区，约 t=14 才拿到锁，等待约 13 ms；有继承时 L 临时升到优先级 3，M 抢不进来，L 在 t=4 释放，H 只等约 3 ms。若 M 周期性不断出现，无继承时 H 的等待时间没有上界。
 
-- **无继承**：L 在 0–2 ms 运行 2 ms；H 在 t=1 阻塞，M 在 t=2 抢占 L 并运行到 t=12；L 在 12–14 ms 补完 2 ms 并释放；H 从 t=1 等到 t=14，等待 13 ms；若 M 不断重复，H 可能永远拿不到锁。
-- **有继承**：H 在 t=1 阻塞时 L 临时继承优先级 3；M 在 t=2 无法抢占；L 在 0–4 ms 补完，t=4 释放并恢复；H 在 t=4 运行，等待仅 3 ms。
+<details>
+<summary>数学推导（可选看）：无继承与有继承两种情况下 H 的等待时间推算</summary>
+
+**1. 无继承的时间线**
+
+- L（优先级 1）在 t=0 取得互斥量，临界区共 4 ms；H（优先级 3）在 t=1 就绪并尝试取锁；M（优先级 2）在 t=2 就绪并忙 10 ms。
+- L 在 0–2 ms 运行了 2 ms；H 在 t=1 阻塞；M 在 t=2 抢占 L 并运行到 t=12。
+- L 在 12–14 ms 补完剩下 2 ms 并释放；H 从 t=1 等到 t=14，等待 13 ms。
+- 若 M 不断重复，H 可能永远拿不到锁，这就是无界优先级翻转。
+
+**2. 有继承的时间线**
+
+- H 在 t=1 阻塞时，L 临时继承优先级 3；M 在 t=2 就绪但无法抢占 L。
+- L 在 0–4 ms 补完临界区，t=4 释放并恢复原优先级；H 在 t=4 运行，等待仅 3 ms。
+- 继承只是把“中优先级插队”消掉，不会让持锁者跑得更快；M 的 10 ms 只是被推到 H 之后执行。
+
+</details>
 
 ```svg
 <!-- caption: 图 7-2：无优先级继承与有优先级继承两种情况下，高优先级任务 H 的等待时间对比 -->
@@ -376,12 +405,12 @@ extern void vAssertCalled(const char *file, unsigned long line);
 
 ### 程序一：采集—滤波—上报 + 按键通知 + 事件组
 
-任务划分：`sensor`（优先级 3，每 100 ms 产生带噪声模拟采样）、`process`（优先级 2，8 点滑动平均）、`uplink`（优先级 2，互斥量保护 `printf`）、`cmd`（优先级 2，等按键通知并置事件位）、`led`（优先级 1，等事件位或 500 ms 超时）。PA0 按键用 EXTI0 下降沿中断，ISR 只做 `vTaskNotifyGiveFromISR`；`cmd` 任务启动后才使能 EXTI，避免调度器启动前触发 `FromISR` API。PA9 为 115200 日志，PC13 接 LED。
+任务划分：`sensor`（优先级 3，每 100 ms 产生带噪声模拟采样）、`process`（优先级 2，8 点滑动平均）、`uplink`（优先级 2，互斥量保护 `printf`）、`cmd`（优先级 2，等按键通知并置事件位）、`led`（优先级 1，等事件位或 500 ms 超时）。PA0 按键用 EXTI0 下降沿中断，ISR 只做 `vTaskNotifyGiveFromISR`；`cmd` 任务启动后才使能 EXTI，避免调度器启动前触发 `FromISR` API。PA9 为 115200 日志，PB13 接 LED（低电平点亮；若用 Blue Pill 板载的 PC13 灯，需把 LED 代码改到 `GPIOC` 并打开 `IOPCEN`）。
 
 ```c
 /* main.c —— STM32F103C8（F1）：FreeRTOS 队列/互斥量/任务通知/事件组综合示例
  * 依赖 FreeRTOS V10.x（ARM_CM3）、上面的 FreeRTOSConfig.h；
- * 接线：PA9=TX，PC13=LED（低电平亮），PA0=按键（按下接地）。 */
+ * 接线：PA9=TX，PB13=LED（低电平亮），PA0=按键（按下接地）。 */
 #include <stdint.h>
 #include <stdio.h>
 #include "stm32f10x.h"
@@ -747,6 +776,46 @@ lock = binary semaphore (no inheritance)
 
 同样的任务与忙等时间，只把锁从互斥量换成二值信号量，H 的等待就从 3 ms 变成 14 ms；若 M 周期性出现，H 可能被无限期推迟。建议在 L 取锁后拉高一个 GPIO、H 拿到锁后拉低，用示波器量脉冲宽度交叉验证。
 
+## 面试高频与速查
+
+**Q：裸机大循环和 RTOS 怎么选？上了 RTOS 就一定实时吗？**
+A：任务少、周期整齐、强时序且 RAM 极紧（如简单电机控制、单一传感器采集）时，裸机状态机更可控，没有内核开销；多事件、多周期、存在 I2C/Flash/网络等阻塞等待时，RTOS 用“阻塞让出 CPU + 优先级抢占”把耦合显式化。代价是每任务栈、TCB、内核堆（F1 上约 6–10 KB）、tick 与切换开销，以及一份必须想清楚的优先级设计。RTOS 只提供确定性的调度规则，不自动保证实时：高优先级任务阻塞太久、关中断太久、低优先级持锁不放，照样会错过截止时间。
+
+**Q：任务有哪几种状态？`vTaskDelay` 和 `vTaskDelayUntil` 有什么区别？**
+A：运行（Running）、就绪（Ready）、阻塞（Blocked）、挂起（Suspended）。阻塞是在等事件或超时，超时后回到就绪；挂起只能由 `vTaskResume`/`xTaskResumeFromISR` 恢复，没有超时。`vTaskDelay(n)` 是相对延时，实际周期 = 执行时间 + n；`vTaskDelayUntil(&last, period)` 是绝对周期，唤醒时刻固定在周期边界，执行耗时可被吸收（只要不超过 period），所以周期任务要用后者。`vTaskDelay(0)` 只让出同优先级任务。任务被删除后 TCB 与栈由空闲任务回收，之后不能再用该句柄。
+
+**Q：抢占、时间片与 PendSV 是什么关系？**
+A：`configUSE_PREEMPTION=1` 时高优先级任务一旦就绪就抢占当前任务；`configUSE_TIME_SLICING=1` 时同优先级任务每个 tick 轮转一次。Cortex-M 上任务切换由最低优先级的 PendSV 异常完成：SysTick 产生 tick、必要时挂起 PendSV，异常入口硬件压入 R0–R3、R12、LR、PC、xPSR，PendSV 再保存 R4–R11 并切换 PSP；一次切换约 1–2 µs（72 MHz，含 Flash 等待）。中断用 MSP，任务用 PSP，所以启动文件的主栈不能因为“任务有栈”就缩得很小。
+
+**Q：二值信号量和互斥量有什么区别？为什么不能拿二值信号量当锁？**
+A：二值信号量只有 0/1，用于事件通知或同步，没有所有者，任何任务或中断都能 Give，也不做优先级继承；互斥量有所有者，Take 后只有持有者能 Give，等待时内核做优先级继承（递归互斥量允许同一任务多次 Take）。用二值信号量当锁，拿不到优先级继承，中优先级任务可以抢占持锁的低优先级任务，造成无界优先级翻转；另外无关任务误 Give 会直接破坏互斥语义。
+
+**Q：优先级翻转是什么？优先级继承怎么缓解？能消除吗？**
+A：低优先级任务 L 持锁，高优先级任务 H 等锁，中优先级任务 M 抢占 L，导致 L 无法释放锁、H 被 M 的运行时拖延；若 M 不断出现，H 的等待时间没有上界。优先级继承：H 因取互斥量阻塞时，持有者 L 临时提升到 H 的优先级，M 无法抢占，L 释放后恢复；继承可传递。它解决“中优先级插队”，不能让持锁者跑得更快，也不能解决死锁。1997 年火星探路者就因优先级翻转触发看门狗复位，最终靠远程启用优先级继承解决。
+
+**Q：ISR 里怎么调用 FreeRTOS API？为什么中断优先级有上限？**
+A：ISR 里只能用 `FromISR` 版本：定义 `BaseType_t xHigherPriorityTaskWoken = pdFALSE;`，传给 `xQueueSendFromISR`、`xSemaphoreGiveFromISR`、`vTaskNotifyGiveFromISR`，ISR 末尾调用 `portYIELD_FROM_ISR(xHigherPriorityTaskWoken)`。FreeRTOS 用 `BASEPRI` 屏蔽“数值 ≥ `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY`”的中断来保护内核临界区；数值 0–4 的中断更紧急、不被屏蔽，若在其中调用 API 会破坏内核数据，`configASSERT` 会拦下。因此调用 API 的中断优先级数值必须 ≥5（本配置），NVIC 分组必须是 4 位抢占。
+
+**Q：任务栈怎么估算？栈溢出怎么发现和定位？**
+A：栈要装下：异常自动压栈 8 字 + PendSV 保存 8 字、调用链、局部变量、`printf`/`vsnprintf` 缓冲、浮点临时空间。F1 上几行运算的任务约 128–192 字，调用 `printf` 的日志任务 384–512 字，带浮点或深调用链再加；栈以字为单位（256 字 = 1 KB）。大数组不要放局部变量，递归与 `malloc` 也吃栈。检测：`configCHECK_FOR_STACK_OVERFLOW=2` 加 `vApplicationStackOverflowHook`；`uxTaskGetStackHighWaterMark` 看历史最小剩余，低于 20–30 字就加；溢出会踩坏相邻 TCB/堆，表现为随机 HardFault，必须靠压测覆盖极端分支。
+
+**Q：`heap_1` 到 `heap_5` 有什么区别？动态创建失败怎么办？**
+A：`heap_1` 只分配不释放，最简单确定；`heap_2` 最佳适配、支持释放但不合并，长期运行易碎片；`heap_3` 包装标准 `malloc/free`，依赖 C 库线程安全；`heap_4` 首次适配 + 相邻块合并，通用首选；`heap_5` 在 `heap_4` 基础上支持多段不连续内存（外部 SRAM）。`xTaskCreate`/`xQueueCreate` 失败要查返回值，`configUSE_MALLOC_FAILED_HOOK=1` 时进入 `vApplicationMallocFailedHook`；用 `xPortGetFreeHeapSize`/`xPortGetMinimumEverFreeHeapSize` 观测。高可靠场景用 `configSUPPORT_STATIC_ALLOCATION=1` 与 `xTaskCreateStatic`/`xQueueCreateStatic`，消除碎片与分配失败。
+
+**Q：事件组和任务通知怎么选？为什么在 ISR 里置事件位比较麻烦？**
+A：事件组用 32 位（实际可用 24 位）表示事件位，任务可等“任意位”或“所有位”，适合“WiFi 连上且 GPS 定位再上报”这类多条件会合与一对多广播；任务通知是每任务自带的 32 位值/计数，直达单个任务，省 RAM、更快（官方量级约快 45%），适合“ISR → 单任务”。限制是通知只有一个接收者、不能广播。`xEventGroupSetBitsFromISR` 要走定时器守护任务（`configUSE_TIMERS=1`），所以 ISR 里更常见的做法是 Give 信号量/发通知，由任务去置事件位。
+
+**Q：多个任务共享 I2C 总线、或要传递大块数据，怎么设计？**
+A：共享外设用互斥量包住整次事务，临界区尽量短，不在持锁时做整屏刷新、Flash 擦写或网络等待；嵌套加锁保持全局固定顺序。大块数据不要用队列复制多份：传指针并约定生命周期（静态缓冲、双缓冲、环形缓冲 + 就绪队列），或者用流缓冲/任务通知 + DMA；队列长度按峰值积压与消费速率算，并明确“满时阻塞、丢最旧还是背压”。能用消息传递表达的所有权，就不要共享可变状态。
+
+**一句话记住**
+
+- 阻塞让出 CPU、就绪即抢占、同优先级按 tick 轮转；周期任务用 `vTaskDelayUntil`。
+- 队列复制传数据，信号量做事件，互斥量做锁（带继承），事件组等组合条件，任务通知直达单任务。
+- 二值信号量没有所有者、不能当锁；优先级继承只缓解翻转，不解决死锁。
+- ISR 用 `FromISR` + `pxHigherPriorityTaskWoken` + `portYIELD_FROM_ISR`，调用 API 的中断优先级数值必须 ≥ `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY`。
+- 栈按字算、大数组别放局部；高水位低于 20–30 字就加；F1 上 8 KB 堆跑 5–6 个任务要实测最低余量。
+
 ## 常见坑与失效场景
 
 | 症状 | 根因 | 修复 |
@@ -759,15 +828,137 @@ lock = binary semaphore (no inheritance)
 | 串口日志错乱 | 多任务同时 `printf`；ISR 里打印；newlib 非重入 | 用互斥量包 `printf`，或 `vsnprintf` 后整段发送；ISR 只入队/通知；必要时开 `configUSE_NEWLIB_REENTRANT` |
 | 随机 HardFault、跑一阵就崩 | 任务栈溢出破坏相邻 TCB/堆；局部大数组；`printf`/浮点吃栈 | 开 `configCHECK_FOR_STACK_OVERFLOW=2`；看 `uxTaskGetStackHighWaterMark`；加大栈/改静态缓冲 |
 | 事件/通知收不到 | 中断里用了非 `FromISR` 版本；忘记 `portYIELD_FROM_ISR`；位被提前清除；通知只有一个接收者 | 检查 `FromISR` 与 `xHigherPriorityTaskWoken`；核对清除位逻辑；多接收者改用事件组/队列 |
+| 只在中断相关场景偶发 HardFault 或数据错乱 | 调用 `FromISR` API 的中断优先级数值小于 `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY`；NVIC 分组不是 4 位抢占 | 把调用 API 的中断设为 ≥5；启动时设 `NVIC_PRIORITYGROUP_4`；开 `configASSERT` 让 `vPortValidateInterruptPriority` 拦下 |
+| 运行几小时后 `xTaskCreate`/`xQueueCreate` 开始失败 | 反复动态创建/删除导致堆碎片；栈或队列把 8 KB 堆吃满；删除后空闲任务没机会回收 | 改用 `heap_4` 并监控最低堆余量；启动时一次性创建；减少运行中 create/delete；高可靠改静态分配 |
+| 一开 `configASSERT` 就停在 `vPortValidateInterruptPriority` | 中断优先级数值过小，或 `configPRIO_BITS`/`configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY` 与芯片不符 | 核对 4 位优先级、`configMAX_SYSCALL_INTERRUPT_PRIORITY` 的移位写法与 NVIC 里的实际值；不要用默认优先级 0 的中断调 API |
+
+### 排错命令与定位步骤
+
+1. **任务、栈与堆先做一次“体检”**：`xTaskCreate` 与 `xQueueCreate` 都检查返回值；启动前打印堆余量。若 `vTaskStartScheduler()` 返回了，通常是空闲任务创建失败（堆不够）或 `configASSERT` 触发，而不是“调度器懒得跑”。运行起来后，在低优先级任务里每 5 s 打印栈高水位与堆余量；高水位（历史最小剩余栈，单位字）低于 20–30 字就应加栈，`heap_min` 长期贴着 0 说明堆余量不足。
+
+   ```c
+   /* 启动前自检：把原来的 xTaskCreate 改成接收返回值，并打印堆余量（放在 vTaskStartScheduler 之前） */
+   BaseType_t ok = xTaskCreate(vSensorTask, "sensor", 256, NULL, 3, NULL);
+   printf("sensor create=%ld heap_free=%u\r\n", (long)ok, (unsigned)xPortGetFreeHeapSize());
+   if (ok != pdPASS) {
+       printf("heap too small or stack too large\r\n");
+       for (;;) { }
+   }
+   ```
+
+   期望看到 `sensor create=1 heap_free=...`（数值随任务数减少）。若 `create=0`，先核对栈参数单位是**字**不是字节（256 字 = 1 KB），再看 8 KB 堆是否被前面的任务/队列吃满。
+
+   ```c
+   /* 放在 uplink 任务里（已有互斥量保护 printf），每 5 s 打印一次 */
+   printf("[stat] sensor_hwm=%u uplink_hwm=%u heap_free=%u heap_min=%u\r\n",
+          (unsigned)uxTaskGetStackHighWaterMark(xSensorTask),
+          (unsigned)uxTaskGetStackHighWaterMark(NULL),
+          (unsigned)xPortGetFreeHeapSize(),
+          (unsigned)xPortGetMinimumEverFreeHeapSize());
+   ```
+
+   期望：`[stat] sensor_hwm=... uplink_hwm=... heap_free=... heap_min=...`；`sensor_hwm` 与 `uplink_hwm` 明显大于 30，`heap_min` 大于 0 且有余量。数值在各编译优化等级下会变，改优化选项后要重测。
+
+2. **打开钩子与 `configASSERT`，把“随机崩”变成“有名字的崩”**：`configCHECK_FOR_STACK_OVERFLOW=2`、`configUSE_MALLOC_FAILED_HOOK=1`、`configASSERT` 全部打开；钩子里先 `__disable_irq()` 再打印任务名/文件/行号并点灯，配合 `-Og -g` 与 `arm-none-eabi-addr2line -e build/app.elf <PC>` 定位。`configASSERT` 触发时先看是不是中断优先级问题，不要急着重刷固件。
+
+3. **核对中断优先级与内核异常优先级**：用 GDB 连接目标，读 NVIC 与外设的优先级寄存器，确认调用 `FromISR` API 的中断数值 ≥5、PendSV 与 SysTick 处于最低优先级。
+
+   ```text
+   (gdb) p/x NVIC->IP[6]     # EXTI0（IRQ 6）优先级字节，期望 0x60（优先级 6）
+   (gdb) p/x SCB->SHP[10]    # PendSV，期望 0xF0（最低）
+   (gdb) p/x SCB->SHP[11]    # SysTick，期望 0xF0（最低）
+   ```
+
+   若 EXTI0 显示 `0x30`（优先级 3），它就在 `BASEPRI` 屏蔽范围之外，调用 `FromISR` API 会让内核临界区失效；把 `NVIC_SetPriority(EXTI0_IRQn, 6)` 改回即可。
+
+4. **看清任务状态与 CPU 占用**：打开 `configUSE_TRACE_FACILITY=1` 与 `configUSE_STATS_FORMATTING_FUNCTIONS=1`，在低优先级任务里偶尔调用 `vTaskList`（不要在 ISR，也不要每 100 ms 调）；需要时间线时用 SEGGER SystemView 或 Percepio Tracealyzer 抓调度轨迹，没有 trace 时用“任务入口拉高 GPIO、退出拉低 + 示波器”测周期与执行时间。
+
+   ```c
+   /* 需要一个 >= 512 字节的缓冲；调用本身耗时，放低优先级任务里偶尔执行 */
+   char buf[512];
+   vTaskList(buf);
+   printf("Name      State Priority Stack Num\r\n%s", buf);
+   ```
+
+   期望表格中 `sensor` 处于 `B`（阻塞）或 `R`（就绪），`Stack` 列是剩余栈字数；若某任务长期 `R` 且高优先级，检查它是否在忙等或死循环。
+
+5. **HardFault 现场先分“任务栈”还是“中断栈”**：GDB 里看 `$lr`（`EXC_RETURN`）：`0xFFFFFFFD` 表示线程模式用 PSP，故障在任务里，重点查任务栈高水位与野指针；`0xFFFFFFF1`/`0xFFFFFFF9` 表示处理模式/线程 MSP，重点查 MSP 是否被中断嵌套压穿。读 `$psp` 处的 8 个字即可拿到 R0–R3、R12、LR、PC、xPSR，再用 `addr2line` 对 PC；完整 `CFSR/HFSR/BFAR` 分析见第 8 章。
+
+### 工程实践建议
+
+- **优先级先画表再写代码**：控制在 4–6 级，硬实时控制/中断下半部最高，通信与处理居中，显示/日志最低；高优先级任务要短、少阻塞，不要“每个任务一个优先级”。把优先级宏定义在头文件里，评审时一起看。
+- **中断只做搬运**：入队、Give、发通知、置位，然后尽快返回；需要解析、浮点或 `printf` 的一律丢给任务。ISR 里用到 RTOS API 就坚持 `FromISR` + `woken` + `portYIELD_FROM_ISR` 三件套。
+- **共享资源用互斥量，固定加锁顺序**：临界区只包真正共享的访问，不在持锁时做整屏刷新、Flash 擦写、`printf` 或等网络；能用队列传数据就不要共享状态；嵌套锁统一顺序，必要时 `xSemaphoreTake` 带超时并记录失败。
+- **栈做预算表**：每个任务写“调用链 + 局部变量 + printf/浮点”的估算，开发期打印高水位，发布前做长稳与极端分支压测；大数组改静态/全局；主栈 MSP（中断用）单独留足，不能因为任务有栈就缩到 256 字节。
+- **动态内存能少则少**：启动时一次性创建任务与队列，运行期不反复 create/delete；用 `heap_4` 并监控 `xPortGetMinimumEverFreeHeapSize`；高可靠产品用静态分配，把分配失败变成编译期/启动期可发现的问题。
+- **日志与监控要可运营**：统一日志接口，多任务用互斥量或队列串行化；关键事件带 tick 时间戳；用 `vApplicationIdleHook` 统计空闲比例估算 CPU 负载；`configASSERT` 与溢出钩子在测试版保留并上报，不要只点灯。
+- **看门狗与 RTOS 配合**：不要在高优先级任务里无脑喂狗；让守护任务检查多个关键任务的心跳（如采集、上报各自更新时间戳），都新鲜才喂；喂狗任务自身优先级要独立，避免被饿死或误判。
+- **配置纳入版本管理**：`FreeRTOSConfig.h` 与启动文件一起 review，记录 tick 频率、堆大小、优先级位数、`configMAX_SYSCALL_INTERRUPT_PRIORITY`、是否开溢出检测；启动日志打印版本与关键配置，现场问题才有据可查。
+
+## 实战小任务
+
+**目标（约 30 分钟）**：跑通 5 任务示例，亲手复现优先级翻转（3 ms 对 13 ms）、按键通知与事件组、栈溢出钩子和中断优先级 `configASSERT`，并产出一份“现象 → 根因 → 修复”记录。
+
+**准备**：STM32F103C8 最小系统板（20 KB RAM）、USB-TTL（PA9=TX）、PA0 按键（按下接地）、PB13 LED（低电平点亮；板载 PC13 灯需改代码）、FreeRTOS V10.x 源码（ARM_CM3 移植、`heap_4.c`）与第 7 章的 `FreeRTOSConfig.h`。
+
+**步骤**：
+
+1. **跑通 5 任务示例**：按本章配置建工程，`main.c` 里创建 `sensor`/`process`/`uplink`/`cmd`/`led` 五个任务。烧录后串口应打印 `embedded-07 FreeRTOS demo`，随后每 100 ms 一行 `[uplink]`、每 5 s 一行 `[stack]`。确认 `t=` 每次递增 100 ms（不是 100 + 执行时间），说明 `vTaskDelayUntil` 生效。
+2. **按键通知 + 事件组**：按下 PA0，串口应出现 `[cmd] button -> EVT_BUTTON` 与 `[led] button event`，LED 在 500 ms 超时前提前翻转；若没有反应，先查 EXTI0 优先级是否为 6、AFIO 时钟是否打开、按键是否真的接地。
+3. **复现优先级翻转**：换用 `inversion_demo.c`，先以 `-DUSE_MUTEX=1` 编译烧录，记录 `[H] got lock, wait=...`；再以 `-DUSE_MUTEX=0` 编译烧录，对比两条 `wait`。预期互斥量约 3 ms、二值信号量约 13 ms（受 tick 对齐影响可能差 1 ms）；若差别不明显，检查是否漏了 `-DUSE_MUTEX=0` 或任务优先级设反。
+4. **制造一次栈溢出**：把 `xTaskCreate(vUplinkTask, "uplink", 512, NULL, 2, NULL)` 的栈改成 `128`，烧录后预期触发 `STACK OVERFLOW: uplink` 并停住；记录任务名后改回 512，观察 `[stack] uplink=...` 的高水位。
+5. **触发一次中断优先级断言**：把 `NVIC_SetPriority(EXTI0_IRQn, 6)` 改成 `3`（0–4 级不得调用 `FromISR` API），烧录后按下按键，预期触发 `ASSERT .../port.c:...`；改回 6，确认按键恢复正常。
+
+**预期输出**（节选，数值随环境变化）：
+
+```text
+embedded-07 FreeRTOS demo
+[uplink] t=0ms raw=2044 filt=2044
+[uplink] t=100ms raw=2450 filt=2094
+...
+[uplink] t=5000ms raw=3754 filt=2730
+[stack] sensor=183 process=186 uplink=341
+```
+
+```text
+# USE_MUTEX=1（互斥量，优先级继承）
+lock = mutex (priority inheritance)
+[H] got lock, wait=3ms
+[M] done (prio2)
+[L] released (prio1)
+
+# USE_MUTEX=0（二值信号量，无继承）
+lock = binary semaphore (no inheritance)
+[M] done (prio2)
+[H] got lock, wait=13ms
+[L] released (prio1)
+```
+
+```text
+STACK OVERFLOW: uplink
+# 或（步骤 5，文件与行号依 FreeRTOS 版本而异）
+ASSERT .../port.c:...
+```
+
+**验收标准**：
+
+- 5 个任务全部运行，`[uplink]` 周期稳定在 100 ms 量级；`[stack]` 各任务高水位均大于 20 字；
+- 按键能唤醒 `cmd` 与 `led`，两行日志都出现，LED 提前翻转；
+- 两种锁的 `wait` 差异可复现，你能用“中优先级抢占持锁低优先级任务”解释 3 ms 与 13 ms；
+- 改小栈能稳定触发 `STACK OVERFLOW: uplink`，改回后高水位正常；
+- 把 EXTI0 优先级改成 3 能触发 `ASSERT`，改回 6 恢复，并能说出 `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY` 的作用；
+- 提交一份包含“现象 / 根因 / 修复 / 如何验证”的排错记录（至少 3 条）。
+
+**扩展**：用 SEGGER SystemView 抓一次调度轨迹，标出抢占与阻塞点；打开 `vTaskList` 对比各任务状态；给日志任务加互斥量，比较“直接 `printf`”与“`vsnprintf` 后整段发送”的差别；给采集与上报加心跳，让守护任务“都新鲜才喂狗”；把 tickless idle 放到低功耗版本再评估。
 
 ## 本章小结
 
-- 裸机适合任务少、时序固定的场景；多事件、多周期与阻塞并存时，RTOS 用抢占和阻塞让出 CPU 解耦，代价是栈、TCB 与内核堆。
-- 任务分运行/就绪/阻塞/挂起四态；阻塞可超时、挂起只能显式恢复；周期任务用 `vTaskDelayUntil` 以免累积漂移。
-- 队列复制传数据，二值/计数信号量做事件与计数，互斥量带优先级继承，递归互斥量支持嵌套，事件组等组合条件，任务通知是 ISR→单任务的轻量直达。
+- 裸机适合任务少、时序固定的场景；多事件、多周期与阻塞并存时，RTOS 用抢占和阻塞让出 CPU 解耦，代价是栈、TCB、内核堆与优先级设计，且不会自动保证实时。
+- 任务分运行/就绪/阻塞/挂起四态；阻塞可带超时、挂起只能显式恢复；周期任务用 `vTaskDelayUntil` 以免累积漂移；删除任务后由空闲任务回收 TCB 与栈。
+- 队列复制传数据，二值/计数信号量做事件与计数，互斥量带优先级继承，递归互斥量支持嵌套，事件组等组合条件，任务通知是 ISR 到单任务的轻量直达。
 - 优先级翻转源于中优先级任务拖住持锁的低优先级任务；互斥量的继承可把等待从 14 ms 压到 3 ms 量级，二值信号量没有继承、不能当锁，继承也不解决死锁。
-- ISR 只能用 `FromISR` API，用 `pxHigherPriorityTaskWoken` + `portYIELD_FROM_ISR` 触发切换；调用 API 的中断优先级数值必须 ≥ `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY`，NVIC 分组为 4。
-- 栈按字分配，溢出检测与高水位是开发期必备；堆有 heap_1..5，F1 上 8 KB 堆 + 1 KB MSP 可支撑 5–6 个任务，动态创建要检查返回值并监控最低余量。
+- ISR 只能用 `FromISR` API，用 `pxHigherPriorityTaskWoken` + `portYIELD_FROM_ISR` 触发切换；调用 API 的中断优先级数值必须 ≥ `configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY`，NVIC 分组为 4 位抢占。
+- 栈按字分配，溢出检测与高水位是开发期必备；堆有 `heap_1..5`，`heap_4` 是通用首选，F1 上 8 KB 堆 + 1 KB MSP 可支撑 5–6 个任务，动态创建要查返回值并监控最低余量。
 
 ## 动手练习与思考题
 

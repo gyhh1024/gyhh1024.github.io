@@ -7,23 +7,38 @@ series_order: 1
 series_title: 嵌入式
 tags: [嵌入式, STM32, FreeRTOS]
 title: 嵌入式 01 · ARM Cortex-M 启动文件、链接脚本与内存布局
-summary: 穿透 Cortex-M 架构、向量表、启动文件与链接脚本，跟踪从上电复位到 main 的每一步，读懂 .map 文件与 Flash/SRAM 段布局。
+summary: 从复位取向量到进入 main，讲清启动文件、链接脚本和 .map 各管什么。附可编译最小工程、OpenOCD/GDB 排错命令与 HardFault 定位，学完能查启动失败、段溢出和中断不进。
 ---
 
 ## 本章目标与前置知识
 
 按下复位键的瞬间，CPU 并不知道 C 语言的 `main` 在哪里，也不知道全局变量应该放在 SRAM 的哪个地址。它只做两件极其机械的事：从地址 `0x00000000` 取出一个字装入栈指针 MSP，再从 `0x00000004` 取出一个字装入程序计数器 PC。此后的一切——时钟、内存段、C 运行时环境——都要靠启动文件、链接脚本与少量汇编代码亲手搭起来。本章沿着这条最短、也最容易被忽略的路径，从上电一路追踪到 `main`。
 
-阅读并完成本章练习后，你应当能够：
+这不是背给别人听的“面试八股”，而是 bring-up 现场最值钱的一张地图：新板子不亮、程序进不了 `main`、全局变量初值莫名变 0、栈踩进 `.bss`，排查的第一步都落在本章。读完后你未必要能手写全部汇编，但必须能看懂、能改、能定位。
 
-- 画出 Cortex-M 的寄存器组、Thumb-2 指令状态与 4 GB 存储器映射，解释 Flash、SRAM、外设与内核私有外设的地址边界。
-- 逐项拆解向量表，说清硬件复位时如何装载 MSP 与 PC，以及 `BOOT0/BOOT1` 如何决定 `0x00000000` 的映射目标。
-- 读懂并独立编写启动文件与 GNU ld 链接脚本，准确控制 `.isr_vector`、`.text`、`.data`、`.bss`、堆与栈的位置。
-- 跟踪 `Reset_Handler` 到 `main` 的控制流，解释 `_sidata`、`_sdata`、`_edata`、`_sbss`、`_ebss`、`_estack` 各自承担的搬运职责。
-- 使用 `arm-none-eabi-size`、`.map`、`objdump` 与 OpenOCD 计算 Flash/SRAM 占用，定位段溢出、栈越界与启动失败。
-- 独立完成一个寄存器级点灯工程，并能用 SWD 调试器验证 `.data`、`.bss` 与 `.map` 的实际布局。
+学完本章，你应当能：
+
+- **能写**：独立编写或修改 `startup_*.s` 与 `*.ld`，把向量表、`.text`、`.data`、`.bss`、堆和栈放到正确位置。
+- **能算**：用 `arm-none-eabi-size` 与 `.map` 核算 Flash/SRAM 占用，判断段溢出、`.data` 加载地址错位、栈预留不足等风险。
+- **能查**：用 OpenOCD/GDB 读取 MSP、PC、向量表前两个字与 `.map`，定位“上电即死”、HardFault、`Default_Handler` 死循环和旧固件未擦除。
+- **能答**：在面试里讲清“从上电到 `main` 的启动流程”“向量表为什么放最前”“`.data` 为什么有两份地址”“栈顶为什么在 SRAM 末尾”。
+- **能迁移**：换到 STM32F4 或别的 Cortex-M 型号时，知道该换启动文件、链接脚本、向量表长度和 Flash 等待周期中的哪些东西。
 
 **前置知识**：C 语言的指针、结构体、位运算与 `volatile`；能读懂基础的 ARM 汇编指令（`ldr`、`str`、`bl`、`b`、`cmp`）；熟悉十六进制与二进制换算；了解交叉编译、链接与 Flash 烧录的基本概念。示例基于 STM32F103C8T6（Cortex-M3，64 KB Flash / 20 KB SRAM）与 STM32F407（Cortex-M4，1 MB Flash / 192 KB SRAM），工具链为 `arm-none-eabi-gcc`。
+
+## 程序员视角：这章用在哪
+
+**工作场景一：新板子 bring-up。** 硬件同事把样板焊好、电源和 SWD 都接了，你烧进第一个程序，灯不亮、串口没输出、调试器也说“连上了但停不下来”。这时候 90% 的问题出在启动链路：`BOOT0` 接错、向量表没放对、`_estack` 不合法、链接脚本把 `.data` 加载地址搞错、`SystemInit` 死等晶振。会看 MSP/PC 和 `.map` 的人，十分钟能定位；不会的人只能反复“重新生成工程”。
+
+**工作场景二：移植、Bootloader 与 OTA。** 产品要支持串口/无线升级，通常做法是写一个 Bootloader 放在 `0x08000000`，应用放到 `0x08004000` 或更高，启动时把 `SCB->VTOR` 指到应用向量表再跳过去。应用里的中断能不能正常响应、`_estack` 与 `_sidata` 要不要改、链接脚本的 `ORIGIN` 要不要挪，全都靠本章知识。第 8 章的 A/B 分区与 OTA 会直接复用这里。
+
+**工作场景三：内存紧张时的排查。** 加了几个缓冲区和 `printf` 之后，程序跑几分钟就“随机死”。原因往往不是玄学，而是栈深超过链接脚本的预留、踩进了 `.bss` 或堆。`.map`、`size`、`-fstack-usage`、栈哨兵填充就是这类问题的常规武器，也是代码评审里最容易被忽略的交付物。工具链与开源参考：`arm-none-eabi-gcc` 与 binutils（`size`、`nm`、`objdump`）、OpenOCD + ST-Link、GDB、CMSIS、ST 的 HAL/LL 与 CubeMX 生成工程；想读真实工程可以看 libopencm3、Zephyr、RT-Thread 的启动文件与链接脚本，它们比任何教程都接近量产写法。
+
+- **面试关联**：嵌入式岗几乎必问“从上电到 main”“启动文件做了什么”“BOOT0 怎么用”“`.data` 为什么两份地址”“栈放哪里”，本章每个小节都是答案来源。
+- **工具链**：`arm-none-eabi-gcc`、OpenOCD、GDB；会看 `.map` 与反汇编，比会调 HAL 更能区分候选人的水平。
+- **开源/量产品鉴**：Zephyr 的 linker script、libopencm3 的启动文件、ST 的 startup 模板，都是可对照的范本。
+- **可以后置的细节**：位带别名、MPU、FSMC、Thumb-2 具体编码、`.ARM.attributes` 的含义；先把“取向量 → 搬数据 → 进 main”主线跑通。
+- **本章交付物**：一个能编译、能烧录、能在 GDB 里核对 `_estack`/`_sidata`/`.map` 的最小工程，以及一份“启动失败排查清单”。
 
 ## Cortex-M 架构与 4 GB 存储器映射
 
@@ -48,7 +63,7 @@ Cortex-M 将 32 位地址空间划成若干固定区域，STM32 在此基础上�
 | `0xA0000000`–`0xDFFFFFFF` | External device | 保留/外部设备 | 本系列暂不涉及 |
 | `0xE0000000`–`0xE00FFFFF` | Private Peripheral Bus | NVIC、SCB、SysTick、MPU | 内核私有外设，不可被普通总线外设占用 |
 
-F103 的 Flash 从 `0x08000000` 开始，但复位时硬件固定从 `0x00000000` 取前两个字。芯片内部有一块“启动别名区”，由 `BOOT0/BOOT1` 引脚决定它映到哪块存储：`BOOT0=0` 映到主 Flash，这是运行用户程序的标准设置；`BOOT0=1, BOOT1=0` 映到系统存储器中的出厂 Bootloader，用于串口或 USB 下载；`BOOT0=1, BOOT1=1` 映到 SRAM，适合调试极小的引导代码。F4 的启动逻辑类似，但系统 Bootloader 更丰富，可通过 USB DFU、USART 等升级。
+F103 的 Flash 从 `0x08000000` 开始，但复位时硬件固定从 `0x00000000` 取前两个字。芯片内部有一块“启动别名区”，由 `BOOT0/BOOT1` 引脚决定它映到哪块存储：`BOOT0=0` 映到主 Flash，这是运行用户程序的标准设置；`BOOT0=1, BOOT1=0` 映到系统存储器中的出厂 Bootloader，用于串口或 USB 下载；`BOOT0=1, BOOT1=1` 映到 SRAM，适合调试极小的引导代码。F4 的启动逻辑类似，但系统 Bootloader 更丰富，可通过 USB DFU、USART 等升级。量产板通常把 `BOOT0` 经 10 kΩ 下拉、引出测试点，既保证默认从 Flash 启动，又保留串口救砖的后路。
 
 ```svg
 <!-- caption: 图 1-1：STM32F103 的 4 GB 存储器映射与 Flash 起始处的向量表 -->
@@ -119,7 +134,7 @@ F103 的 Flash 从 `0x08000000` 开始，但复位时硬件固定从 `0x00000000
 
 ### 内核外设与中断入口
 
-`0xE0000000` 区域不属于 STM32 的任何 APB/AHB 外设，而是 Cortex-M 内核自带的 NVIC、SCB、SysTick 等。NVIC 的寄存器从 `0xE000E100` 开始：`ISER` 使能中断，`ICER` 关闭中断，`IPR` 设置优先级，`ISPR/ICPR` 手动挂起/清除。F1 与 F4 都实现了 4 位优先级，共 16 级；具体分组与响应过程留到第 3 章。这里先建立空间感：当向量表第 `0x40 + 4n` 项被写入一个函数地址，且 `NVIC` 中对应 IRQn 被使能、优先级允许时，硬件就能在该中断到来时自动保存现场、查表并跳转，无需软件轮询。
+`0xE0000000` 区域不属于 STM32 的任何 APB/AHB 外设，而是 Cortex-M 内核自带的 NVIC、SCB、SysTick 等。NVIC 的寄存器从 `0xE000E100` 开始：`ISER` 使能中断，`ICER` 关闭中断，`IPR` 设置优先级，`ISPR/ICPR` 手动挂起/清除。F1 与 F4 都实现了 4 位优先级，共 16 级；具体分组与响应过程留到第 3 章。这里先建立空间感：当向量表第 `0x40 + 4n` 项被写入一个函数地址，且 NVIC 中对应 IRQn 被使能、优先级允许时，硬件就能在该中断到来时自动保存现场、查表并跳转，无需软件轮询。
 
 ## 向量表、启动文件与复位接力
 
@@ -141,7 +156,40 @@ Cortex-M 的向量表不是普通数组，而是硬件启动协议的一部分�
 | `0x3C` | SysTick | 系统节拍定时器；裸机 1 ms 节拍或 RTOS 调度心跳 |
 | `0x40` 起 | 外设 IRQ | WWDG、PVD、EXTI0、DMA1_Channel1、USART1 等，顺序由具体型号决定 |
 
-F103C8 有 43 个外设中断，因此向量表长度为 $(16+43)\times 4 = 236$ 字节，即 `0xEC`。F407 有 82 个外设中断，向量表长度为 $(16+82)\times 4 = 392$ 字节。这个字节数会直接进入链接脚本的布局：若把向量表放在 Flash 最开始，后面的 `.text` 就只能从 `0x080000EC`（F103）或 `0x08000188`（F407）开始。若中途改了向量表长度却没有同步链接脚本，链接器会自动按实际段大小顺延，通常不会报错；但若有代码硬编码了向量表之后的地址，就会出错。
+F103C8 有 43 个外设中断，F407 有 82 个，向量表分别长 236 字节（`0xEC`）和 392 字节（`0x188`）。这个字节数会直接进入链接脚本的布局：若把向量表放在 Flash 最开始，后面的 `.text` 就只能从 `0x080000EC`（F103）或 `0x08000188`（F407）开始。若中途改了向量表长度却没有同步链接脚本，链接器会自动按实际段大小顺延，通常不会报错；但若有代码硬编码了向量表之后的地址，或者从别的芯片抄了启动文件，就会出错。手算过程见下面的折叠块。
+
+<details>
+<summary>数学推导（可选看）：向量表长度、0xEC 与 .text 起始地址怎么算</summary>
+
+#### 向量表项数与字节数
+
+F103C8：16 个内核异常 + 43 个外设中断 = 59 项，每项 4 B：
+
+$$
+L_{\text{F103}} = (16 + 43) \times 4 = 236\ \text{B} = \text{0xEC}
+$$
+
+F407：82 个外设中断：
+
+$$
+L_{\text{F407}} = (16 + 82) \times 4 = 392\ \text{B} = \text{0x188}
+$$
+
+#### 对 .text 起始地址的影响
+
+向量表紧贴 Flash 起始（`0x08000000`）时：
+
+$$
+\text{.text}_{\text{F103}} = \text{0x08000000} + \text{0xEC} = \text{0x080000EC}
+$$
+
+$$
+\text{.text}_{\text{F407}} = \text{0x08000000} + \text{0x188} = \text{0x08000188}
+$$
+
+`0xEC` 是 4 的倍数，`0x188` 是 8 的倍数，都满足常见对齐要求。换芯片时必须同时更换启动文件与链接脚本中的向量表长度；具体外设中断数应以所选型号的启动文件或参考手册为准。
+
+</details>
 
 ### 启动文件做了什么
 
@@ -523,7 +571,7 @@ int main(void)
 }
 ```
 
-预期现象：开发板的 PC13 LED 以约 1–2 Hz 闪烁。调试器停在 `main` 后，在 Watch 窗口观察 `g_data` 应为 `0x12345678`，`g_bss[0]` 应为 `0`；查看 `_sidata`、`_sdata`、`_ebss` 与 `_estack` 的值，应与 `.map` 中的地址 Remarks 一致。若 `g_data` 变成 `0` 或 `g_bss` 出现随机值，优先怀疑复位入口没有执行搬运，而不是 LED 电路。
+预期现象：开发板的 PC13 LED 以约 1–2 Hz 闪烁。调试器停在 `main` 后，在 Watch 窗口观察 `g_data` 应为 `0x12345678`，`g_bss[0]` 应为 `0`；查看 `_sidata`、`_sdata`、`_ebss` 与 `_estack` 的值，应与 `.map` 中的地址一致。若 `g_data` 变成 `0` 或 `g_bss` 出现随机值，优先怀疑复位入口没有执行搬运，而不是 LED 电路。
 
 ## 编译、烧录与 `.map` 精读
 
@@ -587,7 +635,14 @@ $2 = 0x080005ac
 $3 = 0x0
 ```
 
-由此可以算出静态占用：
+由此可以算出静态占用（手算过程放在折叠块里，现场只要记住“Flash 看 text+data，RAM 看 data+bss，栈要另算”）：
+
+<details>
+<summary>数学推导（可选看）：Flash 与 RAM 占用比例怎么手算</summary>
+
+#### 静态占用
+
+`size` 输出 `text=1452`、`data=28`、`bss=1792`，则：
 
 $$
 \text{Flash}_{\text{used}} = \text{text} + \text{data} = 1452 + 28 = 1480\ \text{B}
@@ -597,18 +652,62 @@ $$
 \text{RAM}_{\text{static}} = \text{data} + \text{bss} = 28 + 1792 = 1820\ \text{B}
 $$
 
-占 F103C8 的 64 KB Flash 与 20 KB SRAM 的比例分别为：
+#### 占 F103C8 容量的比例
+
+F103C8 有 64 KB Flash 与 20 KB SRAM：
 
 $$
-\frac{1480}{65536} \approx 2.26\%, \qquad
-\frac{1820}{20480} \approx 8.89\%
+\frac{1480}{65536} \approx 2.26\%, \qquad \frac{1820}{20480} \approx 8.89\%
 $$
 
-这里的 1792 B `bss` 已包含 256 B 的 `g_bss`、512 B 堆预留与 1024 B 栈预留。**不要把 `size` 的 `bss` 当作“纯变量占用”**：若堆栈预留写在 `._user_heap_stack`，它同样计入 `bss`，这正是 lld/ld 的常见行为。判断 RAM 是否安全，需要看的是“静态变量 + 堆上限 + 实测栈高水位”是否小于 SRAM 容量；只算 `data + bss` 而不看栈深，是嵌入式项目最典型的隐形溢出。
+#### 为什么 data 要算进 Flash
+
+`.data` 的初值必须以加载镜像的形式保存在 Flash 中，所以 Flash 占用是 `text + data` 而不是只算 `text`；运行时它又占 SRAM，所以 RAM 占用是 `data + bss`。若链接脚本把堆栈预留写进 `._user_heap_stack`，这块也会被 `size` 计入 `bss`；因此 `bss` 不等于“纯变量占用”，判断 RAM 是否安全要看“静态变量 + 堆上限 + 实测栈高水位”是否小于 SRAM 容量。
+
+</details>
+
+这里的 1792 B `bss` 已包含 256 B 的 `g_bss`、512 B 堆预留与 1024 B 栈预留。**不要把 `size` 的 `bss` 当作“纯变量占用”**：若堆栈预留写在 `._user_heap_stack`，它同样计入 `bss`，这正是 ld/lld 的常见行为。判断 RAM 是否安全，需要看的是“静态变量 + 堆上限 + 实测栈高水位”是否小于 SRAM 容量；只算 `data + bss` 而不看栈深，是嵌入式项目最典型的隐形溢出。
 
 `.map` 中每个输入段前面会列出贡献它的目标文件，后面是加载地址。看到 `.data` 有两行地址时不必困惑：上一行是 VMA（运行地址），下一行是 LMA（加载地址），`AT>FLASH` 的效果就在这里体现。用 `arm-none-eabi-nm -n blink.elf` 可以按地址排序查看符号；用 `arm-none-eabi-objdump -h blink.elf` 查看节头；用 `arm-none-eabi-objdump -d blink.elf` 对照复位入口与 `main` 的反汇编。OpenOCD 的 `program ... verify reset exit` 会在写入后逐字节校验，若 SWD 连接失败，先检查供电、NRST、SWDIO/SWCLK 与 `BOOT0=0`，再检查芯片是否启用了读保护（RDP）。
 
 SWD 调试时可以在 `main` 下断点，单步观察 `SystemInit` 返回后的 `SystemCoreClock`；也可以在 `Reset_Handler` 中设置断点并执行 `monitor reset halt`，查看 MSP、PC 与 `x/8xw 0x08000000`。如果调试器停在 `Default_Handler` 的死循环里，查看 `SCB->ICSR` 的 VECTACTIVE 字段即可知道当前异常号，再回查向量表与 NVIC 配置。
+
+## 面试高频与速查
+
+**Q：从上电复位到进入 `main`，CPU 具体做了哪些事？**
+A：硬件先取向量：从零地址取一个字进 MSP，再取一个字进 PC；随后 `Reset_Handler` 重新设置 SP、把 `.data` 从 Flash 搬到 SRAM、清零 `.bss`，再调用 `SystemInit` 配置时钟、调用 `__libc_init_array` 跑构造函数，最后 `bl main`。现场背成五步：**取向量 → 搬数据 → 清 BSS → 配时钟/初始化 → 进 main**。
+
+**Q：启动文件到底做了什么？为什么每个中断都要写弱符号？**
+A：五件事：放向量表、给每个中断提供弱符号默认处理、写复位入口、用 `Default_Handler` 兜底、保证 `.isr_vector` 在最前面。弱符号让未实现的中断回落到死循环而不是链接失败；应用只要定义同名强符号就能覆盖，无需改启动文件。
+
+**Q：向量表第一个字为什么是栈顶，而不是函数地址？Thumb 的 bit 0 又是怎么回事？**
+A：这是 Cortex-M 的硬件协议：复位时先装载 MSP，再装载 PC；异常入口处硬件需要合法的栈。向量表第二字起的处理函数地址 bit 0 必须为 1，表示 Thumb 状态，所以 `0x08000101` 的真实入口是 `0x08000100`；手写函数指针漏掉这一位会触发 UsageFault。
+
+**Q：`.data` 为什么有两份地址？`_sidata` 到底指哪一份？**
+A：变量运行时必须可写，VMA 在 SRAM；掉电后 SRAM 不保存，初值只能存在 Flash，LMA 在 Flash。链接脚本用 `>RAM AT>FLASH` 表达，`_sidata = LOADADDR(.data)` 指向 Flash 中的那份初值，启动代码从它复制到 `_sdata` 直到 `_edata`。漏写 `AT>FLASH` 会造成加载视图错位或 RAM 溢出。
+
+**Q：`BOOT0`、`BOOT1` 怎么决定启动？量产板怎么接？**
+A：`BOOT0=0` 从主 Flash 启动；`BOOT0=1, BOOT1=0` 进系统 Bootloader（串口/USB 下载）；`BOOT0=1, BOOT1=1` 从 SRAM 启动。量产板一般把 `BOOT0` 下拉到地并留测试点，既默认跑用户程序，又能在救砖时拉高进 Bootloader。
+
+**Q：为什么栈顶放在 SRAM 末尾，而不是紧挨 `.bss`？怎么发现栈溢出？**
+A：链接器不知道运行时栈有多深，放在 `.bss` 后没有余量；堆和栈还会相向增长。栈顶放 SRAM 末尾并 8 字节对齐、再用 `._user_heap_stack` 预留，链接器才能检查溢出。实际高水位要靠调试器读 SP、栈填充哨兵或 `-fstack-usage` 观察，不能只看预留值。
+
+**Q：程序停在 `Default_Handler` 或 HardFault，第一步查什么？**
+A：先看 `SCB->ICSR` 的 VECTACTIVE 或 `IPSR` 确认异常号；再读 MSP 指向的压栈帧，取其中保存的 PC（HardFault 时通常是栈上第 7 个字）定位出错指令；最后回查向量表 `KEEP`、NVIC 使能位与外设标志是否清除。停在 `Default_Handler` 多半是中断处理函数没定义或向量表被 `--gc-sections` 删了。
+
+**Q：把 F103 工程移到 F407，要改哪些地方？**
+A：启动文件的向量表（外设中断数不同）、链接脚本的 Flash/SRAM 起点与长度、系统初始化（HSE/PLL、Flash 等待周期、F4 的 FPU 与缓存）、GPIO/RCC 寄存器写法；F4 应用偏移运行时还要设置 `SCB->VTOR`。不能把 F1 的二进制直接烧到 F4 上跑。
+
+**Q：为什么加了 `-nostartfiles` 会报 `_init` 未定义？**
+A：`__libc_init_array` 会引用 `_init`，它由 newlib 的 `crti.o` 提供；`-nostartfiles` 把这些启动对象去掉后就必须自己提供 `_init` 桩，或干脆不调用 `__libc_init_array`。普通裸机工程保留默认启动文件即可。
+
+**一句话记住**
+
+- 上电两字：先 SP、后 PC；Thumb 入口的 bit 0 是 1。
+- 向量表必须在 Flash 最前，还要 `KEEP`，否则会被 `--gc-sections` 删掉。
+- `.data` 两份地址：SRAM 里跑、Flash 里存，搬运源是 `_sidata`。
+- 栈顶固定在 SRAM 末尾并向下长；`bss` 里的栈只是预算，不是实测水位。
+- 启动顺序铁律：C 运行时环境没就绪前，不调用任何可能依赖全局变量的 C 函数；启动问题先抓 MSP/PC 与向量表前 8 字节，再翻 `.map`。
 
 ## 常见坑与失效场景
 
@@ -623,15 +722,110 @@ SWD 调试时可以在 `main` 下断点，单步观察 `SystemInit` 返回后的
 | `__libc_init_array` 链接报未定义 `_init`，或 C++ 全局对象构造未执行 | 使用了 `-nostartfiles`，或链接脚本缺少 `.init_array` 符号 | 保留 `crti.o` 或自行提供 `_init`；在链接脚本中补齐 `__init_array_start/end` 等符号 |
 | 程序偶发跑飞，栈深估算不足 | 只预留 1 KB 栈，深递归、`printf` 或大局部数组把栈踩进 `.bss` | 增大 `_Min_Stack_Size`，避免在栈上放大数组；用栈填充法或 `-fstack-usage` 实测高水位 |
 | 烧录后旧程序仍在运行 | Flash 未真正擦除，或 `verify` 后未复位；也可能烧录的是旧 `.elf` | 使用 `program blink.elf verify reset exit`；确认 `.map` 与 `.bin` 的时间戳；必要时 `monitor reset halt` 后重新烧录 |
+| 换成自写 Bootloader 后应用中断全部跑飞 | 应用向量表在偏移处，但 `SCB->VTOR` 仍指向 `0x08000000`；或跳转前没关中断/复位外设 | 应用启动第一件事设置 `SCB->VTOR = APP_BASE`，链接脚本把 Flash `ORIGIN` 改为应用基址；跳转前关中断、清挂起、设 MSP |
+| 调试器能连上，但下载后 PC 停在 `0x00000000` 附近 | 向量表首字为 0（`.isr_vector` 未被链接进镜像，或 `_estack` 未定义），或启动文件没参与链接 | 看 `.map` 中 `.isr_vector` 是否有 0xEC；确认启动文件在编译命令里；检查 `ENTRY(Reset_Handler)` |
+| `size` 显示 RAM 未满，但变量被踩、随机死机 | 只算了 `data+bss`，没算实际栈深；或大局部数组、深递归、中断里 `printf` | 用 `-fstack-usage`、栈哨兵填充实测；大数组改静态；缩短 ISR 与深调用链；必要时增大 `_Min_Stack_Size` |
+
+### 排错命令与定位步骤
+
+**步骤 1：先看占用与符号，确认镜像结构。**
+
+```bash
+# 1) 看各段大小与总占用
+arm-none-eabi-size -A build/blink.elf
+
+# 2) 按地址列出关键符号，核对 _estack/_sidata/_sdata/_edata/_sbss/_ebss
+arm-none-eabi-nm -n build/blink.elf | grep -E ' (_estack|_sidata|_sdata|_edata|_sbss|_ebss|Reset_Handler|main)$'
+
+# 3) 看向量表第一个字是否等于 _estack、第二个字是否为 Thumb 入口
+arm-none-eabi-objdump -s -j .isr_vector build/blink.elf
+```
+
+预期：`_estack` 在 SRAM 末尾（如 `0x20005000`）；`.isr_vector` 第一行为 `20005000`，第二行形如 `01010008`（小端，即 `0x08000101`）。若第二个字是 `00000000`，说明向量表没被正确生成或链接。
+
+**步骤 2：用 OpenOCD 停住内核，读 MSP/PC 与向量表。**
+
+```bash
+# 不需要 GDB，直接让 OpenOCD 复位停住并打印寄存器与向量表
+openocd -f interface/stlink.cfg -f target/stm32f1x.cfg \
+  -c "init; reset halt; reg sp pc; mdw 0x08000000 8; exit"
+```
+
+预期输出中 `sp` 应为 `0x20005000` 左右（SRAM 范围内），`pc` 应为 `0x08000xxx`（Flash 内），`mdw` 的前两个字分别是 `20005000` 和 `08000101`（地址加 1 的 Thumb 入口）。若 `pc` 落在 `0x1ffffxxx` 或 `0x00000000`，回到 `BOOT0` 与向量表检查。
+
+**步骤 3：GDB 在复位入口单步，验证 `.data` 循环。**
+
+```text
+(gdb) monitor reset halt
+(gdb) x/8xw 0x08000000          # 向量表前 8 个字
+(gdb) b Reset_Handler
+(gdb) c
+(gdb) p/x $sp                   # 应为 0x20005000
+(gdb) p/x _sidata               # .data 的 Flash 加载地址
+(gdb) p/x &g_data               # 应落在 .data 区间内
+(gdb) si 12                     # 单步过复制循环，或 b *(_sdata+...) 观察
+(gdb) x/4xw &g_data             # 应能看到 0x12345678
+```
+
+**步骤 4：卡在 HardFault/`Default_Handler` 时，读异常号与压栈现场。**
+
+```text
+(gdb) p/x $sp
+(gdb) x/8xw $sp                 # 异常压栈帧：R0-R3、R12、LR、PC、xPSR
+(gdb) p/x *(unsigned int*)0xE000ED04   # SCB->ICSR：低 9 位为 VECTACTIVE
+(gdb) p/x *(unsigned int*)0xE000ED28   # SCB->CFSR：看是总线/用法/存储器哪类错误
+(gdb) info registers
+```
+
+异常栈帧中第 7 个字（`$sp + 0x18`）是出错时保存的 PC，拿它对照反汇编即可找到触发指令；F4 使用 FPU 时栈帧可能扩展，需结合 `EXC_RETURN` 判断偏移。若 VECTACTIVE 是外设 IRQ 号而函数停在 `Default_Handler`，说明该中断没有实现；若是 3（HardFault），结合 CFSR 判断是取指、非对齐还是非法状态。
+
+**步骤 5：串口不可用时的“点灯法”粗定位。**
+
+在 `Reset_Handler` 的 `main` 调用前、`SystemInit` 前后分别插入翻转 PC13 的代码（或写一个 `early_blink()`），用示波器/肉眼判断执行到哪一步。适合没有 SWO、串口还没初始化的 bring-up 早期。
+
+### 工程实践建议
+
+- **启动文件与链接脚本进版本库**，不要每次都靠 CubeMX 覆盖生成；升级工具链后先看一次 `.map` 差异。
+- **给 `Reset_Handler` 里每个阶段留可观测点**：调试阶段可以在 `SystemInit` 前后翻转测试引脚，或保留一个 `.noinit` 阶段的“启动阶段码”，死机后读它最快定位。
+- **把 `-Wl,--print-memory-usage` 加进构建**，CI 里保存 `.map` 与 `size` 输出，Flash/RAM 超阈值即告警。
+- **Bootloader 跳转前做三件事**：关全局中断、清 NVIC 挂起与 SysTick、设置 MSP 与 `SCB->VTOR`；应用链接脚本的 `ORIGIN` 与 Bootloader 的跳转地址必须一致。
+- **量产固件保留救砖路径**：`BOOT0` 测试点、串口/USB DFU 入口或 SWD 焊盘；同时用读保护防止固件被读出，但要确认 RDP 等级不会锁死调试口。
+- **不要用“能跑”判断栈安全**：每次大改后检查栈高水位；中断里禁止 `printf`、`malloc` 与深递归。
+
+## 实战小任务
+
+**任务：给最小工程“做体检”，用 15–30 分钟核对启动链的每个契约。**
+
+目标：在 F103C8（Blue Pill 或最小系统板）上编译并烧录第 1 章的 `main.c`，用 `size`、`.map`、OpenOCD/GDB 核对向量表、`.data` 搬运与栈顶，并故意制造一次启动失败再定位它。
+
+步骤：
+
+1. 建目录并放入 `startup_stm32f103c8.s`、`STM32F103C8Tx_FLASH.ld`、`main.c`、CMSIS 与标准外设头文件；按“编译、烧录与 `.map` 精读”的命令生成 `blink.elf`、`blink.map`、`blink.bin`。
+2. 记录 `arm-none-eabi-size blink.elf` 的四列数值，并在 `blink.map` 中找到 `.isr_vector`、`.text`、`.data` 的 VMA/LMA、`.bss` 与 `._user_heap_stack`，填一张自己的“内存体检表”。
+3. 执行 `openocd -f interface/stlink.cfg -f target/stm32f1x.cfg -c "init; reset halt; reg sp pc; mdw 0x08000000 4; exit"`，记录 `sp`、`pc` 与向量表前两个字。
+4. 用 GDB 在 `main` 停住，执行 `p/x _estack`、`p/x _sidata`、`x/4xw &g_data`、`p/x g_bss[0]`。
+5. **故意破坏一次**：把链接脚本里的 `>RAM AT>FLASH` 改成 `>RAM` 重新编译，观察链接报错或 `size` 异常；再改回。随后把 `_estack` 改为 `ORIGIN(RAM) + 0x100`（落在 `.bss` 中间）重新烧录，观察是否立即 HardFault，并用步骤 4 的现场信息解释原因。
+6. 恢复正确版本，确认 LED 以约 1 Hz 闪烁、`g_data` 为 `0x12345678`。
+
+预期输出：`size` 的 `text` 约 1.4–1.6 KB、`data` 几十字节、`bss` 约 1.7 KB（含堆栈预留）；OpenOCD 打印 `sp = 0x20005000`、`pc` 在 Flash 内，`mdw 0x08000000` 前两字为 `20005000` 与 `08000101` 左右；GDB 中 `g_data` 为 `0x12345678`、`g_bss[0]` 为 0。
+
+验收标准：
+
+- 能在 `.map` 中指认 `.isr_vector`、`.data` 的 VMA 与 LMA，并说出 `_sidata` 对应哪一行。
+- 能解释 `0x08000101` 中最低位 1 的含义，以及 `sp` 为什么等于 `_estack`。
+- 故意改坏 `AT>FLASH` 或 `_estack` 后，能说出症状与根因，并成功恢复。
+- 团队里换一块板子时，你能按这套流程在 30 分钟内判断“是启动链问题还是硬件问题”。
+
+可选扩展：给工程加一个 HardFault 处理函数，把压栈 PC 写入一个全局变量，并在重启后用 GDB 读出；或做一个偏移 `0x08004000` 的最小 Bootloader，跳转前设置 `SCB->VTOR`，验证应用中断仍能工作。
 
 ## 本章小结
 
-- Cortex-M 上电时由硬件从 `0x00000000` 取 MSP、从 `0x00000004` 取 PC；`BOOT0/BOOT1` 决定零地址别名指向主 Flash、系统 Bootloader 还是 SRAM。
-- 向量表前 16 项由架构固定，后接芯片外设中断；F103C8 共 59 项 236 B，F407 共 98 项 392 B。Thumb 函数地址的 bit 0 为 1。
-- 启动文件负责放置向量表、提供弱符号默认处理函数、搬运 `.data`、清零 `.bss`、调用 `SystemInit` 与 `__libc_init_array`，最后进入 `main`。
-- 链接脚本用 `MEMORY` 描述物理存储，用 `SECTIONS` 定义输出段；`.data` 通过 `>RAM AT>FLASH` 实现 VMA/LMA 分离，`_sidata = LOADADDR(.data)` 是复制源。
-- `_estack` 取 SRAM 末尾并向下增长；`._user_heap_stack` 显式预留堆栈，链接器据此检查 RAM 是否溢出。
-- `size` 的 `text + data` 是 Flash 占用，`data + bss` 是静态 RAM 占用；栈深必须实测，`.map` 中的 VMA/LMA 与输入段归属是排查启动问题的第一手证据。
+- 上电时硬件只做两件事：从零地址取 MSP、从 `0x04` 取 PC；`BOOT0/BOOT1` 决定零地址别名指向主 Flash、系统 Bootloader 还是 SRAM。Thumb 入口地址的 bit 0 必须为 1。
+- 向量表前 16 项由架构固定，后面是外设中断；F103C8 共 236 B，F407 共 392 B。`.isr_vector` 必须放 Flash 最前并用 `KEEP` 保住。
+- 启动文件负责放向量表、提供弱符号默认处理、搬运 `.data`、清零 `.bss`、调用 `SystemInit` 与 `__libc_init_array`，最后进入 `main`；顺序铁律是“C 运行时环境就绪后再调用 C 函数”。
+- 链接脚本用 `MEMORY` 描述物理存储，用 `SECTIONS` 决定段位置；`.data` 用 `>RAM AT>FLASH` 实现 VMA/LMA 分离，`_sidata = LOADADDR(.data)` 是复制源；`_estack` 固定在 SRAM 末尾并向下增长。
+- 算容量时 Flash 看 `text + data`，RAM 看 `data + bss`，但 `bss` 可能已含堆栈预留；栈深必须实测，不能只信预留值。
+- 排查启动问题按“向量表前两字 → MSP/PC → `.map` → 异常号与压栈帧 → 反汇编”的顺序走，比盲改代码快得多。
 
 ## 动手练习与思考题
 
