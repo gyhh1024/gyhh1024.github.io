@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="从竞态条件与原子指令 xchg/CAS/Ticket Lock 出发，讲透自旋锁缓存代价、Mutex/futex、条件变量与哲学家就餐、银行家算法手算及优先级反转。">
+<meta name="description" content="从 counter++ 的三条指令讲到自旋锁、futex、条件变量与死锁：手写 Ticket Lock、生产者-消费者与银行家算法；用 TSan、perf、lockdep 排查竞态、伪共享与死锁。">
 <title>操作系统 05 · 并发同步、原子指令、锁与死锁 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -80,30 +80,43 @@
       <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/operating-systems/">操作系统</a><span class="sep">/</span><span>第 05 章</span></div>
       <header class="post-header">
         <h1 class="post-title">操作系统 05 · 并发同步、原子指令、锁与死锁</h1>
-        <p class="post-summary">从竞态条件与原子指令 xchg/CAS/Ticket Lock 出发，讲透自旋锁缓存代价、Mutex/futex、条件变量与哲学家就餐、银行家算法手算及优先级反转。</p>
+        <p class="post-summary">从 counter++ 的三条指令讲到自旋锁、futex、条件变量与死锁：手写 Ticket Lock、生产者-消费者与银行家算法；用 TSan、perf、lockdep 排查竞态、伪共享与死锁。</p>
         <div class="post-meta">
           <time datetime="2026-12-23">2026-12-23</time>
           <span>·</span>
-          <span>4,006 字</span>
+          <span>10,765 字</span>
           <span>·</span>
-          <span>约 21 min</span>
+          <span>约 46 min</span>
           <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
           <a href="/tags/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F/" class="tag">操作系统</a><a href="/tags/%E5%B9%B6%E5%8F%91%E5%90%8C%E6%AD%A5/" class="tag">并发同步</a><a href="/tags/%E6%AD%BB%E9%94%81/" class="tag">死锁</a>
         </div>
       </header>
+      <div class="reading-hint">程序员读法：先看「程序员视角：这章用在哪」，正文以结论、代码和排错为主；标有「数学推导（可选看）」的折叠块第一遍可以跳过；文末有面试速查、实战小任务与练习。</div>
       <div class="post-content">
 <h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
-<p>阅读并完成本章练习后，你应当能够：</p>
+<p>读完并动手做完练习后，你应当能够：</p>
 <ul>
-<li>用指令交错序列解释竞态条件（Race Condition），准确陈述临界区保护的三大基本要求（互斥、空闲让进、有限等待）。</li>
-<li>写出并对比基于 <code>xchg</code> / <code>CAS</code> 的自旋锁与公平 Ticket Lock，说清它们在多核 MESI 缓存一致性总线下的伪共享与缓存风暴代价。</li>
-<li>区分 Spinlock（忙等）与 Mutex（休眠唤醒）的适用边界，理解 Linux <code>futex</code> “无竞争全用户态、有竞争才陷内核”的混合设计。</li>
-<li>熟练使用互斥锁 + 条件变量正确实现生产者-消费者模型，说清为何检查条件必须用 <code>while</code> 而非 <code>if</code>。</li>
-<li>掌握死锁的四个必要条件、预防/避免策略，能够完整手算<strong>银行家算法</strong>的安全性序列并分析优先级反转与优先级继承。</li>
+<li>用指令交错解释竞态条件，写出临界区保护的三大要求，并能判断一段共享内存代码是否真的线程安全。</li>
+<li>手写基于 <code>xchg</code>/<code>CAS</code> 的自旋锁与公平 Ticket Lock，说清 TTAS、MCS/qspinlock、MESI 缓存一致性与伪共享带来的性能差异。</li>
+<li>在 Spinlock、Mutex、futex、读写锁、RCU、条件变量之间做选型，说清各自能睡眠与否、适用临界区长度与多核扩展性。</li>
+<li>用互斥锁 + 条件变量正确实现生产者-消费者，解释为什么检查条件必须用 <code>while</code> 而不是 <code>if</code>。</li>
+<li>掌握死锁四个必要条件、锁排序预防、银行家算法手算、优先级反转与优先级继承；能用 TSan、jstack、pprof、perf lock、lockdep 定位竞态与死锁。</li>
+<li>面试被问到 CAS/ABA、内存序、自旋锁 vs 互斥锁、条件变量、死锁排查、无锁编程时，能答出原理和工程判断。</li>
 </ul>
-<p><strong>前置知识</strong>：已理解 <a href="operating-systems-02-process-threads.md">第 2 章</a> 的线程共享地址空间与 <a href="operating-systems-04-cpu-scheduling.md">第 4 章</a> 的抢占式调度机制；熟悉 C 语言与基础多线程概念。</p>
+<p><strong>前置知识</strong>：已理解 <a href="operating-systems-02-process-threads.md">第 2 章</a> 的线程共享地址空间与 <a href="operating-systems-04-cpu-scheduling.md">第 4 章</a> 的抢占式调度机制；熟悉 C 语言与基础多线程概念（<code>pthread</code> 或 Java/Go 的锁都可以）。本章代码可在 Linux 上用 <code>gcc -pthread</code> 直接运行，Python 示例零依赖。</p>
+<h2 id="程序员视角这章用在哪"><a class="heading-anchor" href="#程序员视角这章用在哪" aria-hidden="true">#</a>程序员视角：这章用在哪</h2>
+<p>并发同步是所有后端与系统工程师的必修课，但真正决定你写不写得对的，往往不是「知不知道 mutex」，而是能不能判断<strong>哪段状态被谁共享、锁保护了什么、有没有第二条访问路径绕过锁</strong>。你每天用的 <code>ConcurrentHashMap</code>、Go 的 <code>sync.Mutex</code>/<code>atomic</code>/channel、Java 的 <code>ReentrantLock</code>/AQS、Rust 的 <code>Mutex</code>/<code>Arc</code>/<code>Send+Sync</code>、C++ 的 <code>std::atomic</code>/<code>memory_order</code>、Linux 内核的 <code>spinlock</code>/<code>futex</code>/RCU，都是本章原语的不同包装。数据库的 InnoDB 行锁与死锁检测、连接池、缓存刷新、无锁队列、引用计数（<code>shared_ptr</code>/<code>Arc</code> 的原子计数）也都落在同一套内存模型上。</p>
+<p>排障现场同样高频：偶发丢计数、加日志后不复现（Heisenbug）、高并发下某个结构体字段莫名损坏、服务随机卡死、CPU 不高但线程全堵在 <code>futex</code>、容器里 Go 服务 goroutine 暴涨、MySQL 报 <code>Deadlock found</code>……这些问题的定位工具是本章的另一半：C/C++ 用 ThreadSanitizer（<code>-fsanitize=thread</code>）或 Valgrind Helgrind，Java 用 <code>jstack</code>/<code>jcmd Thread.print</code> 找循环等待，Go 用 <code>SIGQUIT</code> 栈转储与 <code>pprof</code> 的 mutex/block profile，内核/系统用 <code>perf lock</code>、<code>lockdep</code>、<code>/proc/&lt;pid&gt;/task/*/stack</code>，数据库用 <code>SHOW ENGINE INNODB STATUS</code> 或 <code>pg_locks</code>。面试里「加锁顺序」「无锁编程」「自旋锁能不能睡眠」「条件变量为什么 while」几乎必考，而且能直接反映你有没有被线上 Bug 毒打过。</p>
+<p>可以先把 x86 <code>lock</code> 前缀的微架构细节、MESI 完整状态机、无锁队列的 hazard pointer/epoch 回收、银行家算法的形式化证明、RCU 的宽限期实现放到第二遍；先掌握「竞态 → 原子指令 → 锁选型 → 条件变量 → 死锁/优先级反转 → 工具排查」这条主线，足以应付绝大多数开发与面试场景。</p>
+<ul>
+<li><strong>真实场景</strong>：高并发服务、连接池/线程池、缓存与配置热更新、引用计数、数据库事务锁、嵌入式/内核驱动。</li>
+<li><strong>常用工具</strong>：ThreadSanitizer、Valgrind Helgrind、<code>jstack</code>/<code>jcmd</code>、Go <code>pprof</code>、<code>perf lock</code>、<code>strace -e futex</code>、<code>lockdep</code>、数据库锁视图。</li>
+<li><strong>开源对照</strong>：Linux <code>futex</code>/<code>spinlock</code>/<code>qspinlock</code>/<code>RCU</code>、glibc <code>pthread_mutex</code>、Java AQS、Go <code>sync</code>/<code>runtime</code>、Rust <code>parking_lot</code>、无锁队列（如 <code>moodycamel::ConcurrentQueue</code>）。</li>
+<li><strong>面试</strong>：自旋锁 vs 互斥锁、CAS/ABA、内存序、伪共享、条件变量、死锁、优先级反转、RCU、无锁编程取舍。</li>
+<li><strong>可以先跳过</strong>：MESI 状态机全图、<code>lock</code> 前缀的微架构实现、银行家算法证明、hazard pointer/epoch 细节、RCU 宽限期源码；遇到具体问题再查。</li>
+</ul>
 <h2 id="竞态条件与临界区三大要求"><a class="heading-anchor" href="#竞态条件与临界区三大要求" aria-hidden="true">#</a>竞态条件与临界区三大要求</h2>
-<p>两个线程同时执行一句看似“原子”的 C 语句 <code>counter++</code>，在 x86 汇编里其实被拆成了三条独立指令：</p>
+<p>两个线程同时执行一句看似「原子」的 C 语句 <code>counter++</code>，在 x86 汇编里其实被拆成了三条独立指令：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">asm</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-asm">movl counter(%rip), %eax    <span class="hljs-comment">; 1. 读内存到寄存器</span>
 addl <span class="hljs-number">$1</span>, %eax               <span class="hljs-comment">; 2. 寄存器加 1</span>
 movl %eax, counter(%rip)    <span class="hljs-comment">; 3. 写回内存</span></code></pre></div>
@@ -114,8 +127,10 @@ movl %eax, counter(%rip)    <span class="hljs-comment">; 3. 写回内存</span><
 <li><strong>空闲让进（Progress）</strong>：若临界区空闲且有线程想进入，只有不在剩余区的线程能参与竞争，且决策必须在有限时间内完成（不能大家互相谦让永远不进）。</li>
 <li><strong>有限等待（Bounded Waiting）</strong>：一个线程提出进入请求后，其他线程抢先进入临界区的次数存在确定上界（防止<strong>饥饿</strong>）。</li>
 </ol>
+<aside class="callout callout-important"><div class="callout-title">重点</div><p><strong>「看起来只有一行」不等于原子</strong>：<code>counter++</code>、<code>flag = true</code>、<code>if (x == 0) x = 1;</code> 这类操作在机器层面都可能是多步的；甚至 64 位变量在 32 位平台上的读写都可能是撕裂的。写并发代码时先问：这个状态有没有可能被两个线程同时读写？所有访问路径是否都持同一把锁或走同一个原子操作？只要有一条路径绕过，锁就形同虚设。</p>
+</aside>
 <h2 id="硬件原子指令自旋锁与缓存一致性代价"><a class="heading-anchor" href="#硬件原子指令自旋锁与缓存一致性代价" aria-hidden="true">#</a>硬件原子指令、自旋锁与缓存一致性代价</h2>
-<p>为什么单靠普通 C 变量写 <code>while (flag == 1); flag = 1;</code> 无法实现锁？因为“检查 <code>flag</code>”和“置位 <code>flag</code>”之间仍可被中断或另一核心插队！因此必须依赖 CPU 硬件提供的<strong>读-改-写原子指令</strong>（Read-Modify-Write）：</p>
+<p>为什么单靠普通 C 变量写 <code>while (flag == 1); flag = 1;</code> 无法实现锁？因为「检查 <code>flag</code>」和「置位 <code>flag</code>」之间仍可被中断或另一核心插队！因此必须依赖 CPU 硬件提供的<strong>读-改-写原子指令</strong>（Read-Modify-Write）：</p>
 <ul>
 <li><strong><code>xchg</code></strong>（Test-and-Set）：原子地把寄存器值与内存地址值交换，并返回旧值。</li>
 <li><strong><code>lock cmpxchg</code></strong>（Compare-and-Swap, CAS）：仅当 <code>*addr == expected</code> 时才把 <code>*addr</code> 改为 <code>desired</code>，否则失败返回实际值。</li>
@@ -155,12 +170,29 @@ movl %eax, counter(%rip)    <span class="hljs-comment">; 3. 写回内存</span><
 }</code></pre></div>
 <p>对比二者特性：基础 <code>xchg</code> 锁<strong>不保证公平</strong>，高竞争下刚解锁的核心因为还缓存着锁所在的缓存行，往往反复抢赢，导致远端核心饥饿；而 <strong>Ticket Lock</strong> 彻底实现了先来先服务。但它们在多核下的致命弱点在于<strong>缓存一致性风暴（Cache Coherence Storm）</strong>：</p>
 <ul>
-<li>在 <code>xchg</code> 自旋里，每个等待核都不断发起写操作（即使锁一直是 1！），依据 <strong>MESI 协议</strong>，每次原子写都要向总线/片上网络广播 <strong>Invalidate（无效化）</strong> 消息抢占该缓存行的独占权（Exclusive/Modified）。<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span></span></span> 个核空转会产生 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><msup><mi>N</mi><mn>2</mn></msup><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(N^2)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span> 级别的互连流量！</li>
-<li>工程优化 <strong>TTAS（Test-and-Test-and-Set）</strong>：先用普通<strong>只读</strong>循环 <code>while (lk-&gt;locked == 1)</code> 在本地 L1 Cache（Shared 状态）安静自旋，仅在观测到 <code>0</code> 时才尝试一次原子写；Linux 内核进一步采用 <strong>qspinlock</strong>（基于 MCS 链表节点），让每个等待核只在自己独占的缓存行上自旋，将互连流量降到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span>。</li>
+<li>在 <code>xchg</code> 自旋里，每个等待核都不断发起写操作（即使锁一直是 1！），依据 <strong>MESI 协议</strong>，每次原子写都要抢占该缓存行的独占权，使其他核的副本失效（多核上用监听/目录协议完成，不一定是字面意义的广播）。N 个核空转会产生 O(N²) 级别的互连流量！</li>
+<li>工程优化 <strong>TTAS（Test-and-Test-and-Set）</strong>：先用普通<strong>只读</strong>循环 <code>while (lk-&gt;locked == 1)</code> 在本地 L1 Cache（Shared 状态）安静自旋，仅在观测到 <code>0</code> 时才尝试一次原子写；Linux 内核进一步采用 <strong>qspinlock</strong>（基于 MCS 链表节点），让每个等待核只在自己独占的缓存行上自旋，将互连流量降到 O(1)。</li>
 </ul>
+<details><summary>数学推导（可选看）：N 个核争抢同一把自旋锁为何会到 O(N²) 互连流量</summary><div class="details-body"><p>下面是一个<strong>简化量级模型</strong>，用来说明为什么「忙等写锁」在多核上扩展性差，不是某款 CPU 的精确性能模型。</p>
+<p><strong>1. 一次成功获取的失效代价</strong></p>
+<p>锁变量（以及紧挨着它的数据）通常落在同一条 64 字节缓存行。N 个核都读过它，各自缓存行处于 Shared 状态。某个核执行原子 <code>xchg</code> 或 <code>lock cmpxchg</code> 时，必须把该行升级为独占（Modified），硬件向其余 N-1 个核发出 Invalidate，使它们的副本失效。</p>
+<p><strong>2. 一轮争抢的失效消息数</strong></p>
+<p>假设某一轮中 N 个核都尝试了一次原子写。每次尝试都要抢独占权并打掉别人的副本，最坏情况下产生约 N-1 条失效消息。N 个核合起来：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>M</mi><mtext>inval</mtext></msub><mo>≈</mo><mi>N</mi><mo>×</mo><mo stretchy="false">(</mo><mi>N</mi><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo><mo>=</mo><mi>O</mi><mo stretchy="false">(</mo><msup><mi>N</mi><mn>2</mn></msup><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">M_{\text{inval}} \approx N \times (N - 1) = O(N^2)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">M</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">inval</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.1141em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8641em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span></div>
+<p>更糟的是，失败的尝试并不会让等待者「安静下来」：下一个周期它们又发起原子写，继续互相打掉缓存行。临界区越长、等待核越多，互连流量越接近平方级增长，锁本身的吞吐反而下降。</p>
+<p><strong>3. TTAS 与 qspinlock 怎么破坏这个平方项</strong></p>
+<ul>
+<li><strong>TTAS</strong>：等待者在锁被占用时只做普通读（本地 Shared 副本，不产生失效消息），只有观察到锁变成 <code>0</code> 才发一次原子写。这样「空转」的 N-1 个核不再互相制造流量；但所有等待者仍共享同一缓存行，解锁瞬间可能一起冲上来，存在惊群与缓存行弹跳。</li>
+<li><strong>qspinlock / MCS</strong>：每个等待者在<strong>自己的链表节点</strong>（独立缓存行）上自旋，前驱解锁时只写后继节点的标志，其他核完全不碰同一行。每次 handoff 的失效消息是 O(1)，总流量随 N 线性增长。</li>
+</ul>
+<p><strong>4. 工程结论</strong></p>
+<p>临界区极短（几十到几百纳秒）且竞争不激烈时，自旋锁避免上下文切换，划算；临界区长、等待者多、核数多时，自旋锁会烧 CPU 与互连带宽，应该换成可休眠的 Mutex 或减少共享。Linux 从 4.2 起用 <code>qspinlock</code> 取代了 <code>ticket_spinlock</code>，正是这个权衡的结果。</p>
+</div></details>
 <h3 id="底层硬件真相lock-前缀store-buffer-与内存屏障"><a class="heading-anchor" href="#底层硬件真相lock-前缀store-buffer-与内存屏障" aria-hidden="true">#</a>底层硬件真相：<code>lock</code> 前缀、Store Buffer 与内存屏障</h3>
-<p>在多核 x86 处理器上，执行 <code>lock cmpxchg</code> 时真的会锁住整条主板物理内存总线吗？早在奔腾 Pro 以后，CPU 就演化出了更精细的<strong>缓存行锁（Cache Locking）</strong>：只要被访问的地址对齐在单个 64 字节缓存行内，硬件只需将该缓存行锁在本地 L1 Cache 并借助 MESI 协议阻止其他核心插队，代价远低于老式总线锁；唯有跨越两个缓存行边界的非对齐原子操作，才被迫退化回慢上数十倍的物理总线锁（Split Lock）。</p>
-<p>此外，现代超标量 CPU 为了隐藏写内存延迟，在核心与 L1 Cache 之间安插了 <strong>Store Buffer（写缓冲区）</strong> 和 <strong>Invalidate Queue（失效队列）</strong>。这会导致极反直觉的<strong>乱序可见性问题</strong>：即便没有编译器重排，两个线程在无屏障下各自执行“先写标志位/数据再读对方标志位”，在硬件层面依然可能出现“双方都读到旧值 <code>0</code>”的幽灵现象（著名的 Dekker/Peterson 算法在现代乱序多核上直接失效，除非插入 <code>mfence</code> 或 <code>Acquire</code>/<code>Release</code> 语义！）。因此 C11/C++20 与 Linux 内核的同步原语必须同时约束两件事：<strong>防止编译器乱序优化 + 插入匹配架构的内存屏障指令</strong>（在强内存序 x86 上 <code>Acquire</code>/<code>Release</code> 多数只需编译屏障，而在弱内存序 ARM64 上则生成 <code>ldar</code>/<code>stlr</code> 硬件指令）。</p>
+<p>在多核 x86 处理器上，执行 <code>lock cmpxchg</code> 时真的会锁住整条主板物理内存总线吗？早在奔腾 Pro 以后，CPU 就演化出了更精细的<strong>缓存行锁（Cache Locking）</strong>：只要被访问的地址对齐在单个 64 字节缓存行内，硬件只需将该缓存行锁在本地 L1 Cache 并借助 MESI 协议阻止其他核心插队，代价远低于老式总线锁；唯有跨越两个缓存行边界的非对齐原子操作，才被迫退化回慢上数十倍的物理总线锁（Split Lock）。写结构体里的原子变量时顺手 <code>alignas(64)</code> 或确认自然对齐，能省掉这类暗坑。</p>
+<p>此外，现代超标量 CPU 为了隐藏写内存延迟，在核心与 L1 Cache 之间安插了 <strong>Store Buffer（写缓冲区）</strong> 和 <strong>Invalidate Queue（失效队列）</strong>。这会导致极反直觉的<strong>乱序可见性问题</strong>：即便没有编译器重排，两个线程在无屏障下各自执行「先写标志位/数据再读对方标志位」，在硬件层面依然可能出现「双方都读到旧值 <code>0</code>」的幽灵现象（著名的 Dekker/Peterson 算法在现代乱序多核上直接失效，除非插入 <code>mfence</code> 或 <code>Acquire</code>/<code>Release</code> 语义！）。因此 C11/C++20 与 Linux 内核的同步原语必须同时约束两件事：<strong>防止编译器乱序优化 + 插入匹配架构的内存屏障指令</strong>（在强内存序 x86 上 <code>Acquire</code>/<code>Release</code> 多数只需编译屏障，而在弱内存序 ARM64 上则生成 <code>ldar</code>/<code>stlr</code> 硬件指令）。</p>
+<aside class="callout callout-warning"><div class="callout-title">注意</div><p><strong><code>volatile</code> 不是同步原语</strong>：它只阻止编译器把访问优化掉/合并，既不保证 64 位读写的原子性，也不保证多核可见顺序。C/C++ 里共享状态的同步要用 <code>std::atomic</code>/<code>_Atomic</code> 或锁；Java 的 <code>volatile</code> 有 happens-before 语义，但 <code>count++</code> 依然不是原子的。看到代码里用 <code>volatile int flag</code> 做「先写数据再置 flag」的双检锁，优先怀疑内存序问题，而不是加更多 <code>volatile</code>。</p>
+</aside>
 <h2 id="mutexfutex信号量与条件变量"><a class="heading-anchor" href="#mutexfutex信号量与条件变量" aria-hidden="true">#</a>Mutex、<code>futex</code>、信号量与条件变量</h2>
 <p>自旋锁只适合保护<strong>极短（纳秒~微秒级）且绝不休眠</strong>的临界区（比如内核修改运行队列、中断上下文）。如果持锁期间要去读磁盘或等网络包（毫秒级），忙等会白白烧光整个 CPU 核心，此时必须使用<strong>互斥锁（Mutex）</strong>——抢不到锁时主动进入 <code>BLOCKED</code> 状态让出 CPU。</p>
 <h3 id="linux-futex鱼与熊掌兼得"><a class="heading-anchor" href="#linux-futex鱼与熊掌兼得" aria-hidden="true">#</a>Linux <code>futex</code>：鱼与熊掌兼得</h3>
@@ -170,21 +202,42 @@ movl %eax, counter(%rip)    <span class="hljs-comment">; 3. 写回内存</span><
 <li><strong>慢速路径（发生竞争）</strong>：若发现锁已被占，用户态把状态改为 <code>2</code>（表示有等待者）并调用 <code>syscall(SYS_futex, FUTEX_WAIT)</code> 陷进内核睡眠；解锁者先 <code>CAS(1 → 0)</code>，只有观测到原先是 <code>2</code> 才调用 <code>FUTEX_WAKE</code> 唤醒等待队列。</li>
 </ul>
 <p>这里藏着一个极其容易写错的<strong>丢唤醒（Lost Wakeup）竞态</strong>：假设线程 A 发现锁值为 <code>1</code> 准备去调用 <code>FUTEX_WAIT</code> 睡眠，就在它刚刚陷进内核但还没把自己挂入等待队列的瞬间，线程 B 解锁把锁改成了 <code>0</code> 并调用 <code>FUTEX_WAKE</code>（此时队列空，唤醒打空！），紧接着 A 睡死再也无人唤醒！<code>futex</code> 的精妙之处在于内核态挂队前会<strong>原子地再次核验用户态内存值 <code>*uaddr == expected_val</code></strong>（比如仍为 <code>2</code>）；若值已变成 <code>0</code>，<code>FUTEX_WAIT</code> 直接返回 <code>-EAGAIN</code> 让线程 A 重试抢锁，彻底消灭丢唤醒窗口。</p>
+<aside class="callout callout-note"><div class="callout-title">说明</div><p><strong>「先检查再睡眠」是并发里的经典陷阱</strong>：不止 futex，条件变量、信号量、事件循环里的 <code>epoll</code> 注册、甚至你自己写的「队列为空就睡」都有同样窗口。通用解法是：<strong>把「改状态」和「进入睡眠」放在同一个原子/持有同一把锁的临界区内</strong>，或者像 futex 那样由内核在挂队前重验条件。写并发代码时看到 <code>if (empty) sleep();</code> 就要警觉。</p>
+</aside>
 <h3 id="读多写少场景读写锁rwlock与-rcu"><a class="heading-anchor" href="#读多写少场景读写锁rwlock与-rcu" aria-hidden="true">#</a>读多写少场景：读写锁（RWLock）与 RCU</h3>
-<p>对于配置表、路由表或 Linux 的 <code>dentry</code> 缓存这类“<strong>99.9% 时间在读、极少写入</strong>”的共享数据，普通互斥锁会让并发读者彼此串行阻塞。常见的进阶同步工具是：</p>
+<p>对于配置表、路由表或 Linux 的 <code>dentry</code> 缓存这类「<strong>99.9% 时间在读、极少写入</strong>」的共享数据，普通互斥锁会让并发读者彼此串行阻塞。常见的进阶同步工具是：</p>
 <ul>
 <li><strong>读写锁（RWLock）</strong>：允许任意多个读者同时进入临界区，但写者独占互斥。工程上需注意<strong>写者饥饿</strong>：如果源源不断的读者接力重叠进入，读计数永不归零，写者可能被无限饿死（需采用写优先策略）。</li>
-<li><strong>RCU（Read-Copy-Update）</strong>：Linux 内核广泛使用的高性能无锁读机制。读者进入读临界区几乎零开销（仅禁用抢占，无原子写、无缓存行弹跳！）；写者不原地修改旧对象，而是<strong>先克隆出一份新副本修改，再原子替换全局指针</strong>；最后等待所有“在指针替换前进入读临界区的老读者”全部离开（称为一个<strong>宽限期 Grace Period</strong>）后，再安全释放旧副本内存！</li>
+<li><strong>RCU（Read-Copy-Update）</strong>：Linux 内核广泛使用的高性能无锁读机制。读者进入读临界区几乎零开销（仅禁用抢占，无原子写、无缓存行弹跳！）；写者不原地修改旧对象，而是<strong>先克隆出一份新副本修改，再原子替换全局指针</strong>；最后等待所有「在指针替换前进入读临界区的老读者」全部离开（称为一个<strong>宽限期 Grace Period</strong>）后，再安全释放旧副本内存！</li>
 </ul>
+<aside class="callout callout-tip"><div class="callout-title">技巧</div><p><strong>RWLock 与 RCU 怎么选？</strong> 读多写少且读临界区很短，RWLock 够用、语义直观；读极多、写极少、对读延迟极敏感且能接受「读者看到旧版本一会儿」的最终一致语义，用 RCU 更合适。注意 RCU 的读侧临界区<strong>不能睡眠</strong>（经典 RCU；可睡眠场景要用 SRCU），读者拿到的对象在读期间不能被释放；写者侧要处理宽限期与内存回收，复杂度不低，别在业务代码里随手造轮子。</p>
+</aside>
 <h3 id="信号量与条件变量为何必须用-while"><a class="heading-anchor" href="#信号量与条件变量为何必须用-while" aria-hidden="true">#</a>信号量与条件变量（为何必须用 <code>while</code>？）</h3>
 <ul>
-<li><strong>信号量（Semaphore）</strong>：内部包含一个整数计数器 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi></mrow><annotation encoding="application/x-tex">S</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span></span></span></span></span> 与等待队列，<code>P()</code> / <code>wait()</code> 执行 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>←</mo><mi>S</mi><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">S \leftarrow S - 1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">←</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span>（若 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>&lt;</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">&lt;0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span></span> 则睡眠），<code>V()</code> / <code>post()</code> 执行 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>←</mo><mi>S</mi><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">S \leftarrow S + 1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">←</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span>（若有等待者则唤醒）。它既可用于 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">S=1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span> 的互斥，也可用于资源池限流（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mi>K</mi></mrow><annotation encoding="application/x-tex">S=K</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">K</span></span></span></span></span>）。</li>
-<li><strong>条件变量（Condition Variable）</strong>：配合互斥锁实现“等待某个业务谓词成立”。其黄金铁律是<strong>等待端必须用 <code>while</code> 循环检查条件，绝不能用 <code>if</code>！</strong> 原因有二：<ol>
-<li><strong>Mesa 语义下的“被插队”</strong>：<code>cond_signal()</code> 仅把等待线程放到就绪队列，在它真正重新拿到锁之前，另一个线程可能已经先抢到锁并把缓冲区再次取空！</li>
+<li><strong>信号量（Semaphore）</strong>：内部包含一个整数计数器 <code>S</code> 与等待队列，<code>P()</code> / <code>wait()</code> 把 <code>S</code> 减 1（若小于 0 则睡眠），<code>V()</code> / <code>post()</code> 把 <code>S</code> 加 1（若有等待者则唤醒）。它既可用于 <code>S=1</code> 的互斥，也可用于资源池限流（<code>S=K</code>，例如限制同时访问数据库的连接数）。</li>
+<li><strong>条件变量（Condition Variable）</strong>：配合互斥锁实现「等待某个业务谓词成立」。其黄金铁律是<strong>等待端必须用 <code>while</code> 循环检查条件，绝不能用 <code>if</code>！</strong> 原因有二：<ol>
+<li><strong>Mesa 语义下的「被插队」</strong>：<code>cond_signal()</code> 仅把等待线程放到就绪队列，在它真正重新拿到锁之前，另一个线程可能已经先抢到锁并把缓冲区再次取空！</li>
 <li><strong>虚假唤醒（Spurious Wakeup）</strong>：POSIX 与 Linux <code>futex</code> 实现允许线程在没有任何人调用 <code>signal</code> 时偶尔从等待中醒来。</li>
 </ol>
 </li>
 </ul>
+<details><summary>数学推导（可选看）：为什么条件变量必须用 while——丢失唤醒与插队的时序推演</summary><div class="details-body"><p><strong>场景 A：Mesa 语义下被第三方插队（用 <code>if</code> 会越界）</strong></p>
+<p>假设缓冲区容量为 1，消费者 C1、C2 都用 <code>if (count == 0) wait()</code>，当前 <code>count = 1</code>：</p>
+<ol>
+<li>C1 拿到锁，<code>if (count == 0)</code> 不成立，准备取数据，但还没执行 <code>count--</code> 就被抢占（或调度器切走）。</li>
+<li>C2 拿到锁，同样看到 <code>count == 1</code>，取走数据并 <code>count--</code>（变为 0），再 <code>signal</code> 唤醒 C1。</li>
+<li>C1 重新拿到锁，从 <code>wait()</code> 返回。因为它用的是 <code>if</code>，不再检查 <code>count</code>，直接 <code>buf[tail]</code> 读取——此时队列已空，越界/读到脏数据。</li>
+</ol>
+<p>用 <code>while</code> 时，C1 醒来会重新检查 <code>count == 0</code>，发现条件不满足就继续睡，避免越界。</p>
+<p><strong>场景 B：虚假唤醒</strong></p>
+<p>POSIX 允许 <code>pthread_cond_wait</code> 在没有 <code>signal</code> 的情况下返回（实现或硬件原因）。用 <code>if</code> 时线程会直接往下走，把「被唤醒」误当成「条件成立」；用 <code>while</code> 则会重新检查谓词，条件不成立就继续等。</p>
+<p><strong>场景 C：<code>signal</code> 丢失 / 忘记在锁内检查</strong></p>
+<p>经典的错误写法是「先检查条件，再在锁外睡」：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">生产者：锁内 count++ → 锁外 signal
+消费者：锁外 if (count == 0) { 加锁; wait; 解锁; }</code></pre></div>
+<p>若消费者在 <code>if (count == 0)</code> 之后、真正进入 <code>wait</code> 之前，生产者完成 <code>count++</code> 并 <code>signal</code>（此时等待队列为空），消费者随后进入 <code>wait</code> 就会永久睡眠。正确做法是：<strong>检查谓词与 <code>wait</code> 在同一个互斥锁保护下完成</strong>，<code>pthread_cond_wait</code> 内部会原子地释放锁并挂入等待队列。</p>
+<p><strong>结论</strong>：<code>while (predicate) wait(cond, mutex);</code> 是唯一稳妥的写法；<code>if</code> 只在「唤醒后一定轮到自己且不会虚假唤醒」的极强假设下才成立，而 POSIX 不提供这个假设。</p>
+</div></details>
 <div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* 生产者-消费者正确范式：有界环形缓冲区 */</span>
 pthread_mutex_lock(&amp;mu);
 <span class="hljs-keyword">while</span> (count == <span class="hljs-number">0</span>) {                <span class="hljs-comment">/* ★ 必须是 while，防虚假唤醒与插队！ */</span>
@@ -202,9 +255,9 @@ pthread_mutex_unlock(&amp;mu);</code></pre></div>
 <li><strong>互斥（Mutual Exclusion）</strong>：资源一次只能被一个线程独占。</li>
 <li><strong>占有并等待（Hold and Wait）</strong>：已持有至少一个资源，同时还在等待其他被占资源。</li>
 <li><strong>不可剥夺（No Preemption）</strong>：不能强行从持有者手中抢走资源，只能等其主动释放。</li>
-<li><strong>循环等待（Circular Wait）</strong>：存在环状等待链 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mn>1</mn></msub><mo>→</mo><msub><mi>T</mi><mn>2</mn></msub><mo>→</mo><mo>⋯</mo><mo>→</mo><msub><mi>T</mi><mi>k</mi></msub><mo>→</mo><msub><mi>T</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">T_1 \to T_2 \to \dots \to T_k \to T_1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="minner">⋯</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>。</li>
+<li><strong>循环等待（Circular Wait）</strong>：存在环状等待链 T1 → T2 → … → Tk → T1。</li>
 </ol>
-<p>图 5-1 以经典的<strong>哲学家就餐</strong>为例，展示了打破“循环等待”的工程金律——<strong>锁排序（Lock Ordering）</strong>。</p>
+<p>图 5-1 以经典的<strong>哲学家就餐</strong>为例，展示了打破「循环等待」的工程金律——<strong>锁排序（Lock Ordering）</strong>。</p>
 <figure class="diagram"><svg viewBox="0 0 760 250" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <marker id="ar5r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -271,9 +324,11 @@ pthread_mutex_unlock(&amp;mu);</code></pre></div>
   <text x="570" y="132" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">F3 空出，P2 必定吃上饭</text>
   <text x="570" y="232" text-anchor="middle" font-size="11" fill="var(--svg-muted)">方向严格沿编号递增，数学上不可能成环</text>
 </svg><figcaption>图 5-1：哲学家就餐死锁环路（左：每人先拿左筷形成循环等待）与资源编号排序破环（右：P4 反序先拿低编号筷子）</figcaption></figure>
-<h3 id="银行家算法死锁避免完整手算推导"><a class="heading-anchor" href="#银行家算法死锁避免完整手算推导" aria-hidden="true">#</a>银行家算法（死锁避免）完整手算推导</h3>
-<p>与工程里最常用的“锁排序预防”不同，Dijkstra 提出的<strong>银行家算法</strong>要求进程提前声明最大需求矩阵 <code>Max</code>，每次分配前试探性地假设放贷，检查系统是否仍处于<strong>安全状态</strong>（存在至少一条让所有进程依次完成并释放资源的<strong>安全序列</strong>）。</p>
-<p>设系统有 3 类资源 <code>(A, B, C)</code>，当前可用资源 <code>Available = [3, 3, 2]</code>，5 个进程的分配矩阵 <code>Allocation</code> 与最大需求 <code>Max</code> 如下。由核心公式 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Need</mtext><mo stretchy="false">[</mo><mi>i</mi><mo stretchy="false">]</mo><mo>=</mo><mtext>Max</mtext><mo stretchy="false">[</mo><mi>i</mi><mo stretchy="false">]</mo><mo>−</mo><mtext>Allocation</mtext><mo stretchy="false">[</mo><mi>i</mi><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">\text{Need}[i] = \text{Max}[i] - \text{Allocation}[i]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">Need</span></span><span class="mopen">[</span><span class="mord mathnormal">i</span><span class="mclose">]</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">Max</span></span><span class="mopen">[</span><span class="mord mathnormal">i</span><span class="mclose">]</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">Allocation</span></span><span class="mopen">[</span><span class="mord mathnormal">i</span><span class="mclose">]</span></span></span></span></span> 计算出尚需矩阵 <code>Need</code>：</p>
+<aside class="callout callout-important"><div class="callout-title">重点</div><p><strong>打破任意一个条件即可破死锁</strong>：破坏互斥（只读共享/无锁结构）、破坏占有并等待（一次性申请全部资源，或拿不到就释放已有）、破坏不可剥夺（<code>trylock</code> 超时回退、数据库锁等待超时）、破坏循环等待（全局锁排序）。生产代码里最常见、成本最低的是<strong>锁排序</strong>：给所有锁定义全局顺序，任何线程按升序加锁。不要同时拿两把以上锁；非要拿，就写清楚顺序并让 <code>lockdep</code>/代码评审兜底。</p>
+</aside>
+<h3 id="银行家算法死锁避免完整手算"><a class="heading-anchor" href="#银行家算法死锁避免完整手算" aria-hidden="true">#</a>银行家算法（死锁避免）完整手算</h3>
+<p>与工程里最常用的「锁排序预防」不同，Dijkstra 提出的<strong>银行家算法</strong>要求进程提前声明最大需求矩阵 <code>Max</code>，每次分配前试探性地假设放贷，检查系统是否仍处于<strong>安全状态</strong>（存在至少一条让所有进程依次完成并释放资源的<strong>安全序列</strong>）。</p>
+<p>设系统有 3 类资源 <code>(A, B, C)</code>，当前可用资源 <code>Available = [3, 3, 2]</code>，5 个进程的分配矩阵 <code>Allocation</code> 与最大需求 <code>Max</code> 如下。由核心公式 <code>Need = Max - Allocation</code> 计算出尚需矩阵 <code>Need</code>：</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -316,11 +371,11 @@ pthread_mutex_unlock(&amp;mu);</code></pre></div>
 </tbody></table></div>
 <p><strong>安全性算法逐步演练</strong>（初始 <code>Work = Available = [3, 3, 2]</code>）：</p>
 <ol>
-<li>扫描发现 <code>P1</code> 的 <code>Need = [1,2,2] ≤ [3,3,2]</code>，运行完毕释放资源 → <code>Work = [3,3,2] + [2,0,0] = [5,3,2]</code>。</li>
-<li>接着 <code>P3</code> 的 <code>Need = [0,1,1] ≤ [5,3,2]</code>，完成释放 → <code>Work = [5,3,2] + [2,1,1] = [7,4,3]</code>。</li>
-<li>此时 <code>P0</code> 的 <code>Need = [7,4,3] ≤ [7,4,3]</code>，完成释放 → <code>Work = [7,4,3] + [0,1,0] = [7,5,3]</code>。</li>
-<li><code>P2</code> 的 <code>Need = [6,0,0] ≤ [7,5,3]</code>，完成释放 → <code>Work = [7,5,3] + [3,0,2] = [10,5,5]</code>。</li>
-<li><code>P4</code> 的 <code>Need = [4,3,1] ≤ [10,5,5]</code>，完成释放 → <code>Work = [10,5,5] + [0,0,2] = [10,5,7]</code>。</li>
+<li>扫描发现 <code>P1</code> 的 <code>Need = [1,2,2]</code> ≤ <code>[3,3,2]</code>，运行完毕释放资源 → <code>Work = [3,3,2] + [2,0,0] = [5,3,2]</code>。</li>
+<li>接着 <code>P3</code> 的 <code>Need = [0,1,1]</code> ≤ <code>[5,3,2]</code>，完成释放 → <code>Work = [5,3,2] + [2,1,1] = [7,4,3]</code>。</li>
+<li>此时 <code>P0</code> 的 <code>Need = [7,4,3]</code> ≤ <code>[7,4,3]</code>，完成释放 → <code>Work = [7,4,3] + [0,1,0] = [7,5,3]</code>。</li>
+<li><code>P2</code> 的 <code>Need = [6,0,0]</code> ≤ <code>[7,5,3]</code>，完成释放 → <code>Work = [7,5,3] + [3,0,2] = [10,5,5]</code>。</li>
+<li><code>P4</code> 的 <code>Need = [4,3,1]</code> ≤ <code>[10,5,5]</code>，完成释放 → <code>Work = [10,5,5] + [0,0,2] = [10,5,7]</code>。</li>
 </ol>
 <p>找到安全序列 <strong><code>⟨P1, P3, P0, P2, P4⟩</code></strong>，故当前状态<strong>安全</strong>。</p>
 <p>再检验动态请求：若 <code>P1</code> 请求资源 <code>Request = (1, 0, 2)</code>：</p>
@@ -330,9 +385,52 @@ pthread_mutex_unlock(&amp;mu);</code></pre></div>
 <li>试分配：<code>Available' = [2,3,0]</code>，<code>Alloc'[1] = [3,0,2]</code>，<code>Need'[1] = [0,2,0]</code>。</li>
 <li>重跑安全性算法：仍能找到安全序列 <strong><code>⟨P1, P3, P0, P2, P4⟩</code></strong>（<code>P1</code> 结束后 <code>Work = [2,3,0]+[3,0,2]=[5,3,2]</code>，与上完全一致），因此<strong>批准分配</strong>！</li>
 </ol>
+<p>把上面的手算写成可运行脚本，既能验算，也方便你改数据做练习：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-comment">#!/usr/bin/env python3</span>
+<span class="hljs-comment"># banker.py —— 银行家算法安全性检查（验算本章算例，可直接改数据）</span>
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">is_safe</span>(<span class="hljs-params">avail, alloc, need</span>):
+    n = <span class="hljs-built_in">len</span>(alloc)
+    work = <span class="hljs-built_in">list</span>(avail)
+    done = [<span class="hljs-literal">False</span>] * n
+    seq = []
+    <span class="hljs-keyword">while</span> <span class="hljs-built_in">len</span>(seq) &lt; n:
+        picked = <span class="hljs-literal">False</span>
+        <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(n):
+            <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> done[i] <span class="hljs-keyword">and</span> <span class="hljs-built_in">all</span>(need[i][k] &lt;= work[k] <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-built_in">len</span>(work))):
+                work = [work[k] + alloc[i][k] <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-built_in">len</span>(work))]
+                done[i] = <span class="hljs-literal">True</span>
+                seq.append(<span class="hljs-string">f&quot;P<span class="hljs-subst">{i}</span>&quot;</span>)
+                picked = <span class="hljs-literal">True</span>
+                <span class="hljs-keyword">break</span>                      <span class="hljs-comment"># 选一个就重新从头扫，得到下标靠前的安全序列</span>
+        <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> picked:                     <span class="hljs-comment"># 找不到可完成的进程 → 不安全</span>
+            <span class="hljs-keyword">return</span> <span class="hljs-literal">None</span>, work
+    <span class="hljs-keyword">return</span> seq, work
+
+avail = [<span class="hljs-number">3</span>, <span class="hljs-number">3</span>, <span class="hljs-number">2</span>]
+alloc = [[<span class="hljs-number">0</span>, <span class="hljs-number">1</span>, <span class="hljs-number">0</span>], [<span class="hljs-number">2</span>, <span class="hljs-number">0</span>, <span class="hljs-number">0</span>], [<span class="hljs-number">3</span>, <span class="hljs-number">0</span>, <span class="hljs-number">2</span>], [<span class="hljs-number">2</span>, <span class="hljs-number">1</span>, <span class="hljs-number">1</span>], [<span class="hljs-number">0</span>, <span class="hljs-number">0</span>, <span class="hljs-number">2</span>]]
+maxm  = [[<span class="hljs-number">7</span>, <span class="hljs-number">5</span>, <span class="hljs-number">3</span>], [<span class="hljs-number">3</span>, <span class="hljs-number">2</span>, <span class="hljs-number">2</span>], [<span class="hljs-number">9</span>, <span class="hljs-number">0</span>, <span class="hljs-number">2</span>], [<span class="hljs-number">2</span>, <span class="hljs-number">2</span>, <span class="hljs-number">2</span>], [<span class="hljs-number">4</span>, <span class="hljs-number">3</span>, <span class="hljs-number">3</span>]]
+need  = [[maxm[i][k] - alloc[i][k] <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">3</span>)] <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">5</span>)]
+
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;Need =&quot;</span>, need)
+<span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;initial safe sequence:&quot;</span>, is_safe(avail, alloc, need)[<span class="hljs-number">0</span>])
+
+<span class="hljs-comment"># 模拟 P1 请求 (1, 0, 2)：先检查，再试分配</span>
+req = [<span class="hljs-number">1</span>, <span class="hljs-number">0</span>, <span class="hljs-number">2</span>]
+<span class="hljs-keyword">if</span> <span class="hljs-built_in">all</span>(req[k] &lt;= need[<span class="hljs-number">1</span>][k] <span class="hljs-keyword">and</span> req[k] &lt;= avail[k] <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">3</span>)):
+    avail2 = [avail[k] - req[k] <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">3</span>)]
+    alloc2 = [row[:] <span class="hljs-keyword">for</span> row <span class="hljs-keyword">in</span> alloc]
+    need2  = [row[:] <span class="hljs-keyword">for</span> row <span class="hljs-keyword">in</span> need]
+    alloc2[<span class="hljs-number">1</span>] = [alloc[<span class="hljs-number">1</span>][k] + req[k] <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">3</span>)]
+    need2[<span class="hljs-number">1</span>]  = [need[<span class="hljs-number">1</span>][k] - req[k] <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">3</span>)]
+    seq, _ = is_safe(avail2, alloc2, need2)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;grant P1(1,0,2):&quot;</span>, <span class="hljs-string">&quot;safe -&gt;&quot;</span> <span class="hljs-keyword">if</span> seq <span class="hljs-keyword">else</span> <span class="hljs-string">&quot;unsafe, reject&quot;</span>, seq)</code></pre></div>
+<p>运行 <code>python3 banker.py</code>，预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">Need = [[7, 4, 3], [1, 2, 2], [6, 0, 0], [0, 1, 1], [4, 3, 1]]
+initial safe sequence: ['P1', 'P3', 'P0', 'P2', 'P4']
+grant P1(1,0,2): safe -&gt; ['P1', 'P3', 'P0', 'P2', 'P4']</code></pre></div>
 <h3 id="优先级反转与优先级继承火星探路者号教训"><a class="heading-anchor" href="#优先级反转与优先级继承火星探路者号教训" aria-hidden="true">#</a>优先级反转与优先级继承（火星探路者号教训）</h3>
-<p>1997 年著名的“火星探路者号”频繁重启事故就是由<strong>优先级反转（Priority Inversion）</strong>酿成的：低优先级任务 <code>L</code> 持有了总线互斥锁；高优先级任务 <code>H</code> 启动等待该锁而被阻塞；此时一个<strong>毫不相干的中优先级任务 <code>M</code></strong> 就绪并抢占了 <code>L</code>！结果 <code>L</code> 拿不到 CPU 释放不了锁，<code>H</code> 反而被 <code>M</code> 间接饿死并触发看门狗复位。</p>
-<p>标准解法是 <strong>优先级继承（Priority Inheritance，Linux <code>PI-futex</code> / RT-Mutex）</strong>：当 <code>H</code> 阻塞在 <code>L</code> 持有的锁上时，内核<strong>临时把 <code>L</code> 的优先级抬升到 <code>H</code> 的高度</strong>，阻止 <code>M</code> 插队；一旦 <code>L</code> 解锁释放临界区，其优先级立刻恢复原状。</p>
+<p>1997 年著名的「火星探路者号」频繁重启事故就是由<strong>优先级反转（Priority Inversion）</strong>酿成的：低优先级任务 <code>L</code> 持有了总线互斥锁；高优先级任务 <code>H</code> 启动等待该锁而被阻塞；此时一个<strong>毫不相干的中优先级任务 <code>M</code></strong> 就绪并抢占了 <code>L</code>！结果 <code>L</code> 拿不到 CPU 释放不了锁，<code>H</code> 反而被 <code>M</code> 间接饿死并触发看门狗复位。</p>
+<p>标准解法是 <strong>优先级继承（Priority Inheritance，Linux <code>PI-futex</code> / RT-Mutex）</strong>：当 <code>H</code> 阻塞在 <code>L</code> 持有的锁上时，内核<strong>临时把 <code>L</code> 的优先级抬升到 <code>H</code> 的高度</strong>，阻止 <code>M</code> 插队；一旦 <code>L</code> 解锁释放临界区，其优先级立刻恢复原状。另一种思路是<strong>优先级天花板（Priority Ceiling）</strong>：给锁设定一个「天花板优先级」，任何持锁者自动继承该优先级，适合锁集合固定的实时系统。</p>
 <figure class="diagram"><svg viewBox="0 0 760 226" xmlns="http://www.w3.org/2000/svg">
   <rect x="0" y="0" width="760" height="226" rx="10" fill="var(--svg-bg)"/>
   <text x="380" y="25" text-anchor="middle" font-size="14" font-weight="700" fill="var(--svg-ink)">优先级反转 vs 优先级继承时间轴对比</text>
@@ -373,6 +471,8 @@ pthread_mutex_unlock(&amp;mu);</code></pre></div>
 
   <text x="380" y="206" text-anchor="middle" font-size="11" fill="var(--svg-muted)">启用继承后，M 无法抢占临时拥有 H 优先级的 L；锁一释放，L 立刻退回原优先级，H 零延误</text>
 </svg><figcaption>图 5-2：优先级反转（上：中优先级 M 抢占持锁的 L 拖死高优先级 H）与优先级继承（下：L 临时抬升至 H 快速解锁）</figcaption></figure>
+<aside class="callout callout-note"><div class="callout-title">说明</div><p><strong>普通 <code>pthread_mutex</code> 默认不做优先级继承</strong>：Linux 上要显式用 <code>PTHREAD_PRIO_INHERIT</code> 属性创建互斥锁（<code>pthread_mutexattr_setprotocol(&amp;attr, PTHREAD_PRIO_INHERIT)</code>），或在内核里用 <code>rt_mutex</code>。实时/音视频/机器人项目如果混用实时线程和普通锁，一定要检查锁的 PI 属性，否则可能偶发「高优先级线程卡住、低优先级线程在跑」的诡异延迟——而且普通性能分析工具往往看不出来。</p>
+</aside>
 <h2 id="完整可运行代码pthread-竞态复现ticket-lock-与银行家算法"><a class="heading-anchor" href="#完整可运行代码pthread-竞态复现ticket-lock-与银行家算法" aria-hidden="true">#</a>完整可运行代码：pthread 竞态复现、Ticket Lock 与银行家算法</h2>
 <p>下面给出可在 Linux 直接 <code>gcc -pthread -O2</code> 运行的 C 实验程序：分别演示无锁竞态丢计数、公平 Ticket Lock 零误差修正，以及生产-消费者条件变量同步。</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* sync_lab.c —— 演示无锁竞态条件、Ticket Lock 修复与有界缓冲区条件变量 */</span>
@@ -473,7 +573,36 @@ pthread_mutex_unlock(&amp;mu);</code></pre></div>
 ./sync_lab</code></pre></div>
 <div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">expected=800000  unsafe_cnt=438219  safe_cnt=800000
 prod_sum=5050  cons_sum=5050</code></pre></div>
-<p>（注：<code>unsafe_cnt</code> 每次运行都会是一个小于 <code>800000</code> 的随机值，而 <code>safe_cnt</code> 与 <code>cons_sum</code> 恒为确定精确值。）</p>
+<p>（注：<code>unsafe_cnt</code> 每次运行都会是一个小于 <code>800000</code> 的随机值，而 <code>safe_cnt</code> 与 <code>cons_sum</code> 恒为确定精确值。若你的机器核数少/调度不巧，<code>unsafe_cnt</code> 可能接近 800000，多跑几次即可看到差异；要稳定复现竞态，可把 <code>ITERS</code> 调大或加 <code>-O0</code>。）</p>
+<h2 id="面试高频与速查"><a class="heading-anchor" href="#面试高频与速查" aria-hidden="true">#</a>面试高频与速查</h2>
+<p><strong>Q：什么是竞态条件？临界区保护有哪三个要求？</strong>
+A：多个线程并发读写共享状态，最终结果取决于调度交错，就叫竞态条件。临界区保护需满足：互斥（同一时刻最多一个线程进入）、空闲让进（临界区空闲时等待者能进入，决策有限时间完成）、有限等待（不能无限被插队，防饥饿）。三大要求对应「安全性、活性、公平性」，缺一不可；只用 <code>flag</code> 检查再置位无法同时满足互斥与空闲让进。</p>
+<p><strong>Q：自旋锁和互斥锁（Mutex）怎么选？自旋锁能睡眠吗？</strong>
+A：自旋锁忙等，不切上下文，适合极短临界区（几十到几百纳秒）、多核、且绝不能在持锁时睡眠；Mutex 抢不到就睡眠让出 CPU，适合较长临界区、可能阻塞的代码（I/O、分配内存、调回调）。中断上下文只能用自旋锁（且要 <code>_irqsave</code> 关本核中断防重入），因为在中断里睡眠会死。单核上自旋锁还必须关抢占，否则持锁线程被抢占会让另一个线程原地空转。经验：临界区里只要可能出现「等待/睡眠/不确定耗时」，就用 Mutex。</p>
+<p><strong>Q：CAS 是什么？ABA 问题怎么解决？无锁一定比加锁快吗？</strong>
+A：CAS（Compare-And-Swap）原子地比较内存值与期望值，相等才写入新值并返回成功，否则失败。它实现了无锁更新（如原子自增、无锁栈）。ABA 是值从 A 变成 B 又变回 A，CAS 只看当前值会误以为没变过；在链表/栈里可能导致「基于旧快照继续操作」的错误。解法：带版本号的 CAS（128 位 tagged pointer）、指针 + 引用计数/epoch、避免直接复用的内存池、或改用锁/RCU。无锁编程不是「不用锁就更快」：低竞争、临界区短时，一把好锁（甚至自旋锁/Ticket）往往更快、更好维护；高竞争、临界区含复杂逻辑或有阻塞时，CAS 重试、缓存行弹跳和内存回收（ABA/hazard pointer/epoch）会让复杂度与 Bug 率飙升。无锁适合简单原子状态更新（计数器、标志位、引用计数、单生产者单消费者环形缓冲）；复杂结构通常用锁 + 分片/批处理或成熟库。先基准测试（<code>perf stat</code>、P99 延迟）再决定，别为了「看起来高级」上无锁。</p>
+<p><strong>Q：<code>volatile</code> 能当同步用吗？<code>memory_order</code> 怎么理解？</strong>
+A：不能。<code>volatile</code> 只防编译器优化掉访问，不保证原子性也不保证多核可见顺序（Java 的 <code>volatile</code> 有 happens-before，但 <code>count++</code> 仍非原子）。C/C++ 用 <code>std::atomic</code>；默认 <code>memory_order_seq_cst</code> 最安全，性能敏感时用 <code>acquire/release</code> 配对（写侧 release、读侧 acquire）建立 happens-before，计数器等独立变量可用 <code>relaxed</code>。x86 强内存序下 acquire/release 多为编译屏障，ARM64 上会生成 <code>ldar</code>/<code>stlr</code>；禁止用普通变量 + 自行插入 <code>mfence</code> 的土办法替代原子操作。</p>
+<p><strong>Q：什么是伪共享（False Sharing）？怎么避免？</strong>
+A：两个线程频繁写不同变量，但变量落在同一条 64B 缓存行，缓存一致性协议会不停让对方的缓存行失效、来回搬运，性能随核数增加反而下降。典型场景是数组元素/计数器数组、线程各自的状态结构挨着放。解决：用 <code>alignas(64)</code>、<code>__attribute__((aligned(64)))</code> 或 <code>std::hardware_destructive_interference_size</code> 对齐/填充，让热点变量独占缓存行；或把按线程的数据聚合到局部变量最后再合并（减少共享写）。排查：<code>perf stat</code> 的缓存失效/<code>perf c2c</code>（若有）。</p>
+<p><strong>Q：Linux futex 是怎么工作的？什么是丢唤醒？</strong>
+A：futex 是「用户态快速路径 + 内核态等待队列」的混合体：无竞争时原子 CAS 直接拿锁，零系统调用；有竞争时改状态位并 <code>FUTEX_WAIT</code> 睡进内核，解锁者发现有人等才 <code>FUTEX_WAKE</code>。丢唤醒是「检查条件」与「进入睡眠」之间有窗口：线程看到锁被占准备睡，另一线程恰好解锁并唤醒（此时队列为空），前者再睡就没人叫醒。futex 在内核挂队前会原子重验用户态值，若已变化则返回 <code>EAGAIN</code> 让线程重试；条件变量则要求检查和等待在同一把锁内完成。</p>
+<p><strong>Q：条件变量为什么必须用 <code>while</code> 而不是 <code>if</code>？<code>signal</code> 和 <code>broadcast</code> 怎么选？</strong>
+A：两个原因：Mesa 语义下 <code>signal</code> 只把等待者移到就绪队列，它重新拿锁前可能被别的线程插队把条件改回不成立；另外 POSIX 允许虚假唤醒。用 <code>while (predicate)</code> 醒来后重新检查，两个问题都能兜住。<code>signal</code> 唤醒一个等待者（有多个同类等待者时可能唤错/唤醒后条件仍不满足，但 <code>while</code> 会再睡；若等待者条件不同，用 <code>broadcast</code> 更稳）；<code>broadcast</code> 唤醒全部，适合「状态变化影响多个等待者」或不同谓词共用一个条件变量的场景，代价是惊群，要配合 <code>while</code> 重检。实际工程中优先让每个条件变量只对应一个谓词。</p>
+<p><strong>Q：死锁的四个必要条件是什么？实际项目怎么防、怎么查？</strong>
+A：互斥、占有并等待、不可剥夺、循环等待，四者同时成立才死锁。预防：全局锁排序（最常用）、拿不到就释放重试（破坏占有并等待）、<code>trylock</code> 超时（破坏不可剥夺）、一次性申请（破坏占有并等待）、数据库按固定顺序更新行/加锁。银行家算法是「避免」而非「预防」，要求预知 <code>Max</code>、每次分配做安全性检查，通用 OS 和业务系统基本不用，但考试与理解安全状态很有价值：安全状态保证存在让所有进程完成的序列，不安全状态不一定立刻死锁，但可能。排查：C/C++ 看 <code>gdb thread apply all bt</code> 是否有互相等待；Java <code>jstack</code>/<code>jcmd Thread.print</code> 会直接报 <code>Found one Java-level deadlock</code>；Go 用 SIGQUIT 栈转储；数据库看 <code>SHOW ENGINE INNODB STATUS</code> 的 <code>LATEST DETECTED DEADLOCK</code> 或 <code>pg_locks</code>/<code>pg_stat_activity</code>；内核开 <code>lockdep</code> 看 <code>possible circular locking dependency</code>，或 <code>perf lock</code> 找热点锁。</p>
+<p><strong>Q：读写锁和 RCU 的区别？RCU 的宽限期是什么？</strong>
+A：读写锁允许多读者并发，但读者要写计数/原子操作，写者独占并可能饿死；RCU 读者几乎零开销（只禁用抢占），写者克隆新对象、原子替换指针，等所有「替换前进入读临界区」的老读者退出（这就是宽限期 Grace Period）后才释放旧对象。RCU 适合读极多写极少、读侧短小且不睡眠的场景；写侧与回收复杂，宽限期长短影响内存占用。经典 RCU 读侧不能睡眠；要睡眠读用 SRCU。RWLock 更通用，注意写者饥饿与公平性。</p>
+<p><strong>Q：优先级反转是什么？优先级继承怎么解决？</strong>
+A：低优先级 L 持锁，高优先级 H 等锁，此时无关的中优先级 M 抢占 L，导致 L 无法释放锁、H 间接被 M 饿死，即优先级反转。优先级继承让 L 在 H 等待其锁期间临时继承 H 的优先级，阻止 M 插队，L 解锁后恢复。Linux 用 <code>PI-futex</code>/<code>rt_mutex</code>，<code>pthread_mutex</code> 需显式 <code>PTHREAD_PRIO_INHERIT</code>；实时系统还可能用优先级天花板。火星探路者号（1997）是经典案例。普通 mutex 不做 PI，实时项目要专门检查。</p>
+<p><strong>一句话记住</strong></p>
+<ul>
+<li><code>counter++</code> 不是原子；临界区要互斥、空闲让进、有限等待；<code>volatile</code> 不是同步，CAS 要防 ABA，无锁不等于更快。</li>
+<li>自旋锁忙等只管极短临界区；Mutex 睡眠；中断上下文只能自旋且要关中断；<code>futex</code> 无竞争零系统调用。</li>
+<li>条件变量一律 <code>while (predicate) wait(...)</code>；检查条件与等待必须在同一把锁内，<code>if</code> 会被插队和虚假唤醒击穿。</li>
+<li>死锁四条件：互斥、占有等待、不可剥夺、循环等待；最实用的是全局锁排序；银行家算法要求预知 <code>Max</code>，工程少用；优先级反转用 PI Mutex。</li>
+<li>排障：TSan/Helgrind 抓竞态，<code>jstack</code>/<code>pprof</code>/<code>gdb</code> 抓锁等待，<code>perf lock</code>/<code>lockdep</code> 抓内核锁问题，<code>strace -e futex</code> 看用户态等待。</li>
+</ul>
 <h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -486,7 +615,7 @@ prod_sum=5050  cons_sum=5050</code></pre></div>
 <tbody><tr>
 <td>偶发崩溃、丢计数，加日志打印后反而不再复现（Heisenbug）</td>
 <td>共享变量存在数据竞争，日志的 I/O 延时恰好改变线程交错时序</td>
-<td>使用 <code>-fsanitize=thread</code>（ThreadSanitizer）静态/动态捕捉未同步读写</td>
+<td>使用 <code>-fsanitize=thread</code>（ThreadSanitizer）静态/动态捕捉未同步读写；不要用「加日志/加 sleep」来验证修复</td>
 </tr>
 <tr>
 <td>持有自旋锁时调用 <code>sleep()</code> 或 <code>kmalloc(GFP_KERNEL)</code> 导致死锁</td>
@@ -496,7 +625,7 @@ prod_sum=5050  cons_sum=5050</code></pre></div>
 <tr>
 <td>两个变量分属不同线程高频更新，性能却随核数增加急剧下降</td>
 <td><strong>伪共享（False Sharing）</strong>：两个变量挤在同一条 64 B 缓存行内反复 Invalid</td>
-<td>使用 <code>__attribute__((aligned(64)))</code> 或 <code>alignas(64)</code> 独占缓存行</td>
+<td>使用 <code>__attribute__((aligned(64)))</code> 或 <code>alignas(64)</code> 独占缓存行；减少共享写的频率</td>
 </tr>
 <tr>
 <td>条件变量偶发空读数组越界</td>
@@ -508,15 +637,207 @@ prod_sum=5050  cons_sum=5050</code></pre></div>
 <td>违反全局锁顺序，形成死锁循环等待</td>
 <td>对所有多锁路径强制按锁地址或固定编号升序加锁，或用 <code>lockdep</code> 检测</td>
 </tr>
+<tr>
+<td>用 <code>volatile int flag</code> 做「先写数据再置 flag」的双检锁，偶发读到半初始化对象</td>
+<td><code>volatile</code> 只防编译器优化，不保证原子性与 acquire/release 顺序</td>
+<td>用 <code>std::atomic</code> 的 release 写 + acquire 读，或直接用锁；不要自造内存序</td>
+</tr>
+<tr>
+<td>自旋锁在单核上偶发卡死、多核上抢不到</td>
+<td>单核未关抢占导致持锁线程被切走；或 <code>xchg</code> 自旋导致缓存行风暴/不公平</td>
+<td>内核用 <code>spin_lock_irqsave</code>/关抢占；高竞争用 Ticket/qspinlock/TTAS；临界区长就换 Mutex</td>
+</tr>
+<tr>
+<td>业务里锁粒度太大，吞吐随线程数增加不升反降</td>
+<td>临界区里做了 I/O、日志、回调、分配内存、甚至等网络；锁竞争把并发串行化</td>
+<td>缩小临界区，锁内只做状态更新；把 I/O/回调移到锁外；考虑读写锁、分片锁、无锁原子或消息传递</td>
+</tr>
+<tr>
+<td>持锁时调用外部回调/虚函数/插件，偶发死锁</td>
+<td>回调内部又去拿同一把锁（非递归）或按相反顺序拿锁，形成死锁/自死锁</td>
+<td>明确锁的所有权边界，持锁不调外部代码；必须回调时先释放锁，或使用可重入锁并严格文档化</td>
+</tr>
+<tr>
+<td>Go/Java 服务线程/协程暴涨，内存与切换飙升，最终 OOM 或卡死</td>
+<td>在锁内阻塞（网络/数据库）、无界队列、协程泄漏；读写锁写者饥饿或条件变量误用</td>
+<td><code>jstack</code>/<code>pprof</code> 看栈与锁等待；给队列/线程池设上限与超时；Go 用 <code>go tool pprof</code> 的 block/mutex profile；区分阻塞在锁、网络还是 GC</td>
+</tr>
+<tr>
+<td>实时线程偶发延迟数百毫秒，普通线程却在跑</td>
+<td>优先级反转：低优先级线程持锁被中优先级抢占；或用了非 PI 的普通 Mutex</td>
+<td>用 PI Mutex（<code>PTHREAD_PRIO_INHERIT</code>）或 <code>rt_mutex</code>；检查 <code>chrt -p</code> 与锁属性；必要时用优先级天花板</td>
+</tr>
+<tr>
+<td>ThreadSanitizer 报 <code>unexpected memory mapping</code> 或与 ASan 冲突</td>
+<td>新版内核高 ASLR 与 TSan 运行时兼容问题；ASan 与 TSan 不能同时链接</td>
+<td>尝试 <code>setarch $(uname -m) -R ./app</code> 关闭 ASLR，或升级编译器/内核；TSan 与 ASan 分开构建、分开跑</td>
+</tr>
+<tr>
+<td>加了 <code>alignas(64)</code> 仍看到伪共享/缓存抖动</td>
+<td>只对齐了单个变量，但同线程访问的多个热点仍在同一行，或相邻结构体跨行</td>
+<td>观察 <code>perf c2c</code>/缓存失效计数；把线程私有数据整体对齐或按缓存行填充；用局部聚合减少共享写</td>
+</tr>
 </tbody></table></div>
+<h3 id="排错命令与定位步骤"><a class="heading-anchor" href="#排错命令与定位步骤" aria-hidden="true">#</a>排错命令与定位步骤</h3>
+<ol>
+<li><strong>C/C++ 数据竞争：先用 TSan（或 Helgrind）</strong></li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">gcc -fsanitize=thread -g -O1 -pthread sync_lab.c -o sync_lab_tsan
+./sync_lab_tsan
+<span class="hljs-comment"># 备选：Valgrind（更慢，适合小用例）</span>
+valgrind --tool=helgrind --history-level=approx ./sync_lab</code></pre></div>
+<p>   TSan 会打印 <code>WARNING: ThreadSanitizer: data race</code>，带上读写地址、线程号与两边调用栈（<code>#0 worker sync_lab.c:...</code>）；<code>SUMMARY</code> 行能直接定位到竞争变量所在源码行。注意 TSan 不能与 ASan 同时链接，需要单独构建；若报 <code>unexpected memory mapping</code>，试 <code>setarch $(uname -m) -R ./app</code>。它抓不到「锁内逻辑错误」与死锁，只能抓数据竞争和部分锁顺序问题；<code>helgrind</code> 更慢但无需重编译，适合小规模验证。</p>
+<ol start="2">
+<li><strong>卡死/死锁：看所有线程到底卡在哪把锁</strong></li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># C/C++：gdb 抓全线程栈；pstack 需要单独安装</span>
+gdb -q -p &lt;pid&gt; -ex <span class="hljs-string">&quot;thread apply all bt&quot;</span> -ex <span class="hljs-string">&quot;detach&quot;</span> -ex <span class="hljs-string">&quot;quit&quot;</span>
+<span class="hljs-comment"># 或</span>
+pstack &lt;pid&gt; 2&gt;/dev/null || eu-stack -p &lt;pid&gt;
+<span class="hljs-comment"># 只想知道谁在等 futex</span>
+strace -f -p &lt;pid&gt; -e trace=futex -T
+<span class="hljs-comment"># 看内核等待点（需权限）</span>
+ps -eLo pid,tid,<span class="hljs-built_in">stat</span>,wchan:24,<span class="hljs-built_in">comm</span> | grep -E <span class="hljs-string">&quot;futex|mutex|D&quot;</span></code></pre></div>
+<p>   典型死锁栈：线程 A 停在 <code>pthread_mutex_lock</code>/<code>futex</code> 等锁 L2、线程 B 等锁 L1，而 A 持有 L1、B 持有 L2。<code>gdb</code> 输出里看 <code>__lll_lock_wait</code>/<code>pthread_mutex_lock</code> 的调用链与持有的锁；注意识别「真死锁」与「只是慢」：死锁的等待图成环且长时间不变，慢可能是锁竞争、I/O 或调度。</p>
+<ol start="3">
+<li><strong>Java / Go 的锁等待与死锁</strong></li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># Java：jstack 自带死锁检测；jcmd 是更推荐的入口</span>
+jstack &lt;pid&gt; | grep -A 20 <span class="hljs-string">&quot;Found one Java-level deadlock&quot;</span>
+jcmd &lt;pid&gt; Thread.<span class="hljs-built_in">print</span>
+<span class="hljs-comment"># Go：SIGQUIT 打印全部 goroutine 栈，找 semacquire/mutex 等待</span>
+<span class="hljs-built_in">kill</span> -QUIT &lt;pid&gt;
+<span class="hljs-comment"># Go 的锁/阻塞 profile（需在服务里开启）</span>
+<span class="hljs-comment"># import _ &quot;net/http/pprof&quot;</span>
+<span class="hljs-comment"># runtime.SetMutexProfileFraction(1); runtime.SetBlockProfileRate(1)</span>
+go tool pprof http://127.0.0.1:6060/debug/pprof/mutex
+go tool pprof http://127.0.0.1:6060/debug/pprof/block</code></pre></div>
+<p>   Java 的 <code>Found one Java-level deadlock</code> 会列出「线程 A 等锁 X，被线程 B 持有；线程 B 等锁 Y，被线程 A 持有」；没有报告但请求卡住，看线程栈里大量 <code>BLOCKED</code>/<code>WAITING</code> 与具体锁对象。Go 的 <code>SIGQUIT</code> 输出很长，用 grep 找 <code>semacquire</code>、<code>sync.(*Mutex).Lock</code>、<code>chan receive</code>；mutex/block profile 适合看累积热点，线上采样注意开销。</p>
+<ol start="4">
+<li><strong>内核/系统锁与 futex 竞争</strong></li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># 用户态 futex 竞争概览（-c 汇总）</span>
+strace -f -c -e trace=futex ./app
+<span class="hljs-comment"># perf lock：内核锁 contention（按需开启，开销不小）</span>
+<span class="hljs-built_in">sudo</span> perf lock record -- ./app
+<span class="hljs-built_in">sudo</span> perf lock report | <span class="hljs-built_in">head</span> -n 30
+<span class="hljs-comment"># 内核死锁检测（CONFIG_PROVE_LOCKING 开启时）</span>
+dmesg -T | grep -iE <span class="hljs-string">&quot;possible circular locking|lockdep|deadlock&quot;</span>
+<span class="hljs-built_in">cat</span> /proc/lockdep 2&gt;/dev/null | <span class="hljs-built_in">head</span>
+<span class="hljs-comment"># 排查 D 状态任务（需 root；sysrq 会打印所有阻塞任务栈）</span>
+<span class="hljs-built_in">echo</span> w | <span class="hljs-built_in">sudo</span> <span class="hljs-built_in">tee</span> /proc/sysrq-trigger &amp;&amp; dmesg -T | <span class="hljs-built_in">tail</span> -n 80</code></pre></div>
+<p>   <code>perf lock</code> 需要内核支持锁事件追踪（相关调试配置）与 root 权限，不同内核版本可用的子命令/字段可能不同，很多生产内核默认未开启；没有条件时先用 <code>strace -c -e futex</code> 与 <code>gdb</code>/<code>jstack</code> 定位。<code>lockdep</code> 同样需要开启 <code>CONFIG_PROVE_LOCKING</code> 的调试内核，部分发行版/调试内核提供，很多桌面/云内核默认没有；没有时就靠 <code>gdb</code>/<code>perf lock</code>/代码审查锁顺序。<code>/proc/sysrq-trigger</code> 的 <code>w</code> 只打印阻塞任务，不会修复问题。</p>
+<ol start="5">
+<li><strong>数据库与业务层死锁</strong></li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">sql</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-sql"><span class="hljs-comment">-- MySQL / InnoDB：看最近一次死锁的两个事务、持有/等待的锁</span>
+<span class="hljs-keyword">SHOW</span> ENGINE INNODB STATUS\G
+<span class="hljs-comment">-- PostgreSQL：死锁后查锁与活动会话（需 pg_locks/pg_stat_activity 权限）</span>
+<span class="hljs-keyword">SELECT</span> pid, wait_event_type, wait_event, state, query <span class="hljs-keyword">FROM</span> pg_stat_activity;
+<span class="hljs-keyword">SELECT</span> locktype, relation, mode, granted, pid <span class="hljs-keyword">FROM</span> pg_locks <span class="hljs-keyword">WHERE</span> <span class="hljs-keyword">NOT</span> granted;</code></pre></div>
+<p>   MySQL 看 <code>LATEST DETECTED DEADLOCK</code> 段落；PostgreSQL 在 <code>deadlock_timeout</code> 后检测并中止其中一个事务，日志会提示 <code>deadlock detected</code>，再用 <code>pg_locks</code> 看谁等谁。业务侧常见根因是「更新多行/多表顺序不一致」「先查后改的事务隔离级别问题」「大事务持锁太久」；解决成按主键顺序更新、缩短事务、降低隔离级别或加锁粒度，而不是简单重试掩盖。</p>
+<h3 id="工程实践建议"><a class="heading-anchor" href="#工程实践建议" aria-hidden="true">#</a>工程实践建议</h3>
+<ul>
+<li><strong>锁顺序写进规范，并用工具兜底</strong>：任何需要同时持有多把锁的路径，按固定全局顺序（如锁地址、业务 ID、表名排序）加锁；代码评审高亮多锁函数；内核/大型 C++ 项目引入 <code>lockdep</code>/TSan/静态分析；业务层优先「一把锁只保护一个状态」。</li>
+<li><strong>临界区只做内存状态更新</strong>：不要在锁内做 I/O、日志刷盘、<code>malloc</code>、回调、<code>sleep</code>、等网络；必须做的先拷贝快照到锁外处理。锁粒度用 benchmark 调，不是越细越好（过细会导致多次加锁、状态不一致窗口）。</li>
+<li><strong>条件变量封装成「等待谓词」</strong>：统一 <code>while (!pred) wait(...)</code>，每次 <code>signal</code> 前先在锁内改状态并确认有等待者；多用 <code>broadcast</code> 前想清楚是否真的需要唤醒全部；给等待加超时用于排障（但业务上不要用超时掩盖死锁）。</li>
+<li><strong>线程安全测试进 CI</strong>：TSan/Helgrind 跑并发单测；Java 用 <code>ThreadMXBean.findDeadlockedThreads</code> 或 <code>jcmd</code>；Go 用 <code>-race</code>（<code>go test -race</code>）和 mutex profile；C++ 的 <code>-fsanitize=thread</code> 与单元测试结合。注意 <code>-race</code>/TSan 有性能开销，只用于测试构建。</li>
+<li><strong>无锁/原子操作慎用</strong>：先写锁版本、测出瓶颈，再考虑 CAS/TTAS/无锁队列；无锁内存回收（hazard pointer/epoch/RCU）是独立难题；<code>std::atomic</code> 默认 <code>seq_cst</code> 更安全，优化内存序前先理解 happens-before。</li>
+<li><strong>实时与优先级</strong>：实时线程使用的锁要启用优先级继承（<code>PTHREAD_PRIO_INHERIT</code>/<code>rt_mutex</code>），避免优先级反转；持锁时间要短；<code>SCHED_FIFO</code> + 普通 mutex 的组合是经典事故素材。</li>
+<li><strong>版本与平台说明</strong>：TSan 在 GCC/Clang 可用，不能与 ASan 同时链接，部分内核 ASLR 配置需 <code>setarch -R</code>；<code>perf lock</code>/<code>lockdep</code> 需要内核配置与权限；<code>PTHREAD_PRIO_INHERIT</code> 需要 glibc 支持且线程以 <code>SCHED_FIFO</code>/<code>SCHED_RR</code> 等实时策略运行才有意义；<code>parking_lot</code> 等库的实现细节随版本变化，选型以基准测试为准。</li>
+</ul>
+<h2 id="实战小任务"><a class="heading-anchor" href="#实战小任务" aria-hidden="true">#</a>实战小任务</h2>
+<p><strong>目标</strong>：用 20–30 分钟复现一次「锁顺序相反」的死锁，用 <code>faulthandler</code> 打印线程栈看清谁等谁，再用锁排序修复；同时用 ThreadSanitizer 抓出无锁计数的数据竞争。</p>
+<p><strong>步骤</strong>：</p>
+<ol>
+<li>保存并运行死锁复现脚本：</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-comment"># deadlock_demo.py —— 复现两个锁顺序相反的死锁，并用 faulthandler 打印线程栈</span>
+<span class="hljs-keyword">import</span> faulthandler
+<span class="hljs-keyword">import</span> threading
+<span class="hljs-keyword">import</span> time
+
+a = threading.Lock()
+b = threading.Lock()
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">worker</span>(<span class="hljs-params">name, first, second</span>):
+    <span class="hljs-keyword">with</span> first:
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;<span class="hljs-subst">{name}</span>: got first lock&quot;</span>, flush=<span class="hljs-literal">True</span>)
+        time.sleep(<span class="hljs-number">0.2</span>)                 <span class="hljs-comment"># 放大交错窗口，确保两个线程都拿到第一把锁</span>
+        <span class="hljs-keyword">with</span> second:
+            <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;<span class="hljs-subst">{name}</span>: got second lock&quot;</span>, flush=<span class="hljs-literal">True</span>)
+            time.sleep(<span class="hljs-number">1.0</span>)
+
+ta = threading.Thread(target=worker, args=(<span class="hljs-string">&quot;A&quot;</span>, a, b), name=<span class="hljs-string">&quot;worker-A&quot;</span>)
+tb = threading.Thread(target=worker, args=(<span class="hljs-string">&quot;B&quot;</span>, b, a), name=<span class="hljs-string">&quot;worker-B&quot;</span>)
+ta.start()
+tb.start()
+faulthandler.dump_traceback_later(<span class="hljs-number">3</span>, exit=<span class="hljs-literal">True</span>)  <span class="hljs-comment"># 3 秒后打印所有线程栈并退出</span>
+ta.join()
+tb.join()</code></pre></div>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">python3 deadlock_demo.py</code></pre></div>
+<ol start="2">
+<li><p>观察输出：两个线程各拿到第一把锁后互相等第二把锁，3 秒后 <code>faulthandler</code> 打印所有线程栈并退出。指出哪一行在等哪把锁，画出等待图（A 持 a 等 b，B 持 b 等 a），说明它满足死锁四条件中的哪几条。</p>
+</li>
+<li><p>修复：让两个线程按同一顺序加锁（例如都先 <code>a</code> 后 <code>b</code>，把参数改成 <code>(&quot;B&quot;, a, b)</code>，或改成按 <code>id()</code> 排序加锁的辅助函数），重跑确认两个线程都能打印 <code>got second lock</code> 并正常结束。思考：修复后并发度发生了什么变化？如何在不死锁的前提下保留并发？</p>
+</li>
+<li><p>用 TSan 抓 <code>sync_lab.c</code> 的竞态，再修好它：</p>
+</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">gcc -fsanitize=thread -g -O1 -pthread sync_lab.c -o sync_lab_tsan
+./sync_lab_tsan 2&gt;&amp;1 | <span class="hljs-built_in">head</span> -n 40</code></pre></div>
+<p>   找到 <code>WARNING: ThreadSanitizer: data race</code> 指向的变量（应为 <code>unsafe_cnt</code>），把 <code>unsafe_cnt++</code> 也放进 <code>ticket_lock</code>/<code>ticket_unlock</code> 之间（或改成原子加），重新编译运行，确认 TSan 不再报该竞争、且计数与 <code>expected</code> 一致。</p>
+<p><strong>预期输出</strong>：</p>
+<ul>
+<li>死锁版本：</li>
+</ul>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">A: got first lock
+B: got first lock
+Timeout (0:00:03)!
+Thread 0x0000... (most recent call first):
+  File &quot;deadlock_demo.py&quot;, line 13 in worker
+  ...
+Thread 0x0000... (most recent call first):
+  File &quot;deadlock_demo.py&quot;, line 13 in worker
+  ...</code></pre></div>
+<p>  （两个线程栈都会停在 <code>with second:</code> 对应的等待处；行号/线程地址随环境变化。）</p>
+<ul>
+<li>TSan 版本会输出形如：</li>
+</ul>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">WARNING: ThreadSanitizer: data race (pid=...)
+  Write of size 8 at 0x... by thread T2:
+    #0 worker sync_lab.c:...
+  Previous write of size 8 at 0x... by thread T1:
+    #0 worker sync_lab.c:...
+SUMMARY: ThreadSanitizer: data race sync_lab.c:... in worker</code></pre></div>
+<p><strong>验收标准</strong>：</p>
+<ul>
+<li>能指出死锁版本中两个线程各自持有什么、等待什么，说明「循环等待」与「占有并等待」如何同时成立。</li>
+<li>修复版本能正常结束且两个线程都拿到第二把锁；能解释「统一锁顺序」牺牲了部分并行度，但换来无死锁。</li>
+<li>能说清 TSan 报告里 <code>Write</code>/<code>Previous write</code> 两边调用栈的含义，并指出为什么 <code>safe_cnt</code> 没有报竞争而 <code>unsafe_cnt</code> 报了。</li>
+<li>修复后 <code>sync_lab_tsan</code> 无该 data race 警告，<code>safe_cnt == expected</code>。</li>
+</ul>
+<p><strong>可选扩展</strong>：</p>
+<ul>
+<li>用 <code>valgrind --tool=helgrind ./sync_lab</code> 对比 TSan 的输出（更慢，但不需要重新编译）。</li>
+<li>给 <code>deadlock_demo.py</code> 加超时锁：用 <code>threading.Lock.acquire(timeout=0.5)</code> 实现「拿不到就释放已持有的锁并重试」，观察不再死锁但可能活锁；讨论公平性。</li>
+<li>把 <code>sync_lab.c</code> 中的 <code>ticket_lock</code> 改成 TTAS 自旋（先普通读 <code>serving</code>，再原子读/写），用 <code>perf stat</code> 对比高竞争下的缓存/指令数与耗时；或用 <code>strace -f -c -e futex</code> 观察条件变量在生产-消费者里触发了多少次 futex。</li>
+</ul>
 <h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
-<p>本章从 <code>counter++</code> 三条非原子指令揭示竞态本质，构建了自底向上的并发同步栈：底层靠硬件 <code>xchg</code>/<code>CAS</code> 与缓存友好型锁（TTAS、Ticket、MCS/qspinlock）实现短临界区互斥；中层用混合态 <code>futex</code> 与 <code>while</code> 守卫的条件变量支撑长阻塞同步；顶层则以锁排序破除死锁循环、用银行家算法理解安全序列、以优先级继承消除高优先级任务被间接饿死的风险。</p>
-<p>掌握了多核与多进程的安全同步后，我们转向操作系统的另一根支柱——<strong>内存虚拟化</strong>。<strong>第 6 章</strong> 将深入<strong>物理内存分配器（Buddy/Slab）、x86-32/64 多级页表硬件翻译、TLB 与 PCID 优化</strong>。</p>
+<ul>
+<li>竞态的本质是「非原子的读-改-写」被调度交错；临界区必须满足互斥、空闲让进、有限等待，任何绕过锁的访问路径都会破坏保护。</li>
+<li>硬件提供 <code>xchg</code>/<code>CAS</code>/LL-SC 作为原子基础；自旋锁适合极短临界区，高竞争下会产生 O(N²) 缓存一致性流量，TTAS/qspinlock 分别用「只读自旋」和「独立缓存行节点」降低扩展性开销；<code>volatile</code> 不能替代原子操作与内存屏障。</li>
+<li>Mutex/<code>futex</code> 用「无竞争用户态、有竞争才陷内核」兼顾性能与阻塞；条件变量必须 <code>while</code> 重检谓词，检查条件与等待必须在同一把锁内；读写锁与 RCU 适合读多写少，RCU 的读侧不睡眠、写侧要等宽限期。</li>
+<li>死锁四条件（互斥、占有等待、不可剥夺、循环等待）同时成立才发生；工程上最实用的是全局锁排序，银行家算法用于理解安全状态但要求预知 <code>Max</code>，通用系统很少采用；优先级反转用优先级继承/PI Mutex 解决。</li>
+<li>工具链：TSan/Helgrind 抓竞态，<code>gdb</code>/<code>jstack</code>/<code>SIGQUIT</code>/<code>pprof</code> 抓锁等待与死锁，<code>perf lock</code>/<code>lockdep</code> 抓内核锁竞争，<code>strace -e futex</code> 看用户态等待；把线程安全测试（TSan、<code>go test -race</code>）放进 CI。</li>
+<li>写出正确并发代码的顺序：先识别共享状态与访问路径 → 用锁/原子/消息传递建立明确的 happens-before → 条件变量用 <code>while</code> → 锁顺序写进规范 → 用工具验证。不要用「加日志/加 sleep/多跑几次」来证明线程安全。</li>
+</ul>
 <h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
 <ol>
 <li><strong>Ticket Lock 的内存序问题</strong>：如果在 <code>ticket_unlock()</code> 中用普通非原子的写配合 <code>__ATOMIC_RELAXED</code> 而非 <code>__ATOMIC_RELEASE</code>，在弱内存序架构（如 ARM64）上可能发生什么故障？</li>
 </ol>
 <details><summary>参考答案与解题思路</summary><div class="details-body"><p>ARM64 与 RISC-V 允许 CPU 对无依赖的普通内存写操作做乱序重排。如果解锁端 <code>serving++</code> 使用 <code>RELAXED</code>，处理器可能先把 <code>serving++</code> 暴露给下一个线程，而<strong>临界区内部对共享数据 <code>safe_cnt</code> 的修改还滞留在写缓冲区里</strong>。新线程拿到锁读到旧的 <code>safe_cnt</code>，直接击穿互斥保护。配对的 <code>RELEASE</code>（解锁）+ <code>ACQUIRE</code>（加锁）语义保证了释放前的全部写入严格对获取后的全部读取可见（Happens-Before 关系）。</p>
+<p>更一般地：锁的「解锁」必须是 release 语义，「加锁成功」必须是 acquire 语义；如果加锁用的是普通读而非 acquire 读，同样可能读到临界区更新前的数据。<code>RELAXED</code> 只适合计数、统计等与其它内存访问无同步关系的独立原子变量。</p>
 </div></details>
 <ol start="2">
 <li><strong>银行家算法反例判断</strong>：接续本章银行家算法算例（<code>Available = [3,3,2]</code>，<code>Need</code> 不变）。假设此刻进程 <code>P0</code> 突然请求 <code>Request0 = (0, 2, 0)</code>，系统应该批准还是拒绝？请写出推导过程。</li>
@@ -534,17 +855,19 @@ prod_sum=5050  cons_sum=5050</code></pre></div>
 </ul>
 </li>
 </ol>
-<p>因此<strong>仍然安全</strong>（安全序列 <code>⟨P3, P1, P0, P2, P4⟩</code>），可以批准！若 <code>P4</code> 请求 <code>(3,3,0)</code>，则 <code>Available'=[0,0,2]</code> 连最小需求的 <code>P3([0,1,1])</code> 都满足不了，必须<strong>拒绝</strong>。</p>
+<p>因此<strong>仍然安全</strong>（安全序列 <code>⟨P3, P1, P0, P2, P4⟩</code>），可以批准！若 <code>P4</code> 请求 <code>(3,3,0)</code>，则 <code>Available'=[0,0,2]</code>，<code>P3</code> 需要 <code>[0,1,1]</code>（B 不够）、<code>P4</code> 自身还差 <code>[1,0,1]</code>（A 不够），没有任何进程能完成，必须<strong>拒绝</strong>。可用 <code>banker.py</code> 改 <code>req</code> 与请求进程验证这两组结论。</p>
 </div></details>
 <ol start="3">
 <li><strong>死锁条件判断与预防开销</strong>：为什么绝大多数通用操作系统（如 Linux、Windows）在生产环境中<strong>并不</strong>采用银行家算法避免死锁？</li>
 </ol>
-<details><summary>参考答案与解题思路</summary><div class="details-body"><p>原因有三：(1) 银行家算法要求每个进程启动前<strong>静态声明未来可能需要的最大资源量 <code>Max</code></strong>，动态应用程序（如数据库、浏览器、Web 服务）根本无法预知；(2) 进程数与锁数量动态变化且规模上万，每次加锁都做 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>m</mi><msup><mi>n</mi><mn>2</mn></msup><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(m n^2)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">m</span><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span> 安全性检测在性能上不可接受；(3) 现实工程中更青睐代价极低的<strong>静态锁排序规范</strong> + 调试期的 <code>lockdep</code> 环检测，以及对极端情况（如数据库事务死锁）的“允许发生 + 检测回滚（鸵鸟/检测策略）”。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>原因有三：(1) 银行家算法要求每个进程启动前<strong>静态声明未来可能需要的最大资源量 <code>Max</code></strong>，动态应用程序（如数据库、浏览器、Web 服务）根本无法预知；(2) 进程数与锁数量动态变化且规模上万，每次加锁都做 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>m</mi><msup><mi>n</mi><mn>2</mn></msup><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(m n^2)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">m</span><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span> 安全性检测在性能上不可接受；(3) 现实工程中更青睐代价极低的<strong>静态锁排序规范</strong> + 调试期的 <code>lockdep</code> 环检测，以及对极端情况（如数据库事务死锁）的「允许发生 + 检测回滚（鸵鸟/检测策略）」。</p>
+<p>补充：银行家算法是「死锁避免」，它保证系统始终停留在安全状态，但可能过度保守、降低资源利用率；而锁排序是「死锁预防」，直接破坏循环等待条件，成本低、可静态检查，因此成为工程主流。</p>
 </div></details>
 <ol start="4">
 <li><strong>中断上下文能否用 Mutex？</strong> 假设键盘中断 <code>IRQ1</code> 的上半部需要把扫描码写入全局环形缓冲区，能否用 <code>pthread_mutex_lock</code> 类似的休眠锁保护该缓冲区？如果不能，应该怎么同步？</li>
 </ol>
 <details><summary>参考答案与解题思路</summary><div class="details-body"><p>绝对不能。中断上半部借用了当时恰好被打断的某个倒霉进程的内核栈，且没有独立的 <code>task_struct</code> 调度身份；一旦它在拿锁失败时尝试休眠，就会把无辜进程挂起甚至直接引发内核恐慌（<code>scheduling while atomic</code>）。正确做法是：在内核进程上下文访问该缓冲区时使用 <strong><code>spin_lock_irqsave()</code></strong>（先关本核中断再加自旋锁，防止被同一核心的 <code>IRQ1</code> 打断重入导致单核自死锁），而中断处理程序仅做极短的无阻塞自旋入队（或单生产者单消费者无锁环形缓冲）。</p>
+<p>如果生产者（中断）与消费者（进程）都想用「休眠/唤醒」模型，应把耗时处理下放到 workqueue/线程，在中断里只做 <code>spin_lock_irqsave</code> 保护的最小入队和唤醒；用户态程序则不存在这种限制，但信号处理函数里同样只能调用 async-signal-safe 函数（不能在信号处理里 <code>malloc</code>/<code>printf</code>/拿普通 mutex）。</p>
 </div></details>
 
       </div>
@@ -559,6 +882,7 @@ prod_sum=5050  cons_sum=5050</code></pre></div>
   <div class="toc-title">本页目录</div>
   <ul class="toc-list">
     <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#程序员视角这章用在哪">程序员视角：这章用在哪</a></li>
     <li class="toc-h2"><a href="#竞态条件与临界区三大要求">竞态条件与临界区三大要求</a></li>
     <li class="toc-h2"><a href="#硬件原子指令自旋锁与缓存一致性代价">硬件原子指令、自旋锁与缓存一致性代价</a></li>
     <li class="toc-h3"><a href="#朴素自旋锁-vs-公平-ticket-lock">朴素自旋锁 vs 公平 Ticket Lock</a></li>
@@ -569,10 +893,14 @@ prod_sum=5050  cons_sum=5050</code></pre></div>
     <li class="toc-h3"><a href="#信号量与条件变量为何必须用-while">信号量与条件变量（为何必须用 while？）</a></li>
     <li class="toc-h2"><a href="#死锁哲学家就餐与银行家算法手算">死锁、哲学家就餐与银行家算法手算</a></li>
     <li class="toc-h3"><a href="#死锁的四个必要条件coffman-条件">死锁的四个必要条件（Coffman 条件）</a></li>
-    <li class="toc-h3"><a href="#银行家算法死锁避免完整手算推导">银行家算法（死锁避免）完整手算推导</a></li>
+    <li class="toc-h3"><a href="#银行家算法死锁避免完整手算">银行家算法（死锁避免）完整手算</a></li>
     <li class="toc-h3"><a href="#优先级反转与优先级继承火星探路者号教训">优先级反转与优先级继承（火星探路者号教训）</a></li>
     <li class="toc-h2"><a href="#完整可运行代码pthread-竞态复现ticket-lock-与银行家算法">完整可运行代码：pthread 竞态复现、Ticket Lock 与银行家算法</a></li>
+    <li class="toc-h2"><a href="#面试高频与速查">面试高频与速查</a></li>
     <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h3"><a href="#排错命令与定位步骤">排错命令与定位步骤</a></li>
+    <li class="toc-h3"><a href="#工程实践建议">工程实践建议</a></li>
+    <li class="toc-h2"><a href="#实战小任务">实战小任务</a></li>
     <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
     <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
   </ul>

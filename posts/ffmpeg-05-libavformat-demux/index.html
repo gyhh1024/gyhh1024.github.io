@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="系统梳理 FFmpeg 七大核心库与 4.x~7.x API 演进，图解 AVFormatContext 对象关系与 AVPacket 零拷贝引用计数，附完整可编译 C 解封装程序与自定义 AVIO 思路。">
+<meta name="description" content="用 C 跑通 libavformat 解封装：读懂核心对象与引用计数，处理 EAGAIN 和超时取消，自定义 AVIO 读取内存或加密源，附完整可编译程序、排错命令与面试速查。">
 <title>FFmpeg 05 · libavformat 解封装 C API 与引用计数纪律 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -76,28 +76,40 @@
       <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/ffmpeg/">FFmpeg</a><span class="sep">/</span><span>第 05 章</span></div>
       <header class="post-header">
         <h1 class="post-title">FFmpeg 05 · libavformat 解封装 C API 与引用计数纪律</h1>
-        <p class="post-summary">系统梳理 FFmpeg 七大核心库与 4.x~7.x API 演进，图解 AVFormatContext 对象关系与 AVPacket 零拷贝引用计数，附完整可编译 C 解封装程序与自定义 AVIO 思路。</p>
+        <p class="post-summary">用 C 跑通 libavformat 解封装：读懂核心对象与引用计数，处理 EAGAIN 和超时取消，自定义 AVIO 读取内存或加密源，附完整可编译程序、排错命令与面试速查。</p>
         <div class="post-meta">
           <time datetime="2026-12-23">2026-12-23</time>
           <span>·</span>
-          <span>4,531 字</span>
+          <span>7,307 字</span>
           <span>·</span>
-          <span>约 27 min</span>
+          <span>约 38 min</span>
           <a href="/categories/media-graphics/" class="cat">图形视觉与音视频</a>
           <a href="/tags/FFmpeg/" class="tag">FFmpeg</a><a href="/tags/libavformat/" class="tag">libavformat</a><a href="/tags/C-API/" class="tag">C API</a><a href="/tags/%E5%BC%95%E7%94%A8%E8%AE%A1%E6%95%B0/" class="tag">引用计数</a>
         </div>
       </header>
+      <div class="reading-hint">程序员读法：先看「程序员视角：这章用在哪」，正文以结论、代码和排错为主；标有「数学推导（可选看）」的折叠块第一遍可以跳过；文末有面试速查、实战小任务与练习。</div>
       <div class="post-content">
 <h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
 <p>当你决定把音视频能力真正嵌进自己的桌面软件、游戏引擎、AI 推理服务或移动端播放器时，<code>ffmpeg</code> 命令行进程往往不够用了——你需要零拷贝内存对接、毫秒级自定义网络流控制与精准的错误恢复，这时必须直接调用 <strong>FFmpeg C API</strong>。本章聚焦第一道大门 <strong><code>libavformat</code>（解封装与 I/O 层）</strong>。读完本章后，你应当能够：</p>
 <ul>
-<li>清晰区分 FFmpeg <strong>七大核心库</strong>的职责边界，并掌握 FFmpeg 4.x → 5.x → 6.x → 7.x 的关键废弃 API 替代方案。</li>
-<li>准确画出 <code>AVFormatContext</code>、<code>AVIOContext</code>、<code>AVStream</code>、<code>AVCodecParameters</code>、<code>AVPacket</code> 的<strong>所有权与指针引用关系</strong>。</li>
-<li>深刻理解 <code>AVBufferRef</code> 支撑的 <strong><code>AVPacket</code> 引用计数机制</strong>，分清 <code>av_packet_ref</code>、<code>av_packet_unref</code> 与 <code>av_packet_move_ref</code> 的内存语义，杜绝泄漏与野指针。</li>
-<li>掌握自定义 <strong><code>AVIOContext</code></strong> 的核心回调设计（<code>read_packet</code> / <code>seek</code> / <code>AVSEEK_SIZE</code>），实现从内存缓冲区、AES 解密流或对象存储直接解封装。</li>
-<li>编写、编译并运行完整的 C 解封装检测程序 <code>demux_inspect.c</code>（附 <code>Makefile</code> 与 <code>CMakeLists.txt</code>）。</li>
+<li><strong>能选型</strong>：说清 FFmpeg 七大核心库各管什么，遇到旧教程里的 <code>av_register_all</code>、<code>st-&gt;codec</code>、<code>av_init_packet</code> 能一眼识别并改成 5.x～7.x 的现代写法。</li>
+<li><strong>能写对所有权</strong>：画出 <code>AVFormatContext → AVStream → AVCodecParameters</code> 与 <code>AVPacket → AVBufferRef</code> 的关系，正确使用 <code>av_packet_alloc/ref/move_ref/unref/free</code>，写出长时间运行不泄漏、不 Double Free 的循环。</li>
+<li><strong>能处理返回码</strong>：区分 <code>0</code>、<code>EAGAIN</code>、<code>AVERROR_EOF</code>、<code>AVERROR_EXIT</code> 与真实 I/O 错误，并给阻塞的网络打开/读包加上可取消的 <code>interrupt_callback</code>。</li>
+<li><strong>能接管数据源</strong>：用自定义 <code>AVIOContext</code> 从内存、ZIP、对象存储或解密流解封装，正确实现 <code>seek</code> 与 <code>AVSEEK_SIZE</code>，按正确顺序释放 <code>avio-&gt;buffer</code>。</li>
+<li><strong>能排错</strong>：面对 OOM、Double Free、起播慢、取消失效、时长对不上，能用 ASan/Valgrind、<code>ffprobe</code>、日志与 RSS 监控定位到具体调用。</li>
+<li><strong>面试能答</strong>：讲清 AVPacket 零拷贝、返回码语义、<code>duration</code> 与 <code>pts</code> 的单位差异，以及“什么时候该用 C API 而不是命令行”。</li>
 </ul>
 <p><strong>前置知识</strong>：C 语言指针/结构体/动态内存管理、Linux 或 MinGW 下的 <code>gcc</code>/<code>pkg-config</code> 编译常识，以及第 1、4 章的容器与 <code>time_base</code> 概念。</p>
+<h2 id="程序员视角这章用在哪"><a class="heading-anchor" href="#程序员视角这章用在哪" aria-hidden="true">#</a>程序员视角：这章用在哪</h2>
+<p><strong>先回答“不做算法工程师，为什么还要学解封装”。</strong> 因为 <code>libavformat</code> 不是算法课，它是系统编程课：一堆对象、字节缓冲、引用计数、阻塞 I/O、超时与取消。你做后端转发、客户端播放、嵌入式采集、AI 视频预处理，只要数据是“文件/网络流里的音视频”，入口都是这一层。算法工程师关心“怎么压得更小”，你关心的是“怎么把包稳定、零拷贝、可取消地送到下游”，后者才是工程交付的硬门槛。</p>
+<p><strong>真实工作场景。</strong> 客户端播放器（mpv、VLC、自研播放器）用 <code>libavformat</code> 读本地文件、HTTP、RTSP 或 RTMP，再自己管时钟与渲染；转码/切片服务（点播转码、直播录制、监控录像）用它在服务端拉流、探测格式、按时间切包；AI 视频管线（抽帧做检测、多模态训练数据清洗）用它从 MP4/摄像头流里取出压缩包或关键帧，而不是先落盘再跑命令行；嵌入式设备（行车记录仪、无人机图传、智能音箱）常在弱网与受限内存下工作，必须自己控制超时、重连与缓冲上限。对象存储上的视频、CDN 鉴权 URL、加密分片，则需要自定义 <code>AVIOContext</code> 或 <code>io_open</code> 回调来接管读取。</p>
+<p><strong>常见技术栈与开源项目。</strong> C/C++ 侧有 FFmpeg 自身的 <code>ffplay</code>、mpv、VLC、OBS（输出/录制链路会用到 FFmpeg 库）、各家的转码服务；Python 生态的 PyAV 是对 libavformat/libavcodec 的封装，<code>imageio-ffmpeg</code>、<code>decord</code> 等抽帧工具内部也会调用 FFmpeg；Node.js 的 <code>fluent-ffmpeg</code> 多数只是拼 CLI，Go 的 <code>goav</code> 是 cgo 薄封装，遇到精细控制仍要回到 C API。Android 的 MediaExtractor、iOS 的 AVFoundation 是平台替代品，但跨平台统一管线常选 FFmpeg。</p>
+<ul>
+<li><strong>面试怎么问</strong>：为什么不能 <code>*dst = *src</code>；<code>av_read_frame</code> 返回 <code>EAGAIN</code> 和 <code>AVERROR_EOF</code> 怎么区分；<code>fmt_ctx-&gt;duration</code> 和 <code>pkt-&gt;pts</code> 单位为什么不一致；怎么取消一个卡住的网络打开；<code>probesize</code> 调小为什么可能误判；<code>avformat_close_input</code> 为什么不用 <code>avformat_free_context</code>。答得出来，面试官就知道你真的写过，而不是只会敲命令行。</li>
+<li><strong>可以先跳过</strong>：<code>AVFormatContext</code> 里上百个冷门字段、探测器的内部打分策略、<code>io_open/io_close</code> 子 IO 回调、写模式（<code>write_flag=1</code>）可以先跳过；1.2 MB 缓冲重填次数的手算也只需知道结论。</li>
+<li><strong>为什么值得投入</strong>：解封装是音视频链路的入口，也是 C 指针、阻塞 I/O、超时与取消的综合训练；把这层写稳，客户端取流、服务端拉流、AI 抽流都能复用。</li>
+<li><strong>动手顺序</strong>：先编译跑通 <code>demux_inspect.c</code>，再改超时与自定义 <code>AVIOContext</code>，最后带着问题回看字段表与手算折叠块。</li>
+</ul>
 <h2 id="ffmpeg-七大核心库与现代-api-演进"><a class="heading-anchor" href="#ffmpeg-七大核心库与现代-api-演进" aria-hidden="true">#</a>FFmpeg 七大核心库与现代 API 演进</h2>
 <p>FFmpeg 并不是一个铁板一块的巨库，而是由七个职责正交的 C 动态/静态库拼装而成：</p>
 <div class="table-wrap"><table>
@@ -625,12 +637,27 @@ fmt-&gt;interrupt_callback.opaque   = &amp;deadline;
 <td>返回 <code>AVERROR_EOF</code></td>
 </tr>
 </tbody></table></div>
-<p>第 4 步的重填次数可手算：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">⌈</mo><mo stretchy="false">(</mo><mn>1,200,000</mn><mo>−</mo><mn>65,536</mn><mo stretchy="false">)</mo><mi mathvariant="normal">/</mi><mn>32,768</mn><mo stretchy="false">⌉</mo><mo>=</mo><mo stretchy="false">⌈</mo><mn>1,134,464</mn><mi mathvariant="normal">/</mi><mn>32,768</mn><mo stretchy="false">⌉</mo><mo>=</mo><mn>35</mn></mrow><annotation encoding="application/x-tex">\lceil (1{,}200{,}000 - 65{,}536) / 32{,}768 \rceil = \lceil 1{,}134{,}464 / 32{,}768 \rceil = 35</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">⌈(</span><span class="mord">1</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">200</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">000</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">65</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">536</span><span class="mclose">)</span><span class="mord">/32</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">768</span><span class="mclose">⌉</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">⌈</span><span class="mord">1</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">134</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">464/32</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">768</span><span class="mclose">⌉</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">35</span></span></span></span></span> 次。这里要强调三点：</p>
+<p>按 32 KB 缓冲和 1.2 MB 的文件粗算，第 4 步大约要重填 35 次。这个数字只用来建立“缓冲区被反复填满”的直觉，精确重填次数以实际格式与探测策略为准（推导见下方折叠块）。这里要强调三点：</p>
 <ol>
 <li><strong>这只是示意</strong>。FFmpeg 的探测策略、索引读取与预读包数随格式、版本和输入内容变化；<code>read_packet</code> 的 <code>buf_size</code> 也可能小于 32 KB（例如探测阶段只请求几百字节），回调必须按 <code>buf_size</code> 截断，并在末尾返回实际字节数，绝不能假设“每次都要填满”。</li>
 <li><strong><code>moov</code> 在尾部时最考验 <code>seek</code></strong>：<code>AVSEEK_SIZE</code> 要在 <code>whence</code> 分派前单独判断，随后 <code>SEEK_SET</code>/<code>SEEK_CUR</code>/<code>SEEK_END</code> 都要按 <code>BufferData</code> 的位置正确换算并检查越界；只实现顺序读的话，MP4 往往直接打开失败，或被迫用极慢的“边读边找尾部”策略。</li>
 <li><strong>释放时管的是 <code>avio-&gt;buffer</code> 而不是原始指针</strong>：把 <code>AVIOContext *avio</code> 另存一个局部变量，<code>avformat_close_input(&amp;fmt_ctx)</code> 之后执行 <code>av_freep(&amp;avio-&gt;buffer); avio_context_free(&amp;avio);</code>。如果内存源是加密块，可以在 <code>read_packet</code> 里边读边解密，但 <code>seek</code> 落到某块时必须重新解密；更稳妥的做法是先把所需范围解密到临时缓冲，再交给自定义 <code>AVIOContext</code>。</li>
 </ol>
+<details><summary>数学推导（可选看）：缓冲重填次数、时长与码率口径的手算</summary><div class="details-body"><p><strong>重填次数为什么是 35 次。</strong> 已知 <code>find_stream_info</code> 结束时读位置约在第 65,536 字节，剩余待读字节为</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mn>1,200,000</mn><mo>−</mo><mn>65,536</mn><mo>=</mo><mn>1,134,464</mn></mrow><annotation encoding="application/x-tex">1{,}200{,}000 - 65{,}536 = 1{,}134{,}464</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">1</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">200</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">000</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">65</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">536</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">1</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">134</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">464</span></span></span></span></span></div>
+<p>每次缓冲最多装 32,768 字节，因此需要向上取整：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mrow><mo fence="true">⌈</mo><mfrac><mn>1,134,464</mn><mn>32,768</mn></mfrac><mo fence="true">⌉</mo></mrow><mo>=</mo><mrow><mo fence="true">⌈</mo><mn>34.625</mn><mo fence="true">⌉</mo></mrow><mo>=</mo><mn>35</mn></mrow><annotation encoding="application/x-tex">\left\lceil \frac{1{,}134{,}464}{32{,}768} \right\rceil = \left\lceil 34.625 \right\rceil = 35</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">⌈</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">32</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">768</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">134</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">464</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.8804em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">⌉</span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;">⌈</span><span class="mord">34.625</span><span class="mclose delimcenter" style="top:0em;">⌉</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">35</span></span></span></span></span></div>
+<p>最后一次只读到剩余字节，属于“短读”，<code>read_packet</code> 返回实际字节数而不是 <code>buf_size</code>。</p>
+<p><strong>解封装统计里的三类口径。</strong></p>
+<ul>
+<li>容器时长：<code>fmt_ctx-&gt;duration</code> 以 <code>AV_TIME_BASE</code>（微秒）计，换算成秒是 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mo>=</mo><mtext>duration</mtext><mi mathvariant="normal">/</mi><msup><mn>10</mn><mn>6</mn></msup></mrow><annotation encoding="application/x-tex">T = \text{duration} / 10^6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">duration</span></span><span class="mord">/1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">6</span></span></span></span></span></span></span></span></span></span></span></span>；它取所有流覆盖范围的最大值，可能比某一条流更长。</li>
+<li>流内时间：<code>pkt-&gt;pts</code>、<code>pkt-&gt;dts</code> 以该流 <code>st-&gt;time_base</code> 计，换算成秒是 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mtext>pts</mtext><mo>×</mo><mtext>num</mtext><mi mathvariant="normal">/</mi><mtext>den</mtext></mrow><annotation encoding="application/x-tex">t = \text{pts} \times \text{num} / \text{den}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8095em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">pts</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">num</span></span><span class="mord">/</span><span class="mord text"><span class="mord">den</span></span></span></span></span></span>；<code>AV_NOPTS_VALUE</code> 要先判空，不能直接参与乘法。</li>
+<li>流码率：按首尾 PTS 跨度统计时，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo>=</mo><mfrac><mrow><mn>8</mn><mo>×</mo><mtext>bytes</mtext></mrow><mrow><msub><mi>T</mi><mtext>span</mtext></msub><mo>×</mo><mn>1000</mn></mrow></mfrac></mrow><annotation encoding="application/x-tex">R = \frac{8 \times \text{bytes}}{T_{\text{span}} \times 1000}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.4745em;vertical-align:-0.5423em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.9322em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1645em;"><span style="top:-2.357em;margin-left:-0.1389em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">span</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2819em;"><span></span></span></span></span></span></span><span class="mbin mtight">×</span><span class="mord mtight">1000</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.4461em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">8</span><span class="mbin mtight">×</span><span class="mord text mtight"><span class="mord mtight">bytes</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.5423em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span>，单位 kbps；跨度接近 0（直播、只有一包）时必须跳过除法，否则会得到无穷大或 NaN。</li>
+</ul>
+<p><strong>为什么总时长 10.022 s 比视频 10.000 s 长。</strong> 音频共 480,000 个采样，AAC-LC 每帧 1024 采样，有效帧数向上取整：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mrow><mo fence="true">⌈</mo><mfrac><mn>480,000</mn><mn>1024</mn></mfrac><mo fence="true">⌉</mo></mrow><mo>=</mo><mn>469</mn></mrow><annotation encoding="application/x-tex">\left\lceil \frac{480{,}000}{1024} \right\rceil = 469</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">⌈</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1024</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">480</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">000</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">⌉</span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">469</span></span></span></span></span></div>
+<p>再加 1 帧编码预热（priming），共 470 帧，覆盖 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>470</mn><mo>×</mo><mn>1024</mn><mi mathvariant="normal">/</mi><mn>48000</mn><mo>≈</mo><mn>10.0267</mn><mtext> s</mtext></mrow><annotation encoding="application/x-tex">470 \times 1024 / 48000 \approx 10.0267\text{ s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">470</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1024/48000</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">10.0267</span><span class="mord text"><span class="mord"> s</span></span></span></span></span></span>；经 Edit List 裁掉开头预热后落在 10.022 s 左右。所以“容器时长 ÷ 帧数”不能当每帧精确时长，VFR 素材更是如此。</p>
+</div></details>
 <h2 id="完整可编译实战demux_inspectc"><a class="heading-anchor" href="#完整可编译实战demux_inspectc" aria-hidden="true">#</a>完整可编译实战：<code>demux_inspect.c</code></h2>
 <p>下面这份完整的 C 程序兼容 FFmpeg 5.x / 6.x / 7.x，打开任意视频文件后打印容器格式、总时长、每条音视频流的编码参数与 <code>time_base</code>，然后遍历全部 <code>AVPacket</code>，统计各流包数、关键帧数、总字节数、首尾 PTS/DTS 以及平均码率，同时严守零泄漏引用计数纪律：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* demux_inspect.c - FFmpeg 5.x/6.x/7.x 解封装与数据包统计器 */</span>
@@ -812,6 +839,33 @@ pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavut
   Stream #0: pkts=300, key=5, bytes=1596420, avg=1281.4 kbps, PTS=[0.000s..9.967s], PTS回退=101
   Stream #1: pkts=470, key=470, bytes=158310, avg=126.4 kbps, PTS=[-0.021s..10.005s], PTS回退=0</code></pre></div>
 <p>注意最后两行输出与前四章理论完全严丝合缝：视频 10 秒 300 帧、GOP=60 所以恰好 5 个关键帧、因开启 B 帧出现了 101 次 PTS 回退、<code>extradata = 46 B</code> 正是 H.264 MP4 的 <code>avcC</code>（SPS+PPS 参数集）；音频 470 包中 <code>PTS</code> 从 <strong><code>-0.021s</code></strong>（正是 <code>-1024/48000</code> 的 AAC Priming Samples！）起步，且每一帧 AAC 都能独立解码，因此全部 470 包都标记为关键包。</p>
+<h2 id="面试高频与速查"><a class="heading-anchor" href="#面试高频与速查" aria-hidden="true">#</a>面试高频与速查</h2>
+<p><strong>Q：解封装时为什么推荐 <code>av_packet_move_ref</code>，而不是 <code>*dst = *src</code>？</strong>
+A：<code>AVPacket</code> 里的 <code>buf</code> 指向带原子引用计数的 <code>AVBufferRef</code>。裸结构体赋值只是浅拷贝指针，两个包各自 <code>unref</code> 时会对同一块缓冲减两次引用，直接 Double Free；<code>move_ref</code> 转移所有权并把源包置空，零拷贝且不会重复释放。一对多分发时才先用 <code>ref</code> 给副本加一次引用。</p>
+<p><strong>Q：<code>av_read_frame</code> 返回 <code>AVERROR(EAGAIN)</code> 和 <code>AVERROR_EOF</code> 有什么区别？</strong>
+A：<code>EAGAIN</code> 是“现在没数据，稍后再试”，常见于非阻塞、RTSP/RTMP 或自定义 IO；<code>AVERROR_EOF</code> 是“输入端永久结束”。两者都不是错误。<code>AVERROR_EXIT</code> 表示被 <code>interrupt_callback</code> 叫停，应按取消/超时处理，不能当 EOF 去 flush 解码器；只有 <code>EOF</code> 才进入排空流程。</p>
+<p><strong>Q：怎么取消一个卡在 <code>avformat_open_input</code> 或 <code>av_read_frame</code> 上的网络请求？</strong>
+A：先 <code>avformat_alloc_context()</code>，在 <code>avformat_open_input</code> <strong>之前</strong>设置 <code>fmt_ctx-&gt;interrupt_callback.callback</code> 与 <code>opaque</code>，回调返回非 0 即中断。读包阶段要把 deadline 做成“最近一次成功读包时间 + 超时”，每次成功读到包就刷新；只在打开前设一次，播放几秒后就会把正常读取也取消掉。</p>
+<p><strong>Q：<code>fmt_ctx-&gt;duration</code> 和 <code>pkt-&gt;pts</code> 能直接相加比较吗？</strong>
+A：不能。<code>duration</code>、<code>start_time</code> 的单位是 <code>AV_TIME_BASE</code>（微秒）；<code>pkt-&gt;pts/dts</code> 与 <code>st-&gt;duration</code> 的单位是 <code>st-&gt;time_base</code>。比较前统一用 <code>av_rescale_q</code> 或分别换算成秒；还要先处理 <code>AV_NOPTS_VALUE</code>，它参与算术会溢出。</p>
+<p><strong>Q：为什么自定义 <code>AVIOContext</code> 一定要实现 <code>seek</code> 和 <code>AVSEEK_SIZE</code>？</strong>
+A：MP4/MOV 常把 <code>moov</code> 放在文件尾部，解封装器需要跳到末尾读索引并校验边界；<code>AVSEEK_SIZE</code> 返回总长度，<code>SEEK_SET/CUR/END</code> 负责换算位置。只实现顺序读，常见结果是打开失败、起播极慢或无法 seek。清理时还要释放 <code>avio-&gt;buffer</code>，因为 FFmpeg 可能内部重新分配过它。</p>
+<p><strong>Q：什么时候继续用 <code>ffmpeg</code> 命令行，什么时候必须上 C API？</strong>
+A：一次性转码、批量脚本、运维排查优先命令行，开发快、参数透明；需要内存零拷贝、自定义鉴权/解密 IO、毫秒级取消、精细进度回调、多路复用或嵌入客户端时，才值得承担 C API 的复杂度。用 <code>system(&quot;ffmpeg ...&quot;)</code> 拼参数还有命令注入与路径转义风险。</p>
+<p><strong>Q：旧教程在 5.x/6.x/7.x 下编译失败，最常见的迁移点有哪些？</strong>
+A：<code>av_register_all</code>/<code>avcodec_register_all</code> 已删；<code>st-&gt;codec</code> 换成 <code>st-&gt;codecpar</code>，解码上下文要自行 <code>avcodec_alloc_context3</code>；<code>av_init_packet</code> 换成 <code>av_packet_alloc</code>；解码 API 换成 <code>send_packet/receive_frame</code>；声道字段换成 <code>AVChannelLayout</code>（5.1+，7.0 移除旧字段）；编码器指针改为 <code>const AVCodec *</code>。</p>
+<p><strong>Q：线上 OOM 或偶发段错误，怎么快速定位是引用计数问题？</strong>
+A：先看是否在 <code>continue/break/goto</code> 前漏了 <code>av_packet_unref</code>；再看是否裸赋值了 <code>AVPacket</code>；用 ASan 或 Valgrind 跑一遍最短复现，泄漏会指出分配栈，Double Free 会指出第二次释放的调用点；同时监控进程 RSS 是否随包数线性上涨。修完后把“每轮无条件 unref、所有权只用 ref/move_ref 转移”写进代码评审清单。</p>
+<p><strong>Q：<code>probesize</code> 和 <code>max_analyze_duration</code> 怎么调？</strong>
+A：它们是“起播速度 vs 探测准确度”的旋钮。默认值更准；低延迟直播可逐步调小，但可能漏掉 SPS/PPS、误判格式或算错帧率。正确顺序是先用默认值确认功能正确，再按场景做 A/B 压测，同时准备“探测失败后重开/等待更多数据”的兜底。</p>
+<p><strong>一句话记住：</strong></p>
+<ul>
+<li>谁 <code>alloc</code> 谁 <code>free</code>，每读一包必 <code>unref</code>，跨线程转移所有权只认 <code>move_ref</code>。</li>
+<li><code>EAGAIN</code> 是“还没好”，<code>EOF</code> 是“永远没有了”，<code>EXIT</code> 是“被叫停了”。</li>
+<li><code>duration</code> 看微秒，<code>pts</code> 看流自己的 <code>time_base</code>。</li>
+<li>网络 I/O 没有取消钩子，就等于没有超时。</li>
+<li>自定义 IO 三件套：<code>read</code>、<code>seek</code>、<code>AVSEEK_SIZE</code>；释放认 <code>avio-&gt;buffer</code>。</li>
+</ul>
 <h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -857,15 +911,105 @@ pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavut
 <td>改用 <code>st-&gt;codecpar</code> 获取参数，独立 <code>avcodec_alloc_context3</code> 创建解码上下文</td>
 </tr>
 </tbody></table></div>
+<h3 id="排错命令与定位步骤"><a class="heading-anchor" href="#排错命令与定位步骤" aria-hidden="true">#</a>排错命令与定位步骤</h3>
+<p>以下命令在 Linux / WSL / MSYS2 下执行；Windows 原生环境可把 <code>./demux_inspect</code> 换成 <code>demux_inspect.exe</code>，<code>ffprobe</code>/<code>ffmpeg</code> 命令不变。</p>
+<ol>
+<li><strong>泄漏与越界先上 sanitizer</strong>：用 <code>-g -O1 -fsanitize=address,undefined</code> 重编译，再跑一遍能复现问题的最短输入。ASan 会在退出时列出泄漏分配栈，UBSan 会指出溢出位置。</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">gcc -g -O1 -fsanitize=address,undefined -std=c11 demux_inspect.c \
+    $(pkg-config --cflags --libs libavformat libavcodec libavutil) -o demux_inspect_asan
+ASAN_OPTIONS=detect_leaks=1 ./demux_inspect_asan main.mp4</code></pre></div>
+<ol start="2">
+<li><strong>用 <code>ffprobe</code> 建立“标准答案”</strong>：先拿到容器与各流的真实 <code>format_name</code>、<code>time_base</code>、<code>start_time</code>、<code>duration</code>、包数，再和程序输出逐项对账。</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">ffprobe -v error -show_entries format=format_name,duration,start_time,bit_rate \
+  -show_entries stream=index,codec_name,codec_type,time_base,start_time,duration,nb_frames \
+  -of default=nw=1 main.mp4
+ffprobe -v error -select_streams v:0 -count_packets \
+  -show_entries stream=nb_read_packets -of default=nw=1 main.mp4</code></pre></div>
+<ol start="3">
+<li><strong>查包级异常与关键帧位置</strong>：首尾 PTS、关键帧间隔、时间戳回退都能直接从 packet 列表看出来；如果程序统计和 <code>ffprobe</code> 不一致，先确认是不是把 <code>AV_NOPTS_VALUE</code> 算进了首尾。</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">ffprobe -v error -select_streams v:0 -show_entries packet=pts_time,dts_time,flags,size \
+  -of csv=p=0 main.mp4 | <span class="hljs-built_in">head</span> -20
+ffprobe -v error -select_streams v:0 -show_entries packet=flags -of csv=p=0 main.mp4 \
+  | grep -c <span class="hljs-string">&#x27;K&#x27;</span></code></pre></div>
+<ol start="4">
+<li><strong>查“卡住/取消失效”与内存上涨</strong>：看进程是否阻塞在 <code>read/poll/recv</code>，看 RSS 是否随包数线性增长，看取消后是否返回 <code>AVERROR_EXIT</code>。网络问题用 <code>strace</code> 与 <code>ss</code> 交叉验证；线上环境至少记录“最近成功读包时间 + 重连次数 + 当前 RSS”。</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-built_in">timeout</span> 10s strace -f -tt -e trace=network,<span class="hljs-built_in">read</span>,poll -o demux.strace ./demux_inspect input.flv
+/usr/bin/time -v ./demux_inspect main.mp4 2&gt;&amp;1 | grep -E <span class="hljs-string">&quot;Maximum resident|Elapsed&quot;</span>
+valgrind --leak-check=full --show-leak-kinds=all ./demux_inspect main.mp4</code></pre></div>
+<ol start="5">
+<li><strong>查“起播慢/格式误判”</strong>：<code>ffmpeg -v debug -i input</code> 会打印探测与读包过程；对比调小 <code>probesize</code>/<code>max_analyze_duration</code> 前后的输出差异，确认是探测不足还是网络本身慢。</li>
+</ol>
+<h3 id="工程实践建议"><a class="heading-anchor" href="#工程实践建议" aria-hidden="true">#</a>工程实践建议</h3>
+<ul>
+<li><strong>清理统一走 <code>cleanup:</code> 或 C++ RAII</strong>：<code>open</code>、<code>find_stream_info</code> 任一步失败都跳到同一个出口，<code>av_packet_free</code>、<code>avformat_close_input</code> 对 <code>NULL</code> 安全，不必写多套分支。</li>
+<li><strong>错误信息用 <code>av_strerror</code> 落日志</strong>：<code>av_err2str</code> 是 GCC 复合字面量宏，C++ 下会编译失败；日志里同时带返回码与可读串，便于检索。</li>
+<li><strong>超时是“活动截止时间”而非固定总时长</strong>：打开阶段给 5 秒；读包阶段用“最近一次成功读包 + 超时”并在每次成功后刷新。重连做指数退避与最大次数，不要原地无限重试。</li>
+<li><strong>边界与配额</strong>：先校验 <code>pkt-&gt;stream_index &lt; nb_streams</code>；服务端要限制单包大小、队列长度和总码率，防止恶意/损坏输入把内存打满。</li>
+<li><strong>把 ASan 和 <code>ffprobe</code> 对账纳入 CI</strong>：每个样本跑一遍无泄漏检查与包数/关键帧数断言，比上线后看 OOM 便宜得多。</li>
+</ul>
+<h2 id="实战小任务给-demux_inspect-加时长对账-泄漏体检"><a class="heading-anchor" href="#实战小任务给-demux_inspect-加时长对账-泄漏体检" aria-hidden="true">#</a>实战小任务：给 <code>demux_inspect</code> 加“时长对账 + 泄漏体检”</h2>
+<p><strong>目标（15～30 分钟）</strong>：用一份自己生成的 5 秒 H.264+AAC MP4，扩展 <code>demux_inspect.c</code> 打印流级 <code>start_time/duration</code> 与“容器时长 − 视频 PTS 跨度”，用 <code>ffprobe</code> 对账，并在 ASan 下确认零泄漏。做完你能独立回答“为什么容器时长和视频时长对不上”。</p>
+<p><strong>步骤 1：生成可复现素材（固定 GOP，避免场景切换插帧）</strong></p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">ffmpeg -y -f lavfi -i testsrc2=size=640x360:rate=30 \
+  -f lavfi -i sine=frequency=440:sample_rate=48000 -t 5 \
+  -c:v libx264 -preset veryfast -pix_fmt yuv420p \
+  -g 60 -keyint_min 60 -sc_threshold 0 -bf 2 \
+  -c:a aac -b:a 96k -movflags +faststart sample.mp4</code></pre></div>
+<p><strong>步骤 2：在流详情里补充流级时间字段</strong></p>
+<p>在打印 <code>Stream #%u ...</code> 的循环里加一行（保留原有字段）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* 插在流详情循环内：流时间基下的 start_time / duration，以及平均帧率 */</span>
+<span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;    start_time=%lld, stream_duration=%lld, tb=%d/%d, avg_fps=%.3f\n&quot;</span>,
+       (<span class="hljs-type">long</span> <span class="hljs-type">long</span>)st-&gt;start_time, (<span class="hljs-type">long</span> <span class="hljs-type">long</span>)st-&gt;duration,
+       st-&gt;time_base.num, st-&gt;time_base.den, av_q2d(st-&gt;avg_frame_rate));</code></pre></div>
+<p><strong>步骤 3：在统计循环里做“容器 vs 视频”对账</strong></p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* 插在打印 Stream #%u 统计之后（容器时长以微秒计） */</span>
+<span class="hljs-type">double</span> container_s = fmt_ctx-&gt;duration != AV_NOPTS_VALUE
+                   ? fmt_ctx-&gt;duration / (<span class="hljs-type">double</span>)AV_TIME_BASE : <span class="hljs-number">0.0</span>;
+<span class="hljs-keyword">for</span> (<span class="hljs-type">unsigned</span> <span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; fmt_ctx-&gt;nb_streams; i++) {
+    StreamStat *s = &amp;stats[i];
+    <span class="hljs-type">double</span> tb = av_q2d(fmt_ctx-&gt;streams[i]-&gt;time_base);
+    <span class="hljs-type">double</span> span = (s-&gt;has_pts &amp;&amp; s-&gt;last_pts != AV_NOPTS_VALUE)
+                ? (s-&gt;last_pts - s-&gt;first_pts) * tb : <span class="hljs-number">0.0</span>;
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;  [对账] Stream #%u: pts_span=%.3fs, container=%.3fs, diff=%+.1f ms\n&quot;</span>,
+           i, span, container_s, (container_s - span) * <span class="hljs-number">1000.0</span>);
+}</code></pre></div>
+<p><strong>步骤 4：编译、运行、对账</strong></p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">gcc -g -O1 -fsanitize=address -std=c11 demux_inspect.c \
+  $(pkg-config --cflags --libs libavformat libavcodec libavutil) -o demux_inspect_asan
+ASAN_OPTIONS=detect_leaks=1 ./demux_inspect_asan sample.mp4
+ffprobe -v error -show_entries format=duration:stream=index,codec_type,time_base,start_time,duration \
+  -of default=nw=1 sample.mp4
+ffprobe -v error -select_streams v:0 -count_packets -show_entries stream=nb_read_packets \
+  -of default=nw=1 sample.mp4</code></pre></div>
+<p><strong>预期输出（示意，毫秒数随 FFmpeg 版本略有差异，以实测为准）</strong></p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">=== 数据包统计 ===
+  Stream #0: pkts=150, key=3, ..., PTS=[0.000s..4.967s], PTS回退=...
+  Stream #1: pkts≈236, ..., PTS=[-0.021s..约 5.0s], PTS回退=0
+  [对账] Stream #0: pts_span=4.967s, container≈5.02s, diff≈+50 ms
+  [对账] Stream #1: pts_span≈5.0s, container≈5.02s, diff≈0 ms</code></pre></div>
+<p>音频包数与末包 PTS 会随编码器的 priming/padding 略有差异；验收看的是“容器时长取各流覆盖的最大值、音频起点为负、视频 PTS 跨度约 4.967 s”这三条关系，而不是死背某个毫秒数。</p>
+<p><strong>验收标准</strong></p>
+<ul>
+<li>ASan 输出没有 <code>LeakSanitizer</code> 报告、没有 heap-use-after-free；程序正常退出码为 0。</li>
+<li>视频包数 = 150，关键帧数 = 3（IDR 在 0/60/120 帧），与 <code>ffprobe -count_packets</code> 一致。</li>
+<li>容器时长略大于视频 PTS 跨度（差异约为 1～2 帧量级），且音频 PTS 起点为负（AAC priming），能口头解释这两个现象。</li>
+<li>能说出 <code>fmt_ctx-&gt;duration</code> 与 <code>st-&gt;duration</code> 的单位差异，以及为什么不能拿容器时长除以帧数算单帧时长。</li>
+</ul>
+<p><strong>可选扩展</strong>：把 <code>sample.mp4</code> 整体读入内存，用自定义 <code>AVIOContext</code> 重跑同一程序，确认包数一致、ASan 不报 <code>avio-&gt;buffer</code> 释放错误；再对比带/不带 <code>-movflags +faststart</code> 时 <code>moov</code> 盒的位置，用 <code>python -c</code> 查找 <code>b&quot;moov&quot;</code> 的文件偏移，解释为什么尾部 <code>moov</code> 更依赖 <code>seek</code>。</p>
 <h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
 <ul>
-<li>FFmpeg 由七大职责正交的库构成；现代工程务必抛弃 <code>av_register_all</code>、<code>st-&gt;codec</code>、<code>av_init_packet</code> 等遗留写法，全面拥抱 <strong><code>codecpar</code> + <code>const AVCodec*</code> + <code>AVChannelLayout</code> + <code>send/receive</code></strong>。</li>
-<li><strong><code>AVFormatContext</code></strong> 仅负责容器与字节流 I/O（可经自定义 <strong><code>AVIOContext</code></strong> 无缝接管内存与加密流），解出的每个 <code>AVPacket</code> 通过 <strong><code>AVBufferRef</code> 引用计数</strong>实现跨线程零拷贝。</li>
-<li>打开前先看 <code>probesize</code>/<code>max_analyze_duration</code>（起播速度 vs 探测准确度）与 <code>interrupt_callback</code>（网络流能否被取消）；<code>av_read_frame</code> 的 <code>0</code>、<code>EAGAIN</code>、<code>EOF</code>、<code>AVERROR_EXIT</code> 与普通 I/O 错误必须分型处理，<code>EAGAIN</code> 与 <code>EXIT</code> 都不是流结束。</li>
-<li>引用计数时序是 <code>move_ref</code> 入队 → <code>send_packet</code> 取引用 → 逐次 <code>unref</code> 归零；自定义 <code>AVIOContext</code> 的 <code>AVSEEK_SIZE</code> 与 <code>SEEK_SET/CUR/END</code> 缺一不可，清理时释放 <code>avio-&gt;buffer</code> 而非最初传入的指针。</li>
-<li>严格遵循“<strong>谁 <code>alloc</code> 谁 <code>free</code>，每读一次必 <code>unref</code>，转移所有权用 <code>move_ref</code></strong>”三条内存铁律，就能写出工业级零泄漏 C 代码。</li>
+<li><strong>选库与版本</strong>：<code>libavformat</code> 只负责容器与 I/O，编解码归 <code>libavcodec</code>，转换归 <code>libswscale</code>/<code>libswresample</code>；新代码统一用 <code>codecpar</code>、<code>const AVCodec*</code>、<code>AVChannelLayout</code> 和 <code>send/receive</code> 体系。</li>
+<li><strong>所有权纪律</strong>：<code>AVFormatContext → AVStream → AVCodecParameters</code> 只是只读描述，解码上下文要自己建；<code>AVPacket</code> 的数据在 <code>AVBufferRef</code> 里，跨线程只用 <code>ref</code>/<code>move_ref</code> 传递，每轮读完无条件 <code>unref</code>。</li>
+<li><strong>返回码纪律</strong>：<code>0</code> 成功、<code>EAGAIN</code> 稍后重试、<code>AVERROR_EOF</code> 输入结束、<code>AVERROR_EXIT</code> 被取消；只有 EOF 才排空解码器，取消和 I/O 错误按重连或退出处理。</li>
+<li><strong>工程化要点</strong>：网络打开/读包都要有可刷新的超时回调；自定义 IO 实现 <code>read</code> + <code>seek</code> + <code>AVSEEK_SIZE</code>，退出释放 <code>avio-&gt;buffer</code>；探测参数先保正确再收紧。</li>
+<li><strong>排错入口</strong>：泄漏/越界先跑 ASan/Valgrind，统计对不上先跑 <code>ffprobe</code>，卡住先看 <code>strace</code>/日志里的最近成功读包时间与 RSS。</li>
+<li><strong>面试落点</strong>：能解释零拷贝、返回码、时间基、取消与 CLI/C API 取舍，基本就覆盖了解封装岗位的核心追问。</li>
 </ul>
-<p>下一章我们将接过本章读出的 <code>AVPacket</code>，送入 <strong><code>libavcodec</code></strong> 解码为原始 <code>AVFrame</code>，亲手攻克 <code>EAGAIN</code>/EOF 状态机、B 帧 Flush 丢帧、<code>linesize</code> 对齐填充、<code>libswscale</code> 转换与 <code>libswresample</code> + <code>AVAudioFifo</code> 重采样实战。</p>
+<p><strong>下一章预告</strong>：下一章我们把本章读出的 <code>AVPacket</code> 送进 <strong><code>libavcodec</code></strong>，亲手处理 <code>EAGAIN</code>/EOF 状态机、B 帧 Flush 丢帧、<code>linesize</code> 对齐填充、<code>libswscale</code> 转换与 <code>libswresample</code> + <code>AVAudioFifo</code> 重采样实战。</p>
 <h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
 <p><strong>练习 1（内存泄漏追踪）</strong>：下面这段解封装代码在运行 10 分钟后触发了 OOM，请找出<strong>两处</strong>内存问题并给出修复：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c">AVPacket *pkt = av_packet_alloc();
@@ -906,6 +1050,7 @@ pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavut
   <div class="toc-title">本页目录</div>
   <ul class="toc-list">
     <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#程序员视角这章用在哪">程序员视角：这章用在哪</a></li>
     <li class="toc-h2"><a href="#ffmpeg-七大核心库与现代-api-演进">FFmpeg 七大核心库与现代 API 演进</a></li>
     <li class="toc-h2"><a href="#avformatcontext-核心数据结构关系">AVFormatContext 核心数据结构关系</a></li>
     <li class="toc-h3"><a href="#avformatcontext-关键字段速查">AVFormatContext 关键字段速查</a></li>
@@ -915,7 +1060,11 @@ pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavut
     <li class="toc-h3"><a href="#算例12-mb-内存缓冲的一次完整解封装">算例：1.2 MB 内存缓冲的一次完整解封装</a></li>
     <li class="toc-h2"><a href="#完整可编译实战demux_inspectc">完整可编译实战：demux_inspect.c</a></li>
     <li class="toc-h3"><a href="#编译配置makefile-与-cmakeliststxt">编译配置：Makefile 与 CMakeLists.txt</a></li>
+    <li class="toc-h2"><a href="#面试高频与速查">面试高频与速查</a></li>
     <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h3"><a href="#排错命令与定位步骤">排错命令与定位步骤</a></li>
+    <li class="toc-h3"><a href="#工程实践建议">工程实践建议</a></li>
+    <li class="toc-h2"><a href="#实战小任务给-demux_inspect-加时长对账-泄漏体检">实战小任务：给 demux_inspect 加“时长对账 + 泄漏体检”</a></li>
     <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
     <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
   </ul>

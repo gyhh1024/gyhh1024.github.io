@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="剖析行存与列存的硬件局部性权衡，逐字节拆解 InnoDB 16KB 数据页七区结构、Compact/Dynamic 行格式、行溢出指针，以及 Buffer Pool 改进型 LRU 与双写缓冲机制。">
+<meta name="description" content="学完你能说清 InnoDB 为什么用 16KB 页、一行记录怎么算字节、Buffer Pool 为何不会被全表扫描冲垮，并能用命令查命中率、脏页、行格式和双写状态，排查缓存污染与磁盘暴涨。">
 <title>数据库 02 · 存储引擎内部：页布局与 Buffer Pool — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -76,46 +76,53 @@
       <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/databases/">数据库</a><span class="sep">/</span><span>第 02 章</span></div>
       <header class="post-header">
         <h1 class="post-title">数据库 02 · 存储引擎内部：页布局与 Buffer Pool</h1>
-        <p class="post-summary">剖析行存与列存的硬件局部性权衡，逐字节拆解 InnoDB 16KB 数据页七区结构、Compact/Dynamic 行格式、行溢出指针，以及 Buffer Pool 改进型 LRU 与双写缓冲机制。</p>
+        <p class="post-summary">学完你能说清 InnoDB 为什么用 16KB 页、一行记录怎么算字节、Buffer Pool 为何不会被全表扫描冲垮，并能用命令查命中率、脏页、行格式和双写状态，排查缓存污染与磁盘暴涨。</p>
         <div class="post-meta">
           <time datetime="2026-12-23">2026-12-23</time>
           <span>·</span>
-          <span>4,580 字</span>
+          <span>7,374 字</span>
           <span>·</span>
-          <span>约 24 min</span>
+          <span>约 36 min</span>
           <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
           <a href="/tags/%E6%95%B0%E6%8D%AE%E5%BA%93/" class="tag">数据库</a><a href="/tags/%E5%AD%98%E5%82%A8%E5%BC%95%E6%93%8E/" class="tag">存储引擎</a><a href="/tags/InnoDB/" class="tag">InnoDB</a><a href="/tags/Buffer-Pool/" class="tag">Buffer Pool</a>
         </div>
       </header>
+      <div class="reading-hint">程序员读法：先看「程序员视角：这章用在哪」，正文以结论、代码和排错为主；标有「数学推导（可选看）」的折叠块第一遍可以跳过；文末有面试速查、实战小任务与练习。</div>
       <div class="post-content">
 <h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>上一章解决的是“SQL 写对、语义写对”。这一章往下钻一层：一条 SQL 找到的数据，在磁盘上到底是什么样子？为什么只查一行也要读 16KB？为什么备份或报表扫一次全表，第二天接口就变慢？这些问题的答案不在 SQL 语法里，而在存储页、行格式和 Buffer Pool 里。数学算账会保留，但默认折叠；主流程优先讲“这个设计解决什么线上问题、参数怎么配、指标怎么看”。</p>
 <p>完成本章学习后，你应该能够：</p>
 <ul>
-<li>从 CPU Cache Line 与磁盘 I/O 带宽的角度，定量解释行存（NSM）与列存（DSM）为何分别统治 OLTP 与 OLAP 场景；</li>
-<li>默画出 InnoDB 16KB 数据页的七个区域，说明 <code>Infimum</code>/<code>Supremum</code> 伪记录与 <code>Page Directory</code> 槽位二分查找如何协同工作；</li>
-<li>计算 <code>Compact</code> 与 <code>Dynamic</code> 行格式下变长字段列表、NULL 位图与行溢出指针的字节开销，推导出单个 16KB 页至少容纳两条记录的约束；</li>
-<li>讲清 Buffer Pool 的 <code>Free</code>/<code>Flush</code>/<code>LRU</code> 三条链表职责，复现改进型 LRU（5:3 冷热分离 + <code>innodb_old_blocks_time</code>）抵抗全表扫描污染的实验；</li>
-<li>解释为什么 OS 已经刷盘还会发生部分页写（Partial Page Write），以及双写缓冲（Doublewrite Buffer）如何修复损坏数据页。</li>
+<li>用行存与列存的 I/O 账本解释：为什么 OLTP 选 InnoDB 行存，OLAP 选 ClickHouse/Parquet 列存，并在技术选型时说清理由；</li>
+<li>画出 InnoDB 16KB 数据页的七个区域，说清 <code>Infimum/Supremum</code>、<code>Page Directory</code> 槽位与页内单向链表如何协同定位一行；</li>
+<li>按 <code>Compact</code> / <code>Dynamic</code> 行格式估算一条记录占多少字节，判断 <code>TEXT/BLOB</code> 该不该拆表、一行会不会触发溢出；</li>
+<li>说清 Buffer Pool 的 <code>Free</code>/<code>Flush</code>/<code>LRU</code> 三链表职责，以及 <code>innodb_old_blocks_time</code> 为什么能防止全表扫描把热页冲光；</li>
+<li>用 <code>SHOW GLOBAL STATUS</code>、<code>SHOW VARIABLES</code>、<code>SHOW TABLE STATUS</code> 等命令检查 Buffer Pool 命中率、脏页、行格式和双写开关；</li>
+<li>面试时能回答“为什么页是 16KB”“为什么有双写缓冲”“为什么全表扫描会拖垮缓存”“Buffer Pool 该配多大”。</li>
 </ul>
-<p>前置知识：了解操作系统虚拟内存页（4KB）、CPU 缓存行（64B）与基本二进制位运算；已阅读《数据库 01》了解关系与元组概念。</p>
+<p>前置知识：了解操作系统虚拟内存页（常见 4KB）、CPU 缓存行（常见 64B）与基本二进制位运算；已阅读第 1 章的关系与元组概念。</p>
+<h2 id="程序员视角这章用在哪"><a class="heading-anchor" href="#程序员视角这章用在哪" aria-hidden="true">#</a>程序员视角：这章用在哪</h2>
+<p><strong>最直接的场景是 MySQL 性能排查。</strong> 线上出现“白天正常、半夜跑完备份后接口变慢”“<code>SELECT *</code> 查宽表特别慢”“<code>DELETE</code> 删了很多数据但磁盘不降”“内存 64GB 的机器 OOM 被 kill”，排查到最后往往落在 Buffer Pool 配置、行格式、脏页刷盘和全表扫描污染上。你不一定负责改存储引擎源码，但一定要能看懂 <code>SHOW GLOBAL STATUS</code>、<code>SHOW TABLE STATUS</code> 这些指标，知道该调参数还是该改 SQL。</p>
+<p><strong>第二类场景是存储选型与数据平台。</strong> 同样是存一张订单表，OLTP 用 InnoDB 行存保证点查低延迟；做离线分析时把数据导出成 Parquet 列存，只扫金额列并压缩存储；实时分析用 ClickHouse 的 MergeTree；本地分析用 DuckDB；日志/时序场景可能用 LSM-Tree 的 RocksDB。这些系统共享同一套底层语言：页、行布局、缓存、压缩、写放大。理解这章，换引擎时能迁移认知。</p>
+<p><strong>第三类场景是面试和稳定性建设。</strong> “为什么 InnoDB 页默认 16KB 而不是 4KB？”“既然有 Redo Log，为什么还要 Doublewrite？”“Buffer Pool 配多大合适？”都是数据库方向的高频题。稳定性上，<code>Innodb_buffer_pool_wait_free</code>、脏页比例、命中率、全表扫描导致的 <code>read_ahead</code> 都被纳入监控；备份和报表查询要挪到从库，避免和在线热点抢 Buffer Pool。</p>
+<p><strong>可以先跳过什么？</strong> 第一次读可以先跳过记录头 40 位的逐位定义、<code>Compact</code> 行字节的完整手算，以及改进型 LRU 的模拟推导；等你要处理大字段拆表、OOM、或准备面试时再展开。下面这些点值得先掌握：</p>
+<ul>
+<li>线上排查：Buffer Pool 命中率、脏页、<code>read_ahead</code>、<code>wait_free</code> 指标；</li>
+<li>行格式：<code>ROW_FORMAT=DYNAMIC</code>、<code>TEXT/BLOB</code> 溢出、单行别太大；</li>
+<li>SQL 习惯：禁止 <code>SELECT *</code> 拉宽表、备份走从库、避免午夜大扫描冲缓存；</li>
+<li>选型：行存 vs 列存、OLTP vs OLAP、压缩与写放大的取舍；</li>
+<li>面试：16KB 页、七区结构、Page Directory、改进型 LRU、Doublewrite。</li>
+</ul>
 <h2 id="面向行-vs-面向列存储布局决定工作负载"><a class="heading-anchor" href="#面向行-vs-面向列存储布局决定工作负载" aria-hidden="true">#</a>面向行 vs 面向列：存储布局决定工作负载</h2>
-<p>存储引擎面对的第一个根本问题是：<strong>把一张二维表映射成一维字节数组时，先沿着“行”排，还是先沿着“列”排？</strong></p>
+<p>存储引擎面对的第一个问题是：把一张二维表映射成一维字节数组时，先沿“行”排，还是先沿“列”排？</p>
 <ul>
-<li><strong>行式存储（N-ary Storage Model, NSM）</strong>：同一元组的全部列紧挨着存放。代表引擎有 MySQL InnoDB、PostgreSQL Heap、SQLite。</li>
-<li><strong>列式存储（Decomposition Storage Model, DSM）</strong>：同一列的所有取值紧挨着存放。代表引擎有 ClickHouse MergeTree、DuckDB、Apache Parquet。</li>
+<li><strong>行式存储（NSM）</strong>：同一行的全部列紧挨着存。MySQL InnoDB、PostgreSQL Heap、SQLite 都属于这一类。</li>
+<li><strong>列式存储（DSM）</strong>：同一列的所有取值紧挨着存。ClickHouse MergeTree、DuckDB、Apache Parquet 属于这一类。</li>
 </ul>
-<p>用一组具体数字算账就能看透本质。假设表 <code>order_item</code> 有 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>10</mn><mn>7</mn></msup></mrow><annotation encoding="application/x-tex">10^7</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">7</span></span></span></span></span></span></span></span></span></span></span></span> 行、10 列，每列 8 字节（整行 80 字节，全表 800 MB）。CPU Cache Line 大小为 64 字节。</p>
+<p>用一个具体例子就明白了：表 <code>order_item</code> 有 1000 万行、10 列，每列 8 字节，整行 80 字节，全表约 800 MB。</p>
 <ul>
-<li><strong>OLTP 场景</strong>：根据主键点查或更新一条订单明细的所有 10 个字段。<ul>
-<li>行存：只需要读取包含该行的 <strong>1 个页</strong>（16KB，仅 1 次随机 I/O），且这 80 字节落在相邻的 2 条 Cache Line 里。</li>
-<li>列存：必须去 10 个独立列文件中各自定位第 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span></span> 行，产生 <strong>10 次随机 I/O</strong> 与 10 倍页缓存开销。写入单行同样需要修改 10 处位置。</li>
-</ul>
-</li>
-<li><strong>OLAP 场景</strong>：计算 <code>SELECT SUM(amount) FROM order_item</code>，只访问 1 列。<ul>
-<li>行存：必须把整张 800 MB 的表全部读进内存并流过 CPU 缓存，有效字节利用率仅 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8</mn><mi mathvariant="normal">/</mi><mn>80</mn><mo>=</mo><mn>10</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">8 / 80 = 10\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">8/80</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">10%</span></span></span></span></span>，其余 90% 的带宽全浪费在无关列上。</li>
-<li>列存：只读取 <code>amount</code> 列对应的 80 MB，I/O 直接降至 <strong>1/10</strong>！更进一步，同列数据类型完全一致、值域相近（如状态码、日期、地区），可以施以 <strong>RLE（游程编码）、字典编码、Bit-Packing</strong> 等高效压缩，把 80 MB 再压到 10 MB 甚至更低，同时 CPU 能用 SIMD（如 AVX2 一条指令处理 4 个 64 位整数）批量向量化求值。</li>
-</ul>
-</li>
+<li><strong>OLTP 点查/更新一行</strong>：行存只需定位包含该行的 1 个 16KB 页，读一次随机 I/O，80 字节落在相邻缓存行里；列存要去 10 个列文件里分别定位，产生 10 次随机 I/O 和 10 倍缓存开销，写入也要改 10 处。</li>
+<li><strong>OLAP 只算 <code>SUM(amount)</code></strong>：行存必须把 800 MB 全扫一遍，有效字节只有 80 MB，90% 的带宽浪费在无关列上；列存只读金额列的 80 MB，I/O 直接降到 1/10，同列数据类型一致还能用 RLE、字典编码、Bit-Packing 压缩，再用 SIMD 批量计算。</li>
 </ul>
 <div class="table-wrap"><table>
 <thead>
@@ -127,18 +134,18 @@
 </thead>
 <tbody><tr>
 <td align="left">单行点查与随机写</td>
-<td align="left">极优（1 次定位读写整行）</td>
-<td align="left">极差（需触达 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span></span> 个列文件）</td>
+<td align="left">优（1 次定位读写整行）</td>
+<td align="left">差（需触达多个列文件）</td>
 </tr>
 <tr>
 <td align="left">宽表少量列聚合扫描</td>
-<td align="left">差（大量无关列污染 Cache）</td>
-<td align="left">极优（I/O 与列数成正比）</td>
+<td align="left">差（无关列污染缓存）</td>
+<td align="left">优（I/O 与列数成正比）</td>
 </tr>
 <tr>
 <td align="left">压缩比</td>
 <td align="left">一般（相邻字节类型异构）</td>
-<td align="left">极高（同构列可用 RLE/字典/Delta）</td>
+<td align="left">高（同构列可用 RLE/字典/Delta）</td>
 </tr>
 <tr>
 <td align="left">典型代表</td>
@@ -146,10 +153,17 @@
 <td align="left">ClickHouse、Parquet、DuckDB</td>
 </tr>
 </tbody></table></div>
+<p>工程上还要注意：列存不是“所有分析都更快”。如果查询要 <code>SELECT *</code> 取整行、按主键高频更新、或做大量点查，列存的随机读和写放大反而更贵。选型时先看访问模式，不要只看“分析型”三个字。</p>
+<details><summary>数学推导（可选看）：行存/列存的 I/O 与带宽算账</summary><div class="details-body"><p>设表有 N = 10^7 行、10 列、每列 8 字节，每行 80 字节，全表 800 MB；CPU Cache Line 为 64 字节。</p>
+<ul>
+<li>行存做点查：读取包含目标行的 1 个 16KB 页，有效数据 80 字节，落在约 2 条 Cache Line（80 / 64 向上取整）。有效字节占比为 80 / 16384 ≈ 0.49%，但对单行读写而言只发生 1 次随机 I/O。</li>
+<li>列存做点查：要访问 10 个列文件中第 k 行的位置，产生 10 次随机 I/O，缓存页数也按列计。</li>
+<li>OLAP 聚合：行存需流式读全表 800 MB，有效字节 80 MB，利用率 80 / 800 = 10%；列存只需读 amount 列 80 MB，I/O 为行存的 1/10。</li>
+<li>压缩后：当同列值域接近、重复度高时（如状态码、日期、地区），RLE 或字典编码可进一步降低存储量；此时 CPU 侧可对同构数组使用 SIMD 向量化求值。</li>
+</ul>
+</div></details>
 <h2 id="innodb-16kb-数据页七区结构"><a class="heading-anchor" href="#innodb-16kb-数据页七区结构" aria-hidden="true">#</a>InnoDB 16KB 数据页七区结构</h2>
-<p>哪怕你只 <code>SELECT</code> 一行 100 字节的记录，InnoDB 也不可能只向磁盘申请 100 字节。磁盘与文件系统按固定块大小读写，InnoDB 将内存与磁盘之间交互的最小基本单位称为<strong>页（Page）</strong>，默认大小 <strong><code>16 KB</code>（16384 字节）</strong>（可通过 <code>innodb_page_size</code> 在初始化实例时改为 4KB、8KB、32KB 或 64KB）。</p>
-<p>为什么默认选 16KB 而不是操作系统常见的 4KB 或更大的 64KB？核心是<strong>空间局部性与写放大（Write Amplification）的折中</strong>：若页太小（如 4KB），B+ 树扇出（Fanout）急剧下降，树高可能从 3 层涨到 4 层，多出一次随机 I/O；若页太大（如 64KB），每次只改 1 个字节却要刷写 64KB，双写缓冲与脏页刷盘开销暴涨，且高并发下同一页上的锁竞争（Latch Contention）更激烈。</p>
-<p>每个 InnoDB 索引数据页（<code>FIL_PAGE_INDEX</code>）内部严格划分为 <strong>7 个固定逻辑区域</strong>。</p>
+<p>InnoDB 以页为内存与磁盘交互的最小单位，默认页大小 16384 字节。<code>innodb_page_size</code> 可在初始化实例时设为 4KB、8KB、16KB、32KB 或 64KB，但<strong>实例创建后不能在线修改</strong>；生产上改动通常意味着重建实例与导入数据。为什么默认是 16KB？这是空间局部性与写放大的折中：页太小（如 4KB），B+ 树扇出下降、树高可能增加一层，多一次随机 I/O；页太大（如 64KB），改 1 个字节也要刷整页，双写和脏页刷盘成本上升，高并发下同页 latch 竞争也更激烈。</p>
 <figure class="diagram"><svg viewBox="0 0 760 320" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
   <defs>
     <marker id="arr-2-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -244,68 +258,136 @@
   <path d="M 614 170 L 614 182 L 557 182 L 557 192" fill="none" stroke="var(--svg-teal)" stroke-width="1.3" marker-end="url(#arr-2-1-t)"/>
   <path d="M 700 170 L 700 182 L 320 182 L 320 192" fill="none" stroke="var(--svg-accent)" stroke-width="1.1" stroke-dasharray="3 3" marker-end="url(#arr-2-1)"/>
 </svg><figcaption>图 2-1：InnoDB 16KB（16384 字节）INDEX 数据页七区结构与槽位二分查找</figcaption></figure>
-<p>几个极易被低估的设计细节：</p>
-<ol>
-<li><strong>为什么固定存在 <code>Infimum</code>（13B）和 <code>Supremum</code>（13B）？</strong> 它们分别代表本页内逻辑上最小和最大的两条伪记录（<code>record_type</code> 为 2 和 3）。所有真实用户记录（<code>record_type=0</code>）都串联在 <code>Infimum → r1 → r2 → ... → Supremum</code> 之间，彻底消灭了空页插入、首尾插入、删除的链表空指针边界分支。</li>
-<li><strong>可用有效字节算账</strong>：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>16384</mn><mo>−</mo><mn>38</mn><mo>−</mo><mn>56</mn><mo>−</mo><mn>26</mn><mo>−</mo><mn>8</mn><mo>=</mo><mn>16256</mn></mrow><annotation encoding="application/x-tex">16384 - 38 - 56 - 26 - 8 = 16256</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">16384</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">38</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">56</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">26</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">16256</span></span></span></span></span> 字节。如果一页存 100 条记录，大约需要 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>100</mn><mi mathvariant="normal">/</mi><mn>6</mn><mo>≈</mo><mn>17</mn></mrow><annotation encoding="application/x-tex">100 / 6 \approx 17</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">100/6</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">17</span></span></span></span></span> 个槽位（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>34</mn></mrow><annotation encoding="application/x-tex">34</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">34</span></span></span></span></span> 字节），实际给 <code>User Records</code> 使用的空间约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>16220</mn></mrow><annotation encoding="application/x-tex">16220</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">16220</span></span></span></span></span> 字节。</li>
-<li><strong>跨页双向指针 + 页内单向链表</strong>：<code>File Header</code> 里的 <code>FIL_PAGE_PREV</code>（4B）和 <code>FIL_PAGE_NEXT</code>（4B）把同一层级的所有 B+ 树页连成<strong>双向链表</strong>，支持高效的正向与反向范围扫描（如 <code>ORDER BY id DESC</code>）；而页内记录之间只有 2 字节相对偏移的 <code>next_record</code> 单向链表。</li>
-</ol>
+<p>每个 InnoDB 索引数据页（<code>FIL_PAGE_INDEX</code>）分为七个区域：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="left">区域</th>
+<th align="left">大小</th>
+<th align="left">作用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">File Header</td>
+<td align="left">38 B</td>
+<td align="left">表空间号、页号、上一页/下一页指针、校验和、LSN</td>
+</tr>
+<tr>
+<td align="left">Page Header</td>
+<td align="left">56 B</td>
+<td align="left">记录数、槽数、页层级、<code>PAGE_LAST_INSERT</code>/<code>PAGE_DIRECTION</code> 等</td>
+</tr>
+<tr>
+<td align="left">Infimum + Supremum</td>
+<td align="left">26 B</td>
+<td align="left">两条伪记录，分别代表页内逻辑最小与最大键</td>
+</tr>
+<tr>
+<td align="left">User Records</td>
+<td align="left">不定</td>
+<td align="left">真实用户记录，按主键有序，页内用单向链表串联</td>
+</tr>
+<tr>
+<td align="left">Free Space</td>
+<td align="left">不定</td>
+<td align="left">尚未使用的空间，记录区向高地址增长、目录区从尾部逆向增长</td>
+</tr>
+<tr>
+<td align="left">Page Directory</td>
+<td align="left">不定</td>
+<td align="left">每 4~8 条记录一组，槽位记录组末记录的页内偏移</td>
+</tr>
+<tr>
+<td align="left">File Trailer</td>
+<td align="left">8 B</td>
+<td align="left">校验和 + LSN 低 32 位，用于发现刷盘半写</td>
+</tr>
+</tbody></table></div>
+<p>几个容易被低估的设计：</p>
+<ul>
+<li><strong>Infimum/Supremum 不是普通记录</strong>，它们把页内所有真实记录串成 <code>Infimum → r1 → r2 → ... → Supremum</code>，消除空页、首尾插入、删除时的空指针分支。</li>
+<li><strong>页内既要能二分，又不能让插入搬移太多数据</strong>：记录按主键排成单向链表（链表不能二分），Page Directory 每 4~8 条记录留一个槽位；查找时先对槽位数组二分，再沿链表走最多约 8 步，插入时只影响所在组，组满才分裂。</li>
+<li><strong>页间是双向链表</strong>：File Header 里的 <code>FIL_PAGE_PREV</code> 与 <code>FIL_PAGE_NEXT</code> 把同层页串起来，范围扫描和 <code>ORDER BY ... DESC</code> 才能反向读；页内记录只有 2 字节相对偏移的 <code>next_record</code>。</li>
+</ul>
+<p>单页扣除固定头尾后，可用于记录与目录的空间约为：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>S</mi><mtext>usable</mtext></msub><mo>=</mo><mn>16384</mn><mo>−</mo><mn>38</mn><mo>−</mo><mn>56</mn><mo>−</mo><mn>26</mn><mo>−</mo><mn>8</mn><mo>=</mo><mn>16256</mn><mtext> B</mtext></mrow><annotation encoding="application/x-tex">S_{\text{usable}} = 16384 - 38 - 56 - 26 - 8 = 16256\text{ B}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">usable</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">16384</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">38</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">56</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">26</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">16256</span><span class="mord text"><span class="mord"> B</span></span></span></span></span></span></div>
+<details><summary>数学推导（可选看）：页可用空间、槽位开销与单页行数上界</summary><div class="details-body"><p>固定开销为 File Header 38B、Page Header 56B、Infimum/Supremum 26B、File Trailer 8B：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>S</mi><mtext>usable</mtext></msub><mo>=</mo><mn>16384</mn><mo>−</mo><mn>38</mn><mo>−</mo><mn>56</mn><mo>−</mo><mn>26</mn><mo>−</mo><mn>8</mn><mo>=</mo><mn>16256</mn><mtext> B</mtext></mrow><annotation encoding="application/x-tex">S_{\text{usable}} = 16384 - 38 - 56 - 26 - 8 = 16256\text{ B}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">usable</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">16384</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">38</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">56</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">26</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">16256</span><span class="mord text"><span class="mord"> B</span></span></span></span></span></span></div>
+<p>Page Directory 的槽位每槽 2 字节，每 4~8 条记录一组。若一页存 100 条记录，按每组 6 条估算约需 ⌈100/6⌉ = 17 个槽位，占 34 字节；于是 User Records 可用空间约 16256 - 34 = 16222 字节。实际实现中槽位与空闲空间共享同一页，因此保守估算可把槽位开销算进可用空间。</p>
+<p>InnoDB 要求每个 B+ 树数据页至少能容纳 2 条记录，否则插入/分裂无法正常工作。按 16KB 页估算，单条记录在原页上的存储阈值约 8098 字节；行定义本身还受 MySQL 65535 字节最大行长度限制，且所有列按最大字节宽度求和，需要与行溢出机制分开理解。</p>
+</div></details>
 <h2 id="行格式详解compactdynamic-与行溢出"><a class="heading-anchor" href="#行格式详解compactdynamic-与行溢出" aria-hidden="true">#</a>行格式详解：Compact、Dynamic 与行溢出</h2>
-<p>决定“一条记录具体占多少字节”的是行格式（Row Format）。MySQL 5.6 默认使用 <code>Compact</code>，MySQL 5.7/8.0 默认改为 <code>Dynamic</code>（隶属 Barracuda 文件格式）。一条 <code>Compact</code> / <code>Dynamic</code> 记录由<strong>额外信息</strong>与<strong>真实数据</strong>两大部分组成：</p>
+<p>决定“一条记录具体占多少字节”的是行格式。MySQL 5.6 默认 <code>Compact</code>，MySQL 5.7/8.0 默认 <code>Dynamic</code>（Barracuda 文件格式）。一条记录由<strong>额外信息</strong>和<strong>真实数据</strong>组成：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">+------------------+------------+--------------+----------------------------+
 | 变长字段长度列表  | NULL值列表  | 记录头信息    | 真实数据（隐藏列 + 用户列） |
 | （逆序，1或2B/列）| （逆序按位）| （固定 5 B） | DB_ROW_ID / TRX_ID / ROLL_PTR |
 +------------------+------------+--------------+----------------------------+</code></pre></div>
-<h3 id="逐字段解析与字节计算"><a class="heading-anchor" href="#逐字段解析与字节计算" aria-hidden="true">#</a>逐字段解析与字节计算</h3>
-<ol>
-<li><strong>变长字段长度列表</strong>：只存放 <code>VARCHAR</code>、<code>TEXT</code>、<code>BLOB</code> 等<strong>非 NULL</strong> 变长列的实际字节长度，并且<strong>按定义顺序逆序存放</strong>。为什么逆序？因为记录头紧贴在变长列表右侧，CPU 读取记录时指针从记录头向高地址读真实数据、同时向低地址读长度列表，两路恰好同步对应第一列、第二列……最大化 Cache 局部性！如果某列定义的最大字节长度 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>W</mi><mo>≤</mo><mn>255</mn></mrow><annotation encoding="application/x-tex">W \le 255</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8193em;vertical-align:-0.136em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">W</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">255</span></span></span></span></span>，或虽超过 255 但当前实际值字节数 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mo>≤</mo><mn>127</mn></mrow><annotation encoding="application/x-tex">L \le 127</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8193em;vertical-align:-0.136em;"></span><span class="mord mathnormal">L</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">127</span></span></span></span></span>，则仅占 <strong>1 字节</strong>；否则占 <strong>2 字节</strong>（最高位 <code>1</code> 用作双字节标志位，这也是单字节上限为 127 而非 255 的原因）。</li>
-<li><strong>NULL 值列表</strong>：仅针对<strong>允许为 NULL</strong> 的列，每列分配 1 个 bit（<code>1</code> 表示该列值为 NULL，且在真实数据区完全不占空间！），同样逆序排列，不足整字节高位补 <code>0</code>。例如有 3 个可空列、实际第 2 列为 NULL，则位图占 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">⌈</mo><mn>3</mn><mi mathvariant="normal">/</mi><mn>8</mn><mo stretchy="false">⌉</mo><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\lceil 3/8 \rceil = 1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">⌈</span><span class="mord">3/8</span><span class="mclose">⌉</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span> 字节，值为 <code>00000010</code>（<code>0x02</code>）。</li>
-<li><strong>记录头信息（固定 5 字节 = 40 位）</strong>：<ul>
-<li><code>delete_mask</code>（1 bit）：逻辑删除标记。执行 <code>DELETE</code> 时不立即物理搬迁数据，而是标记为 <code>1</code> 并链入页内垃圾链表 <code>PAGE_FREE</code> 供后续复用；</li>
-<li><code>min_rec_mask</code>（1 bit）：B+ 树非叶子层每层最左边的记录置 <code>1</code>；</li>
-<li><code>n_owned</code>（4 bit）：当前记录若是分组末记录，记录本组拥有记录条数（1~8，故 4 位绰绰有余），否则为 0；</li>
-<li><code>heap_no</code>（13 bit）：记录在页堆中的物理位置编号（0 为 <code>Infimum</code>，1 为 <code>Supremum</code>，用户记录从 2 起）；</li>
-<li><code>record_type</code>（3 bit）：<code>0</code> 普通用户记录，<code>1</code> B+ 树非叶节点目录项，<code>2</code> Infimum，<code>3</code> Supremum；</li>
-<li><code>next_record</code>（16 bit）：当前记录<strong>真实数据首字节</strong>到下一条记录<strong>真实数据首字节</strong>的有符号相对字节偏移量。</li>
-</ul>
-</li>
-<li><strong>隐藏列</strong>：在聚簇索引记录中固定包含 <code>DB_TRX_ID</code>（6B，最近修改事务 ID，第 6 章 MVCC 核心）与 <code>DB_ROLL_PTR</code>（7B，指向 Undo Log 版本链的回滚指针）。若表没有显式主键也没有非空唯一索引，InnoDB 会再追加一个隐藏自增列 <code>DB_ROW_ID</code>（6B）。</li>
-</ol>
-<p><strong>手算算例</strong>：表 <code>t(id INT PRIMARY KEY, a VARCHAR(20), b VARCHAR(100), c CHAR(4))</code>，采用 <code>utf8mb4</code>（最多 4B/字符，故 <code>a</code> 最大 80B，<code>b</code> 最大 400B），<code>a, b, c</code> 均可空。插入一行 <code>(1, 'hi', NULL, 'ok')</code>：</p>
+<h3 id="一条记录由哪几部分组成"><a class="heading-anchor" href="#一条记录由哪几部分组成" aria-hidden="true">#</a>一条记录由哪几部分组成</h3>
 <ul>
-<li>变长字段长度列表：<code>b</code> 为 NULL 不记录；<code>a</code> 实际字节数 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>≤</mo><mn>127</mn></mrow><annotation encoding="application/x-tex">2 \le 127</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7804em;vertical-align:-0.136em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">127</span></span></span></span></span>，占 <strong>1 B</strong>（值 <code>0x02</code>）。</li>
-<li>NULL 值列表：3 个可空列，占 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">⌈</mo><mn>3</mn><mi mathvariant="normal">/</mi><mn>8</mn><mo stretchy="false">⌉</mo><mo>=</mo><mrow><mn mathvariant="bold">1</mn><mtext> B</mtext></mrow></mrow><annotation encoding="application/x-tex">\lceil 3/8 \rceil = \mathbf{1\text{ B}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">⌈</span><span class="mord">3/8</span><span class="mclose">⌉</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathbf">1</span><span class="mord text"><span class="mord"> B</span></span></span></span></span></span></span>（<code>b</code> 位为 1，值 <code>0x02</code>）。</li>
-<li>记录头信息：<strong>5 B</strong>。</li>
-<li>隐藏列：<code>DB_TRX_ID</code>（6B）+ <code>DB_ROLL_PTR</code>（7B）= <strong>13 B</strong>（已有显式主键 <code>id</code>，无 <code>DB_ROW_ID</code>）。</li>
-<li>真实数据：<code>id</code> 4B + <code>a</code> 2B + <code>b</code> 0B + <code>c</code> 4B（注：多字节可变长度字符集 <code>utf8mb4</code> 下 <code>CHAR(4)</code> 底层按变长存储以防无谓填充！此处为演示简化记为定长 4B，实际 <code>CHAR(4)</code> 在 <code>utf8mb4</code> 下还会进变长列表并占 2B 真实数据）。</li>
-<li>合计（按定长 <code>CHAR(4)</code> 计）：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>+</mo><mn>1</mn><mo>+</mo><mn>5</mn><mo>+</mo><mn>13</mn><mo>+</mo><mn>4</mn><mo>+</mo><mn>2</mn><mo>+</mo><mn>0</mn><mo>+</mo><mn>4</mn><mo>=</mo><mn>30</mn><mtext> B</mtext></mrow><annotation encoding="application/x-tex">1 + 1 + 5 + 13 + 4 + 2 + 0 + 4 = 30\text{ B}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">5</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">13</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">30</span><span class="mord text"><span class="mord"> B</span></span></span></span></span></span>。</li>
+<li><strong>变长字段长度列表</strong>：只记录 <code>VARCHAR</code>、<code>TEXT</code>、<code>BLOB</code> 等非 NULL 变长列的实际字节长度，按定义顺序逆序存放。某列最大字节宽度不超过 255，或实际长度不超过 127，占 1 字节；否则占 2 字节（最高位用作双字节标志，所以单字节上限是 127 而不是 255）。</li>
+<li><strong>NULL 值列表</strong>：只针对可空列，每列 1 bit，1 表示该列为 NULL，且该列在真实数据区完全不占空间；逆序排列，不足一字节高位补 0。</li>
+<li><strong>记录头信息</strong>：固定 5 字节（40 位），包含删除标记、<code>min_rec_mask</code>、<code>n_owned</code>、<code>heap_no</code>、<code>record_type</code>、<code>next_record</code>。其中 <code>delete_mask</code> 标记逻辑删除（<code>DELETE</code> 不立即搬移记录，而是置位并链入页内垃圾链表）；<code>min_rec_mask</code> 标记 B+ 树非叶层每层最左记录；<code>n_owned</code> 记录分组末记录的组内条数（1~8）；<code>heap_no</code> 是页内物理位置（0/1 为 Infimum/Supremum，用户记录从 2 起）；<code>record_type</code> 取 0/1/2/3 分别表示普通用户记录、非叶目录项、Infimum、Supremum；<code>next_record</code> 是到下一条记录真实数据首字节的有符号相对偏移。</li>
+<li><strong>隐藏列</strong>：聚簇索引记录固定带 <code>DB_TRX_ID</code>（6B，最近修改事务 ID，第 6 章 MVCC 会用）与 <code>DB_ROLL_PTR</code>（7B，指向 Undo Log 版本链）。若表既无显式主键又无非空唯一索引，InnoDB 再加一个 6B 的隐藏自增 <code>DB_ROW_ID</code>。</li>
+<li><strong>真实数据</strong>：用户列按定义顺序存放；多字节字符集下 <code>VARCHAR</code> 的可变长度要按实际字节算。</li>
 </ul>
-<h3 id="行溢出row-overflow与单页至少两条记录约束"><a class="heading-anchor" href="#行溢出row-overflow与单页至少两条记录约束" aria-hidden="true">#</a>行溢出（Row Overflow）与单页至少两条记录约束</h3>
-<p>如果一行插入了一篇 60 KB 的 <code>TEXT</code> 文章，显然塞不进 16 KB 的数据页！这时就会发生<strong>行溢出</strong>，而 <code>Compact</code> 与 <code>Dynamic</code> 最大的区别就在这里：</p>
+<p>手算一条记录的字节数时，顺序是：变长长度列表 → NULL 位图 → 5B 记录头 → 隐藏列 → 各列真实数据。下面用第 1 章作业里的同款算例走一遍。</p>
+<details><summary>数学推导（可选看）：Compact 记录逐字节计算与行溢出阈值</summary><div class="details-body"><h4 id="例-1uid-int-primary-key-name-varchar20-bio-varchar300"><a class="heading-anchor" href="#例-1uid-int-primary-key-name-varchar20-bio-varchar300" aria-hidden="true">#</a>例 1：<code>u(id INT PRIMARY KEY, name VARCHAR(20), bio VARCHAR(300))</code></h4>
+<p><code>utf8mb4</code> 下 <code>name</code> 最大 80 字节、<code>bio</code> 最大 1200 字节，两列均可空。插入 <code>(42, 'db', 'hello')</code>：</p>
 <ul>
-<li><strong><code>Compact</code> / <code>Redundant</code></strong>：在原数据页内保留该列的前 <strong>768 字节</strong>前缀，后面接一个 <strong>20 字节</strong>的溢出页指针（4B 表空间 ID + 4B 页号 + 4B 页内偏移 + 8B 未存储长度），剩余字节拆链存入 <code>BLOB</code> / <code>Uncompressed BLOB</code> 溢出页。当一个表有多个大列时，原页迅速被 768B 前缀塞爆。</li>
-<li><strong><code>Dynamic</code> / <code>Compressed</code></strong>：原数据页内<strong>一个字节前缀都不留</strong>，只存放 <strong>20 字节</strong>的溢出页指针，把整列数据全部搬到外部溢出页中。这样单张 16KB 叶子页能塞下更多行，B+ 树更矮更胖，点查主键或读其他小列时无需加载任何大字段字节。</li>
+<li>变长长度列表：<code>name</code> 实际 2 字节（最大 80 ≤ 255，占 1B），<code>bio</code> 实际 5 字节（最大 1200 &gt; 255，但实际 5 ≤ 127，占 1B），共 2B，逆序存为 <code>0x05 0x02</code>。</li>
+<li>NULL 位图：2 个可空列，占 ⌈2/8⌉ = 1B，值为 <code>0x00</code>。</li>
+<li>记录头：5B。</li>
+<li>隐藏列：<code>DB_TRX_ID</code> 6B + <code>DB_ROLL_PTR</code> 7B = 13B（有显式主键，无 <code>DB_ROW_ID</code>）。</li>
+<li>真实数据：<code>id</code> 4B + <code>'db'</code> 2B + <code>'hello'</code> 5B = 11B。</li>
+<li>合计：2 + 1 + 5 + 13 + 11 = 32B。</li>
 </ul>
-<p>InnoDB 的一个硬约束是：<strong>每个 B+ 树数据页必须至少能容纳 2 条完整记录</strong>（否则 B+ 树无法有效分裂，退化为单向链表）。以 16KB 页为例，扣除头部与尾部后约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>16256</mn></mrow><annotation encoding="application/x-tex">16256</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">16256</span></span></span></span></span> B，除以 2 约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8128</mn></mrow><annotation encoding="application/x-tex">8128</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8128</span></span></span></span></span> B，再扣除头开销与行指针，单行在原页上的存储阈值约为 <strong>8098 字节</strong>（<code>MySQL</code> 行定义本身还受 <code>65535</code> 字节最大行长度上限限制，计算时须把所有列按最大字节宽度求和，与溢出存储机制分开理解）。</p>
+<p>插入 <code>(43, NULL, 'hello')</code>：</p>
+<ul>
+<li>变长长度列表：<code>name</code> 为 NULL 不记录，仅 <code>bio</code> 的 5B 长度占 1B。</li>
+<li>NULL 位图：1B，<code>name</code> 对应位为 1。</li>
+<li>记录头 + 隐藏列：18B。</li>
+<li>真实数据：<code>id</code> 4B + <code>name</code> 0B + <code>'hello'</code> 5B = 9B。</li>
+<li>合计：1 + 1 + 18 + 9 = 29B。</li>
+</ul>
+<h4 id="例-2第-1-章作业里的-tid-int-primary-key-a-varchar20-b-varchar100-c-char4"><a class="heading-anchor" href="#例-2第-1-章作业里的-tid-int-primary-key-a-varchar20-b-varchar100-c-char4" aria-hidden="true">#</a>例 2：第 1 章作业里的 <code>t(id INT PRIMARY KEY, a VARCHAR(20), b VARCHAR(100), c CHAR(4))</code></h4>
+<p><code>utf8mb4</code> 下 <code>a</code> 最大 80B、<code>b</code> 最大 400B，<code>a, b, c</code> 均可空。插入 <code>(1, 'hi', NULL, 'ok')</code>：</p>
+<ul>
+<li>变长长度列表：<code>b</code> 为 NULL 不记录；<code>a</code> 实际 2B，占 1B（<code>0x02</code>）。</li>
+<li>NULL 位图：3 个可空列占 1B（<code>b</code> 对应位为 1，值 <code>0x02</code>）。</li>
+<li>记录头 5B，隐藏列 13B。</li>
+<li>真实数据：<code>id</code> 4B + <code>a</code> 2B + <code>b</code> 0B + <code>c</code> 4B = 10B。</li>
+<li>合计：1 + 1 + 5 + 13 + 10 = 30B。</li>
+</ul>
+<p>注意：多字节字符集下 <code>CHAR(4)</code> 底层也按变长存储并进入变长长度列表，上面的 4B 是演示简化；真实字节数需按版本与字符集实测。</p>
+<h4 id="行溢出阈值"><a class="heading-anchor" href="#行溢出阈值" aria-hidden="true">#</a>行溢出阈值</h4>
+<p><code>Compact/Redundant</code> 在原页保留该列前 768 字节前缀，后接 20 字节溢出页指针（表空间 ID、页号、页内偏移、未存储长度）；<code>Dynamic/Compressed</code> 原页一个字节前缀都不留，只放 20 字节指针。按 16KB 页、至少容纳 2 条完整记录的要求，原页单行阈值约 8098 字节（16256 / 2 扣除头开销与行指针后的估算值）。</p>
+</div></details>
+<h3 id="行溢出与单页至少两条记录约束"><a class="heading-anchor" href="#行溢出与单页至少两条记录约束" aria-hidden="true">#</a>行溢出与“单页至少两条记录”约束</h3>
+<p>一行插入 60KB 的 <code>TEXT</code> 显然塞不进 16KB 页，这时发生<strong>行溢出</strong>，<code>Compact</code> 与 <code>Dynamic</code> 的区别就在这里：</p>
+<ul>
+<li><strong><code>Compact</code> / <code>Redundant</code></strong>：原页保留该列前 768 字节前缀，再放 20 字节溢出页指针，剩余字节拆到 <code>BLOB</code> 溢出页。若一张表有多个大列，原页很快被 768B 前缀塞满。</li>
+<li><strong><code>Dynamic</code> / <code>Compressed</code></strong>：原页只放 20 字节指针，整列搬到外部溢出页。叶子页能塞更多行，B+ 树更矮更胖，点查主键时不加载大字段。</li>
+</ul>
+<p>InnoDB 要求<strong>每个 B+ 树数据页至少能容纳 2 条完整记录</strong>，否则无法正常分裂。实际工程建议更保守：大文本、大 JSON、图片 URL 列表尽量拆到独立扩展表，主表保持窄而短；查询时明确列出需要的列，不要 <code>SELECT *</code>。<code>ROW_FORMAT</code> 可以用 <code>SHOW TABLE STATUS</code> 或 <code>information_schema.tables</code> 的 <code>ROW_FORMAT</code> 列查看；8.0 默认已经是 <code>Dynamic</code>，但迁移来的老表可能还是 <code>Compact</code>。</p>
 <h2 id="buffer-pool-架构与改进型-lru"><a class="heading-anchor" href="#buffer-pool-架构与改进型-lru" aria-hidden="true">#</a>Buffer Pool 架构与改进型 LRU</h2>
-<p>内存访问延迟约 <code>100 ns</code>，NVMe SSD 随机读延迟约 <code>50~100 μs</code>（慢了 <strong>500<del>1000 倍</strong>），机械硬盘寻道则高达 <code>5~10 ms</code>（慢了 <strong>10 万倍</strong>）。Buffer Pool 的使命就是在内存里圈出一块大连续区域（默认 128 MB，线上常配物理内存的 60%</del>75%），把磁盘页缓存起来，并拦截大部分写操作（配合第 5 章 WAL 保证不丢数据）。</p>
-<p>Buffer Pool 由成对的 <strong>Control Block（控制块，约占页大小的 5%）</strong>与 <strong>Buffer Frame（缓冲页，16KB）</strong>组成，并维护一个哈希表 <code>page_id -&gt; frame</code>（实现 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span> 查页）以及 <strong>三条双向链表</strong>：</p>
+<p>内存访问约 100 ns，NVMe SSD 随机读约 50<del>100 μs（慢 500</del>1000 倍），机械硬盘寻道约 5<del>10 ms（慢几万倍）。Buffer Pool 的作用就是在内存里划一块大区域（默认 128 MB，线上常配物理内存的 60%</del>75%），把磁盘页缓存起来，并拦截大部分写操作（持久性由第 5 章 WAL 保证）。</p>
+<p>Buffer Pool 由成对的<strong>控制块</strong>（约占页大小 5%）和<strong>缓冲页</strong>（16KB）组成，并维护 <code>page_id → frame</code> 的哈希表，以及三条双向链表：</p>
 <ol>
-<li><strong><code>Free List</code>（空闲链表）</strong>：串起所有尚未装入任何磁盘页的空白控制块。启动时全部缓冲页都在 <code>Free List</code> 上。</li>
-<li><strong><code>Flush List</code>（脏页链表）</strong>：串起所有在内存中修改过、但尚未刷回磁盘的<strong>脏页（Dirty Page）</strong>，按<strong>首次修改的 LSN（<code>oldest_modification</code>）</strong>排序。后台 <code>page cleaner</code> 线程沿链表尾部推进 Checkpoint，回收 Redo Log 空间。</li>
-<li><strong><code>LRU List</code>（淘汰链表）</strong>：串起所有已缓存的缓冲页，用于决定内存不足时淘汰谁。</li>
+<li><strong><code>Free List</code></strong>：尚未装入磁盘页的空闲缓冲页；启动时全部在这里。</li>
+<li><strong><code>Flush List</code></strong>：已在内存中修改、尚未刷回的<strong>脏页</strong>，按首次修改的 LSN 排序，供后台 page cleaner 推进 checkpoint、回收 Redo 空间。</li>
+<li><strong><code>LRU List</code></strong>：已缓存的页，内存不足时决定淘汰谁。</li>
 </ol>
-<h3 id="为什么朴素-lru-会被全表扫描击穿"><a class="heading-anchor" href="#为什么朴素-lru-会被全表扫描击穿" aria-hidden="true">#</a>为什么朴素 LRU 会被全表扫描击穿？</h3>
-<p>如果只用一条普通 LRU 链表（新读的页插头部，满时淘汰尾部），会遭遇两类致命“<strong>缓存污染</strong>”：</p>
-<ol>
-<li><strong>预读失效（Read-Ahead）</strong>：InnoDB 有<strong>线性预读</strong>（连续访问同一区 Extent 内超过 <code>innodb_read_ahead_threshold</code> 默认 56 个页时，自动异步预读下一整个 64 页区）与随机预读。如果预读进来的页根本没人再访问，它们却把真正热点页挤出了内存。</li>
-<li><strong>大表全表扫描（Sequential Scan）</strong>：深夜一条统计 SQL 或 <code>mysqldump</code> 备份扫过一张 50 GB 的冷表，瞬间把 32 GB Buffer Pool 里白天预热好的高频热页<strong>全部冲刷殆尽</strong>，次日早高峰 QPS 雪崩。</li>
-</ol>
-<p>InnoDB 的解法是<strong>改进型 LRU（Midpoint Insertion Strategy）</strong>：按默认 <strong><code>innodb_old_blocks_pct = 37</code></strong>（即 <strong>5/8 : 3/8</strong>）把链表从中间切成两段：前 5/8 为 <strong>Young（热）区</strong>，后 3/8 为 <strong>Old（冷）区</strong>。配合时间窗口参数 <strong><code>innodb_old_blocks_time = 1000</code>（毫秒）</strong>，规则极其精妙：</p>
+<h3 id="为什么朴素-lru-会被全表扫描击穿"><a class="heading-anchor" href="#为什么朴素-lru-会被全表扫描击穿" aria-hidden="true">#</a>为什么朴素 LRU 会被全表扫描击穿</h3>
+<p>普通 LRU 把新读页插头部、满时淘汰尾部，会遭遇两类缓存污染：</p>
 <ul>
-<li>任何首次从磁盘读入的页，<strong>绝不直接插到链头</strong>，而是插在 <strong>Old 区头部（Midpoint）</strong>；</li>
-<li>如果这个页在 Old 区里很快被连续扫描线程再次读取（常见于同一页内读取多条记录，间隔 <code>&lt; 1000 ms</code>），它<strong>不会晋升</strong>到 Young 区；</li>
-<li>只有当它在 Old 区停留<strong>超过 <code>1000 ms</code></strong> 后再次被访问，才会真正晋升到 Young 区头部！</li>
+<li><strong>预读失效</strong>：InnoDB 有线性预读（同一区连续访问超过 <code>innodb_read_ahead_threshold</code>，默认 56 页时异步预读下一个 64 页区）与随机预读。预读进来的页若无人访问，却把热页挤出内存。</li>
+<li><strong>大表全表扫描</strong>：深夜一条统计 SQL 或 <code>mysqldump</code> 扫过一张 50GB 冷表，把 32GB Buffer Pool 里白天预热的热页全部冲掉，次日早高峰 QPS 雪崩。</li>
+</ul>
+<p>InnoDB 的解法是<strong>改进型 LRU（Midpoint Insertion）</strong>：按 <code>innodb_old_blocks_pct = 37</code> 把链表切成 Young（约 5/8）和 Old（约 3/8）两段，再配合 <code>innodb_old_blocks_time = 1000</code> 毫秒：</p>
+<ul>
+<li>新从磁盘读入的页不插链头，只插 Old 区头部（Midpoint）；</li>
+<li>同一扫描线程很快再次访问它（例如同一页内读多条记录，间隔小于 1000ms）不会晋升；</li>
+<li>只有在 Old 区停留超过 1000ms 后再次被访问，才晋升到 Young 区头部。</li>
 </ul>
 <figure class="diagram"><svg viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
   <defs>
@@ -397,20 +479,58 @@
   <text x="659" y="264" text-anchor="middle" font-size="10.5" fill="var(--svg-ink)">*.ibd 各目标页</text>
   <text x="659" y="280" text-anchor="middle" font-size="10" fill="var(--svg-rose)">若半写 → 从副本恢复</text>
 </svg><figcaption>图 2-2：InnoDB Buffer Pool 改进型 LRU 冷热分离与双写缓冲防御 Partial Write</figcaption></figure>
-<aside class="callout callout-tip"><div class="callout-title">技巧</div><p>Young 区内部还有一条防抖动优化：InnoDB 默认只在访问 <strong>Young 区后 3/4</strong> 的页时才把它移动到链头；访问前 1/4 热点页时直接原地命中，避免海量热读争抢同一把 <code>LRU list mutex</code> 锁。</p>
-</aside>
+<blockquote>
+<p><strong>提示</strong>：Young 区内部还有防抖动优化。InnoDB 默认只在访问 Young 区后 3/4 的页时才移动到链头；访问前 1/4 的热页原地命中，避免海量热读争抢同一把 LRU mutex。</p>
+</blockquote>
+<details><summary>数学推导（可选看）：Buffer Pool 命中率与 Midpoint LRU 隔离效果</summary><div class="details-body"><h4 id="命中率"><a class="heading-anchor" href="#命中率" aria-hidden="true">#</a>命中率</h4>
+<p>设一段时间内缓冲页访问请求为 P，未命中并触发磁盘读的次数为 M，则命中率为：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>H</mi><mo>=</mo><mn>1</mn><mo>−</mo><mfrac><mi>M</mi><mi>P</mi></mfrac></mrow><annotation encoding="application/x-tex">H = 1 - \frac{M}{P}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0813em;">H</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.0463em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">P</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">M</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+<p>生产常用 <code>Innodb_buffer_pool_read_requests</code> 作为 P 的近似、<code>Innodb_buffer_pool_reads</code> 作为 M 的近似（同时还要看 <code>Innodb_buffer_pool_read_ahead</code>，预读命中不等于业务命中）。健康值通常要求长期高于 99%，但要结合业务读写比例与数据量判断；冷库刚启动时命中率低是正常现象。</p>
+<h4 id="为什么-58-38-能隔离扫描"><a class="heading-anchor" href="#为什么-58-38-能隔离扫描" aria-hidden="true">#</a>为什么 5/8 : 3/8 能隔离扫描</h4>
+<p>设容量 C = 16 页，<code>old_blocks_pct = 37</code>，则 Old 区约 ⌈16 × 0.375⌉ = 6 页，Young 区 10 页。访问序列分三段：预热 10 个热页（访问间隔 600ms）、扫描 40 个冷页（每页间隔 10ms）、回访 10 个热页两轮。</p>
+<ul>
+<li>朴素 LRU：扫描 40 个冷页会把 16 页缓存全部替换成冷页，热页在扫描后第一轮全部未命中，需重新装入；20 次回访命中约 10 次。</li>
+<li>Midpoint LRU：热页先晋升到 Young 区并占满；冷页只进 Old 区，Old 区 6 个位置循环淘汰，扫描结束后 10 个热页仍在 Young 区；回访 20 次全部命中。</li>
+</ul>
+<p>若把 <code>innodb_old_blocks_time</code> 误设为 0，冷页第二次访问会立刻晋升，隔离失效；若设为过大的值（如 10000ms），真正的热页需要更久才被保护，冷启动期性能受影响。默认 1000ms 是工程折中。</p>
+</div></details>
 <h2 id="双写缓冲拯救部分页写partial-page-write"><a class="heading-anchor" href="#双写缓冲拯救部分页写partial-page-write" aria-hidden="true">#</a>双写缓冲：拯救部分页写（Partial Page Write）</h2>
-<p>既然第 5 章会讲有 Redo Log 保证持久性，为什么 InnoDB 还要费力把每个脏页写两次？这是一个经典的数据库面试终极问题。</p>
-<p>根本原因在于<strong>物理扇区粒度不匹配</strong>：InnoDB 数据页是 <strong>16 KB</strong>，而传统磁盘扇区是 <strong>512 B</strong>，OS 文件系统页是 <strong>4 KB</strong>。写一个 16KB 脏页到 <code>.ibd</code> 文件时，本质上要落盘 4 个 4KB 块（或 32 个 512B 扇区）。如果刚写完前 4KB 突然断电，磁盘上就会留下一张“前 4KB 是新版本、后 12KB 是旧版本”的残缺页，即<strong>部分页写（Partial Page Write / Torn Page）</strong>。</p>
-<p>此时 <strong>Redo Log 也救不了它</strong>：因为 Redo Log 是“物理-逻辑混合日志”，记录的是“在表空间 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi></mrow><annotation encoding="application/x-tex">s</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">s</span></span></span></span></span> 的第 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi></mrow><annotation encoding="application/x-tex">p</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span></span></span></span></span> 页偏移 <code>0x210</code> 处把某字段加 10”，它要求<strong>重放的基础页本身必须是完好一致的</strong>！面对一个首尾校验和都对不上的烂页，重放 Redo 只会让垃圾更加混乱。</p>
-<p>Doublewrite Buffer 的修复闭环（如图 2-2B）：</p>
+<p>既然第 5 章会讲 Redo Log 保证持久性，为什么 InnoDB 还要把脏页写两次？因为 InnoDB 数据页 16KB，传统磁盘扇区 512B，OS 文件系统页 4KB；把一个 16KB 脏页写到 <code>.ibd</code> 时要落盘 4 个 4KB 块（或 32 个 512B 扇区）。如果写完前 4KB 突然断电，磁盘上会留下“前 4KB 新、后 12KB 旧”的残缺页，即<strong>部分页写（Partial Page Write / Torn Page）</strong>。</p>
+<p>此时 Redo Log 也救不了：Redo 记录的是“在表空间 s 的第 p 页偏移 0x210 处修改某字段”这类物理-逻辑信息，它要求<strong>重放的基础页本身是完好一致的</strong>。面对校验和都对不上的烂页，重放 Redo 只会更乱。</p>
+<p>Doublewrite Buffer 的修复闭环是：</p>
 <ol>
-<li>刷脏时先用 <code>memcpy</code> 把脏页拷贝到内存 <code>doublewrite buffer</code>（约 2MB），再<strong>顺序写入</strong>磁盘独立的双写文件（MySQL 8.0.20+ 从 <code>ibdata1</code> 独立为 <code>#ib_16384_0.dblwr</code> 等文件）并 <code>fsync</code>。顺序写吞吐极高，额外成本很低。</li>
-<li>再把这些脏页<strong>离散写</strong>回各自的 <code>.ibd</code> 表空间。</li>
-<li><strong>崩溃恢复检验</strong>：如果第 2 步写 <code>.ibd</code> 时断电造成某页 <code>Checksum</code> 校验失败（或 Header/Trailer LSN 不一致），恢复流程就去完好的 <code>dblwr</code> 区找到该页<strong>完整副本</strong>覆盖 <code>.ibd</code> 残缺页，然后再安心重放 Redo Log！如果在第 1 步写 <code>dblwr</code> 时就断电了，<code>.ibd</code> 上的原始页根本还没动过，完好无损，直接从 <code>.ibd</code> 重放 Redo 即可。</li>
+<li>刷脏时先用 <code>memcpy</code> 把脏页拷贝到内存双写缓冲（约 2MB），再<strong>顺序写入</strong>磁盘独立的双写区域并 <code>fsync</code>；</li>
+<li>把这些脏页<strong>离散写</strong>回各自的 <code>.ibd</code> 表空间；</li>
+<li>崩溃恢复时，如果某页校验失败或 Header/Trailer LSN 不一致，就从完好的双写副本找到完整页覆盖残缺页，再重放 Redo。</li>
 </ol>
+<p>崩溃点不同，恢复路径也不同：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="left">崩溃时刻</th>
+<th align="left">磁盘状态</th>
+<th align="left">恢复动作</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">第 1 步写双写区时断电</td>
+<td align="left"><code>.ibd</code> 还未被写，旧页完好</td>
+<td align="left">直接从 <code>.ibd</code> 重放 Redo，双写副本不完整也无妨</td>
+</tr>
+<tr>
+<td align="left">第 2 步写 <code>.ibd</code> 时断电</td>
+<td align="left"><code>.ibd</code> 可能半写，双写区已有完整新副本</td>
+<td align="left">用双写副本覆盖残缺页，再重放 Redo</td>
+</tr>
+<tr>
+<td align="left">正常完成</td>
+<td align="left">双写区与 <code>.ibd</code> 都有完整页</td>
+<td align="left">无需恢复</td>
+</tr>
+</tbody></table></div>
+<p>版本差异：MySQL 8.0.20 之前双写缓冲位于 <code>ibdata1</code>；8.0.20+ 独立为 <code>#ib_16384_0.dblwr</code> 等文件，可用 <code>innodb_doublewrite_dir</code>、<code>innodb_doublewrite_files</code> 配置。MySQL 8.0.20+ 还引入了 <code>innodb_doublewrite_pages</code> 等批量控制参数。除非设备/文件系统经过严格验证支持 16KB 原子写，否则不要关闭双写；云盘、普通 SSD、RAID 缓存都不应想当然地认为具备掉电原子写保证。</p>
 <h2 id="完整可运行实验改进型-lru-抗全表扫描污染对比"><a class="heading-anchor" href="#完整可运行实验改进型-lru-抗全表扫描污染对比" aria-hidden="true">#</a>完整可运行实验：改进型 LRU 抗全表扫描污染对比</h2>
-<p>下面的 Python 代码不依赖任何第三方库，完整实现了<strong>朴素 LRU</strong> 与 <strong>InnoDB Midpoint LRU</strong>（5/8 : 3/8 冷热分离 + <code>old_time_ms = 1000</code>），并喂入同一段确定性访问序列：预热 10 个热点页（1<del>10）→ 突发高速全表扫描 40 个冷页（100</del>139，每页间隔 10ms）→ 再次访问 10 个热点页两轮。</p>
+<p>下面代码不依赖第三方库，实现<strong>朴素 LRU</strong>与<strong>InnoDB Midpoint LRU</strong>（5/8 : 3/8 冷热分离 + <code>old_time_ms = 1000</code>），并喂入同一段确定性访问序列：预热 10 个热页 → 突发全表扫描 40 个冷页（每页间隔 10ms）→ 回访热页两轮。</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-keyword">from</span> dataclasses <span class="hljs-keyword">import</span> dataclass
 <span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> <span class="hljs-type">List</span>
 
@@ -526,7 +646,32 @@ Naive LRU   : hits=30, misses=60, rate=33.33%
 Midpoint LRU: hits=40, misses=50, rate=44.44%
 扫描后 20 次热页访问命中 -&gt; Naive=10/20, Midpoint=20/20
 扫描后 Young 区存活热页: [10, 9, 8, 7, 6, 5, 4, 3, 2, 1]</code></pre></div>
-<p>尽管总缓冲容量只有 16 页、冷扫描页数高达 40 页，朴素 LRU 在扫描结束后的第一轮热页访问中 <strong>100% 全部未命中</strong>（直到第 2 轮才重新装入，拿到 10/20）；而 Midpoint LRU 把全部 40 个冷页拦死在 Old 区之内，Young 区的 10 个热页毫发无损，扫描后达成 <strong>20/20（100%）命中</strong>！</p>
+<p>总缓冲只有 16 页、冷扫描却有 40 页，朴素 LRU 在扫描后的第一轮回访中 100% 未命中，而 Midpoint LRU 把 40 个冷页拦在 Old 区，Young 区 10 个热页完好无损，扫描后 20 次回访全部命中。</p>
+<h2 id="面试高频与速查"><a class="heading-anchor" href="#面试高频与速查" aria-hidden="true">#</a>面试高频与速查</h2>
+<p><strong>Q：InnoDB 为什么默认用 16KB 页？改成 4KB 或 64KB 会怎样？</strong></p>
+<p>A：折中空间局部性与写放大。页太小（4KB）扇出下降、树高可能多一层；页太大（64KB）改少量字节也要刷整页，双写与脏页刷盘成本上升，页内竞争更激烈。<code>innodb_page_size</code> 初始化后不能在线改。</p>
+<p><strong>Q：既然有 Redo Log，为什么还要 Doublewrite？</strong></p>
+<p>A：Redo 要求重放的基础页完好；16KB 页写到 4KB/512B 介质上可能半写（torn page），校验失败后 Redo 无法修复。Doublewrite 先顺序落一份完整副本，恢复时用副本覆盖残缺页，再重放 Redo。</p>
+<p><strong>Q：Buffer Pool 的 LRU 为什么要分 Young/Old 两段？参数怎么配？</strong></p>
+<p>A：防止大表全表扫描和预读把热页全部冲掉。新页先进 Old 区，停留超过 <code>innodb_old_blocks_time</code> 后才晋升。通用配置保持 <code>innodb_old_blocks_pct=37</code>、<code>innodb_old_blocks_time=1000</code>；没有明确压测结论不要把它设成 0。</p>
+<p><strong>Q：Buffer Pool 配多大？命中率多少算健康？</strong></p>
+<p>A：专用数据库节点常见做法是物理内存的 60%~75%，要预留控制块（约 5%）、Redo/Log Buffer、连接线程、排序缓存和 OS 页缓存。长期命中率通常要求高于 99%，并结合 <code>Innodb_buffer_pool_wait_free</code>、脏页比例和慢查询一起看。</p>
+<p><strong>Q：为什么 <code>SELECT *</code> 查宽表很慢？</strong></p>
+<p>A：<code>SELECT *</code> 会拉取不需要的列，宽表可能包含 <code>TEXT/BLOB</code>，旧 <code>Compact</code> 格式还有页内 768B 前缀膨胀；读更多页、占更多 Buffer Pool、网络传输也更大。只查需要的列，大字段拆表，使用 <code>DYNAMIC</code>。</p>
+<p><strong>Q：<code>DELETE</code> 了大量数据，为什么 <code>.ibd</code> 文件不缩小？</strong></p>
+<p>A：InnoDB 的 <code>DELETE</code> 是逻辑删除，记录先标删除位并进入页内垃圾链表供复用，空间不会主动还给文件系统。需要 <code>OPTIMIZE TABLE</code> / 重建表空间，或用分区表 <code>DROP PARTITION</code> 归档。</p>
+<p><strong>Q：行存和列存怎么选？</strong></p>
+<p>A：看访问模式。点查、随机更新、事务型业务选行存（InnoDB）；大宽表少量列聚合、扫描分析、高压缩比选列存（ClickHouse/Parquet/DuckDB）。不要只看“数据量大”就上列存，<code>SELECT *</code> 和频繁单行更新会让列存很难受。</p>
+<p><strong>Q：<code>Compact</code> 和 <code>Dynamic</code> 行格式的区别？</strong></p>
+<p>A：核心是行溢出处理。<code>Compact</code> 在原页保留大列前 768B 前缀 + 20B 指针；<code>Dynamic</code> 原页只留 20B 指针，整列进溢出页。<code>Dynamic</code> 叶子页能放更多行、点查不加载大字段，所以 5.7/8.0 默认用它。</p>
+<h3 id="一句话记住"><a class="heading-anchor" href="#一句话记住" aria-hidden="true">#</a>一句话记住</h3>
+<ul>
+<li>页是 I/O 最小单位；16KB 是扇出与写放大的折中。</li>
+<li>一行记录 = 变长长度列表 + NULL 位图 + 5B 头 + 隐藏列 + 真实数据。</li>
+<li>大字段不要留在主表；<code>Dynamic</code> + 拆表 + 只查需要的列。</li>
+<li>Buffer Pool 三条链表：Free 找空页，Flush 管脏页，LRU 管淘汰；新页先进 Old 区。</li>
+<li>备份、报表、大批量扫描尽量去从库；不要用全表扫描去考验共享缓存。</li>
+</ul>
 <h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -537,71 +682,216 @@ Midpoint LRU: hits=40, misses=50, rate=44.44%
 </tr>
 </thead>
 <tbody><tr>
-<td align="left">深夜跑一次全库备份/报表后，次日业务延迟飙升</td>
-<td align="left"><code>mysqldump</code> 或慢 SQL 全表扫描污染了 Buffer Pool 热页，或误把 <code>innodb_old_blocks_time</code> 设为 0</td>
-<td align="left">保持 <code>innodb_old_blocks_time=1000</code> 及 <code>innodb_old_blocks_pct=37</code>；备份加 <code>--single-transaction</code> 并尽量在从库执行</td>
+<td align="left">深夜跑完全库备份/报表后，次日业务延迟飙升</td>
+<td align="left"><code>mysqldump</code> 或慢 SQL 全表扫描污染 Buffer Pool 热页，或误把 <code>innodb_old_blocks_time</code> 设为 0</td>
+<td align="left">保持 <code>innodb_old_blocks_time=1000</code>、<code>innodb_old_blocks_pct=37</code>；备份加 <code>--single-transaction</code> 并尽量在从库执行</td>
 </tr>
 <tr>
 <td align="left"><code>SELECT *</code> 在含 <code>TEXT/BLOB</code> 宽表上异常慢</td>
-<td align="left">旧 <code>Compact</code> 格式前缀膨胀或查询拉取了无需的溢出行指针页</td>
-<td align="left">迁移为 <code>ROW_FORMAT=DYNAMIC</code>，查询严禁 <code>SELECT *</code>，将大文本拆到独立从表</td>
+<td align="left">旧 <code>Compact</code> 格式前缀膨胀，或查询拉取了不需要的溢出行指针页</td>
+<td align="left">迁移为 <code>ROW_FORMAT=DYNAMIC</code>；查询严禁 <code>SELECT *</code>；大文本拆到独立从表</td>
 </tr>
 <tr>
-<td align="left">大量 <code>UPDATE</code>/<code>DELETE</code> 后磁盘文件 <code>.ibd</code> 体积完全不下降</td>
-<td align="left"><code>DELETE</code> 仅置位 <code>delete_mask</code> 回收进页内垃圾链表供后续复用，不主动归还文件系统</td>
-<td align="left">执行 <code>OPTIMIZE TABLE</code> 或在低峰重建表空间；设计归档策略按分区 <code>DROP PARTITION</code></td>
+<td align="left">大量 <code>UPDATE</code>/<code>DELETE</code> 后 <code>.ibd</code> 体积不下降</td>
+<td align="left">逻辑删除只置 <code>delete_mask</code> 并回收进页内垃圾链表，不主动归还文件系统</td>
+<td align="left"><code>OPTIMIZE TABLE</code> 或在低峰重建表空间；设计归档策略按分区 <code>DROP PARTITION</code></td>
 </tr>
 <tr>
-<td align="left">误以为启用了具备掉电原子写的企业级 SSD/ZFS 却关闭了双写缓冲，最终页损坏</td>
-<td align="left">部分设备标称支持 16KB 原子写但固件/RAID 缓存未真正落盘保证</td>
-<td align="left">仅在经严格验证支持原子写的特定设备/文件系统（如 FusionIO 或正确配置 <code>full_page_writes</code>/ZFS 16K recordsize）上评估关闭，通用云盘/SSD 保持开启</td>
+<td align="left">误以为设备具备掉电原子写而关闭双写，最终页损坏</td>
+<td align="left">部分 SSD/ZFS/RAID 标称支持 16KB 原子写，但固件或缓存未真正保证</td>
+<td align="left">仅在经严格验证的设备/文件系统上评估关闭；通用云盘/SSD 保持双写开启</td>
 </tr>
 <tr>
-<td align="left">物理内存 64GB 却给 <code>innodb_buffer_pool_size</code> 配了 60GB，触发 OOM Kill</td>
-<td align="left">Buffer Pool 控制块（约 +5%）、Redo/Log Buffer、连接线程私有栈、排序缓存与 OS 页缓存未预留余量</td>
-<td align="left">专用 DB 节点通常将 Buffer Pool 设为物理内存的 60%~75%，并监控 <code>Buffer pool hit rate</code>（健康值应 <code>&gt; 99%</code>）</td>
+<td align="left">物理内存 64GB，Buffer Pool 配 60GB 后触发 OOM Kill</td>
+<td align="left">控制块（约 +5%）、Redo/Log Buffer、连接线程栈、排序缓存、OS 页缓存未预留</td>
+<td align="left">专用 DB 节点配物理内存的 60%~75%，并监控命中率、脏页与 <code>Innodb_buffer_pool_wait_free</code></td>
+</tr>
+<tr>
+<td align="left">修改 <code>innodb_page_size</code> 后实例起不来</td>
+<td align="left">该参数只能在初始化实例时设置，已有数据文件页大小固定</td>
+<td align="left">必须新建实例并导入数据；不要在线修改</td>
+</tr>
+<tr>
+<td align="left">命中率 99% 却仍然慢</td>
+<td align="left">缓存命中的是逻辑读，慢可能来自锁等待、刷脏、排序、临时表或网络</td>
+<td align="left">结合慢日志、<code>EXPLAIN</code>、<code>SHOW ENGINE INNODB STATUS</code>、等待事件一起看，不能只看命中率</td>
+</tr>
+<tr>
+<td align="left">报表查询把 Buffer Pool 打满后出现大量 wait_free</td>
+<td align="left">Buffer Pool 不足或短时间大量新页进入，后台刷脏跟不上</td>
+<td align="left">限制并发大查询、错峰或走从库；评估扩容；检查脏页比例和刷盘能力</td>
 </tr>
 </tbody></table></div>
+<h3 id="排错命令与定位步骤"><a class="heading-anchor" href="#排错命令与定位步骤" aria-hidden="true">#</a>排错命令与定位步骤</h3>
+<ol>
+<li><strong>先看命中率与未命中量</strong>。<code>Innodb_buffer_pool_reads</code> 是真正从磁盘读的次数，<code>Innodb_buffer_pool_read_requests</code> 是逻辑读请求。样本窗口内的比值比“启动至今累计值”更有意义。</li>
+<li><strong>看空闲页、脏页、等待空闲页</strong>。<code>Innodb_buffer_pool_pages_free</code> 长期接近 0、<code>Innodb_buffer_pool_wait_free</code> 持续增长，说明 Buffer Pool 不足或刷脏跟不上；<code>Innodb_buffer_pool_pages_dirty</code> 持续偏高要查刷脏配置和写压力。</li>
+<li><strong>看页大小、行格式、双写开关与冷热参数</strong>。这些是“配置事实”，一次查清，避免猜。</li>
+<li><strong>定位大扫描来源</strong>。开启慢查询日志，或用 <code>performance_schema</code> 找单次逻辑读/扫描行数异常的 SQL；备份、报表、离线任务优先挪到从库。</li>
+<li><strong>看行溢出与表体积</strong>。<code>SHOW TABLE STATUS</code> 或 <code>information_schema.tables</code> 查 <code>ROW_FORMAT</code>、<code>Data_length</code>；大文本列多时评估拆表。</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">sql</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-sql"><span class="hljs-comment">-- MySQL 8.0：计算样本窗口内的 Buffer Pool 命中率</span>
+<span class="hljs-keyword">SELECT</span>
+  ROUND((<span class="hljs-number">1</span> <span class="hljs-operator">-</span> <span class="hljs-keyword">reads</span> <span class="hljs-operator">/</span> <span class="hljs-built_in">NULLIF</span>(read_requests, <span class="hljs-number">0</span>)) <span class="hljs-operator">*</span> <span class="hljs-number">100</span>, <span class="hljs-number">2</span>) <span class="hljs-keyword">AS</span> hit_rate_pct,
+  <span class="hljs-keyword">reads</span> <span class="hljs-keyword">AS</span> disk_reads,
+  read_requests <span class="hljs-keyword">AS</span> logical_reads
+<span class="hljs-keyword">FROM</span> (
+  <span class="hljs-keyword">SELECT</span>
+    (<span class="hljs-keyword">SELECT</span> VARIABLE_VALUE <span class="hljs-keyword">FROM</span> performance_schema.global_status
+     <span class="hljs-keyword">WHERE</span> VARIABLE_NAME <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;Innodb_buffer_pool_reads&#x27;</span>) <span class="hljs-keyword">AS</span> <span class="hljs-keyword">reads</span>,
+    (<span class="hljs-keyword">SELECT</span> VARIABLE_VALUE <span class="hljs-keyword">FROM</span> performance_schema.global_status
+     <span class="hljs-keyword">WHERE</span> VARIABLE_NAME <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;Innodb_buffer_pool_read_requests&#x27;</span>) <span class="hljs-keyword">AS</span> read_requests
+) t;
+
+<span class="hljs-comment">-- 看页状态与关键参数</span>
+<span class="hljs-keyword">SHOW</span> <span class="hljs-keyword">GLOBAL</span> STATUS <span class="hljs-keyword">LIKE</span> <span class="hljs-string">&#x27;Innodb_buffer_pool_pages%&#x27;</span>;
+<span class="hljs-keyword">SHOW</span> <span class="hljs-keyword">GLOBAL</span> STATUS <span class="hljs-keyword">LIKE</span> <span class="hljs-string">&#x27;Innodb_buffer_pool_wait_free&#x27;</span>;
+<span class="hljs-keyword">SHOW</span> VARIABLES <span class="hljs-keyword">LIKE</span> <span class="hljs-string">&#x27;innodb_buffer_pool_size&#x27;</span>;
+<span class="hljs-keyword">SHOW</span> VARIABLES <span class="hljs-keyword">LIKE</span> <span class="hljs-string">&#x27;innodb_page_size&#x27;</span>;
+<span class="hljs-keyword">SHOW</span> VARIABLES <span class="hljs-keyword">LIKE</span> <span class="hljs-string">&#x27;innodb_old_blocks_time&#x27;</span>;
+<span class="hljs-keyword">SHOW</span> VARIABLES <span class="hljs-keyword">LIKE</span> <span class="hljs-string">&#x27;innodb_doublewrite&#x27;</span>;
+
+<span class="hljs-comment">-- 看表的行格式与体积（换成你的库名）</span>
+<span class="hljs-keyword">SELECT</span> table_name, row_format,
+       ROUND(data_length <span class="hljs-operator">/</span> <span class="hljs-number">1024</span> <span class="hljs-operator">/</span> <span class="hljs-number">1024</span>, <span class="hljs-number">2</span>)  <span class="hljs-keyword">AS</span> data_mb,
+       ROUND(index_length <span class="hljs-operator">/</span> <span class="hljs-number">1024</span> <span class="hljs-operator">/</span> <span class="hljs-number">1024</span>, <span class="hljs-number">2</span>) <span class="hljs-keyword">AS</span> index_mb
+<span class="hljs-keyword">FROM</span> information_schema.tables
+<span class="hljs-keyword">WHERE</span> table_schema <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;app&#x27;</span> <span class="hljs-keyword">AND</span> table_name <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;orders&#x27;</span>;</code></pre></div>
+<p>指标速查：<code>Innodb_buffer_pool_pages_free</code> 长期为 0、<code>Innodb_buffer_pool_wait_free</code> 增长、<code>Innodb_buffer_pool_pages_dirty / Innodb_buffer_pool_pages_total</code> 过高、<code>Innodb_buffer_pool_read_ahead</code> 突增，都值得结合业务排查。注意这些是累计计数器，要看采样区间的增量。</p>
+<h3 id="工程实践建议"><a class="heading-anchor" href="#工程实践建议" aria-hidden="true">#</a>工程实践建议</h3>
+<ul>
+<li><strong>把“热数据”留在缓存里</strong>：核心表窄化、只取必要列、大字段拆表；备份和报表放从库，离线分析走列存或数仓。</li>
+<li><strong>参数先保默认再调</strong>：<code>innodb_old_blocks_time=1000</code>、<code>innodb_old_blocks_pct=37</code>、<code>innodb_doublewrite=ON</code> 不要为了“看起来更快”随手改；Buffer Pool 大小按内存预算与压测结果定。</li>
+<li><strong>给慢查询设预算</strong>：扫描行数、逻辑读、临时表、filesort 都要有可观测指标；不要等 P99 报警才看。</li>
+<li><strong>大字段治理</strong>：<code>TEXT/BLOB</code> 的读写模式与主表不同，能拆就拆；确需放在一起时使用 <code>DYNAMIC</code>，并控制单行总长度。</li>
+<li><strong>上线前演练恢复</strong>：双写与 Redo 的恢复流程要在测试环境实际演练；理解“崩溃点在哪一步”比背结论更重要。</li>
+</ul>
+<h2 id="实战小任务"><a class="heading-anchor" href="#实战小任务" aria-hidden="true">#</a>实战小任务</h2>
+<p><strong>目标（约 20 分钟）</strong>：写一个 60 行以内的 Python 小工具，按 <code>Compact</code> 规则计算两条记录的字节数，并估算 100 万行需要多少 16KB 页；再用一条 SQL 检查线上 Buffer Pool 状态。</p>
+<p><strong>步骤</strong>：</p>
+<ol>
+<li>新建 <code>row_size.py</code>，实现 <code>compact_row_size(schema, values, has_pk=True)</code>；</li>
+<li>用表 <code>u(id INT PRIMARY KEY, name VARCHAR(20), bio VARCHAR(300))</code> 跑 <code>(42, 'db', 'hello')</code> 与 <code>(43, NULL, 'hello')</code>；</li>
+<li>核对输出是否为 32B 与 29B，并验证“NULL 列不占真实数据、位图只占 1B”；</li>
+<li>用 <code>16256 / 记录大小</code> 估算每页理论行数（不扣槽位与页目录），再算 100 万行的页数与体积；</li>
+<li>在 MySQL 8.0 从库执行下面第二条 SQL，记录命中率、<code>wait_free</code> 与缓存的 <code>innodb_old_blocks_time</code>。</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-comment"># row_size.py：按 Compact 规则估算记录大小（教学简化，未计槽位与页目录）</span>
+<span class="hljs-keyword">import</span> math
+
+<span class="hljs-comment"># (列名, 最大字节宽度, 是否变长, 是否可空)</span>
+schema = [
+    (<span class="hljs-string">&quot;id&quot;</span>,   <span class="hljs-number">4</span>,    <span class="hljs-literal">False</span>, <span class="hljs-literal">False</span>),
+    (<span class="hljs-string">&quot;name&quot;</span>, <span class="hljs-number">80</span>,   <span class="hljs-literal">True</span>,  <span class="hljs-literal">True</span>),   <span class="hljs-comment"># VARCHAR(20) utf8mb4</span>
+    (<span class="hljs-string">&quot;bio&quot;</span>,  <span class="hljs-number">1200</span>, <span class="hljs-literal">True</span>,  <span class="hljs-literal">True</span>),   <span class="hljs-comment"># VARCHAR(300) utf8mb4</span>
+]
+NULLABLE_COUNT = <span class="hljs-built_in">sum</span>(<span class="hljs-number">1</span> <span class="hljs-keyword">for</span> _, _, _, nullable <span class="hljs-keyword">in</span> schema <span class="hljs-keyword">if</span> nullable)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">compact_row_size</span>(<span class="hljs-params">schema, values, has_pk=<span class="hljs-literal">True</span></span>):
+    var_len_bytes = <span class="hljs-number">0</span>
+    data_bytes = <span class="hljs-number">0</span>
+    <span class="hljs-keyword">for</span> (name, max_bytes, is_var, nullable), value <span class="hljs-keyword">in</span> <span class="hljs-built_in">zip</span>(schema, values):
+        <span class="hljs-keyword">if</span> value <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+            <span class="hljs-keyword">continue</span>                      <span class="hljs-comment"># NULL 列不写真实数据，也不写变长长度</span>
+        actual = <span class="hljs-built_in">len</span>(value.encode(<span class="hljs-string">&quot;utf-8&quot;</span>)) <span class="hljs-keyword">if</span> <span class="hljs-built_in">isinstance</span>(value, <span class="hljs-built_in">str</span>) <span class="hljs-keyword">else</span> <span class="hljs-number">4</span>
+        data_bytes += actual
+        <span class="hljs-keyword">if</span> is_var:
+            <span class="hljs-comment"># 最大宽度 &lt;=255，或实际长度 &lt;=127：1B；否则 2B</span>
+            var_len_bytes += <span class="hljs-number">1</span> <span class="hljs-keyword">if</span> (max_bytes &lt;= <span class="hljs-number">255</span> <span class="hljs-keyword">or</span> actual &lt;= <span class="hljs-number">127</span>) <span class="hljs-keyword">else</span> <span class="hljs-number">2</span>
+    null_bitmap = math.ceil(NULLABLE_COUNT / <span class="hljs-number">8</span>) <span class="hljs-keyword">if</span> NULLABLE_COUNT <span class="hljs-keyword">else</span> <span class="hljs-number">0</span>
+    header = <span class="hljs-number">5</span>
+    hidden = <span class="hljs-number">13</span> <span class="hljs-keyword">if</span> has_pk <span class="hljs-keyword">else</span> <span class="hljs-number">19</span>          <span class="hljs-comment"># TRX_ID(6) + ROLL_PTR(7)，无主键再加 ROW_ID(6)</span>
+    <span class="hljs-keyword">return</span> var_len_bytes + null_bitmap + header + hidden + data_bytes
+
+
+rows = [
+    (<span class="hljs-string">&quot;行 1 (42, &#x27;db&#x27;, &#x27;hello&#x27;)&quot;</span>,       [<span class="hljs-number">42</span>, <span class="hljs-string">&quot;db&quot;</span>, <span class="hljs-string">&quot;hello&quot;</span>]),
+    (<span class="hljs-string">&quot;行 2 (43, NULL, &#x27;hello&#x27;)&quot;</span>,       [<span class="hljs-number">43</span>, <span class="hljs-literal">None</span>, <span class="hljs-string">&quot;hello&quot;</span>]),
+]
+<span class="hljs-keyword">for</span> label, values <span class="hljs-keyword">in</span> rows:
+    size = compact_row_size(schema, values)
+    per_page = <span class="hljs-number">16256</span> // size
+    pages = math.ceil(<span class="hljs-number">1_000_000</span> / per_page)
+    mb = pages * <span class="hljs-number">16384</span> / <span class="hljs-number">1024</span> / <span class="hljs-number">1024</span>
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;<span class="hljs-subst">{label}</span>: <span class="hljs-subst">{size}</span> B -&gt; 理论上限 <span class="hljs-subst">{per_page}</span> 行/页, &quot;</span>
+          <span class="hljs-string">f&quot;100 万行约 <span class="hljs-subst">{pages}</span> 页 (<span class="hljs-subst">{mb:<span class="hljs-number">.1</span>f}</span> MB, 未计槽位/页目录)&quot;</span>)</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">行 1 (42, 'db', 'hello'): 32 B -&gt; 理论上限 508 行/页, 100 万行约 1969 页 (30.8 MB, 未计槽位/页目录)
+行 2 (43, NULL, 'hello'): 29 B -&gt; 理论上限 560 行/页, 100 万行约 1786 页 (27.9 MB, 未计槽位/页目录)</code></pre></div>
+<p>再在 MySQL 8.0 从库执行诊断 SQL：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">sql</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-sql"><span class="hljs-comment">-- 1) 样本窗口内的 Buffer Pool 命中率（多次采样看增量更准）</span>
+<span class="hljs-keyword">SELECT</span>
+  ROUND((<span class="hljs-number">1</span> <span class="hljs-operator">-</span> <span class="hljs-keyword">reads</span> <span class="hljs-operator">/</span> <span class="hljs-built_in">NULLIF</span>(read_requests, <span class="hljs-number">0</span>)) <span class="hljs-operator">*</span> <span class="hljs-number">100</span>, <span class="hljs-number">2</span>) <span class="hljs-keyword">AS</span> hit_rate_pct,
+  <span class="hljs-keyword">reads</span> <span class="hljs-keyword">AS</span> disk_reads, read_requests <span class="hljs-keyword">AS</span> logical_reads
+<span class="hljs-keyword">FROM</span> (
+  <span class="hljs-keyword">SELECT</span>
+    (<span class="hljs-keyword">SELECT</span> VARIABLE_VALUE <span class="hljs-keyword">FROM</span> performance_schema.global_status
+     <span class="hljs-keyword">WHERE</span> VARIABLE_NAME <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;Innodb_buffer_pool_reads&#x27;</span>) <span class="hljs-keyword">AS</span> <span class="hljs-keyword">reads</span>,
+    (<span class="hljs-keyword">SELECT</span> VARIABLE_VALUE <span class="hljs-keyword">FROM</span> performance_schema.global_status
+     <span class="hljs-keyword">WHERE</span> VARIABLE_NAME <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;Innodb_buffer_pool_read_requests&#x27;</span>) <span class="hljs-keyword">AS</span> read_requests
+) t;
+
+<span class="hljs-comment">-- 2) 看等待空闲页与关键参数</span>
+<span class="hljs-keyword">SHOW</span> <span class="hljs-keyword">GLOBAL</span> STATUS <span class="hljs-keyword">LIKE</span> <span class="hljs-string">&#x27;Innodb_buffer_pool_wait_free&#x27;</span>;
+<span class="hljs-keyword">SHOW</span> VARIABLES <span class="hljs-keyword">LIKE</span> <span class="hljs-string">&#x27;innodb_old_blocks_time&#x27;</span>;
+<span class="hljs-keyword">SHOW</span> VARIABLES <span class="hljs-keyword">LIKE</span> <span class="hljs-string">&#x27;innodb_buffer_pool_size&#x27;</span>;</code></pre></div>
+<p><strong>验收标准</strong>：</p>
+<ul>
+<li>两条记录分别输出 32B、29B，且能解释 <code>name</code> 为 NULL 时长度列表从 2B 降到 1B、NULL 位图仍为 1B；</li>
+<li>能说出页数估算为什么是“理论上限”（没有扣 Page Directory 槽位、行指针和填充率）；</li>
+<li>能从 SQL 结果读出命中率与 <code>wait_free</code>，并说明“累计命中率”和“窗口命中率”的差别。</li>
+</ul>
+<p><strong>可选扩展</strong>：把 <code>bio</code> 的实际值换成长度 130 的字符串，观察变长长度列表从 1B 变成 2B；再加一列 <code>TEXT</code>，估算行溢出的触发条件，并把大字段拆到独立表后重新对比。</p>
 <h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
-<p>本章揭开了存储引擎最底层的物理抽象：行存以连续记录换取 OLTP 低延迟点查，列存以同构连续换取 OLAP 压缩与 SIMD 扫描。InnoDB 将磁盘空间划为 16KB 数据页，借助七区结构、<code>Page Directory</code> 槽位二分与 <code>Dynamic</code> 行格式，兼顾了页内查找效率与大字段溢出隔离。在内存中，Buffer Pool 依靠 <code>Free</code>/<code>Flush</code>/<code>LRU</code> 三链表协作，并用 <code>Midpoint 5:3</code> 冷热分离抵御缓存污染；在落盘防线上，Doublewrite Buffer 弥补了 16KB 页与 512B/4KB 扇区粒度错位导致的 Partial Page Write 缺口。</p>
-<p>既然我们已经知道数据页长什么样、如何缓存在内存里，下一个核心问题自然是：<strong>几千万行数据分散在成千上万个 16KB 页中，如何用 3 次以内的磁盘 I/O 精准找到目标页？</strong> 下一章我们拆解 B+ 树索引的页容量精确算账、分裂合并与执行路径。</p>
+<ul>
+<li>行存用连续记录换 OLTP 点查低延迟，列存用同构连续换 OLAP 压缩与批量扫描；选型先看访问模式，不只看数据量。</li>
+<li>InnoDB 页是 I/O 基本单位：16KB、七区布局、页间双向链表 + 页内单向链表 + Page Directory 槽位二分；页内查找是“槽位二分 + 最多约 8 步链表”。</li>
+<li>一条记录的大小由变长长度列表、NULL 位图、5B 记录头、隐藏列和真实数据共同决定；大字段在 <code>Compact</code> 留 768B 前缀，在 <code>Dynamic</code> 只留 20B 指针。</li>
+<li>Buffer Pool 靠 <code>Free</code>/<code>Flush</code>/<code>LRU</code> 三链表管理；改进型 LRU 把新页放 Old 区并配合 1 秒窗口，抵御预读与全表扫描污染。</li>
+<li>Doublewrite 解决 16KB 页在 4KB/512B 介质上的部分页写；它先落完整副本再写数据页，崩溃恢复时用副本修复再重放 Redo。</li>
+<li>排查顺序：先确认配置事实（页大小、行格式、双写、冷热参数），再看命中率/脏页/<code>wait_free</code>，最后定位大扫描或大字段来源。</li>
+</ul>
 <h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
 <ol>
 <li><strong>Compact 行字节精确计算</strong>：某表 <code>u(id INT PRIMARY KEY, name VARCHAR(20), bio VARCHAR(300))</code>，使用 <code>utf8mb4</code> 字符集，<code>name</code> 与 <code>bio</code> 均允许为 <code>NULL</code>，采用 <code>Compact</code> 行格式。请计算插入行 <code>(42, 'db', 'hello')</code> 与 <code>(43, NULL, 'hello')</code> 各自占用的总字节数（含变长长度列表、NULL 列表、5B 记录头、隐藏列与数据区）。</li>
 </ol>
-<details><summary>参考答案与解题思路</summary><div class="details-body"><p>先看两列最大字节宽度：<code>name</code> 最大 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>20</mn><mo>×</mo><mn>4</mn><mo>=</mo><mn>80</mn><mo>≤</mo><mn>255</mn></mrow><annotation encoding="application/x-tex">20 \times 4 = 80 \le 255</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7804em;vertical-align:-0.136em;"></span><span class="mord">80</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">255</span></span></span></span></span> 字节，恒占 1B；<code>bio</code> 最大 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>300</mn><mo>×</mo><mn>4</mn><mo>=</mo><mn>1200</mn><mo>&gt;</mo><mn>255</mn></mrow><annotation encoding="application/x-tex">300 \times 4 = 1200 &gt; 255</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">300</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6835em;vertical-align:-0.0391em;"></span><span class="mord">1200</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">255</span></span></span></span></span> 字节，但实际 <code>'hello'</code> 长度 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>5</mn><mo>≤</mo><mn>127</mn></mrow><annotation encoding="application/x-tex">5 \le 127</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7804em;vertical-align:-0.136em;"></span><span class="mord">5</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">127</span></span></span></span></span>，也占 1B。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>先看两列最大字节宽度：<code>name</code> 最大 20 × 4 = 80 ≤ 255 字节，恒占 1B；<code>bio</code> 最大 300 × 4 = 1200 &gt; 255 字节，但实际 <code>'hello'</code> 长度 5 ≤ 127，也占 1B。</p>
 <p><strong>行 1：<code>(42, 'db', 'hello')</code></strong></p>
 <ul>
-<li>变长长度列表：<code>name</code> 2B、<code>bio</code> 5B，均非 NULL，共 <strong>2 B</strong>（逆序存 <code>0x05 0x02</code>）。</li>
-<li>NULL 值列表：2 个可空列，占 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">⌈</mo><mn>2</mn><mi mathvariant="normal">/</mi><mn>8</mn><mo stretchy="false">⌉</mo><mo>=</mo></mrow><annotation encoding="application/x-tex">\lceil 2/8 \rceil =</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">⌈</span><span class="mord">2/8</span><span class="mclose">⌉</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span></span></span></span></span> <strong>1 B</strong>（<code>0x00</code>）。</li>
-<li>记录头信息：<strong>5 B</strong>。</li>
-<li>隐藏列：<code>DB_TRX_ID</code> 6B + <code>DB_ROLL_PTR</code> 7B = <strong>13 B</strong>（有显式主键，无 <code>DB_ROW_ID</code>）。</li>
-<li>真实数据：<code>id</code> 4B + <code>'db'</code> 2B + <code>'hello'</code> 5B = <strong>11 B</strong>。</li>
-<li>总计：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>+</mo><mn>1</mn><mo>+</mo><mn>5</mn><mo>+</mo><mn>13</mn><mo>+</mo><mn>11</mn><mo>=</mo><mrow><mn mathvariant="bold">32</mn><mtext> B</mtext></mrow></mrow><annotation encoding="application/x-tex">2 + 1 + 5 + 13 + 11 = \mathbf{32\text{ B}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">5</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">13</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">11</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathbf">32</span><span class="mord text"><span class="mord"> B</span></span></span></span></span></span></span>。</li>
+<li>变长长度列表：<code>name</code> 2B、<code>bio</code> 5B，均非 NULL，共 2B（逆序存 <code>0x05 0x02</code>）。</li>
+<li>NULL 值列表：2 个可空列，占 1B（<code>0x00</code>）。</li>
+<li>记录头信息：5B。</li>
+<li>隐藏列：<code>DB_TRX_ID</code> 6B + <code>DB_ROLL_PTR</code> 7B = 13B（有显式主键，无 <code>DB_ROW_ID</code>）。</li>
+<li>真实数据：<code>id</code> 4B + <code>'db'</code> 2B + <code>'hello'</code> 5B = 11B。</li>
+<li>总计：2 + 1 + 5 + 13 + 11 = <strong>32B</strong>。</li>
 </ul>
 <p><strong>行 2：<code>(43, NULL, 'hello')</code></strong></p>
 <ul>
-<li>变长长度列表：<code>name</code> 为 NULL 不存，仅存 <code>bio</code> 5B，共 <strong>1 B</strong>（<code>0x05</code>）。</li>
-<li>NULL 值列表：<strong>1 B</strong>（<code>name</code> 对应位为 1，即 <code>0x01</code>）。</li>
-<li>记录头 + 隐藏列：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>5</mn><mo>+</mo><mn>13</mn><mo>=</mo></mrow><annotation encoding="application/x-tex">5 + 13 =</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">5</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">13</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span></span></span></span></span> <strong>18 B</strong>。</li>
-<li>真实数据：<code>id</code> 4B + <code>name</code> 0B + <code>'hello'</code> 5B = <strong>9 B</strong>。</li>
-<li>总计：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>+</mo><mn>1</mn><mo>+</mo><mn>18</mn><mo>+</mo><mn>9</mn><mo>=</mo><mrow><mn mathvariant="bold">29</mn><mtext> B</mtext></mrow></mrow><annotation encoding="application/x-tex">1 + 1 + 18 + 9 = \mathbf{29\text{ B}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">18</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">9</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathbf">29</span><span class="mord text"><span class="mord"> B</span></span></span></span></span></span></span>。</li>
+<li>变长长度列表：<code>name</code> 为 NULL 不存，仅存 <code>bio</code> 5B，共 1B（<code>0x05</code>）。</li>
+<li>NULL 值列表：1B（<code>name</code> 对应位为 1，即 <code>0x01</code>）。</li>
+<li>记录头 + 隐藏列：5 + 13 = 18B。</li>
+<li>真实数据：<code>id</code> 4B + <code>name</code> 0B + <code>'hello'</code> 5B = 9B。</li>
+<li>总计：1 + 1 + 18 + 9 = <strong>29B</strong>。</li>
 </ul>
 </div></details>
 <ol start="2">
 <li><strong>为什么 InnoDB 不直接给每条记录配一个固定位置偏移指针，而要维持 <code>Page Directory</code> 槽位数组？</strong> 如果每 1 条记录就建一个槽位（即每组 1 条），有什么收益与代价？</li>
 </ol>
-<details><summary>参考答案与解题思路</summary><div class="details-body"><p>记录长度是<strong>变长</strong>的（含 <code>VARCHAR</code> 和不同数量的 <code>NULL</code> 列），不可能像数组一样用 <code>base + i * row_size</code> <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span> 随机寻址；而如果给每条记录建一个 2B 槽位，插入/删除任意中间记录时都要移动后面所有槽位，且空间开销膨胀 6<del>8 倍（每页约 200 行时需 400B 目录区）。将记录按 4</del>8 条分组挂到一个槽位上，插入只影响当前页槽位并仅在组长达到 8 条时执行一次局部“分裂组”，既把页内查找压到了 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>log</mi><mo>⁡</mo><mo stretchy="false">(</mo><mi>N</mi><mi mathvariant="normal">/</mi><mn>6</mn><mo stretchy="false">)</mo><mo stretchy="false">)</mo><mo>+</mo><mn>8</mn></mrow><annotation encoding="application/x-tex">O(\log(N/6)) + 8</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mord">/6</span><span class="mclose">))</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span></span></span></span></span> 的极小常数，又把目录区体积压低到几十字节。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>记录长度是<strong>变长</strong>的（含 <code>VARCHAR</code> 和不同数量的 <code>NULL</code> 列），不可能像数组一样用 <code>base + i * row_size</code> 做 O(1) 随机寻址；而如果给每条记录建一个 2B 槽位，插入/删除任意中间记录时都要移动后面所有槽位，且空间开销膨胀 6~8 倍（每页约 200 行时需 400B 目录区）。</p>
+<p>将记录按 4~8 条分组挂到一个槽位上，插入只影响当前组，仅在组长达到 8 条时执行一次局部“分裂组”，既把页内查找压到很小的常数（槽位二分 + 最多 8 步链表），又把目录区体积压低到几十字节。代价是插入时的局部维护略复杂、查找不是纯二分；这是用少量实现复杂度换空间与插入稳定性。</p>
 </div></details>
 <ol start="3">
 <li><strong>Doublewrite 时序推演</strong>：假设把 Doublewrite Buffer 的刷盘顺序弄反了——先离散写 <code>.ibd</code> 数据页，再顺序写 <code>#ib_16384_0.dblwr</code>——能否保证崩溃恢复安全？请分别分析崩溃发生在这两步之间时的后果。</li>
 </ol>
-<details><summary>参考答案与解题思路</summary><div class="details-body"><p><strong>完全失效，绝不能颠倒！</strong> 如果先离散写 <code>.ibd</code>，恰在写了前 4KB 后掉电，此时 <code>.ibd</code> 中的目标页已经成为残缺的 torn page；而 <code>dblwr</code> 区中保存的还是<strong>上一轮或更早之前无关的旧页内容</strong>，根本没有本次写入的完整新副本。重启后恢复流程既读不到完整新页，也找不到完整旧页，数据永久损坏。必须先完整落盘 <code>dblwr</code> 副本（<code>fsync</code> 成功），再改写 <code>.ibd</code> 目标页。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p><strong>完全失效，绝不能颠倒！</strong> 如果先离散写 <code>.ibd</code>，恰在写了前 4KB 后掉电，此时 <code>.ibd</code> 的目标页已经成为残缺的 torn page；而双写区中保存的还是<strong>上一轮或更早之前无关的旧页内容</strong>，根本没有本次写入的完整新副本。重启后恢复流程既读不到完整新页，也找不到完整旧页，数据永久损坏。</p>
+<p>必须先完整落盘双写副本（<code>fsync</code> 成功），再改写 <code>.ibd</code> 目标页。这样无论 <code>.ibd</code> 写到哪一步掉电，都能从双写区拿到完整新页覆盖，再重放 Redo。</p>
 </div></details>
 <ol start="4">
-<li><strong>Buffer Pool 参数实验</strong>：在上面 Python 模拟脚本中，把 <code>old_time_ms</code> 改为 <code>0</code>（模拟有人为了“加快冷数据晋升”把 <code>innodb_old_blocks_time</code> 误调为 0），并在阶段 2 全表扫描时把每个冷页连续访问两次（间隔 10ms，模拟在同一页内顺序读多条记录）。请推理并验证此时 Midpoint LRU 会发生什么？</li>
+<li><strong>Buffer Pool 参数实验</strong>：在本章模拟脚本中，把 <code>old_time_ms</code> 改为 <code>0</code>（模拟有人为了“加快冷数据晋升”把 <code>innodb_old_blocks_time</code> 误调为 0），并在阶段 2 全表扫描时把每个冷页连续访问两次（间隔 10ms，模拟在同一页内顺序读多条记录）。请推理并验证此时 Midpoint LRU 会发生什么？</li>
 </ol>
-<details><summary>参考答案与解题思路</summary><div class="details-body"><p>当 <code>old_time_ms = 0</code> 时，任何冷页插入 Old 区头部后，只要在同一毫秒或 10ms 后因为读取该页第 2 条记录而<strong>二次命中</strong>，就立刻满足 <code>now_ms - first_seen_ms &gt;= 0</code>，于是立即被晋升至 <strong>Young 区头部</strong>！连续扫过 40 个冷页就会像推土机一样把 10 个真正热页全部从 Young 区尾部逐出，Midpoint 隔离机制彻底退化为朴素 LRU，扫描后 20 次热页访问命中数暴跌回 <code>10/20</code> 左右。这正是为什么线上务必保持 <code>innodb_old_blocks_time</code> 为默认 <code>1000</code>（而非 <code>0</code>）的根本原因。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>当 <code>old_time_ms = 0</code> 时，任何冷页插入 Old 区头部后，只要因读取该页第 2 条记录而<strong>二次命中</strong>，就立刻满足 <code>now_ms - first_seen_ms &gt;= 0</code>，于是立即晋升至 Young 区头部。连续扫过 40 个冷页就会像推土机一样把 10 个真正热页从 Young 区尾部逐出，Midpoint 隔离机制退化为朴素 LRU，扫描后 20 次热页回访命中数暴跌回约 10/20。</p>
+<p>这正是线上务必保持 <code>innodb_old_blocks_time</code> 为默认 1000ms 的根本原因。要验证只需把代码中 <code>old_time_ms=1000</code> 改成 <code>0</code>、扫描阶段每页访问两次，再观察 <code>扫描后 Young 区存活热页</code> 与命中数。</p>
 </div></details>
 
       </div>
@@ -616,16 +906,22 @@ Midpoint LRU: hits=40, misses=50, rate=44.44%
   <div class="toc-title">本页目录</div>
   <ul class="toc-list">
     <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#程序员视角这章用在哪">程序员视角：这章用在哪</a></li>
     <li class="toc-h2"><a href="#面向行-vs-面向列存储布局决定工作负载">面向行 vs 面向列：存储布局决定工作负载</a></li>
     <li class="toc-h2"><a href="#innodb-16kb-数据页七区结构">InnoDB 16KB 数据页七区结构</a></li>
     <li class="toc-h2"><a href="#行格式详解compactdynamic-与行溢出">行格式详解：Compact、Dynamic 与行溢出</a></li>
-    <li class="toc-h3"><a href="#逐字段解析与字节计算">逐字段解析与字节计算</a></li>
-    <li class="toc-h3"><a href="#行溢出row-overflow与单页至少两条记录约束">行溢出（Row Overflow）与单页至少两条记录约束</a></li>
+    <li class="toc-h3"><a href="#一条记录由哪几部分组成">一条记录由哪几部分组成</a></li>
+    <li class="toc-h3"><a href="#行溢出与单页至少两条记录约束">行溢出与“单页至少两条记录”约束</a></li>
     <li class="toc-h2"><a href="#buffer-pool-架构与改进型-lru">Buffer Pool 架构与改进型 LRU</a></li>
-    <li class="toc-h3"><a href="#为什么朴素-lru-会被全表扫描击穿">为什么朴素 LRU 会被全表扫描击穿？</a></li>
+    <li class="toc-h3"><a href="#为什么朴素-lru-会被全表扫描击穿">为什么朴素 LRU 会被全表扫描击穿</a></li>
     <li class="toc-h2"><a href="#双写缓冲拯救部分页写partial-page-write">双写缓冲：拯救部分页写（Partial Page Write）</a></li>
     <li class="toc-h2"><a href="#完整可运行实验改进型-lru-抗全表扫描污染对比">完整可运行实验：改进型 LRU 抗全表扫描污染对比</a></li>
+    <li class="toc-h2"><a href="#面试高频与速查">面试高频与速查</a></li>
+    <li class="toc-h3"><a href="#一句话记住">一句话记住</a></li>
     <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h3"><a href="#排错命令与定位步骤">排错命令与定位步骤</a></li>
+    <li class="toc-h3"><a href="#工程实践建议">工程实践建议</a></li>
+    <li class="toc-h2"><a href="#实战小任务">实战小任务</a></li>
     <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
     <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
   </ul>

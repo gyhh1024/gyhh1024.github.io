@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="以 CMake 组织多目录工程，结合 ASan/UBSan/TSan、Valgrind、GoogleTest、benchmark 与 clang-tidy/perf 建立完整的现代 C++ 质量与性能工程闭环。">
+<meta name="description" content="用 CMake、警告、clang-tidy、Sanitizer、基准与 perf 搭起质量闭环；附线程池项目实战，带测试、CI 与验收标准，学完能独立搭工程、排查常见内存与并发问题、做性能回归。">
 <title>C++ 08 · 工程化工具链与 Sanitizer 实战 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -76,30 +76,42 @@
       <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/cpp/">C++</a><span class="sep">/</span><span>第 08 章</span></div>
       <header class="post-header">
         <h1 class="post-title">C++ 08 · 工程化工具链与 Sanitizer 实战</h1>
-        <p class="post-summary">以 CMake 组织多目录工程，结合 ASan/UBSan/TSan、Valgrind、GoogleTest、benchmark 与 clang-tidy/perf 建立完整的现代 C++ 质量与性能工程闭环。</p>
+        <p class="post-summary">用 CMake、警告、clang-tidy、Sanitizer、基准与 perf 搭起质量闭环；附线程池项目实战，带测试、CI 与验收标准，学完能独立搭工程、排查常见内存与并发问题、做性能回归。</p>
         <div class="post-meta">
           <time datetime="2026-12-23">2026-12-23</time>
           <span>·</span>
-          <span>5,106 字</span>
+          <span>10,880 字</span>
           <span>·</span>
-          <span>约 31 min</span>
+          <span>约 64 min</span>
           <a href="/categories/dev-ai/" class="cat">系统开发与人工智能</a>
           <a href="/tags/C%2B%2B/" class="tag">C++</a><a href="/tags/%E7%8E%B0%E4%BB%A3C%2B%2B/" class="tag">现代C++</a><a href="/tags/%E7%B3%BB%E7%BB%9F%E7%BC%96%E7%A8%8B/" class="tag">系统编程</a>
         </div>
       </header>
+      <div class="reading-hint">程序员读法：先看「程序员视角：这章用在哪」，正文以结论、代码和排错为主；标有「数学推导（可选看）」的折叠块第一遍可以跳过；文末有面试速查、实战小任务与练习。</div>
       <div class="post-content">
 <h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
 <p>前七章解决“代码怎么写对”，本章解决“怎么持续证明它是对的、快的”。编译器警告、clang-tidy、Sanitizer、Valgrind、单元测试、benchmark 与 profiler 各管一段：静态检查看源码模式，Sanitizer 看运行时内存与并发错误，测试看行为契约，基准与剖析看性能。任何单一工具都只能覆盖一部分，把它们串成可重复的流水线，才是现代 C++ 工程化的核心。</p>
-<p>读完本章你应当能够：</p>
+<p>这一章也是整个系列的收尾：你会先看一个最小的计算器工程如何搭起来，再把同样的方法用到最后的线程池项目上，得到“代码 + 测试 + Sanitizer + 基准 + CI + 验收标准”的完整交付。读完本章你应当能够：</p>
 <ul>
-<li>用 CMake 的 target-based 方式组织多目录工程，正确使用 <code>PUBLIC</code>/<code>PRIVATE</code>/<code>INTERFACE</code>、生成器表达式与 <code>FetchContent</code>。</li>
-<li>配置 <code>-Wall -Wextra -Wpedantic -Wconversion -Wshadow</code> 与 MSVC <code>/W4</code>，读懂并修复典型警告，用 clang-tidy/clang-format 做静态检查与格式化。</li>
-<li>用 ASan、UBSan、TSan 定位越界、悬垂、未定义行为与数据竞争，读懂报告的首行、访问类型与分配栈。</li>
-<li>用 Valgrind memcheck 检查未初始化读与泄漏，理解它与 ASan 的差异及适用场景。</li>
-<li>用 GoogleTest 写单元测试、用 Google Benchmark 做可复现基准，避开 <code>DoNotOptimize</code>、Debug 构建等常见陷阱。</li>
-<li>用 <code>perf stat</code>/<code>perf record</code> 与火焰图定位热点，了解 C++20/23 关键特性与后续学习路线。</li>
+<li>用 CMake 的 target-based 方式组织多目录工程，正确使用 <code>PUBLIC</code>/<code>PRIVATE</code>/<code>INTERFACE</code>、生成器表达式、<code>find_package</code> 与 <code>FetchContent</code>，并用 presets 固定构建配置。</li>
+<li>配置 <code>-Wall -Wextra -Wpedantic -Wconversion -Wshadow</code> 与 MSVC <code>/W4</code>，读懂并修复典型警告，用 clang-tidy/clang-format 做语义检查与格式化。</li>
+<li>用 ASan、UBSan、TSan 定位越界、悬垂、未定义行为与数据竞争，读懂报告的“首行 — 访问类型 — 调用栈 — 分配栈”，并知道三者不能同时链接。</li>
+<li>用 Valgrind memcheck 检查未初始化读与泄漏，理解它与 ASan 的差异及适用场景；用 benchmark 做可复现对比，避开 Debug、<code>DoNotOptimize</code> 等常见陷阱。</li>
+<li>用 <code>perf stat</code>/<code>perf record</code> 与火焰图定位热点，理解 IPC、cache-miss 与 on-CPU/off-CPU 的区别。</li>
+<li>独立搭起一个带 CMake、CTest、ASan/UBSan、TSan 与 CI 的小型线程池工程，并按验收标准验证结果；面试能讲清工具链选型与排错路径。</li>
 </ul>
-<p><strong>前置知识</strong>：第 1 章编译链接、第 5 章模板、第 6 章 STL、第 7 章并发与 TSan；建议 CMake 3.20+、GCC 13+ 或 Clang 17+。ASan/UBSan/TSan/Valgrind/perf 以 Linux 或 WSL 为准；MSVC 支持 ASan 与 <code>/W4</code>，但不提供 TSan、Valgrind 与 perf。示例输出中的地址、耗时与版本号随环境变化。</p>
+<p><strong>前置知识</strong>：第 1 章编译链接、第 5 章模板、第 6 章 STL、第 7 章并发与 TSan；建议 CMake 3.20+、GCC 13+ 或 Clang 17+（线程池项目最低要求 C++20、GCC 11+ 或 Clang 14+）。ASan/UBSan/TSan/Valgrind/perf 以 Linux 或 WSL 为准；MSVC 支持 ASan 与 <code>/W4</code>，但不提供 TSan、Valgrind 与 perf。示例输出中的地址、耗时与版本号随环境变化。</p>
+<h2 id="程序员视角这章用在哪"><a class="heading-anchor" href="#程序员视角这章用在哪" aria-hidden="true">#</a>程序员视角：这章用在哪</h2>
+<p>工具链不是“面试八股”，它直接决定你排查一个线上崩溃要花 10 分钟还是两天。C++ 服务出问题，第一现场往往是 core dump 或一段“只有生产环境才崩”的代码；如果构建时从未开过 ASan、从未在 CI 跑过 TSan、从未保留带符号的构建，事后只能靠日志和猜。反过来，一个能在 CI 里稳定跑 ASan/UBSan/TSan、能用 <code>perf</code> 解释“为什么这次改动慢了 15%”、能用 benchmark 证明“换容器之后 P99 降了”的工程师，在团队里的可信度完全不一样。后端基础架构、游戏客户端、音视频、嵌入式与 AI 推理框架的工程化岗位，问的都是这套东西：CMake 怎么组织依赖、Sanitizer 怎么分工、线上崩溃怎么定位、性能回归怎么拦住。</p>
+<p>常见技术栈可以直接对上号：CMake + presets + CTest/GoogleTest 是大多数 C++ 项目的基本盘；<code>clang-tidy</code>/<code>clang-format</code> 进 pre-commit 与 CI；ASan/UBSan/TSan 是 Google、Meta、LLVM 系项目的标配；<code>absl</code>/<code>folly</code>/<code>Boost</code> 的构建与依赖管理会用到 <code>find_package</code>/<code>FetchContent</code>/包管理器；<code>perf</code> + 火焰图、<code>Valgrind</code>、<code>Tracy</code>、ETW/WPA 是性能与崩溃分析的常用工具。AI 应用方向即使只做推理服务封装，也会碰到“C++ 扩展/算子库怎么测、怎么查越界、怎么定位吞吐瓶颈”的问题；数据方向做离线处理或特征服务时，C++ 的崩溃与内存问题同样会落到这些工具上。</p>
+<p>对“不做算法工程师”的读者，这一章是<strong>把“能写”变成“能交付”</strong>的关键：你不需要会写编译器、静态分析器或性能剖析器，但必须会让它们替你抓 bug，并且能读懂报告、修对问题、把检查固化进流水线。<strong>可以先跳过的细节</strong>：自定义 clang-tidy 检查、CMake 工具链文件与交叉编译、多平台 CI 矩阵、汇编级 <code>perf</code> 分析、Sanitizer 的运行时源码。第一遍先掌握四件事：target-based CMake、ASan/UBSan/TSan 分开构建、CTest + benchmark 的基本用法、<code>perf stat</code> 与火焰图的读法；第 8 章最后的项目会把这四件事串起来。面试时，“我用 ASan 抓到一个 UAF，报告里分配栈指向哪里、我怎么修”这种具体故事，比背“ASan 的原理”更有说服力。</p>
+<ul>
+<li><strong>后端/基础架构</strong>：CMake + presets 统一构建，CI 里 ASan/UBSan 与 TSan 分 job，线上用 core dump + 带符号构建定位；性能回归用 benchmark + perf 拦截。</li>
+<li><strong>客户端/图形/音视频/嵌入式</strong>：多平台构建与告警治理；崩溃分析、帧耗时剖析、内存峰值监控；<code>perf</code>/ETW/平台 profiler 对照使用；嵌入式用交叉编译、静态分析与 UBSan，Sanitizer 在仿真/桌面验证阶段跑。</li>
+<li><strong>AI 应用/推理服务</strong>：C++ 扩展或算子库的单元测试、越界与生命周期检查；吞吐/延迟剖析（CPU 预处理、内存拷贝、锁竞争）。</li>
+<li><strong>面试</strong>：CMake 目标传播、ASan vs Valgrind、ASan 与 TSan 为何不能同开、benchmark 陷阱、perf 指标与火焰图、Debug/Release 行为差异，都是高频问题。</li>
+<li><strong>可先跳过</strong>：CMake 高级模块与交叉编译工具链、自定义 clang-tidy check、Sanitizer 运行时实现、CPU 微架构级调优；先让“构建 → 测试 → sanitizer → CI”跑通。</li>
+</ul>
 <h2 id="cmake-多目录工程target-based-配置与依赖"><a class="heading-anchor" href="#cmake-多目录工程target-based-配置与依赖" aria-hidden="true">#</a>CMake 多目录工程：target-based 配置与依赖</h2>
 <p>CMake 的现代用法是 <strong>target-based</strong>：把编译选项、头文件路径、依赖都挂在 target 上，由“谁链接谁”的关系自动传播；不要用全局的 <code>include_directories</code>、<code>link_libraries</code> 污染所有目标。传播范围有三种：<code>PRIVATE</code> 只影响本 target 的编译，<code>INTERFACE</code> 只影响使用者的编译，<code>PUBLIC</code> 两者都影响。库的头文件目录通常用 <code>PUBLIC</code>，内部警告选项用 <code>PRIVATE</code>，链接依赖用 <code>target_link_libraries(demo PRIVATE calc)</code>。跨编译器选项用生成器表达式，例如 <code>$&lt;$&lt;CXX_COMPILER_ID:MSVC&gt;:/W4 /permissive-&gt;</code> 与 <code>$&lt;$&lt;NOT:$&lt;CXX_COMPILER_ID:MSVC&gt;&gt;:-Wall -Wextra&gt;</code>，避免手写平台判断。</p>
 <p>一个可复用的目录布局把对外头文件、实现、测试与基准分开；根 <code>CMakeLists.txt</code> 只定义库与可执行文件，测试与基准各用子目录。第三方依赖有两种引入方式：<code>find_package</code> 查找系统或预装包（快、可离线、版本受环境约束）；<code>FetchContent</code> 拉取源码并参与构建（版本可控、便于跨平台，但需要网络或本地缓存，务必锁定 <code>GIT_TAG</code>）。<code>CMAKE_EXPORT_COMPILE_COMMANDS</code> 会生成 <code>compile_commands.json</code>，供 clang-tidy 与编辑器使用；<code>CMakePresets.json</code> 则把 Debug、Release、Sanitizer 等配置固定下来，避免“每个人命令行不一样”。</p>
@@ -128,8 +140,13 @@
 <span class="hljs-keyword">add_library</span>(calc src/calculator.cpp)
 <span class="hljs-keyword">target_include_directories</span>(calc PUBLIC <span class="hljs-variable">${CMAKE_CURRENT_SOURCE_DIR}</span>/<span class="hljs-keyword">include</span>)
 <span class="hljs-keyword">target_compile_options</span>(calc PRIVATE
-  $&lt;$&lt;CXX_COMPILER_ID:MSVC&gt;:/W4 /permissive-&gt;
-  $&lt;$&lt;<span class="hljs-keyword">NOT</span>:$&lt;CXX_COMPILER_ID:MSVC&gt;&gt;:-Wall -Wextra -Wpedantic -Wconversion -Wshadow&gt;)
+  $&lt;$&lt;CXX_COMPILER_ID:MSVC&gt;:/W4&gt;
+  $&lt;$&lt;CXX_COMPILER_ID:MSVC&gt;:/permissive-&gt;
+  $&lt;$&lt;<span class="hljs-keyword">NOT</span>:$&lt;CXX_COMPILER_ID:MSVC&gt;&gt;:-Wall&gt;
+  $&lt;$&lt;<span class="hljs-keyword">NOT</span>:$&lt;CXX_COMPILER_ID:MSVC&gt;&gt;:-Wextra&gt;
+  $&lt;$&lt;<span class="hljs-keyword">NOT</span>:$&lt;CXX_COMPILER_ID:MSVC&gt;&gt;:-Wpedantic&gt;
+  $&lt;$&lt;<span class="hljs-keyword">NOT</span>:$&lt;CXX_COMPILER_ID:MSVC&gt;&gt;:-Wconversion&gt;
+  $&lt;$&lt;<span class="hljs-keyword">NOT</span>:$&lt;CXX_COMPILER_ID:MSVC&gt;&gt;:-Wshadow&gt;)
 
 <span class="hljs-keyword">add_executable</span>(demo src/main.cpp)
 <span class="hljs-keyword">target_link_libraries</span>(demo PRIVATE calc)
@@ -188,7 +205,7 @@ FetchContent_MakeAvailable(googlebenchmark)
     std::cout &lt;&lt; <span class="hljs-string">&quot;divide(7, 2) = &quot;</span> &lt;&lt; app::<span class="hljs-built_in">divide</span>(<span class="hljs-number">7</span>, <span class="hljs-number">2</span>) &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
 }</code></pre></div>
 <div class="code-block"><div class="code-header"><span class="code-lang">json</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-json"><span class="hljs-punctuation">{</span>
-  <span class="hljs-attr">&quot;version&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">3</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;version&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">2</span><span class="hljs-punctuation">,</span>
   <span class="hljs-attr">&quot;configurePresets&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">[</span>
     <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;name&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;debug&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;generator&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;Ninja&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;binaryDir&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;${sourceDir}/build/debug&quot;</span><span class="hljs-punctuation">,</span>
       <span class="hljs-attr">&quot;cacheVariables&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;CMAKE_BUILD_TYPE&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;Debug&quot;</span><span class="hljs-punctuation">,</span>
@@ -218,7 +235,8 @@ Test project .../build/debug
 3/3 Test #3: CalculatorTest.DivideByZeroThrows ..   Passed    0.00 sec
 
 100% tests passed, 0 tests failed out of 3</code></pre></div>
-<p>注意 <code>tests/CMakeLists.txt</code> 里的 <code>gtest_discover_tests</code> 会在构建后扫描测试用例并注册给 CTest，因此新增 <code>TEST</code> 不需要手改 CTest 配置。<code>FetchContent</code> 默认在首次配置时下载；CI 或内网环境可提前下载到缓存、使用 <code>FETCHCONTENT_SOURCE_DIR_&lt;NAME&gt;</code> 指向本地目录，或改用 <code>find_package</code>/包管理器（vcpkg、Conan）预装。<code>GIT_TAG</code> 必须写具体版本或 commit，不要用会移动的分支名。</p>
+<p>注意 <code>tests/CMakeLists.txt</code> 里的 <code>gtest_discover_tests</code> 会在构建后扫描测试用例并注册给 CTest，因此新增 <code>TEST</code> 不需要手改 CTest 配置。<code>FetchContent</code> 默认在首次配置时下载；CI 或内网环境可提前下载到缓存、使用 <code>FETCHCONTENT_SOURCE_DIR_&lt;NAME&gt;</code> 指向本地目录，或改用 <code>find_package</code>/包管理器（vcpkg、Conan）预装。<code>GIT_TAG</code> 必须写具体版本或 commit，不要用会移动的分支名。若机器没有 Ninja，删掉 preset 里的 <code>&quot;generator&quot;: &quot;Ninja&quot;</code> 改用默认生成器即可；CI 镜像通常自带 Ninja。</p>
+<p>这套布局适合快速起步，但它依赖网络拉取 GoogleTest/Benchmark。最后一个项目实战会把外部依赖去掉，用 CTest + 轻量断言完成测试，保证离线环境也能复现完整流水线；两种方案没有高下，取决于团队对依赖、构建时间与离线能力的要求。</p>
 <h2 id="编译警告clang-tidy-与-clang-format"><a class="heading-anchor" href="#编译警告clang-tidy-与-clang-format" aria-hidden="true">#</a>编译警告、clang-tidy 与 clang-format</h2>
 <p>警告是“免费的第一道测试”。GCC/Clang 的常用组合是 <code>-Wall -Wextra -Wpedantic</code>，再加 <code>-Wconversion</code>（隐式窄化与符号转换）、<code>-Wshadow</code>（变量遮蔽）、<code>-Wnon-virtual-dtor</code>（多态基类缺少虚析构）、<code>-Wold-style-cast</code>；MSVC 对应 <code>/W4 /permissive-</code>。CI 中通常加 <code>-Werror</code> 把警告升级为错误，但老代码库应先统计基线、逐步清零，直接全量开启会淹没真正的问题。下面这段代码会触发三类典型警告：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
@@ -234,7 +252,7 @@ Test project .../build/debug
 <div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">warning: conversion from 'double' to 'int' changes value from '3.14e+0' to '3' [-Wfloat-conversion]
 warning: unused variable 'unused' [-Wunused-variable]
 warning: comparison of integer expressions of different signedness: 'unsigned int' and 'int' [-Wsign-compare]</code></pre></div>
-<p><code>-Wconversion</code> 在大量老代码里噪声较大，但“有符号数比较”“窄化转换”“未使用变量”往往对应真实缺陷。修复原则是写显式转换（<code>static_cast&lt;int&gt;(3.14)</code> 并确认值域）、统一用无符号或 <code>std::size_t</code> 做下标，或删除无用变量；不要用“强转压警告”掩盖逻辑问题。</p>
+<p><code>-Wconversion</code> 在大量老代码里噪声较大，但“有符号数比较”“窄化转换”“未使用变量”往往对应真实缺陷。修复原则是写显式转换（<code>static_cast&lt;int&gt;(3.14)</code> 并确认值域）、统一用无符号或 <code>std::size_t</code> 做下标，或删除无用变量；不要用“强转压警告”掩盖逻辑问题。<code>-Wshadow</code> 能抓住“内层变量遮住外层”的经典 bug，但也可能对常见写法（lambda 参数、构造参数与成员同名）产生噪声；团队应约定统一命名后开启，而不是一遇到警告就关掉。</p>
 <p><strong>clang-tidy</strong> 做语义级静态检查。在项目根放 <code>.clang-tidy</code> 指定检查集，配合 <code>compile_commands.json</code> 运行：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">yaml</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-yaml"><span class="hljs-attr">Checks:</span> <span class="hljs-string">&gt;
   bugprone-*,
@@ -248,10 +266,26 @@ warning: comparison of integer expressions of different signedness: 'unsigned in
 <span class="hljs-attr">HeaderFilterRegex:</span> <span class="hljs-string">&#x27;include/.*&#x27;</span>
 <span class="hljs-attr">FormatStyle:</span> <span class="hljs-string">file</span></code></pre></div>
 <div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">clang-tidy -p build/debug src/calculator.cpp</code></pre></div>
-<p>假设 <code>greet</code> 按值接收 <code>std::string</code>、并在 <code>std::move</code> 之后又读取原对象，clang-tidy 会给出：</p>
+<p>下面两段代码分别对应“无谓拷贝”和“移动后使用”：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;string&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;utility&gt;</span></span>
+
+<span class="hljs-comment">// 只读却按值接收：performance-unnecessary-value-param</span>
+<span class="hljs-function">std::string <span class="hljs-title">greet</span><span class="hljs-params">(std::string name)</span> </span>{
+    <span class="hljs-keyword">return</span> <span class="hljs-string">&quot;hello, &quot;</span> + name;
+}
+
+<span class="hljs-comment">// 移动之后又读取 a：bugprone-use-after-move</span>
+<span class="hljs-function">std::string <span class="hljs-title">bad_move</span><span class="hljs-params">()</span> </span>{
+    std::string a = <span class="hljs-string">&quot;payload&quot;</span>;
+    std::string b = std::<span class="hljs-built_in">move</span>(a);
+    <span class="hljs-keyword">return</span> a + b;    <span class="hljs-comment">// a 处于有效但未指定状态，不应再依赖其内容</span>
+}</code></pre></div>
+<p>clang-tidy 预期给出：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">warning: the parameter 'name' is copied for each invocation but only used as a const reference; consider making it a const reference [performance-unnecessary-value-param]
 warning: 'a' used after it was moved [bugprone-use-after-move]</code></pre></div>
 <p>这两条分别对应“无谓拷贝”和“移动后使用”，都属于编译器警告难以覆盖的语义问题。<code>bugprone-*</code> 与 <code>performance-*</code> 优先级最高；<code>modernize-*</code> 用于逐步迁移到新标准；<code>readability-*</code> 可只启用团队真正在意的规则。对个别误报，用 <code>// NOLINT(check-name): 原因</code> 精确抑制并写明理由，切忌全文件 <code>NOLINT</code>。<strong>clang-format</strong> 负责格式：放一份 <code>.clang-format</code>（例如 <code>BasedOnStyle: Google</code>），开发时 <code>clang-format -i</code>，CI 用 <code>clang-format --dry-run --Werror</code> 检查，避免在代码评审里争论空格与换行。</p>
+<p>工具落地有个循序渐进的策略：新仓库直接开满并配 <code>-Werror</code>；老仓库先做“只统计不阻断”的基线，记录当前警告数与 clang-tidy 命中数，按目录逐步清零，优先修 <code>bugprone-*</code> 与真实缺陷；格式化单独一次提交完成，避免与功能改动混在一起。<code>clang-tidy</code> 需要准确的编译参数，所以 <code>compile_commands.json</code> 必须来自同一次构建；如果报“找不到编译数据库”，检查 <code>CMAKE_EXPORT_COMPILE_COMMANDS=ON</code> 与 <code>-p</code> 指向的目录。</p>
 <h2 id="sanitizer-三件套asanubsantsan"><a class="heading-anchor" href="#sanitizer-三件套asanubsantsan" aria-hidden="true">#</a>Sanitizer 三件套：ASan、UBSan、TSan</h2>
 <p><strong>AddressSanitizer（ASan）</strong> 在编译期插桩每个内存访问，配合影子内存与红区（redzone）检测越界、悬垂、重复释放与泄漏。编译时加 <code>-fsanitize=address -fno-omit-frame-pointer -g -O1</code>；再叠加 UBSan 可用 <code>-fsanitize=address,undefined</code>。下面这段代码在 <code>v</code> 只有 5 个元素时写下标 5，属于堆缓冲区越界：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
@@ -274,8 +308,48 @@ allocated by thread T0 here:
     #2 0x… in main asan_oob.cpp:5
 SUMMARY: AddressSanitizer: heap-buffer-overflow asan_oob.cpp:6 in main</code></pre></div>
 <p>读报告的顺序是：<strong>第一行错误类型</strong>（<code>heap-buffer-overflow</code>）→ <strong>访问类型与地址</strong>（<code>WRITE of size 4</code>）→ <strong>出错调用栈</strong>（<code>asan_oob.cpp:6</code>）→ <strong>区域与分配栈</strong>（<code>20-byte region</code>、<code>_M_allocate</code>、<code>asan_oob.cpp:5</code>）。<code>0 bytes after 20-byte region</code> 直接说明写了数组末尾之后；分配栈则告诉你这块内存来自哪里。ASan 的原理是给应用内存每 8 字节配 1 字节影子，并在分配块两端加红区：</p>
+<details><summary>数学推导（可选看）：ASan 影子内存映射与开销估算</summary><div class="details-body"><p>ASan 把应用地址映射到影子地址，常见关系是：</p>
 <div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>shadow</mtext><mo stretchy="false">(</mo><mi>a</mi><mi>d</mi><mi>d</mi><mi>r</mi><mo stretchy="false">)</mo><mo>=</mo><mrow><mo fence="true">⌊</mo><mfrac><mrow><mi>a</mi><mi>d</mi><mi>d</mi><mi>r</mi></mrow><mn>8</mn></mfrac><mo fence="true">⌋</mo></mrow><mo>+</mo><mtext>offset</mtext></mrow><annotation encoding="application/x-tex">\text{shadow}(addr) = \left\lfloor \frac{addr}{8} \right\rfloor + \text{offset}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">shadow</span></span><span class="mopen">(</span><span class="mord mathnormal">a</span><span class="mord mathnormal">dd</span><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">⌊</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3714em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">8</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal">a</span><span class="mord mathnormal">dd</span><span class="mord mathnormal" style="margin-right:0.0278em;">r</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">⌋</span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">offset</span></span></span></span></span></span></div>
-<p>影子内存约占地址空间的 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mn>8</mn></mrow><annotation encoding="application/x-tex">1/8</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/8</span></span></span></span></span>：8 GB 地址空间对应约 1 GB 影子（按需映射，并非立刻占满物理内存）。分配器在用户区左右各放红区（常见 16 字节起），空闲后内存进入 quarantine 延迟复用，因此重复释放与 use-after-free 也能被捕获；Linux 上 LeakSanitizer 默认在退出时检查泄漏，可用 <code>ASAN_OPTIONS=detect_leaks=1:halt_on_error=1</code> 控制。ASan 的典型开销约为 2 倍 CPU、2–3 倍内存；微软的 MSVC 也支持 <code>/fsanitize=address</code>，但不含 LSan。</p>
+<p>其中 <code>offset</code> 是 ASan 选定的影子基址偏移（x86-64 Linux 上常见为 <code>0x7fff8000</code>）；每 8 字节应用内存对应 1 字节影子，因此影子内存约占地址空间的 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mn>8</mn></mrow><annotation encoding="application/x-tex">1/8</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/8</span></span></span></span></span>：8 GB 地址空间对应约 1 GB 影子（按需映射，并不立刻占满物理内存）。影子字节编码一个 8 字节 granule 的可访问状态：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>shadow 值</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>0x00</code></td>
+<td>这 8 字节全部可访问</td>
+</tr>
+<tr>
+<td><code>0x01</code>–<code>0x07</code></td>
+<td>前 k 字节可访问，其余不可访问</td>
+</tr>
+<tr>
+<td><code>0xfa</code></td>
+<td>堆左红区（heap left redzone）</td>
+</tr>
+<tr>
+<td><code>0xfb</code></td>
+<td>堆右红区（heap right redzone）</td>
+</tr>
+<tr>
+<td><code>0xfd</code></td>
+<td>已释放（quarantine）</td>
+</tr>
+<tr>
+<td><code>0xf1</code>/<code>0xf3</code></td>
+<td>栈左/右红区</td>
+</tr>
+<tr>
+<td><code>0xf9</code></td>
+<td>全局变量红区</td>
+</tr>
+</tbody></table></div>
+<p>负值表示不可访问区域。以 20 字节的 <code>int[5]</code> 为例，它占 3 个 granule：前两个 <code>0x00</code>，第三个 <code>0x04</code>（只有前 4 字节属于用户区）。用户下标 5 落在第三个 granule 的第 5 个字节，超出 <code>0x04</code> 允许的范围，于是第一次写就报 <code>heap-buffer-overflow</code>；<code>free</code> 之后用户区影子变为 <code>0xfd</code>，再访问就是 <code>heap-use-after-free</code>。分配器在用户区左右放红区（常见 16 字节起），空闲内存进入 quarantine 延迟复用，因此重复释放与 UAF 也能被捕获。</p>
+<p>开销估算：ASan 常见约 2 倍 CPU、2–3 倍内存；影子固定占地址空间约 1/8，红区与 quarantine 带来额外内存。Linux 上 LeakSanitizer（LSan）默认在退出时检查泄漏，可用 <code>ASAN_OPTIONS=detect_leaks=1:halt_on_error=1</code> 控制；MSVC 的 <code>/fsanitize=address</code> 不包含 LSan。若在 CI 里遇到内存紧张，可降低 quarantine（<code>ASAN_OPTIONS=quarantine_size_mb=64</code>），但不要为了省内存关掉检查来“让 CI 变绿”。</p>
+</div></details>
 <figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
   <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
   <text x="400" y="24" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">ASan 的影子内存：每 8 字节应用内存对应 1 字节 shadow，越界由红区值暴露</text>
@@ -357,7 +431,7 @@ SUMMARY: AddressSanitizer: heap-buffer-overflow asan_oob.cpp:6 in main</code></p
     x += <span class="hljs-number">1</span>;                 <span class="hljs-comment">// 有符号整数溢出：未定义行为</span>
     std::cout &lt;&lt; x &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
 }</code></pre></div>
-<p>用 <code>-fsanitize=undefined -fno-sanitize-recover=all -g -O1</code> 构建，预期输出：</p>
+<p>用 <code>-fsanitize=undefined -fno-sanitize-recover=all -g -O1</code> 构建，预期输出（GCC 打印第一行；Clang 还会附带 <code>SUMMARY</code> 行，形式如下）：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">ubsan.cpp:5:7: runtime error: signed integer overflow: 2147483647 + 1 cannot be represented in type 'int'
 SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior ubsan.cpp:5:7 in</code></pre></div>
 <p><code>-fno-sanitize-recover=all</code> 让 UBSan 在报告后直接终止（返回非零），否则它只打印一次并继续执行，CI 可能误判。<strong>ThreadSanitizer（TSan）</strong> 见第 7 章，编译选项是 <code>-fsanitize=thread -g -O1 -pthread</code>；它与 ASan/UBSan 不能同时链接，必须单独构建。三类 Sanitizer 的分工与代价可对照下表：</p>
@@ -395,6 +469,7 @@ SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior ubsan.cpp:5:7 in</code><
 <td>10–30× CPU</td>
 </tr>
 </tbody></table></div>
+<p>工程上的推荐组合：一个 <code>asan-ubsan</code> 构建跑单测与集成测试（<code>-fno-sanitize-recover=all</code> 保证失败即红），一个独立的 <code>tsan</code> 构建跑并发用例与压力循环，一个 Release 构建跑 benchmark 与回归。三者不要混在同一个二进制里；也不要把 Sanitizer 构建当成“日常开发构建”，它的开销和符号信息量不适合长时间交互。遇到 <code>ASan</code> 报错，先看第一条错误与分配栈，不要被后面的二次崩溃带偏；遇到 <code>TSan</code> 报错，先确认是否真的缺少同步，再看是否要降级内存序。</p>
 <h2 id="valgrind不改代码的第二双眼睛"><a class="heading-anchor" href="#valgrind不改代码的第二双眼睛" aria-hidden="true">#</a>Valgrind：不改代码的第二双眼睛</h2>
 <p>Valgrind 的 <code>memcheck</code> 用动态二进制翻译运行程序，不需要重新编译。它能发现“读取未初始化内存”这类 ASan 不覆盖的问题，以及非法读写、泄漏与部分越界。代价是速度慢（常见 10–30 倍），且原生 Windows 不可用（用 WSL 或 Linux）。下面程序分配了 4 个 <code>int</code> 却读取未初始化的 <code>p[2]</code>：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
@@ -416,7 +491,7 @@ SUMMARY: UndefinedBehaviorSanitizer: undefined-behavior ubsan.cpp:5:7 in</code><
 ==5201== All heap blocks were freed -- no leaks are possible
 ==5201== 
 ==5201== ERROR SUMMARY: 1 errors from 1 contexts (suppressed: 0 from 0)</code></pre></div>
-<p>与 ASan 相比：ASan 需要重编但快、能精确报越界与 UAF，并给出分配栈；Valgrind 无需重编、对未初始化读更敏感，但慢且对栈上越界不敏感。实际项目通常两者都用：ASan 进日常 Debug/CI，Valgrind 在 nightly 或可疑崩溃上补一刀。<code>--leak-check=full</code> 会区分 <code>definitely lost</code>、<code>indirectly lost</code> 与 <code>still reachable</code>；<code>still reachable</code> 往往是全局缓存，不必一律当泄漏。Valgrind 还提供 <code>helgrind</code>/<code>drd</code> 查数据竞争、<code>callgrind</code> 做调用级剖析、<code>massif</code> 看堆峰值，但数据竞争优先用 TSan（更快、报告更清晰）。</p>
+<p>与 ASan 相比：ASan 需要重编但快、能精确报越界与 UAF，并给出分配栈；Valgrind 无需重编、对未初始化读更敏感，但慢且对栈上越界不敏感。实际项目通常两者都用：ASan 进日常 Debug/CI，Valgrind 在 nightly 或可疑崩溃上补一刀。<code>--leak-check=full</code> 会区分 <code>definitely lost</code>、<code>indirectly lost</code> 与 <code>still reachable</code>；<code>still reachable</code> 往往是全局缓存，不必一律当泄漏。Valgrind 还提供 <code>helgrind</code>/<code>drd</code> 查数据竞争、<code>callgrind</code> 做调用级剖析、<code>massif</code> 看堆峰值，但数据竞争优先用 TSan（更快、报告更清晰），只有 TSan 不可用时才退而求其次。Windows 上没有 Valgrind，可用 ASan + 应用验证器（Application Verifier）/CRT 堆调试作为替代，但检测能力不等价。</p>
 <h2 id="测试与基准googletest-与-google-benchmark"><a class="heading-anchor" href="#测试与基准googletest-与-google-benchmark" aria-hidden="true">#</a>测试与基准：GoogleTest 与 Google Benchmark</h2>
 <p>单元测试固定行为契约，让重构有安全网。GoogleTest 用 <code>TEST</code> 定义用例、<code>TEST_F</code> 复用夹具、<code>EXPECT_*</code> 做非致命断言、<code>ASSERT_*</code> 做致命断言；异常路径用 <code>EXPECT_THROW</code>，浮点比较用 <code>EXPECT_NEAR</code>。测试文件如下：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;gtest/gtest.h&gt;</span></span>
@@ -485,7 +560,7 @@ Benchmark                   Time             CPU   Iterations
 ---------------------------------------------------------------
 BM_Grow/65536          240000 ns       239000 ns         2900
 BM_Reserve/65536       150000 ns       149500 ns         4700</code></pre></div>
-<p><code>BM_Grow</code> 在 65536 个元素下经历约 17 次扩容，搬移 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>16</mn></msup><mo>−</mo><mn>1</mn><mo>=</mo><mn>65535</mn></mrow><annotation encoding="application/x-tex">2^{16}-1=65535</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8974em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">16</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">65535</span></span></span></span></span> 个元素；<code>BM_Reserve</code> 一次分配、零搬移，所以更快。但注意：<code>vector</code> 的搬移是 <code>memcpy</code> 级别的优化，两者的差距会被内存带宽与缓存效应稀释，实测可能只有 1.2–1.7 倍；若元素构造/移动很贵，差距会放大。基准的常见失真来源包括：Debug 构建、计时区间太短（噪声大）、数据量太小（全在 L1）、没有 <code>DoNotOptimize</code>（编译器把整个循环删掉）、没有预热缓存，以及在共享机器上受其他进程干扰。使用 <code>--benchmark_repetitions=5</code> 看中位数与离散度，固定 CPU 频率、关闭后台任务，并在 CI 里关注“相对回归”而非绝对数值。</p>
+<p><code>BM_Grow</code> 在 65536 个元素下经历约 16 次搬移扩容（连同首次分配共 17 次分配），搬移约 6.5 万个元素；<code>BM_Reserve</code> 一次分配、零搬移，所以更快。但注意：<code>vector</code> 的搬移是 <code>memcpy</code> 级别的优化，两者的差距会被内存带宽与缓存效应稀释，实测可能只有 1.2–1.7 倍；若元素构造/移动很贵，差距会放大。基准的常见失真来源包括：Debug 构建、计时区间太短（噪声大）、数据量太小（全在 L1）、没有 <code>DoNotOptimize</code>（编译器把整个循环删掉）、没有预热缓存，以及在共享机器上受其他进程干扰。使用 <code>--benchmark_repetitions=5</code> 看中位数与离散度，固定 CPU 频率、关闭后台任务，并在 CI 里关注“相对回归”而非绝对数值。</p>
 <h2 id="perf-与火焰图入门"><a class="heading-anchor" href="#perf-与火焰图入门" aria-hidden="true">#</a>perf 与火焰图入门</h2>
 <p><code>perf</code> 是 Linux 下的采样剖析器：<code>perf stat</code> 汇总硬件事件（周期、指令、缓存缺失、分支预测失败），<code>perf record</code> 按固定频率采样调用栈，<code>perf report</code> 或火焰图展示热点。先看 <code>perf stat</code>：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">perf <span class="hljs-built_in">stat</span> -e cycles,instructions,cache-misses,branch-misses ./build/release/demo</code></pre></div>
@@ -500,9 +575,125 @@ BM_Reserve/65536       150000 ns       149500 ns         4700</code></pre></div>
        0.412345678 seconds time elapsed</code></pre></div>
 <p><code>insn per cycle</code>（IPC）低而 <code>cache-misses</code> 高，往往提示访存瓶颈；分支预测失败率高则提示数据相关分支过多。<code>perf record -g -F 99 ./build/release/demo</code> 以 99 Hz 采样调用栈，<code>perf report</code> 看热点；把结果转成火焰图：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">perf script | ./stackcollapse-perf.pl | ./flamegraph.pl &gt; flame.svg</code></pre></div>
-<p>火焰图的横轴是采样占比（越宽越热），纵轴是调用栈深度（从下往上调用）；左右顺序不代表时间先后。宽而平的“高原”是主要耗时函数，窄而高的尖峰是调用链深处的局部热点。<code>-F 99</code> 表示每秒每核约 99 次采样：运行 10 秒约得到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>99</mn><mo>×</mo><mn>10</mn><mo>≈</mo><mn>990</mn></mrow><annotation encoding="application/x-tex">99 \times 10 \approx 990</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">99</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">10</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">990</span></span></span></span></span> 个样本，足以看出大热点，但稀有路径需要更久或提高频率。采样依赖调用栈信息：用 <code>-g</code> 编译并保留帧指针（<code>-fno-omit-frame-pointer</code>），或使用 <code>--call-graph dwarf</code>；内联函数会被归并到调用者，需结合调试信息解读。火焰图只展示 <strong>on-CPU</strong> 时间，锁等待、I/O 阻塞等 off-CPU 时间不会出现，需配合 <code>perf sched</code>、延迟跟踪或 eBPF 工具。原生 Windows 上没有 perf，可用 ETW/WPA、Visual Studio 诊断工具或 Intel VTune 等替代；跨平台项目也可用 Google Benchmark 做函数级对比、用 Tracy 等做帧级剖析。</p>
+<p>其中 <code>stackcollapse-perf.pl</code> 与 <code>flamegraph.pl</code> 来自 FlameGraph 项目，需要提前下载并加入 <code>PATH</code>；也可以直接把 <code>perf script</code> 的输出交给火焰图工具或 <code>speedscope</code>。火焰图的横轴是采样占比（越宽越热），纵轴是调用栈深度（从下往上调用）；左右顺序不代表时间先后。宽而平的“高原”是主要耗时函数，窄而高的尖峰是调用链深处的局部热点。<code>-F 99</code> 表示每秒每核约 99 次采样：单核运行 10 秒约得到 990 个样本，多线程/多核按活跃核数相应增加，足以看出大热点，但稀有路径需要更久或提高频率。采样依赖调用栈信息：用 <code>-g</code> 编译并保留帧指针（<code>-fno-omit-frame-pointer</code>），或使用 <code>--call-graph dwarf</code>；内联函数会被归并到调用者，需结合调试信息解读。火焰图只展示 <strong>on-CPU</strong> 时间，锁等待、I/O 阻塞等 off-CPU 时间不会出现，需配合 <code>perf sched</code>、延迟跟踪或 eBPF 工具。原生 Windows 上没有 perf，可用 ETW/WPA、Visual Studio 诊断工具或 Intel VTune 等替代；跨平台项目也可用 Google Benchmark 做函数级对比、用 Tracy 等做帧级剖析。</p>
+<p>一个容易忽略的点：<code>perf stat</code> 的“指令数/周期数”与程序的实际工作量有关，不能跨程序直接比较；应比较同一程序改动前后的指标，并结合算法量级解释。例如把 <code>map</code> 换成排序 vector 后，指令数可能下降、cache-miss 明显下降、IPC 上升；如果只是换了编译器版本，IPC 可能变化但算法没变。<code>perf record</code> 报告里如果热点集中在 <code>futex</code>/<code>pthread_mutex_lock</code>，那瓶颈是锁竞争而不是计算；如果集中在 <code>memcpy</code>/<code>memmove</code>，先看拷贝是否必要、能否改用视图或移动；如果集中在某个模板实例化的内联函数，结合 <code>perf report --inline</code> 与调试信息看具体调用者。火焰图适合“找方向”，不适合“定结论”；最终还要用 benchmark 或线上指标验证改动收益。</p>
 <h2 id="c2023-特性清单工程模板与学习路线"><a class="heading-anchor" href="#c2023-特性清单工程模板与学习路线" aria-hidden="true">#</a>C++20/23 特性清单、工程模板与学习路线</h2>
-<p>C++20 是分水岭：<strong>Concepts/requires</strong> 让模板约束可读（第 5 章）；<strong>ranges</strong> 提供范围算法与惰性视图（第 6 章）；<strong>coroutines</strong> 为异步与生成器提供语言基础；<strong>modules</strong> 试图取代 <code>#include</code> 的文本复制；<strong><code>std::span</code></strong> 提供非拥有连续视图；<strong><code>std::format</code></strong> 提供类型安全的格式化；<strong><code>&lt;bit&gt;</code></strong> 提供位操作与 <code>std::endian</code>；<strong><code>std::jthread</code>/<code>stop_token</code></strong>、<strong><code>latch</code>/<code>barrier</code>/<code>semaphore</code></strong> 补全并发工具（第 7 章）；<strong><code>consteval</code>/<code>constinit</code></strong> 精确控制求值时机；<strong><code>&lt;=&gt;</code></strong> 三路比较与 <strong>designated initializers</strong> 减少样板；<strong><code>contains</code></strong>、<strong><code>starts_with</code>/<code>ends_with</code></strong>、<strong><code>std::atomic_ref</code></strong>、<strong><code>std::source_location</code></strong> 改善日常代码。C++23 继续补齐：<strong><code>std::expected</code></strong> 表达可恢复错误，<strong><code>std::print</code>/<code>println</code></strong> 提供格式化输出，<strong><code>std::mdspan</code></strong> 做多维视图，<strong><code>std::flat_map</code>/<code>flat_set</code></strong> 以连续存储换取缓存友好，<strong><code>std::stacktrace</code></strong> 做栈回溯，<strong><code>std::generator</code></strong> 写协程生成器，<strong><code>std::ranges::to</code></strong> 把视图落成容器，<strong><code>if consteval</code></strong>、<strong>推导 this（deducing this）</strong>、<strong>多维下标 <code>a[i, j]</code></strong> 与 <strong><code>std::byteswap</code></strong> 也在其中。使用前用特性宏（如 <code>__cpp_concepts</code>、<code>__cpp_lib_expected</code>）或编译器版本表确认支持情况；GCC 13/14、Clang 17/18、MSVC 19.38 对 C++20 覆盖较完整，C++23 仍在逐步补齐。</p>
+<p>C++20 是分水岭，C++23 在此基础上做补全。下面按“解决什么问题”整理，方便你按需查用，而不是背清单：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>特性</th>
+<th>解决什么问题</th>
+<th>备注</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Concepts / <code>requires</code></td>
+<td>模板约束可读、诊断清晰、重载偏序</td>
+<td>第 5 章；需要 GCC 10+/Clang 12+/MSVC 19.28+</td>
+</tr>
+<tr>
+<td>Ranges / views</td>
+<td>范围算法、投影、惰性管道</td>
+<td>第 6 章；GCC 10+/Clang 14+/MSVC 19.30+</td>
+</tr>
+<tr>
+<td>Coroutines</td>
+<td>异步与生成器的语言基础</td>
+<td>标准只给设施，需调度器/框架；生产用 Asio 等</td>
+</tr>
+<tr>
+<td>Modules</td>
+<td>试图取代 <code>#include</code> 的文本复制</td>
+<td>构建系统与生态支持仍在演进，迁移需评估</td>
+</tr>
+<tr>
+<td><code>std::span</code></td>
+<td>非拥有连续视图</td>
+<td>传数组/缓冲区别再配长度</td>
+</tr>
+<tr>
+<td><code>std::format</code></td>
+<td>类型安全、可扩展的格式化</td>
+<td>部分标准库实现较晚，MSVC/GCC 13+ 支持较好</td>
+</tr>
+<tr>
+<td><code>&lt;bit&gt;</code> / <code>std::endian</code></td>
+<td>位操作、字节序判断</td>
+<td>跨平台序列化/协议解析常用</td>
+</tr>
+<tr>
+<td><code>jthread</code> / <code>stop_token</code></td>
+<td>自动 join 与协作取消</td>
+<td>第 7 章；GCC 10+</td>
+</tr>
+<tr>
+<td><code>latch</code> / <code>barrier</code> / <code>semaphore</code></td>
+<td>一次性/循环同步原语</td>
+<td>比手写条件变量更不易错</td>
+</tr>
+<tr>
+<td><code>consteval</code> / <code>constinit</code></td>
+<td>精确控制求值与初始化时机</td>
+<td>第 5 章</td>
+</tr>
+<tr>
+<td><code>&lt;=&gt;</code> 与 designated initializers</td>
+<td>减少比较与聚合初始化样板</td>
+<td>注意聚合初始化顺序与默认值</td>
+</tr>
+<tr>
+<td><code>contains</code> / <code>starts_with</code> / <code>ends_with</code></td>
+<td>容器/字符串查找更直接</td>
+<td>C++20</td>
+</tr>
+<tr>
+<td><code>atomic_ref</code> / <code>source_location</code></td>
+<td>非原子对象原子访问、日志定位</td>
+<td><code>source_location</code> 可替代 <code>__FILE__/__LINE__</code> 宏</td>
+</tr>
+<tr>
+<td>C++23 <code>std::expected</code></td>
+<td>可恢复错误，不靠异常</td>
+<td>与异常/返回码做团队约定</td>
+</tr>
+<tr>
+<td>C++23 <code>std::print</code> / <code>println</code></td>
+<td>格式化输出</td>
+<td>依赖标准库实现进度</td>
+</tr>
+<tr>
+<td>C++23 <code>std::mdspan</code></td>
+<td>多维视图</td>
+<td>数值/图像/张量场景</td>
+</tr>
+<tr>
+<td>C++23 <code>flat_map</code> / <code>flat_set</code></td>
+<td>连续存储的有序映射/集合</td>
+<td>缓存友好，更新成本高</td>
+</tr>
+<tr>
+<td>C++23 <code>std::stacktrace</code></td>
+<td>运行时栈回溯</td>
+<td>可用于崩溃/错误报告</td>
+</tr>
+<tr>
+<td>C++23 <code>std::generator</code></td>
+<td>协程生成器</td>
+<td>需要协程支持</td>
+</tr>
+<tr>
+<td>C++23 <code>ranges::to</code></td>
+<td>视图落成容器</td>
+<td>把惰性管道变成实体数据</td>
+</tr>
+<tr>
+<td>C++23 <code>if consteval</code>、deducing this、<code>a[i, j]</code>、<code>byteswap</code></td>
+<td>编译期分支、CRTP 简化、多维下标、字节交换</td>
+<td>逐步进入各编译器版本</td>
+</tr>
+</tbody></table></div>
+<p>使用前用特性宏（如 <code>__cpp_concepts</code>、<code>__cpp_lib_expected</code>）或编译器版本表确认支持情况；GCC 13/14、Clang 17/18、MSVC 19.38 对 C++20 覆盖较完整，C++23 仍在逐步补齐。不要为了“用新特性”而用新特性：先确认团队工具链、CI 与依赖库都支持，再小范围引入；跨平台库可用特性宏隔离实现。</p>
 <p>工程模板可以按下面的顺序落地：先让 <code>CMakeLists</code>、<code>.clang-format</code>、<code>.clang-tidy</code>、测试与基准目录就位；再把 Debug（ASan+UBSan）与 Release 两套配置放进 <code>CMakePresets.json</code>；最后把“格式检查 → clang-tidy → 编译警告 → 单测 → Sanitizer → 基准回归”串进 CI。下面是一个最小 GitHub Actions 工作流：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">yaml</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-yaml"><span class="hljs-attr">name:</span> <span class="hljs-string">ci</span>
 <span class="hljs-attr">on:</span> [<span class="hljs-string">push</span>, <span class="hljs-string">pull_request</span>]
@@ -602,6 +793,35 @@ BM_Reserve/65536       150000 ns       149500 ns         4700</code></pre></div>
   <text x="36" y="334" font-size="10" fill="var(--svg-muted)">CI 顺序：格式 → clang-tidy → 警告 → 单测 → Sanitizer → benchmark；TSan 单独 job；失败即阻断合并</text>
 </svg><figcaption>图 8-2：现代 C++ 质量与性能工程闭环——从格式检查到 CI 与性能剖析</figcaption></figure>
 <p>学习路线可以分四段：第一段打牢语言与系统基础（翻译单元、RAII、模板、STL、并发、工具链，即本系列 01–08）；第二段补计算机基础（体系结构、操作系统、网络、数据库），理解缓存、虚拟内存、调度与 I/O；第三段做工程能力（CMake、包管理、测试、CI、性能剖析、代码评审），把“能写”变成“能维护”；第四段按方向深入（图形、音视频、嵌入式、高性能计算、基础设施等），用真实项目驱动。推荐《Effective Modern C++》《C++ Concurrency in Action》与《Computer Systems: A Programmer&#39;s Perspective》这类经典；读标准文档与 cppreference 查证细节，用编译器与 sanitizer 验证假设。C++ 的学习曲线陡，但反馈链条也最完整：写代码、写测试、跑 sanitizer、看火焰图，每一步都能得到可验证的结果。</p>
+<h2 id="面试高频与速查"><a class="heading-anchor" href="#面试高频与速查" aria-hidden="true">#</a>面试高频与速查</h2>
+<p><strong>Q：CMake 的 <code>PUBLIC</code>、<code>PRIVATE</code>、<code>INTERFACE</code> 有什么区别？为什么不要用全局 <code>include_directories</code>？</strong>
+A：<code>PRIVATE</code> 只影响本 target 的编译；<code>INTERFACE</code> 只影响链接它的使用者；<code>PUBLIC</code> 两者都影响。公共头文件目录用 <code>PUBLIC</code>，内部警告与只在 <code>.cpp</code> 使用的依赖用 <code>PRIVATE</code>，header-only/纯接口库用 <code>INTERFACE</code>。全局 <code>include_directories</code>/<code>add_compile_options</code> 会污染所有 target（包括测试和第三方库），导致“库的内部选项泄漏给使用者”，难以维护与复用。面试可补：生成器表达式处理编译器差异；<code>target_link_libraries</code> 传播使用要求；用 <code>INTERFACE</code> 目标集中警告选项。</p>
+<p><strong>Q：<code>find_package</code> 和 <code>FetchContent</code> 怎么选？依赖版本怎么保证可复现？</strong>
+A：<code>find_package</code> 查找系统/预装/包管理器提供的包，构建快、可离线，但版本受环境约束；<code>FetchContent</code> 拉源码参与构建，版本可控、跨平台方便，但需要网络或本地缓存、增加构建时间。生产项目通常：优先 <code>find_package</code> + 包管理器锁版本（vcpkg manifest/Conan lockfile），或 <code>FetchContent</code> + 固定 <code>GIT_TAG</code>（tag/commit 而非分支）+ 依赖缓存；CI 缓存 <code>_deps</code> 或使用 <code>FETCHCONTENT_SOURCE_DIR_&lt;NAME&gt;</code> 指向离线源码。不要用会移动的分支名或“最新版”。</p>
+<p><strong>Q：ASan 和 Valgrind 有什么区别？什么时候用哪个？</strong>
+A：ASan 需要重编，速度快（约 2× CPU），能精确报堆/栈/全局越界、UAF、double-free、泄漏（LSan，Linux），并给出分配栈；Valgrind 不重编、慢（10–30×），擅长未初始化读，对栈越界不敏感。常规 CI 用 ASan/UBSan；Valgrind 用于 nightly、可疑未初始化读或 ASan 不可用的环境补位。两者不是替代关系；Valgrind 还有 helgrind/drd（数据竞争，优先 TSan）、callgrind、massif。</p>
+<p><strong>Q：ASan 和 TSan 为什么不能一起开？CI 怎么组织？</strong>
+A：它们各自替换/插桩内存访问并链接不同的运行时，同进程不能同时生效，通常会出现运行时冲突或构建失败；UBSan 可与 ASan 同开。CI 应分构建：<code>debug-asan</code>（ASan+UBSan，跑单测/集成）、<code>tsan</code>（TSan，跑并发用例 + 压力循环）、<code>release</code>（benchmark/回归）。每个构建用独立目录与 preset，<code>ctest --test-dir</code> 分别运行；不要把 sanitizer flags 塞进全局 <code>CMAKE_CXX_FLAGS</code> 导致所有 target（含第三方）都带。</p>
+<p><strong>Q：ASan 抓不到哪些问题？</strong>
+A：未初始化读（用 Valgrind/MSan）；数据竞争与锁序（用 TSan/Helgrind）；逻辑竞态；内存泄漏在 MSVC 上没有 LSan，Linux 默认开启；低概率路径未执行到；与外部库/内核交互的问题；栈耗尽、部分栈越界（取决于编译器插桩）；<code>reinterpret_cast</code> 或手写汇编绕过检查等。ASan 只覆盖“运行时实际执行到”的访问，所以需要测试覆盖与多组构建。</p>
+<p><strong>Q：Google Benchmark 怎么避免结果失真？</strong>
+A：Release 构建（<code>-O2</code>/<code>-O3</code>）；用 <code>DoNotOptimize</code>/<code>ClobberMemory</code> 防优化；计时区间不含初始化与 I/O；数据量足够大（别全在 L1）并预热；用 <code>--benchmark_repetitions</code> 看中位数/离散度；固定 CPU 频率、关闭后台任务；记录编译器与 flags；关注相对基线回归而非单次绝对值；数据要随机化，避免规律访问被预取“作弊”。</p>
+<p><strong>Q：<code>perf stat</code> 的 IPC、cache-miss、branch-miss 怎么看？火焰图怎么看？</strong>
+A：IPC 低 + cache-miss 高通常意味着访存瓶颈（缓存不命中、指针追逐、数据结构过大）；branch-miss 高说明数据相关分支多，可考虑无分支写法或重排；指令数变化要结合算法量级。火焰图宽度 = 采样占比，越高越热；从下往上读调用链；宽而平的高原是大热点，窄高尖峰是局部路径；on-CPU 时间才可见，锁等待/I/O 要用 <code>perf sched</code>、eBPF 或延迟跟踪。火焰图用于找方向，结论要用 benchmark/指标验证。</p>
+<p><strong>Q：Debug 构建通过、Release 构建失败或结果不同，可能是什么原因？</strong>
+A：未定义行为（有符号溢出、越界、未初始化读、悬垂访问）在优化下表现不同；<code>assert</code> 在 <code>NDEBUG</code> 下被移除，若 assert 带副作用或用于参数校验会改变行为；数据竞争在优化/不同调度下暴露；<code>std::vector</code>/容器迭代器失效在 Debug 下可能被调试断言拦到，Release 下静默；浮点优化与 <code>-ffast-math</code> 影响结果；<code>#ifdef NDEBUG</code> 分支未测试。处理：UBSan/ASan/TSan 抓根因，Release 也跑测试，不要用 assert 做业务校验（用显式检查或异常/错误码），并审查条件编译。</p>
+<p><strong>Q：线上崩溃怎么定位？</strong>
+A：保留带符号的 Release 构建（<code>-g</code>、分离调试符号）、开启 core dump（<code>ulimit -c unlimited</code> 或 systemd coredump），用与二进制匹配的 <code>gdb ./app core</code> 看 <code>bt full</code>、寄存器与线程；无法复现时，用 ASan 构建在预发/回放环境尝试；日志加 <code>std::source_location</code> 或结构化上下文；容器环境注意 core 路径与权限、符号服务器；崩溃若在锁/并发路径，结合 TSan 与卡死时的线程栈。面试可讲“一次 UAF：ASan 分配栈指向某容器扩容，旧迭代器被保存；修复为提前 reserve 或重新获取迭代器”。</p>
+<p><strong>Q：C++20/23 特性怎么在团队里落地？</strong>
+A：先确认工具链、CI、依赖库与目标平台支持；用特性宏/编译器版本矩阵做编译门禁；优先引入收益明确、风险低的特性（<code>span</code>、<code>jthread</code>、<code>format</code>、<code>ranges</code> 的局部使用），谨慎对待 modules 等生态不成熟的特性；老代码逐步迁移，新代码按规范使用；避免同一接口混用多套风格（例如半套 concepts、半套 SFINAE）。特性清单只是参考，工程闭环与可维护性更重要。</p>
+<p><strong>一句话记住</strong>：</p>
+<ul>
+<li>CMake 用 target 传播依赖：头文件 <code>PUBLIC</code>、内部警告 <code>PRIVATE</code>、接口 <code>INTERFACE</code>；依赖锁定版本。</li>
+<li>警告与 clang-tidy 是第一道免费测试；<code>-Werror</code> 要配基线治理，不要靠强转压警告。</li>
+<li>ASan/UBSan 一组、TSan 一组、Release 一组；ASan 与 TSan 不能同开，Valgrind 补未初始化读。</li>
+<li>Benchmark 必须 Release + <code>DoNotOptimize</code> + 重复 + 足够大数据；看相对回归，不看一次绝对值。</li>
+<li>perf 用 IPC/cache-miss 找方向、火焰图看热点，但 on-CPU 之外的时间要用别的工具；线上问题靠带符号构建 + core + 复现环境。</li>
+</ul>
 <h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -634,7 +854,7 @@ BM_Reserve/65536       150000 ns       149500 ns         4700</code></pre></div>
 <tr>
 <td>benchmark 显示“优化后快了 10 倍”，上线却没变化</td>
 <td>Debug 构建、计时区间过短、未 <code>DoNotOptimize</code>、数据全在缓存</td>
-<td>Release <code>-O2</code>；<code>DoNotOptimize</code>/<code>ClobberMemory</code>；足够大的数据与迭代；看中位数与方差</td>
+<td>Release；<code>DoNotOptimize</code>/<code>ClobberMemory</code>；足够大的数据与迭代；看中位数与方差</td>
 </tr>
 <tr>
 <td>clang-tidy 不生效或报“找不到编译数据库”</td>
@@ -661,15 +881,596 @@ BM_Reserve/65536       150000 ns       149500 ns         4700</code></pre></div>
 <td>sanitizer 只覆盖实际执行到的路径；并发错误有概率性</td>
 <td>用单元测试、压力测试与随机化输入扩大覆盖面；ASan 与 TSan 分构建长期跑</td>
 </tr>
+<tr>
+<td><code>perf stat</code> 报 <code>perf_event_open</code> 权限不足</td>
+<td><code>kernel.perf_event_paranoid</code> 限制，或容器没有 <code>CAP_PERFMON</code></td>
+<td>在受控环境调整 <code>perf_event_paranoid</code>（需管理员）；容器加权限；或改用 benchmark/应用内计时做相对比较</td>
+</tr>
+<tr>
+<td>照抄 preset 后 <code>cmake --preset</code> 报找不到生成器/预设</td>
+<td>本机没装 Ninja，或 CMake 版本低于 3.19/3.20，或 preset 文件不在源码根</td>
+<td>安装 Ninja 或删掉 <code>generator</code> 字段；用 <code>cmake --list-presets</code> 检查；确认 CMake 版本与 <code>CMakePresets.json</code> 位置</td>
+</tr>
+<tr>
+<td>ASan 构建在 CI 里被杀或内存不足</td>
+<td>ASan 的影子/红区/quarantine 放大内存，构建并发高</td>
+<td>降低构建并发；<code>ASAN_OPTIONS=quarantine_size_mb=...</code> 调整；给 CI 更大内存；不要关掉检查换通过</td>
+</tr>
+<tr>
+<td>测试二进制单独跑没问题，<code>ctest</code> 下超时</td>
+<td>测试里有阻塞等待、死锁或需要外部服务</td>
+<td>给测试设 <code>TIMEOUT</code> 属性；把集成测试与单测分开；用 <code>ctest -V</code> 看卡在哪个用例</td>
+</tr>
 </tbody></table></div>
+<h3 id="排错命令与定位步骤"><a class="heading-anchor" href="#排错命令与定位步骤" aria-hidden="true">#</a>排错命令与定位步骤</h3>
+<ol>
+<li><strong>定位构建/依赖问题</strong>：先看 CMake 配置日志与 presets；<code>compile_commands.json</code> 决定 clang-tidy 能否工作；目标属性用 <code>--verbose</code> 看真实命令行。不要用“删 build 重来”代替诊断（可以试，但要知道是哪一步坏了）。</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">cmake --list-presets
+cmake --preset debug-asan
+cmake --build --preset debug-asan --verbose 2&gt;&amp;1 | <span class="hljs-built_in">tail</span> -40
+<span class="hljs-comment"># 查看实际编译/链接命令（或打开 build/debug-asan/compile_commands.json）</span>
+cmake --build --preset debug-asan --target demo --verbose</code></pre></div>
+<ol start="2">
+<li><strong>让 Sanitizer 在 CI 里“响亮地失败”</strong>：ASan/UBSan 用 <code>halt_on_error=1</code>，UBSan 再加 <code>-fno-sanitize-recover=all</code>；TSan 用 <code>halt_on_error=1</code>；准备一份带符号的构建，报告里才能看到源码行与变量名。不要在 Sanitizer 构建下跑 benchmark 计时。</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 ./build/debug-asan/demo
+UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./build/debug-asan/demo
+TSAN_OPTIONS=halt_on_error=1 ./build/tsan/test_thread_pool</code></pre></div>
+<ol start="3">
+<li><strong>崩溃与卡死现场</strong>：先在复现环境打开 core dump，拿到 core 后用匹配的二进制与调试符号分析；卡死则看所有线程栈与锁；<code>terminate</code> 先看栈顶是否 <code>std::thread::~thread</code>。生产环境 attach gdb 会暂停进程，优先在流量低谷或复现环境做。</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-built_in">ulimit</span> -c unlimited
+gdb -batch -ex <span class="hljs-string">&#x27;bt full&#x27;</span> -ex <span class="hljs-string">&#x27;info threads&#x27;</span> ./build/release/demo core
+gdb -batch -ex <span class="hljs-string">&#x27;thread apply all bt&#x27;</span> -p <span class="hljs-string">&quot;<span class="hljs-subst">$(pgrep -n demo)</span>&quot;</span> 2&gt;/dev/null | <span class="hljs-built_in">head</span> -80</code></pre></div>
+<ol start="4">
+<li><strong>测试与回归</strong>：用 <code>ctest --output-on-failure</code> 看失败用例；<code>-R</code> 过滤、<code>--rerun-failed</code> 重跑；benchmark 用 <code>--benchmark_repetitions=5 --benchmark_min_time=0.2s</code>，把结果与基线对比；性能回归要看同一机器、同一 flags。</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">ctest --test-dir build/debug-asan --output-on-failure
+ctest --test-dir build/tsan -R thread_pool --output-on-failure
+./build/release/bench_submit
+./build/release/demo</code></pre></div>
+<ol start="5">
+<li><strong>性能热点与微架构指标</strong>：先 <code>perf stat</code> 判断计算/访存/分支方向，再 <code>perf record -g</code> 看热点；需要调用栈时加 <code>--call-graph dwarf</code> 或编译时保留帧指针；火焰图转出后看宽平台与高尖峰。若 <code>perf</code> 受限，用 benchmark 的分组对比与代码计时兜底，但要在结论里注明环境限制。</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">perf <span class="hljs-built_in">stat</span> -e cycles,instructions,cache-references,cache-misses,branches,branch-misses ./build/release/bench_submit
+perf record -g -F 99 -- ./build/release/bench_submit
+perf report --stdio --no-children | <span class="hljs-built_in">head</span> -40
+<span class="hljs-comment"># 生成火焰图（需 FlameGraph 脚本）：</span>
+<span class="hljs-comment"># perf script | ./stackcollapse-perf.pl | ./flamegraph.pl &gt; flame.svg</span></code></pre></div>
+<h3 id="工程实践建议"><a class="heading-anchor" href="#工程实践建议" aria-hidden="true">#</a>工程实践建议</h3>
+<ul>
+<li><strong>把工具链固化进项目</strong>：<code>CMakePresets.json</code> 固定 Debug/ASan/TSan/Release；<code>compile_commands.json</code> 给 clang-tidy/IDE；<code>.clang-format</code>/<code>.clang-tidy</code> 进仓库；新人 clone 后一条命令能构建、测试、跑 sanitizer。</li>
+<li><strong>分层设置检查</strong>：格式 → 警告 → clang-tidy → 单测 → ASan/UBSan → TSan → benchmark；每一层都要能在 CI 中独立失败；老项目先基线再收紧，避免“一天修 500 个警告”的疲劳战。</li>
+<li><strong>Sanitizer 构建要固定且分开</strong>：<code>asan-ubsan</code>、<code>tsan</code> 两个独立 job；固定编译器版本与 flags；出错时保留完整日志与复现命令；不要用 sanitizer 构建做性能测试。</li>
+<li><strong>测试覆盖风险而非行数</strong>：边界、异常、并发、关停、资源释放、错误输入；并发测试加 <code>TIMEOUT</code>，TSan 多轮运行；用覆盖率找“完全没测到”的模块，而不是追求 100%。</li>
+<li><strong>性能结论可复现</strong>：记录硬件、编译器、flags、数据规模、查询分布与重复次数；benchmark 与 perf 互相印证；优化前后用同一套数据与脚本；把回归阈值放进 CI，但阈值要留出机器噪声。</li>
+<li><strong>线上可观测性</strong>：带符号构建、core dump、结构化日志、关键指标（线程数、队列长度、锁等待、分配次数、P99）；工具只能分析你留下的现场。</li>
+<li><strong>不要为工具而工具</strong>：小项目先把 CMake + 单测 + ASan 跑通；复杂项目再上 TSan、benchmark、perf 与 CI 矩阵；每引入一个工具都要回答“它拦住哪类问题、谁维护、失败后怎么办”。</li>
+</ul>
+<h2 id="项目实战带测试与-sanitizer-的迷你线程池"><a class="heading-anchor" href="#项目实战带测试与-sanitizer-的迷你线程池" aria-hidden="true">#</a>项目实战：带测试与 Sanitizer 的迷你线程池</h2>
+<p><strong>目标（约 60–90 分钟，可拆成两次）</strong>：把第 7 章的线程池整理成一个可以交付的小工程：CMake target-based 构建、C++20、CTest 测试、ASan/UBSan 与 TSan 两套构建、一个冒烟基准、GitHub Actions CI，以及明确的验收标准。完成后你得到的不是“示例片段”，而是一个能离线构建、能自动验证、能定位并发问题的项目骨架。</p>
+<p><strong>项目结构</strong>：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">mini-threadpool/
+├── CMakeLists.txt              # 库、demo、测试、基准 + 警告选项
+├── CMakePresets.json           # debug-asan / tsan / release 三套配置
+├── include/mini/thread_pool.hpp
+├── src/thread_pool.cpp
+├── apps/demo.cpp
+├── tests/test_thread_pool.cpp  # 轻量断言 + CTest，无外部依赖
+├── bench/bench_submit.cpp      # 冒烟基准：吞吐与校验和
+├── .clang-format               # BasedOnStyle: Google（沿用前文）
+├── .clang-tidy                 # 第 2 节的检查集（沿用前文）
+└── .github/workflows/ci.yml    # ASan/UBSan、TSan、Release 三个 job</code></pre></div>
+<p>设计上有三个明确取舍：第一，测试不依赖 GoogleTest，用 CTest 直接跑一个带断言的自研测试程序，保证离线/内网也能构建；第二，线程池用 <code>std::thread</code> + 条件变量 + 停止标志，而不是 <code>std::jthread</code>，目的是让关停协议显式可见（第 7 章已经用过 jthread，这里换成更“手工”的写法，便于理解 <code>join</code> 与排空）；第三，基准是“冒烟基准”而非严谨微基准，用来验证吞吐趋势与结果校验，严谨比较请换 Google Benchmark（见第 5 节）。真实项目可按团队规范换测试框架与基准工具，但“测试 + Sanitizer + CI + 验收”的结构不变。</p>
+<p><strong>关键代码 1：公开头文件</strong>。<code>submit</code> 用 <code>std::packaged_task</code> 把返回值与异常装进 <code>std::future</code>；任务队列用 <code>std::function&lt;void()&gt;</code>，使任意可调用对象（包括 move-only 仿函数）都能入队；<code>shutdown()</code> 用 <code>std::call_once</code> 保证幂等，支持并发调用关停。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-comment">// include/mini/thread_pool.hpp</span>
+<span class="hljs-meta">#<span class="hljs-keyword">pragma</span> once</span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;condition_variable&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;cstddef&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;functional&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;future&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;memory&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;mutex&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;queue&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdexcept&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;thread&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;type_traits&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;utility&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;vector&gt;</span></span>
+
+<span class="hljs-keyword">namespace</span> mini {
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">ThreadPool</span> {
+<span class="hljs-keyword">public</span>:
+    <span class="hljs-function"><span class="hljs-keyword">explicit</span> <span class="hljs-title">ThreadPool</span><span class="hljs-params">(std::<span class="hljs-type">size_t</span> threads = std::thread::hardware_concurrency())</span></span>;
+    ~<span class="hljs-built_in">ThreadPool</span>();
+
+    <span class="hljs-built_in">ThreadPool</span>(<span class="hljs-type">const</span> ThreadPool&amp;) = <span class="hljs-keyword">delete</span>;
+    ThreadPool&amp; <span class="hljs-keyword">operator</span>=(<span class="hljs-type">const</span> ThreadPool&amp;) = <span class="hljs-keyword">delete</span>;
+    <span class="hljs-built_in">ThreadPool</span>(ThreadPool&amp;&amp;) = <span class="hljs-keyword">delete</span>;
+    ThreadPool&amp; <span class="hljs-keyword">operator</span>=(ThreadPool&amp;&amp;) = <span class="hljs-keyword">delete</span>;
+
+    <span class="hljs-comment">// 提交任务；若池已关闭，抛 std::runtime_error</span>
+    <span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">F</span>, <span class="hljs-keyword">class</span>... Args&gt;
+    <span class="hljs-function"><span class="hljs-keyword">auto</span> <span class="hljs-title">submit</span><span class="hljs-params">(F&amp;&amp; f, Args&amp;&amp;... args)</span>
+        -&gt; std::future&lt;std::<span class="hljs-type">invoke_result_t</span>&lt;F, Args...&gt;&gt;</span>;
+
+    <span class="hljs-function">std::<span class="hljs-type">size_t</span> <span class="hljs-title">pending</span><span class="hljs-params">()</span> <span class="hljs-type">const</span></span>;        <span class="hljs-comment">// 当前排队任务数（近似值）</span>
+    <span class="hljs-function">std::<span class="hljs-type">size_t</span> <span class="hljs-title">worker_count</span><span class="hljs-params">()</span> <span class="hljs-type">const</span></span>;   <span class="hljs-comment">// 当前 worker 线程数</span>
+    <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">shutdown</span><span class="hljs-params">()</span></span>;                    <span class="hljs-comment">// 幂等：排空已入队任务后 join 所有 worker</span>
+
+<span class="hljs-keyword">private</span>:
+    <span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">worker_loop</span><span class="hljs-params">()</span></span>;
+
+    <span class="hljs-keyword">mutable</span> std::mutex m_;
+    std::condition_variable cv_;
+    std::queue&lt;std::function&lt;<span class="hljs-type">void</span>()&gt;&gt; tasks_;
+    std::vector&lt;std::thread&gt; workers_;
+    std::once_flag shutdown_once_;
+    <span class="hljs-type">bool</span> stopping_ = <span class="hljs-literal">false</span>;
+};
+
+<span class="hljs-keyword">template</span> &lt;<span class="hljs-keyword">class</span> <span class="hljs-title class_">F</span>, <span class="hljs-keyword">class</span>... Args&gt;
+<span class="hljs-function"><span class="hljs-keyword">auto</span> <span class="hljs-title">ThreadPool::submit</span><span class="hljs-params">(F&amp;&amp; f, Args&amp;&amp;... args)</span>
+    -&gt; std::future&lt;std::<span class="hljs-type">invoke_result_t</span>&lt;F, Args...&gt;&gt; </span>{
+    <span class="hljs-keyword">using</span> R = std::<span class="hljs-type">invoke_result_t</span>&lt;F, Args...&gt;;
+    <span class="hljs-keyword">auto</span> task = std::make_shared&lt;std::packaged_task&lt;<span class="hljs-built_in">R</span>()&gt;&gt;(
+        [f = std::forward&lt;F&gt;(f),
+         ...args = std::forward&lt;Args&gt;(args)]() <span class="hljs-keyword">mutable</span> -&gt; R {
+            <span class="hljs-keyword">return</span> std::<span class="hljs-built_in">invoke</span>(std::<span class="hljs-built_in">move</span>(f), std::<span class="hljs-built_in">move</span>(args)...);
+        });
+    std::future&lt;R&gt; fut = task-&gt;<span class="hljs-built_in">get_future</span>();
+    {
+        <span class="hljs-function">std::lock_guard&lt;std::mutex&gt; <span class="hljs-title">lk</span><span class="hljs-params">(m_)</span></span>;
+        <span class="hljs-keyword">if</span> (stopping_) <span class="hljs-keyword">throw</span> std::<span class="hljs-built_in">runtime_error</span>(<span class="hljs-string">&quot;submit on stopped ThreadPool&quot;</span>);
+        tasks_.<span class="hljs-built_in">push</span>([task] { (*task)(); });
+    }
+    cv_.<span class="hljs-built_in">notify_one</span>();
+    <span class="hljs-keyword">return</span> fut;
+}
+
+}  <span class="hljs-comment">// namespace mini</span></code></pre></div>
+<p><strong>关键代码 2：实现</strong>。构造时创建 worker，若中途抛异常则先关停已创建的线程再向上抛；worker 在“停止且队列为空”时退出，从而保证 <code>shutdown()</code> 排空已提交任务；<code>shutdown()</code> 先置标志、<code>notify_all</code>，再 join，最后在锁内清空 <code>workers_</code>，与 <code>worker_count()</code> 的读取保持同步。<strong>约定</strong>：不得在池内任务里调用 <code>shutdown()</code> 或析构线程池（那会 join 自己）；析构期间不得并发 <code>submit</code>。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-comment">// src/thread_pool.cpp</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;mini/thread_pool.hpp&quot;</span></span>
+
+<span class="hljs-keyword">namespace</span> mini {
+
+ThreadPool::<span class="hljs-built_in">ThreadPool</span>(std::<span class="hljs-type">size_t</span> threads) {
+    <span class="hljs-keyword">if</span> (threads == <span class="hljs-number">0</span>) threads = <span class="hljs-number">1</span>;
+    workers_.<span class="hljs-built_in">reserve</span>(threads);
+    <span class="hljs-keyword">try</span> {
+        <span class="hljs-keyword">for</span> (std::<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; threads; ++i)
+            workers_.<span class="hljs-built_in">emplace_back</span>([<span class="hljs-keyword">this</span>] { <span class="hljs-built_in">worker_loop</span>(); });
+    } <span class="hljs-built_in">catch</span> (...) {
+        <span class="hljs-built_in">shutdown</span>();          <span class="hljs-comment">// 已有线程先关停，避免析构时 terminate</span>
+        <span class="hljs-keyword">throw</span>;
+    }
+}
+
+ThreadPool::~<span class="hljs-built_in">ThreadPool</span>() { <span class="hljs-built_in">shutdown</span>(); }
+
+<span class="hljs-function">std::<span class="hljs-type">size_t</span> <span class="hljs-title">ThreadPool::pending</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> </span>{
+    <span class="hljs-function">std::lock_guard&lt;std::mutex&gt; <span class="hljs-title">lk</span><span class="hljs-params">(m_)</span></span>;
+    <span class="hljs-keyword">return</span> tasks_.<span class="hljs-built_in">size</span>();
+}
+
+<span class="hljs-function">std::<span class="hljs-type">size_t</span> <span class="hljs-title">ThreadPool::worker_count</span><span class="hljs-params">()</span> <span class="hljs-type">const</span> </span>{
+    <span class="hljs-function">std::lock_guard&lt;std::mutex&gt; <span class="hljs-title">lk</span><span class="hljs-params">(m_)</span></span>;
+    <span class="hljs-keyword">return</span> workers_.<span class="hljs-built_in">size</span>();
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ThreadPool::shutdown</span><span class="hljs-params">()</span> </span>{
+    std::<span class="hljs-built_in">call_once</span>(shutdown_once_, [<span class="hljs-keyword">this</span>] {
+        {
+            std::lock_guard&lt;std::mutex&gt; <span class="hljs-built_in">lk</span>(m_);
+            stopping_ = <span class="hljs-literal">true</span>;
+        }
+        cv_.<span class="hljs-built_in">notify_all</span>();
+        <span class="hljs-keyword">for</span> (<span class="hljs-keyword">auto</span>&amp; t : workers_) {
+            <span class="hljs-keyword">if</span> (t.<span class="hljs-built_in">joinable</span>()) t.<span class="hljs-built_in">join</span>();
+        }
+        {
+            std::lock_guard&lt;std::mutex&gt; <span class="hljs-built_in">lk</span>(m_);
+            workers_.<span class="hljs-built_in">clear</span>();
+        }
+    });
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">ThreadPool::worker_loop</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-keyword">for</span> (;;) {
+        std::function&lt;<span class="hljs-type">void</span>()&gt; task;
+        {
+            <span class="hljs-function">std::unique_lock&lt;std::mutex&gt; <span class="hljs-title">lk</span><span class="hljs-params">(m_)</span></span>;
+            cv_.<span class="hljs-built_in">wait</span>(lk, [<span class="hljs-keyword">this</span>] { <span class="hljs-keyword">return</span> stopping_ || !tasks_.<span class="hljs-built_in">empty</span>(); });
+            <span class="hljs-keyword">if</span> (tasks_.<span class="hljs-built_in">empty</span>()) <span class="hljs-keyword">return</span>;      <span class="hljs-comment">// stopping_ 且队列已排空</span>
+            task = std::<span class="hljs-built_in">move</span>(tasks_.<span class="hljs-built_in">front</span>());
+            tasks_.<span class="hljs-built_in">pop</span>();
+        }
+        <span class="hljs-built_in">task</span>();
+    }
+}
+
+}  <span class="hljs-comment">// namespace mini</span></code></pre></div>
+<p><strong>关键代码 3：构建脚本</strong>。<code>project_warnings</code> 是一个 <code>INTERFACE</code> 目标，集中跨编译器的警告选项；库以 <code>PUBLIC</code> 暴露头文件与 <code>Threads::Threads</code>，demo/tests/bench 各自链接。测试用 <code>add_test</code> 并设置 <code>TIMEOUT 20</code>——若并发测试死锁，CTest 会杀掉而不是挂住 CI。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cmake</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cmake"><span class="hljs-keyword">cmake_minimum_required</span>(VERSION <span class="hljs-number">3.20</span>)
+<span class="hljs-keyword">project</span>(mini_threadpool LANGUAGES CXX)
+
+<span class="hljs-keyword">set</span>(CMAKE_CXX_STANDARD <span class="hljs-number">20</span>)
+<span class="hljs-keyword">set</span>(CMAKE_CXX_STANDARD_REQUIRED <span class="hljs-keyword">ON</span>)
+<span class="hljs-keyword">set</span>(CMAKE_CXX_EXTENSIONS <span class="hljs-keyword">OFF</span>)
+<span class="hljs-keyword">set</span>(CMAKE_EXPORT_COMPILE_COMMANDS <span class="hljs-keyword">ON</span>)
+
+<span class="hljs-keyword">option</span>(MINI_POOL_BUILD_TESTS <span class="hljs-string">&quot;Build tests&quot;</span> <span class="hljs-keyword">ON</span>)
+<span class="hljs-keyword">option</span>(MINI_POOL_BUILD_BENCH <span class="hljs-string">&quot;Build benchmark&quot;</span> <span class="hljs-keyword">ON</span>)
+
+<span class="hljs-keyword">find_package</span>(Threads REQUIRED)
+
+<span class="hljs-comment"># 警告选项集中在一个 INTERFACE 目标里，按需链接，避免全局污染</span>
+<span class="hljs-keyword">add_library</span>(project_warnings INTERFACE)
+<span class="hljs-keyword">target_compile_options</span>(project_warnings INTERFACE
+  $&lt;$&lt;CXX_COMPILER_ID:MSVC&gt;:/W4&gt;
+  $&lt;$&lt;CXX_COMPILER_ID:MSVC&gt;:/permissive-&gt;
+  $&lt;$&lt;<span class="hljs-keyword">NOT</span>:$&lt;CXX_COMPILER_ID:MSVC&gt;&gt;:-Wall&gt;
+  $&lt;$&lt;<span class="hljs-keyword">NOT</span>:$&lt;CXX_COMPILER_ID:MSVC&gt;&gt;:-Wextra&gt;
+  $&lt;$&lt;<span class="hljs-keyword">NOT</span>:$&lt;CXX_COMPILER_ID:MSVC&gt;&gt;:-Wpedantic&gt;
+  $&lt;$&lt;<span class="hljs-keyword">NOT</span>:$&lt;CXX_COMPILER_ID:MSVC&gt;&gt;:-Wconversion&gt;
+  $&lt;$&lt;<span class="hljs-keyword">NOT</span>:$&lt;CXX_COMPILER_ID:MSVC&gt;&gt;:-Wshadow&gt;)
+
+<span class="hljs-keyword">add_library</span>(mini_pool src/thread_pool.cpp)
+<span class="hljs-keyword">target_include_directories</span>(mini_pool PUBLIC <span class="hljs-variable">${CMAKE_CURRENT_SOURCE_DIR}</span>/<span class="hljs-keyword">include</span>)
+<span class="hljs-keyword">target_link_libraries</span>(mini_pool PUBLIC Threads::Threads)
+<span class="hljs-keyword">target_link_libraries</span>(mini_pool PRIVATE project_warnings)
+
+<span class="hljs-keyword">add_executable</span>(demo apps/demo.cpp)
+<span class="hljs-keyword">target_link_libraries</span>(demo PRIVATE mini_pool project_warnings)
+
+<span class="hljs-keyword">if</span>(MINI_POOL_BUILD_TESTS)
+  <span class="hljs-keyword">enable_testing</span>()
+  <span class="hljs-keyword">add_executable</span>(test_thread_pool tests/test_thread_pool.cpp)
+  <span class="hljs-keyword">target_link_libraries</span>(test_thread_pool PRIVATE mini_pool project_warnings)
+  <span class="hljs-keyword">add_test</span>(NAME thread_pool <span class="hljs-keyword">COMMAND</span> test_thread_pool)
+  <span class="hljs-keyword">set_tests_properties</span>(thread_pool PROPERTIES TIMEOUT <span class="hljs-number">20</span>)
+<span class="hljs-keyword">endif</span>()
+
+<span class="hljs-keyword">if</span>(MINI_POOL_BUILD_BENCH)
+  <span class="hljs-keyword">add_executable</span>(bench_submit bench/bench_submit.cpp)
+  <span class="hljs-keyword">target_link_libraries</span>(bench_submit PRIVATE mini_pool project_warnings)
+<span class="hljs-keyword">endif</span>()</code></pre></div>
+<p><strong>关键代码 4：演示程序与测试</strong>。demo 提交 16 个平方任务并求和；测试覆盖返回值、批量任务、异常传播、并行度、关停排空、排队计数与并发提交七类场景。并行度测试用 <code>std::latch</code> 强迫两个任务同时运行——如果线程池实际只有一个 worker，该测试会死锁，由 CTest 的 20 秒超时兜底，这也是“测试要能失败”的例子。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-comment">// apps/demo.cpp</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;vector&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;mini/thread_pool.hpp&quot;</span></span>
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-function">mini::ThreadPool <span class="hljs-title">pool</span><span class="hljs-params">(<span class="hljs-number">4</span>)</span></span>;
+    std::vector&lt;std::future&lt;<span class="hljs-type">long</span> <span class="hljs-type">long</span>&gt;&gt; results;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">1</span>; i &lt;= <span class="hljs-number">16</span>; ++i)
+        results.<span class="hljs-built_in">push_back</span>(pool.<span class="hljs-built_in">submit</span>([i] { <span class="hljs-keyword">return</span> <span class="hljs-number">1LL</span> * i * i; }));
+    <span class="hljs-type">long</span> <span class="hljs-type">long</span> sum = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-keyword">auto</span>&amp; f : results) sum += f.<span class="hljs-built_in">get</span>();
+    std::cout &lt;&lt; <span class="hljs-string">&quot;workers=&quot;</span> &lt;&lt; pool.<span class="hljs-built_in">worker_count</span>()
+              &lt;&lt; <span class="hljs-string">&quot; sum=&quot;</span> &lt;&lt; sum &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}</code></pre></div>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-comment">// tests/test_thread_pool.cpp</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;atomic&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;chrono&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;cstddef&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;future&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;latch&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdexcept&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;string&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;thread&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;vector&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;mini/thread_pool.hpp&quot;</span></span>
+
+<span class="hljs-keyword">namespace</span> {
+<span class="hljs-type">int</span> failures = <span class="hljs-number">0</span>;
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> CHECK(cond)                                                          \
+    do {                                                                     \
+        <span class="hljs-keyword">if</span> (!(cond)) {                                                       \
+            std::cerr &lt;&lt; <span class="hljs-string">&quot;FAIL &quot;</span> &lt;&lt; __FILE__ &lt;&lt; <span class="hljs-string">&#x27;:&#x27;</span> &lt;&lt; __LINE__ &lt;&lt; <span class="hljs-string">&quot;: &quot;</span>      \
+                      &lt;&lt; #cond &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;                                      \
+            ++failures;                                                      \
+        }                                                                    \
+    } while (false)</span>
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">test_submit_returns_value</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-function">mini::ThreadPool <span class="hljs-title">pool</span><span class="hljs-params">(<span class="hljs-number">2</span>)</span></span>;
+    <span class="hljs-built_in">CHECK</span>(pool.<span class="hljs-built_in">submit</span>([](<span class="hljs-type">int</span> a, <span class="hljs-type">int</span> b) { <span class="hljs-keyword">return</span> a + b; }, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>).<span class="hljs-built_in">get</span>() == <span class="hljs-number">5</span>);
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">test_many_tasks</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-function">mini::ThreadPool <span class="hljs-title">pool</span><span class="hljs-params">(<span class="hljs-number">4</span>)</span></span>;
+    std::vector&lt;std::future&lt;<span class="hljs-type">long</span> <span class="hljs-type">long</span>&gt;&gt; futures;
+    futures.<span class="hljs-built_in">reserve</span>(<span class="hljs-number">1000</span>);
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">1</span>; i &lt;= <span class="hljs-number">1000</span>; ++i)
+        futures.<span class="hljs-built_in">emplace_back</span>(pool.<span class="hljs-built_in">submit</span>([i] { <span class="hljs-keyword">return</span> <span class="hljs-number">1LL</span> * i * i; }));
+    <span class="hljs-type">long</span> <span class="hljs-type">long</span> sum = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-keyword">auto</span>&amp; f : futures) sum += f.<span class="hljs-built_in">get</span>();
+    <span class="hljs-type">long</span> <span class="hljs-type">long</span> expected = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">1</span>; i &lt;= <span class="hljs-number">1000</span>; ++i) expected += <span class="hljs-number">1LL</span> * i * i;
+    <span class="hljs-built_in">CHECK</span>(sum == expected);
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">test_exception_propagates</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-function">mini::ThreadPool <span class="hljs-title">pool</span><span class="hljs-params">(<span class="hljs-number">1</span>)</span></span>;
+    <span class="hljs-keyword">auto</span> bad = pool.<span class="hljs-built_in">submit</span>([]() -&gt; <span class="hljs-type">int</span> { <span class="hljs-keyword">throw</span> std::<span class="hljs-built_in">runtime_error</span>(<span class="hljs-string">&quot;boom&quot;</span>); });
+    <span class="hljs-type">bool</span> caught = <span class="hljs-literal">false</span>;
+    <span class="hljs-keyword">try</span> {
+        (<span class="hljs-type">void</span>)bad.<span class="hljs-built_in">get</span>();
+    } <span class="hljs-built_in">catch</span> (<span class="hljs-type">const</span> std::runtime_error&amp; e) {
+        caught = (std::<span class="hljs-built_in">string</span>(e.<span class="hljs-built_in">what</span>()) == <span class="hljs-string">&quot;boom&quot;</span>);
+    }
+    <span class="hljs-built_in">CHECK</span>(caught);
+    <span class="hljs-built_in">CHECK</span>(pool.<span class="hljs-built_in">submit</span>([] { <span class="hljs-keyword">return</span> <span class="hljs-number">7</span>; }).<span class="hljs-built_in">get</span>() == <span class="hljs-number">7</span>);   <span class="hljs-comment">// 池仍可继续服务</span>
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">test_worker_parallelism</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-function">mini::ThreadPool <span class="hljs-title">pool</span><span class="hljs-params">(<span class="hljs-number">2</span>)</span></span>;
+    std::latch both{<span class="hljs-number">2</span>};
+    <span class="hljs-keyword">auto</span> a = pool.<span class="hljs-built_in">submit</span>([&amp;both] {
+        both.<span class="hljs-built_in">count_down</span>();
+        both.<span class="hljs-built_in">wait</span>();
+        <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+    });
+    <span class="hljs-keyword">auto</span> b = pool.<span class="hljs-built_in">submit</span>([&amp;both] {
+        both.<span class="hljs-built_in">count_down</span>();
+        both.<span class="hljs-built_in">wait</span>();
+        <span class="hljs-keyword">return</span> <span class="hljs-number">2</span>;
+    });
+    <span class="hljs-built_in">CHECK</span>(a.<span class="hljs-built_in">get</span>() + b.<span class="hljs-built_in">get</span>() == <span class="hljs-number">3</span>);
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">test_drain_on_shutdown</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-function">mini::ThreadPool <span class="hljs-title">pool</span><span class="hljs-params">(<span class="hljs-number">2</span>)</span></span>;
+    std::atomic&lt;<span class="hljs-type">int</span>&gt; done{<span class="hljs-number">0</span>};
+    <span class="hljs-keyword">constexpr</span> <span class="hljs-type">int</span> N = <span class="hljs-number">100</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; N; ++i)
+        (<span class="hljs-type">void</span>)pool.<span class="hljs-built_in">submit</span>([&amp;done] {
+            std::this_thread::<span class="hljs-built_in">sleep_for</span>(std::chrono::<span class="hljs-built_in">milliseconds</span>(<span class="hljs-number">1</span>));
+            done.<span class="hljs-built_in">fetch_add</span>(<span class="hljs-number">1</span>, std::memory_order_relaxed);
+        });
+    pool.<span class="hljs-built_in">shutdown</span>();                                   <span class="hljs-comment">// 应排空已入队任务</span>
+    <span class="hljs-built_in">CHECK</span>(done.<span class="hljs-built_in">load</span>() == N);
+    <span class="hljs-built_in">CHECK</span>(pool.<span class="hljs-built_in">worker_count</span>() == <span class="hljs-number">0</span>);
+    <span class="hljs-type">bool</span> rejected = <span class="hljs-literal">false</span>;
+    <span class="hljs-keyword">try</span> {
+        (<span class="hljs-type">void</span>)pool.<span class="hljs-built_in">submit</span>([] { <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>; });
+    } <span class="hljs-built_in">catch</span> (<span class="hljs-type">const</span> std::runtime_error&amp;) {
+        rejected = <span class="hljs-literal">true</span>;
+    }
+    <span class="hljs-built_in">CHECK</span>(rejected);                                   <span class="hljs-comment">// 关停后拒绝新任务</span>
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">test_pending_tracks_queue</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-function">mini::ThreadPool <span class="hljs-title">pool</span><span class="hljs-params">(<span class="hljs-number">1</span>)</span></span>;
+    std::latch started{<span class="hljs-number">1</span>};
+    std::latch release{<span class="hljs-number">1</span>};
+    <span class="hljs-keyword">auto</span> f1 = pool.<span class="hljs-built_in">submit</span>([&amp;] {
+        started.<span class="hljs-built_in">count_down</span>();
+        release.<span class="hljs-built_in">wait</span>();
+        <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+    });
+    started.<span class="hljs-built_in">wait</span>();                                    <span class="hljs-comment">// 此时 f1 正在运行</span>
+    <span class="hljs-keyword">auto</span> f2 = pool.<span class="hljs-built_in">submit</span>([] { <span class="hljs-keyword">return</span> <span class="hljs-number">2</span>; });
+    <span class="hljs-keyword">auto</span> f3 = pool.<span class="hljs-built_in">submit</span>([] { <span class="hljs-keyword">return</span> <span class="hljs-number">3</span>; });
+    <span class="hljs-built_in">CHECK</span>(pool.<span class="hljs-built_in">pending</span>() == std::<span class="hljs-type">size_t</span>{<span class="hljs-number">2</span>});           <span class="hljs-comment">// 两个任务在排队</span>
+    release.<span class="hljs-built_in">count_down</span>();
+    <span class="hljs-built_in">CHECK</span>(f<span class="hljs-number">1.</span><span class="hljs-built_in">get</span>() + f<span class="hljs-number">2.</span><span class="hljs-built_in">get</span>() + f<span class="hljs-number">3.</span><span class="hljs-built_in">get</span>() == <span class="hljs-number">6</span>);
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">test_concurrent_submit</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-function">mini::ThreadPool <span class="hljs-title">pool</span><span class="hljs-params">(<span class="hljs-number">4</span>)</span></span>;
+    std::atomic&lt;<span class="hljs-type">long</span> <span class="hljs-type">long</span>&gt; total{<span class="hljs-number">0</span>};
+    std::vector&lt;std::thread&gt; producers;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> p = <span class="hljs-number">0</span>; p &lt; <span class="hljs-number">4</span>; ++p) {
+        producers.<span class="hljs-built_in">emplace_back</span>([&amp;pool, &amp;total] {
+            <span class="hljs-type">long</span> <span class="hljs-type">long</span> local = <span class="hljs-number">0</span>;
+            <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; <span class="hljs-number">200</span>; ++i)
+                local += pool.<span class="hljs-built_in">submit</span>([i] { <span class="hljs-keyword">return</span> <span class="hljs-built_in">static_cast</span>&lt;<span class="hljs-type">long</span> <span class="hljs-type">long</span>&gt;(i); }).<span class="hljs-built_in">get</span>();
+            total.<span class="hljs-built_in">fetch_add</span>(local);
+        });
+    }
+    <span class="hljs-keyword">for</span> (<span class="hljs-keyword">auto</span>&amp; t : producers) t.<span class="hljs-built_in">join</span>();
+    <span class="hljs-type">const</span> <span class="hljs-type">long</span> <span class="hljs-type">long</span> expected = <span class="hljs-number">4LL</span> * <span class="hljs-number">19900</span>;            <span class="hljs-comment">// 4 × (0+1+...+199)</span>
+    <span class="hljs-built_in">CHECK</span>(total.<span class="hljs-built_in">load</span>() == expected);
+}
+
+<span class="hljs-function"><span class="hljs-type">void</span> <span class="hljs-title">run</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">char</span>* name, <span class="hljs-type">void</span> (*fn)())</span> </span>{
+    <span class="hljs-type">const</span> <span class="hljs-type">int</span> before = failures;
+    <span class="hljs-built_in">fn</span>();
+    std::cout &lt;&lt; (failures == before ? <span class="hljs-string">&quot;[ OK ] &quot;</span> : <span class="hljs-string">&quot;[FAIL] &quot;</span>) &lt;&lt; name &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}
+
+}  <span class="hljs-comment">// namespace</span>
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-built_in">run</span>(<span class="hljs-string">&quot;submit_returns_value&quot;</span>, test_submit_returns_value);
+    <span class="hljs-built_in">run</span>(<span class="hljs-string">&quot;many_tasks&quot;</span>, test_many_tasks);
+    <span class="hljs-built_in">run</span>(<span class="hljs-string">&quot;exception_propagates&quot;</span>, test_exception_propagates);
+    <span class="hljs-built_in">run</span>(<span class="hljs-string">&quot;worker_parallelism&quot;</span>, test_worker_parallelism);
+    <span class="hljs-built_in">run</span>(<span class="hljs-string">&quot;drain_on_shutdown&quot;</span>, test_drain_on_shutdown);
+    <span class="hljs-built_in">run</span>(<span class="hljs-string">&quot;pending_tracks_queue&quot;</span>, test_pending_tracks_queue);
+    <span class="hljs-built_in">run</span>(<span class="hljs-string">&quot;concurrent_submit&quot;</span>, test_concurrent_submit);
+    <span class="hljs-keyword">if</span> (failures != <span class="hljs-number">0</span>) {
+        std::cerr &lt;&lt; failures &lt;&lt; <span class="hljs-string">&quot; check(s) failed\n&quot;</span>;
+        <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+    }
+    std::cout &lt;&lt; <span class="hljs-string">&quot;all tests passed\n&quot;</span>;
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}</code></pre></div>
+<p><strong>关键代码 5：preset、冒烟基准与 CI</strong>。presets 固化三套构建；<code>debug-asan</code> 加 <code>-O1</code> 让报告更可读，<code>tsan</code> 用 <code>Debug</code> 加 <code>-O1</code>（不要用 <code>RelWithDebInfo</code>，否则构建类型自带的 <code>-O2</code> 会覆盖 <code>-O1</code>、降低报告精度）；<code>release</code> 用于 benchmark 与性能冒烟。<code>bench_submit</code> 提交 10 万个任务并校验和，用来观察吞吐趋势与发现“大规模提交下的崩溃/死锁”，不追求微基准精度。</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">json</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-json"><span class="hljs-punctuation">{</span>
+  <span class="hljs-attr">&quot;version&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">2</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;configurePresets&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">[</span>
+    <span class="hljs-punctuation">{</span>
+      <span class="hljs-attr">&quot;name&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;debug-asan&quot;</span><span class="hljs-punctuation">,</span>
+      <span class="hljs-attr">&quot;generator&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;Ninja&quot;</span><span class="hljs-punctuation">,</span>
+      <span class="hljs-attr">&quot;binaryDir&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;${sourceDir}/build/debug-asan&quot;</span><span class="hljs-punctuation">,</span>
+      <span class="hljs-attr">&quot;cacheVariables&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
+        <span class="hljs-attr">&quot;CMAKE_BUILD_TYPE&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;Debug&quot;</span><span class="hljs-punctuation">,</span>
+        <span class="hljs-attr">&quot;CMAKE_CXX_FLAGS&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer&quot;</span>
+      <span class="hljs-punctuation">}</span>
+    <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-punctuation">{</span>
+      <span class="hljs-attr">&quot;name&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;tsan&quot;</span><span class="hljs-punctuation">,</span>
+      <span class="hljs-attr">&quot;generator&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;Ninja&quot;</span><span class="hljs-punctuation">,</span>
+      <span class="hljs-attr">&quot;binaryDir&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;${sourceDir}/build/tsan&quot;</span><span class="hljs-punctuation">,</span>
+      <span class="hljs-attr">&quot;cacheVariables&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
+        <span class="hljs-attr">&quot;CMAKE_BUILD_TYPE&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;Debug&quot;</span><span class="hljs-punctuation">,</span>
+        <span class="hljs-attr">&quot;CMAKE_CXX_FLAGS&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;-O1 -g -fsanitize=thread -fno-omit-frame-pointer&quot;</span>
+      <span class="hljs-punctuation">}</span>
+    <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-punctuation">{</span>
+      <span class="hljs-attr">&quot;name&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;release&quot;</span><span class="hljs-punctuation">,</span>
+      <span class="hljs-attr">&quot;generator&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;Ninja&quot;</span><span class="hljs-punctuation">,</span>
+      <span class="hljs-attr">&quot;binaryDir&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;${sourceDir}/build/release&quot;</span><span class="hljs-punctuation">,</span>
+      <span class="hljs-attr">&quot;cacheVariables&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;CMAKE_BUILD_TYPE&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;Release&quot;</span> <span class="hljs-punctuation">}</span>
+    <span class="hljs-punctuation">}</span>
+  <span class="hljs-punctuation">]</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;buildPresets&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">[</span>
+    <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;name&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;debug-asan&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;configurePreset&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;debug-asan&quot;</span> <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;name&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;tsan&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;configurePreset&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;tsan&quot;</span> <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;name&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;release&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;configurePreset&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;release&quot;</span> <span class="hljs-punctuation">}</span>
+  <span class="hljs-punctuation">]</span>
+<span class="hljs-punctuation">}</span></code></pre></div>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-comment">// bench/bench_submit.cpp</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;chrono&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;cstddef&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;vector&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;mini/thread_pool.hpp&quot;</span></span>
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-keyword">constexpr</span> std::<span class="hljs-type">size_t</span> N = <span class="hljs-number">100000</span>;
+    <span class="hljs-function">mini::ThreadPool <span class="hljs-title">pool</span><span class="hljs-params">(<span class="hljs-number">4</span>)</span></span>;
+    <span class="hljs-keyword">auto</span> t0 = std::chrono::steady_clock::<span class="hljs-built_in">now</span>();
+    std::vector&lt;std::future&lt;<span class="hljs-type">int</span>&gt;&gt; futures;
+    futures.<span class="hljs-built_in">reserve</span>(N);
+    <span class="hljs-keyword">for</span> (std::<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; N; ++i)
+        futures.<span class="hljs-built_in">push_back</span>(pool.<span class="hljs-built_in">submit</span>([i] { <span class="hljs-keyword">return</span> <span class="hljs-built_in">static_cast</span>&lt;<span class="hljs-type">int</span>&gt;(i &amp; <span class="hljs-number">0xFFU</span>); }));
+    <span class="hljs-type">long</span> <span class="hljs-type">long</span> sum = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-keyword">auto</span>&amp; f : futures) sum += f.<span class="hljs-built_in">get</span>();
+    <span class="hljs-keyword">auto</span> t1 = std::chrono::steady_clock::<span class="hljs-built_in">now</span>();
+    <span class="hljs-type">double</span> ms = std::chrono::<span class="hljs-built_in">duration</span>&lt;<span class="hljs-type">double</span>, std::milli&gt;(t1 - t0).<span class="hljs-built_in">count</span>();
+    std::cout &lt;&lt; <span class="hljs-string">&quot;tasks=&quot;</span> &lt;&lt; N &lt;&lt; <span class="hljs-string">&quot; sum=&quot;</span> &lt;&lt; sum &lt;&lt; <span class="hljs-string">&quot; ms=&quot;</span> &lt;&lt; ms &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}</code></pre></div>
+<div class="code-block"><div class="code-header"><span class="code-lang">yaml</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-yaml"><span class="hljs-attr">name:</span> <span class="hljs-string">ci</span>
+<span class="hljs-attr">on:</span> [<span class="hljs-string">push</span>, <span class="hljs-string">pull_request</span>]
+<span class="hljs-attr">jobs:</span>
+  <span class="hljs-attr">asan-ubsan:</span>
+    <span class="hljs-attr">runs-on:</span> <span class="hljs-string">ubuntu-latest</span>
+    <span class="hljs-attr">steps:</span>
+      <span class="hljs-bullet">-</span> <span class="hljs-attr">uses:</span> <span class="hljs-string">actions/checkout@v4</span>
+      <span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">Configure</span> <span class="hljs-string">(ASan</span> <span class="hljs-string">+</span> <span class="hljs-string">UBSan)</span>
+        <span class="hljs-attr">run:</span> <span class="hljs-string">cmake</span> <span class="hljs-string">--preset</span> <span class="hljs-string">debug-asan</span>
+      <span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">Build</span>
+        <span class="hljs-attr">run:</span> <span class="hljs-string">cmake</span> <span class="hljs-string">--build</span> <span class="hljs-string">--preset</span> <span class="hljs-string">debug-asan</span>
+      <span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">Test</span>
+        <span class="hljs-attr">run:</span> <span class="hljs-string">ctest</span> <span class="hljs-string">--test-dir</span> <span class="hljs-string">build/debug-asan</span> <span class="hljs-string">--output-on-failure</span>
+  <span class="hljs-attr">tsan:</span>
+    <span class="hljs-attr">runs-on:</span> <span class="hljs-string">ubuntu-latest</span>
+    <span class="hljs-attr">steps:</span>
+      <span class="hljs-bullet">-</span> <span class="hljs-attr">uses:</span> <span class="hljs-string">actions/checkout@v4</span>
+      <span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">Configure</span> <span class="hljs-string">(TSan)</span>
+        <span class="hljs-attr">run:</span> <span class="hljs-string">cmake</span> <span class="hljs-string">--preset</span> <span class="hljs-string">tsan</span>
+      <span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">Build</span>
+        <span class="hljs-attr">run:</span> <span class="hljs-string">cmake</span> <span class="hljs-string">--build</span> <span class="hljs-string">--preset</span> <span class="hljs-string">tsan</span>
+      <span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">Test</span> <span class="hljs-string">under</span> <span class="hljs-string">TSan</span>
+        <span class="hljs-attr">run:</span> <span class="hljs-string">|
+          ctest --test-dir build/tsan --output-on-failure
+          for i in $(seq 1 20); do ./build/tsan/test_thread_pool &gt; /dev/null || exit 1; done
+</span>  <span class="hljs-attr">release:</span>
+    <span class="hljs-attr">runs-on:</span> <span class="hljs-string">ubuntu-latest</span>
+    <span class="hljs-attr">steps:</span>
+      <span class="hljs-bullet">-</span> <span class="hljs-attr">uses:</span> <span class="hljs-string">actions/checkout@v4</span>
+      <span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">Configure</span> <span class="hljs-string">(Release)</span>
+        <span class="hljs-attr">run:</span> <span class="hljs-string">cmake</span> <span class="hljs-string">--preset</span> <span class="hljs-string">release</span>
+      <span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">Build</span>
+        <span class="hljs-attr">run:</span> <span class="hljs-string">cmake</span> <span class="hljs-string">--build</span> <span class="hljs-string">--preset</span> <span class="hljs-string">release</span>
+      <span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">Test</span>
+        <span class="hljs-attr">run:</span> <span class="hljs-string">ctest</span> <span class="hljs-string">--test-dir</span> <span class="hljs-string">build/release</span> <span class="hljs-string">--output-on-failure</span>
+      <span class="hljs-bullet">-</span> <span class="hljs-attr">name:</span> <span class="hljs-string">Benchmark</span> <span class="hljs-string">smoke</span>
+        <span class="hljs-attr">run:</span> <span class="hljs-string">./build/release/bench_submit</span></code></pre></div>
+<p><strong>运行方式</strong>：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># 1) ASan + UBSan：功能与内存/UB 检查</span>
+cmake --preset debug-asan
+cmake --build --preset debug-asan
+ctest --test-dir build/debug-asan --output-on-failure
+./build/debug-asan/demo
+
+<span class="hljs-comment"># 2) TSan：并发正确性，多跑几轮</span>
+cmake --preset tsan
+cmake --build --preset tsan
+./build/tsan/test_thread_pool
+<span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> $(<span class="hljs-built_in">seq</span> 1 20); <span class="hljs-keyword">do</span> ./build/tsan/test_thread_pool &gt;/dev/null || { <span class="hljs-built_in">echo</span> <span class="hljs-string">&quot;fail at <span class="hljs-variable">$i</span>&quot;</span>; <span class="hljs-built_in">break</span>; }; <span class="hljs-keyword">done</span>
+
+<span class="hljs-comment"># 3) Release：基准与性能冒烟</span>
+cmake --preset release
+cmake --build --preset release
+./build/release/test_thread_pool
+./build/release/bench_submit
+
+<span class="hljs-comment"># 4) 可选静态检查（需要 clang-tidy 与 compile_commands.json）</span>
+clang-tidy -p build/release src/thread_pool.cpp
+clang-format --dry-run --Werror include/mini/thread_pool.hpp src/thread_pool.cpp</code></pre></div>
+<p>若机器没有 Ninja，去掉 presets 里的 <code>generator</code> 字段，或直接用等价的 <code>cmake -S . -B build/debug-asan -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS=&quot;-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer&quot;</code>。</p>
+<p><strong>预期输出</strong>（耗时与地址随机器变化；测试结果确定）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text"># demo
+workers=4 sum=1496
+
+# test_thread_pool（在 ASan、TSan、Release 下结果一致）
+[ OK ] submit_returns_value
+[ OK ] many_tasks
+[ OK ] exception_propagates
+[ OK ] worker_parallelism
+[ OK ] drain_on_shutdown
+[ OK ] pending_tracks_queue
+[ OK ] concurrent_submit
+all tests passed
+
+# ctest（以 debug-asan 为例）
+Test project .../build/debug-asan
+    Start 1: thread_pool
+1/1 Test #1: thread_pool .........................   Passed    0.05 sec
+100% tests passed, 0 tests failed out of 1
+
+# bench_submit（Release，ms 随机器变化；sum 确定）
+tasks=100000 sum=12742320 ms=...</code></pre></div>
+<p><code>sum=1496</code> 是 1 到 16 的平方和；<code>sum=12742320</code> 是 10 万个 <code>i &amp; 0xFF</code> 的和（每 256 个一整轮，共 390 整轮加 160 个余数）。TSan 的 20 轮循环应全部静默；若报告 <code>data race</code>，优先检查 <code>stopping_</code>、<code>tasks_</code>、<code>workers_</code> 是否都在锁内访问，以及 <code>shutdown()</code> 与 <code>submit()</code> 是否被并发调用。</p>
+<p><strong>验收标准</strong>：</p>
+<ul>
+<li><input disabled="" type="checkbox"> 三套 preset 均能配置并构建成功，<code>-Wall -Wextra -Wpedantic -Wconversion -Wshadow</code> 零警告；<code>compile_commands.json</code> 生成。</li>
+<li><input disabled="" type="checkbox"> ASan/UBSan 下 <code>ctest</code> 通过且无 <code>ERROR: AddressSanitizer</code> / <code>runtime error</code> 报告；TSan 下 20 轮全部通过且无 <code>WARNING: ThreadSanitizer</code>；Release 下测试同样通过。</li>
+<li><input disabled="" type="checkbox"> demo 输出 <code>workers=4 sum=1496</code>；测试输出 7 行 <code>[ OK ]</code> 与 <code>all tests passed</code>；bench 输出 <code>tasks=100000 sum=12742320</code> 与耗时的毫秒数。</li>
+<li><input disabled="" type="checkbox"> 代码结构清晰：<code>submit</code> 在头文件模板、<code>worker_loop</code>/<code>shutdown</code> 在 <code>.cpp</code>；<code>include</code> 目录以 <code>PUBLIC</code> 暴露、警告以 <code>PRIVATE</code> 传播；<code>project_warnings</code> 只链接到自己的 target。</li>
+<li><input disabled="" type="checkbox"> 测试覆盖：返回值、异常传播、并行度（latch）、关停排空与拒绝新任务、排队计数、并发提交；<code>TIMEOUT 20</code> 生效。</li>
+<li><input disabled="" type="checkbox"> 能解释：为什么 <code>shutdown()</code> 要先置标志再 <code>notify_all</code> 再 join；为什么 worker 要在“停止且队列为空”时才退出；为什么关停后 <code>submit</code> 抛异常；为什么不能在 worker 内调用 <code>shutdown()</code>；为什么 TSan 与 ASan 分构建。</li>
+<li><input disabled="" type="checkbox"> 能说出至少一个已知限制与改进（如：无界队列可能导致内存膨胀；<code>shutdown()</code> 期间不等待正在执行任务的返回值；任务内异常已由 <code>packaged_task</code> 捕获；<code>worker_count()</code> 在关闭后为 0 等）。</li>
+</ul>
+<p><strong>可选扩展</strong>：</p>
+<ul>
+<li>把任务队列换成第 7 章的有界阻塞队列，加入 <code>submit</code> 阻塞或拒绝策略；增加 <code>pending()</code> 上限与背压测试。</li>
+<li>增加 <code>try_submit</code>（队列满立即失败）与 <code>submit_after</code>/超时等待；用 <code>std::chrono</code> 写尾延迟测试。</li>
+<li>改用 <code>std::jthread</code> + <code>stop_token</code> 做 worker，比较析构与取消语义；或保留 <code>std::thread</code> 但加 <code>std::stop_source</code> 做协作停止。</li>
+<li>把测试迁移到 GoogleTest，用 <code>TEST</code>/<code>TEST_P</code> 参数化不同线程数与任务数；接入 CTest 的 <code>gtest_discover_tests</code>，体验与自研 harness 的差异。</li>
+<li>用 Google Benchmark 重写基准，加入 <code>DoNotOptimize</code> 与重复统计；对比“提交 10 万个小任务”和“每任务批量处理 100 个元素”的吞吐，理解任务粒度与调度开销。</li>
+<li>做一次真实的性能诊断：用 <code>perf stat -e context-switches,...</code> 对比 1、2、4、8 个 worker 的吞吐与上下文切换，用 <code>perf record</code> 看热点，写下结论与适用规模。</li>
+</ul>
 <h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
 <ul>
 <li>CMake 的现代用法是 target-based：<code>PUBLIC</code>/<code>PRIVATE</code>/<code>INTERFACE</code> 精确传播头文件、选项与依赖；生成器表达式处理编译器差异；<code>FetchContent</code>/<code>find_package</code> 管理第三方依赖，务必锁定版本；<code>compile_commands.json</code> 与 presets 让工具链可复现。</li>
-<li>警告是第一道免费测试：<code>-Wall -Wextra -Wpedantic -Wconversion -Wshadow</code> 与 <code>/W4</code> 覆盖常见缺陷，CI 用 <code>-Werror</code> 固化；clang-tidy 管语义缺陷，clang-format 管风格，抑制要精确到检查项并写理由。</li>
-<li>ASan 用影子内存与红区抓越界、UAF、重复释放与泄漏；UBSan 抓有符号溢出等未定义行为；TSan 抓数据竞争与锁序问题。三者都需 <code>-g</code>、合理优化级别与真实测试覆盖，且 ASan/TSan 不能同链接。</li>
-<li>Valgrind memcheck 无需重编，擅长未初始化读，但慢 10–30 倍且对栈越界不敏感；与 ASan 互补，适合 nightly 或可疑问题复现。</li>
+<li>警告是第一道免费测试：<code>-Wall -Wextra -Wpedantic -Wconversion -Wshadow</code> 与 <code>/W4</code> 覆盖常见缺陷，CI 用 <code>-Werror</code> 固化但要有基线；clang-tidy 管语义缺陷，clang-format 管风格，抑制要精确到检查项并写理由。</li>
+<li>ASan 用影子内存与红区抓越界、UAF、重复释放与泄漏；UBSan 抓有符号溢出等未定义行为；TSan 抓数据竞争与锁序问题。三者都需要 <code>-g</code>、合理优化级别与真实测试覆盖，且 ASan/TSan 不能同链接。Valgrind memcheck 无需重编，擅长未初始化读，但慢 10–30 倍且对栈越界不敏感；与 ASan 互补，适合 nightly 或可疑问题复现。</li>
 <li>GoogleTest 用 <code>TEST</code>/<code>TEST_F</code> 与 <code>EXPECT_*</code> 固定行为契约，CTest 统一调度；Google Benchmark 要在 Release 下用 <code>DoNotOptimize</code>、足够的数据量与重复次数，关注相对回归而非单次绝对数值。</li>
-<li><code>perf stat</code> 看 IPC、缓存与分支指标，<code>perf record</code> + 火焰图看 on-CPU 热点；火焰图宽度是采样占比，锁等待与 I/O 需额外工具。C++20/23 特性按项目编译器支持逐步引入，工程闭环比追逐新特性更重要。</li>
+<li><code>perf stat</code> 看 IPC、缓存与分支指标，<code>perf record</code> + 火焰图看 on-CPU 热点；火焰图宽度是采样占比，锁等待与 I/O 需额外工具；线上问题依赖带符号构建、core dump 与可复现环境。</li>
+<li>工程闭环比追逐新特性更重要：格式 → 静态检查 → 警告 → 单测 → Sanitizer → 基准 → CI，每一步都能独立失败；本项目实战把这条链落成了一个可运行、可验收、可扩展的小工程。</li>
 </ul>
 <h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
 <p><strong>练习 1（CMake 重构）</strong>：下面的旧配置把路径与警告写成了全局设置，导致测试也继承了库的内部选项。请改成 target-based 写法，并说明 <code>PUBLIC</code>、<code>PRIVATE</code>、<code>INTERFACE</code> 各自的用途：</p>
@@ -690,7 +1491,7 @@ BM_Reserve/65536       150000 ns       149500 ns         4700</code></pre></div>
 <span class="hljs-keyword">enable_testing</span>()
 <span class="hljs-keyword">add_executable</span>(tests tests/<span class="hljs-keyword">test</span>.cpp)
 <span class="hljs-keyword">target_link_libraries</span>(tests PRIVATE calc GTest::gtest_main)</code></pre></div>
-<p><code>PUBLIC</code> 表示“我自己编译需要，使用者也需要”（如公共头文件目录、公共依赖）；<code>PRIVATE</code> 表示“只有我自己需要”（如内部警告选项、只在 <code>.cpp</code> 中使用的依赖）；<code>INTERFACE</code> 表示“我不编译，但使用者需要”（header-only 库、纯接口目标）。注意全局 <code>-Werror</code> 不应影响三方库；若 <code>foo</code> 是 IMPORTED target，可用 <code>SYSTEM</code> 包含目录降低其警告。测试通过链接 <code>calc</code> 自动获得 <code>include</code> 路径，无需重复写 <code>include_directories</code>。</p>
+<p><code>PUBLIC</code> 表示“我自己编译需要，使用者也需要”（如公共头文件目录、公共依赖）；<code>PRIVATE</code> 表示“只有我自己需要”（如内部警告选项、只在 <code>.cpp</code> 中使用的依赖）；<code>INTERFACE</code> 表示“我不编译，但使用者需要”（header-only 库、纯接口目标，例如本项目里的 <code>project_warnings</code>）。注意全局 <code>-Werror</code> 不应影响三方库；若 <code>foo</code> 是 IMPORTED target，可用 <code>SYSTEM</code> 包含目录降低其警告。测试通过链接 <code>calc</code> 自动获得 <code>include</code> 路径，无需重复写 <code>include_directories</code>。思路要点：<strong>把“编译需求”挂在产生它的 target 上，让依赖关系自动传播。</strong></p>
 </div></details>
 <p><strong>练习 2（读 ASan 报告）</strong>：下面的程序在 ASan 下报错，请根据报告片段指出错误类型、出错位置与根因，并给出两种修复：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
@@ -707,13 +1508,13 @@ freed by thread T0 here:
     #0 0x… in operator delete[](void*)
     #1 0x… in main use_after_free.cpp:5
 0x602000000010 is located 0 bytes inside of 16-byte region [0x602000000010,0x602000000020)</code></pre></div>
-<details><summary>参考答案与解题思路</summary><div class="details-body"><p>错误类型是 <code>heap-use-after-free</code>：第 5 行 <code>delete[] p</code> 释放了 16 字节的数组，第 6 行仍读取 <code>p[0]</code>，ASan 在第一次读时命中 <code>0xfd</code>（已释放）影子值并报错。报告里 <code>READ of size 4</code>、<code>freed by thread T0</code> 与 <code>use_after_free.cpp:5</code> 分别指出访问类型、释放者与释放位置；<code>16-byte region</code> 对应 <code>4 × 4</code> 字节。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>错误类型是 <code>heap-use-after-free</code>：第 5 行 <code>delete[] p</code> 释放了 16 字节的数组，第 6 行仍读取 <code>p[0]</code>，ASan 在第一次读时命中 <code>0xfd</code>（已释放）影子值并报错。报告里 <code>READ of size 4</code>、<code>freed by thread T0</code> 与 <code>use_after_free.cpp:5</code> 分别指出访问类型、释放者与释放位置；<code>16-byte region</code> 对应 4 × 4 字节。</p>
 <p>修复一：不要让访问发生在释放之后——把输出移到 <code>delete[]</code> 之前，或先保存值：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-keyword">auto</span>* p = <span class="hljs-keyword">new</span> <span class="hljs-type">int</span>[<span class="hljs-number">4</span>]{<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>, <span class="hljs-number">4</span>};
 <span class="hljs-type">int</span> first = p[<span class="hljs-number">0</span>];
 <span class="hljs-keyword">delete</span>[] p;
 std::cout &lt;&lt; first &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;</code></pre></div>
-<p>修复二：用 RAII 容器/智能指针管理生命周期，如 <code>std::vector&lt;int&gt; v{1,2,3,4}; std::cout &lt;&lt; v[0] &lt;&lt; '\n';</code> 或 <code>auto p = std::make_unique&lt;int[]&gt;(4);</code>，从根源上消除手动释放。<code>delete[]</code> 后把指针置空（<code>p = nullptr</code>）只能防止“再次 delete”，不能防止“解引用空指针前先读到旧值”；ASan 的 <code>-fsanitize=address</code> 与 UBSan 联用可同时覆盖这两类错误。若误用 <code>delete</code> 释放 <code>new[]</code>，ASan 还会报 <code>alloc-dealloc-mismatch</code>。</p>
+<p>修复二：用 RAII 容器/智能指针管理生命周期，如 <code>std::vector&lt;int&gt; v{1,2,3,4}; std::cout &lt;&lt; v[0] &lt;&lt; '\n';</code> 或 <code>auto p = std::make_unique&lt;int[]&gt;(4);</code>，从根源上消除手动释放。<code>delete[]</code> 后把指针置空（<code>p = nullptr</code>）只能防止“再次 delete”，不能防止“解引用空指针前先读到旧值”；ASan 的 <code>-fsanitize=address</code> 与 UBSan 联用可同时覆盖这两类错误。若误用 <code>delete</code> 释放 <code>new[]</code>，ASan 还会报 <code>alloc-dealloc-mismatch</code>。思路要点：<strong>先读“错误类型 + 访问/释放栈”，再改所有权设计；不要只把 <code>delete</code> 往后挪一行。</strong></p>
 </div></details>
 <p><strong>练习 3（警告与静态检查）</strong>：下面代码在 <code>-Wall -Wextra -Wconversion -Wshadow</code> 下会报哪些问题？逐条说明根因并修正；再写出对应的 clang-tidy 检查名：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
@@ -732,11 +1533,11 @@ std::cout &lt;&lt; first &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span
     std::cout &lt;&lt; total &lt;&lt; <span class="hljs-string">&#x27; &#x27;</span> &lt;&lt; ratio &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
 }</code></pre></div>
 <details><summary>参考答案与解题思路</summary><div class="details-body"><p>第一处：<code>int i</code> 与 <code>v.size()</code>（<code>std::size_t</code>，无符号）比较，触发 <code>-Wsign-compare</code>；当 <code>v.size()</code> 很大时 <code>int</code> 还会溢出。修正为 <code>std::size_t i = 0</code>，或使用范围 for <code>for (int x : v) total += x;</code>（C++23 也可用 <code>std::ranges::fold_left</code>）。第二处：<code>total / 2</code> 是整数除法，<code>3 / 2 = 1</code>，再转成 <code>double</code> 得到 <code>1.0</code>；这不是编译警告能发现的逻辑错误（<code>int</code> 到 <code>double</code> 是拓宽转换，<code>-Wconversion</code> 不会报），但 clang-tidy 的 <code>bugprone-integer-division</code> 可以提示。修正为 <code>double ratio = total / 2.0;</code> 或 <code>static_cast&lt;double&gt;(total) / 2;</code>。第三处（可选）：<code>int total</code> 与 <code>int x</code> 在大量数据下可能溢出，考虑 <code>long long</code> 或用 <code>std::accumulate(v.begin(), v.end(), 0LL)</code>。此外变量 <code>total</code> 在 <code>sum</code> 与 <code>main</code> 中同名但不构成 <code>-Wshadow</code>（不同作用域）；若在 <code>sum</code> 内再声明外层同名变量才会触发。</p>
-<p>clang-tidy 相关检查：<code>bugprone-integer-division</code>（整数除法）、<code>bugprone-narrowing-conversions</code>（窄化）、<code>modernize-loop-convert</code>（改成范围 for）、<code>performance-*</code>（不必要的拷贝）。修复后：<code>for (int x : v) total += x;</code> 与 <code>double ratio = total / 2.0;</code>。关键是让类型匹配并显式表达意图，而不是用强转压掉警告。</p>
+<p>clang-tidy 相关检查：<code>bugprone-integer-division</code>（整数除法）、<code>bugprone-narrowing-conversions</code>（窄化）、<code>modernize-loop-convert</code>（改成范围 for）、<code>performance-*</code>（不必要的拷贝）。修复后：<code>for (int x : v) total += x;</code> 与 <code>double ratio = total / 2.0;</code>。关键是让类型匹配并显式表达意图，而不是用强转压掉警告。思路要点：<strong>编译器警告抓“类型与形式”，clang-tidy 抓“语义模式”，逻辑错误还要靠测试与断言。</strong></p>
 </div></details>
 <p><strong>练习 4（基准与剖析设计）</strong>：需要比较“100 万条 <code>id -&gt; value</code> 的查找”中 <code>std::unordered_map</code>、<code>std::map</code> 与排序 <code>std::vector&lt;std::pair&lt;int,int&gt;&gt;</code> + <code>lower_bound</code> 的性能。请列出至少三处会导致 benchmark 结果失真的设计问题，并给出改进方案；再说明如果火焰图显示 70% 时间在 <code>std::map</code> 的节点访问上，你会如何验证与优化。</p>
 <details><summary>参考答案与解题思路</summary><div class="details-body"><p>失真问题与改进：1）在 Debug 构建下跑，<code>std::map</code> 的指针追逐与 <code>unordered_map</code> 的哈希都被调试检查拖慢——必须在 Release <code>-O2</code>/<code>-O3</code> 下测，并记录编译器与 flags；2）只测“构建一次、查一次”或在循环里重建容器——应把构建与查找分开计时，查找循环足够长（例如 100 万次随机查询），用 <code>DoNotOptimize</code> 防优化；3）数据量太小或查询集中在少量键，数据全在缓存里、无法反映真实内存压力——应使用 100 万条真实规模的键，随机打乱查询顺序，并考虑热/冷缓存两种情形；4）只跑一次或迭代次数太少，受调度/频率波动影响——使用 <code>--benchmark_repetitions=5</code>、看中位数与离散度，固定 CPU 频率、关闭后台任务；5）未给 <code>unordered_map</code> <code>reserve</code>、未设 <code>max_load_factor</code>，导致 rehash 混入构建时间——构建前 <code>reserve(N)</code>，并单独报告构建时间；6）查询结果未被使用而被编译器消除——用 <code>DoNotOptimize</code>/<code>ClobberMemory</code> 或累加校验和并输出。另外要避免把“首次访问页错误”算进查找时间，可先预热。</p>
-<p>火焰图显示 70% 在 <code>map</code> 节点访问，说明随机指针追逐与缓存未命中是主因。验证方法：用 <code>perf stat</code> 对比 <code>cache-misses</code>、<code>instructions</code>、IPC；用 <code>perf record -g</code> 确认热点栈；在相同查询集下比较排序 vector + <code>lower_bound</code> 的查找时间与内存占用（约 8 MB 对约 40 MB+），并测构建/更新成本。若读多写少，排序 vector 往往显著更快；若需频繁插入，可考虑批量重建、<code>std::flat_map</code>（C++23）、或哈希表配合良好哈希与 <code>reserve</code>。优化后重新跑同一 benchmark 与 perf，确认相对基线改善且未引入回归；若时间停留在内存分配或随机访存，可进一步用 <code>perf mem</code>/缓存指标或按数据分区（分块、<code>B</code> 树式结构）优化。</p>
+<p>火焰图显示 70% 在 <code>map</code> 节点访问，说明随机指针追逐与缓存未命中是主因。验证方法：用 <code>perf stat</code> 对比 <code>cache-misses</code>、<code>instructions</code>、IPC；用 <code>perf record -g</code> 确认热点栈；在相同查询集下比较排序 vector + <code>lower_bound</code> 的查找时间与内存占用（约 8 MB 对约 40 MB+），并测构建/更新成本。若读多写少，排序 vector 往往显著更快；若需频繁插入，可考虑批量重建、<code>std::flat_map</code>（C++23）、或哈希表配合良好哈希与 <code>reserve</code>。优化后重新跑同一 benchmark 与 perf，确认相对基线改善且未引入回归；若时间停留在内存分配或随机访存，可进一步用 <code>perf mem</code>/缓存指标或按数据分区（分块、B 树式结构）优化。思路要点：<strong>benchmark 的结论必须能回答“数据规模、读写比例、缓存状态、构建时间”，否则不可迁移到真实场景。</strong></p>
 </div></details>
 
       </div>
@@ -751,6 +1552,7 @@ std::cout &lt;&lt; first &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span
   <div class="toc-title">本页目录</div>
   <ul class="toc-list">
     <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#程序员视角这章用在哪">程序员视角：这章用在哪</a></li>
     <li class="toc-h2"><a href="#cmake-多目录工程target-based-配置与依赖">CMake 多目录工程：target-based 配置与依赖</a></li>
     <li class="toc-h2"><a href="#编译警告clang-tidy-与-clang-format">编译警告、clang-tidy 与 clang-format</a></li>
     <li class="toc-h2"><a href="#sanitizer-三件套asanubsantsan">Sanitizer 三件套：ASan、UBSan、TSan</a></li>
@@ -758,7 +1560,11 @@ std::cout &lt;&lt; first &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span
     <li class="toc-h2"><a href="#测试与基准googletest-与-google-benchmark">测试与基准：GoogleTest 与 Google Benchmark</a></li>
     <li class="toc-h2"><a href="#perf-与火焰图入门">perf 与火焰图入门</a></li>
     <li class="toc-h2"><a href="#c2023-特性清单工程模板与学习路线">C++20/23 特性清单、工程模板与学习路线</a></li>
+    <li class="toc-h2"><a href="#面试高频与速查">面试高频与速查</a></li>
     <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h3"><a href="#排错命令与定位步骤">排错命令与定位步骤</a></li>
+    <li class="toc-h3"><a href="#工程实践建议">工程实践建议</a></li>
+    <li class="toc-h2"><a href="#项目实战带测试与-sanitizer-的迷你线程池">项目实战：带测试与 Sanitizer 的迷你线程池</a></li>
     <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
     <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
   </ul>

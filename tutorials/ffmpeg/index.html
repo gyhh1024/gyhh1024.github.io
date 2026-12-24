@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="从采样定理、YUV420p 与 RGB-YUV 矩阵出发，贯穿复杂滤镜图、H.264/H.265 GOP 与量化、PTS/DTS 时间基精确换算、libav 解封装/编解码 C API、RTMP/HLS 推流与音视频同步。">
+<meta name="description" content="从命令行到 libav C API：音视频基础、滤镜图、H.264、时间基、解封装、解码/编码、推流与音画同步，配 ffprobe 排错与项目实战。">
 <title>FFmpeg — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -32,105 +32,106 @@
       <div class="course-badge" style="--course-color:#d97706;width:52px;height:52px;font-size:1rem">AV</div>
       <h1>FFmpeg</h1>
     </div>
-    <p class="desc">从采样定理、YUV420p 与 RGB-YUV 矩阵出发，贯穿复杂滤镜图、H.264/H.265 GOP 与量化、PTS/DTS 时间基精确换算、libav 解封装/编解码 C API、RTMP/HLS 推流与音视频同步。</p>
+    <p class="desc">从命令行到 libav C API：音视频基础、滤镜图、H.264、时间基、解封装、解码/编码、推流与音画同步，配 ffprobe 排错与项目实战。</p>
     <div class="syllabus-meta">
       <span class="pill">基础 → 实战</span>
       <span>前置知识：C 语言基础、命令行</span>
       <span>·</span>
       <span>8 章</span>
       <span>·</span>
-      <span>3.6 万字</span>
+      <span>7.1 万字</span>
       <span>·</span>
-      <span>约 229 分钟</span>
+      <span>约 366 分钟</span>
     </div>
     <a class="btn-primary" href="/posts/ffmpeg-01-media-math-containers/">从第 01 章开始学习 →</a>
   </section>
+  <p class="reading-hint">每章固定结构：程序员视角（用在哪）→ 正文与代码（数学推导折叠可选）→ 面试高频与速查 → 常见坑与排错 → 实战小任务 → 小结与练习。</p>
   <div class="chapter-list"><a class="chapter-item" href="/posts/ffmpeg-01-media-math-containers/" data-slug="ffmpeg-01-media-math-containers">
   <div class="chapter-num">01</div>
   <div class="chapter-body">
     <h3>FFmpeg 01 · 音视频基础、采样定理与 YUV 色彩空间</h3>
-    <p>从模拟信号数字化、奈奎斯特采样定理与量化信噪比出发，推导 PCM/原始视频码率、YUV420p 平面布局、BT.601/BT.709 矩阵及容器与编码分工。</p>
+    <p>从程序员视角算清一帧画面与一段音频的体积，读懂 ffprobe 的像素格式与色彩标记，复现并排查发灰、偏绿、红蓝互换等线上事故；附 Python 验证脚本、排错清单与面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>4,524 字</span>
-    <span>约 27 min</span>
+    <span>8,414 字</span>
+    <span>约 42 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/ffmpeg-02-cli-filtergraph/" data-slug="ffmpeg-02-cli-filtergraph">
   <div class="chapter-num">02</div>
   <div class="chapter-body">
     <h3>FFmpeg 02 · 命令行架构、流选择与复杂滤镜图</h3>
-    <p>拆解 FFmpeg 内部解封装-解码-滤镜-编码-封装管线，深入 -c copy、-map 流映射、-ss 双模式 seek 原理、filter_complex 拓扑与 ffprobe 分析。</p>
+    <p>把 ffmpeg 命令当成可复用的工程配方：读懂管线与选项位置，用 -map 保住多音轨，选对 -ss 与 -c copy，写对滤镜图；附画中画与拼接模板、ffprobe 排错和面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,466 字</span>
-    <span>约 20 min</span>
+    <span>8,322 字</span>
+    <span>约 40 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/ffmpeg-03-video-codecs-h264/" data-slug="ffmpeg-03-video-codecs-h264">
   <div class="chapter-num">03</div>
   <div class="chapter-body">
     <h3>FFmpeg 03 · 视频编码核心原理：H.264/HEVC 帧内帧间与量化</h3>
-    <p>从空间与时间冗余出发，逐模块剖析宏块/CTU、I/P/B 帧重排、帧内与运动补偿预测、二维 DCT 量化手算、去块滤波、CABAC 及标准演进权衡。</p>
+    <p>把 H.264 当成工程里的压缩器：I/P/B 与 GOP 如何影响延迟和拖动，CRF 与 QP 怎么取舍，花屏、色带、卡顿如何排查；附带手算折叠的变换量化、Python 实测、排错命令与面试题。</p>
   </div>
   <div class="chapter-stats">
-    <span>4,188 字</span>
-    <span>约 24 min</span>
+    <span>10,797 字</span>
+    <span>约 48 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/ffmpeg-04-audio-timebase/" data-slug="ffmpeg-04-audio-timebase">
   <div class="chapter-num">04</div>
   <div class="chapter-body">
     <h3>FFmpeg 04 · 音频编码、声道重采样与时间基 PTS/DTS 数学</h3>
-    <p>拆解人耳临界频带与心理声学掩蔽模型、AAC/MP3/Opus 帧长与 Planar/Packed 布局，深入 AVRational 时间基与 av_rescale_q 零漂移换算数学。</p>
+    <p>从听感讲清 AAC/Opus 帧长与音频内存布局，再把有理数时间基换算写成可运行脚本：手算 44.1k 到 90k 映射、定位负 PTS 与音画漂移，附排错清单和面试题。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,245 字</span>
-    <span>约 19 min</span>
+    <span>9,246 字</span>
+    <span>约 43 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/ffmpeg-05-libavformat-demux/" data-slug="ffmpeg-05-libavformat-demux">
   <div class="chapter-num">05</div>
   <div class="chapter-body">
     <h3>FFmpeg 05 · libavformat 解封装 C API 与引用计数纪律</h3>
-    <p>系统梳理 FFmpeg 七大核心库与 4.x~7.x API 演进，图解 AVFormatContext 对象关系与 AVPacket 零拷贝引用计数，附完整可编译 C 解封装程序与自定义 AVIO 思路。</p>
+    <p>用 C 跑通 libavformat 解封装：读懂核心对象与引用计数，处理 EAGAIN 和超时取消，自定义 AVIO 读取内存或加密源，附完整可编译程序、排错命令与面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>4,531 字</span>
-    <span>约 27 min</span>
+    <span>7,307 字</span>
+    <span>约 38 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/ffmpeg-06-decode-sws-swr/" data-slug="ffmpeg-06-decode-sws-swr">
   <div class="chapter-num">06</div>
   <div class="chapter-body">
     <h3>FFmpeg 06 · 解码、图像缩放与音频重采样实战</h3>
-    <p>拆解 libavcodec send/receive 解码状态机、EAGAIN/EOF 与 B 帧 Flush 丢帧陷阱，剖析 AVFrame linesize 对齐坑，完成 libswscale 缩放与 libswresample 重采样的可编译 C 程序。</p>
+    <p>用 C 跑通解码—缩放—重采样管线：吃透 send/receive 状态机与 NULL 排空，避开 linesize 对齐、色彩范围与重采样尾样本的坑，附可编译程序、验收命令与面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,500 字</span>
-    <span>约 38 min</span>
+    <span>8,230 字</span>
+    <span>约 49 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/ffmpeg-07-encode-nalu-streaming/" data-slug="ffmpeg-07-encode-nalu-streaming">
   <div class="chapter-num">07</div>
   <div class="chapter-body">
     <h3>FFmpeg 07 · 编码、x264 参数调优、NALU 结构与推流切片</h3>
-    <p>厘清 CRF/CBR/VBR/ABR 码控与 preset/tune 调参本质，对比 Annex-B 起始码与 MP4 AVCC 长度前缀，给出 H.264+MP4 编码程序及 RTMP/HLS 推流切片要点。</p>
+    <p>从码控到推流：用 C 把原始帧编成 H.264 并封装 MP4，讲清码率、画质与延迟的取舍，读懂 Annex-B/AVCC 装箱与参数集，附切片调参、排错命令与面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,510 字</span>
-    <span>约 37 min</span>
+    <span>8,543 字</span>
+    <span>约 50 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/ffmpeg-08-avsync-player/" data-slug="ffmpeg-08-avsync-player">
   <div class="chapter-num">08</div>
   <div class="chapter-body">
     <h3>FFmpeg 08 · 音视频同步原理与多线程迷你播放器架构</h3>
-    <p>证明为何自由播放必然不同步，对比 Audio/Video/External Clock 三种同步策略与阈值公式，设计解码/渲染/音频回调三线程与有界安全队列，剖析迷你播放器核心代码。</p>
+    <p>从零搭一个 C 迷你播放器：用 Audio Master 与阈值滞回管住音画同步，设计有界 Packet/Frame/Audio 队列和音频回调，附完整项目结构、验收脚本、排错命令与面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,498 字</span>
-    <span>约 37 min</span>
+    <span>9,895 字</span>
+    <span>约 56 min</span>
   </div>
 </a></div>
 </main>

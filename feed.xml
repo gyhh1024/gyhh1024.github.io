@@ -1,708 +1,708 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
-    <title>CS &amp; AI 从 0 到 1 系统教程</title>
+    <title>CS &amp; AI 从 0 到 1：程序员视角系统教程</title>
     <link>https://gyhh1024.github.io/</link>
-    <description>面向工程师与自学者：从数学基础、计算机核心课到图形视觉、音视频、现代 C++、嵌入式与大模型的深度图文教程，公式离线预渲染，代码可复现。</description>
+    <description>面向程序员与自学者：从计算机核心课、图形视觉与音视频到现代 C++、嵌入式与大模型。正文以代码、工程实践、排错与面试速查为主，数学推导默认折叠，想深入再展开。</description>
     <atom:link href="https://gyhh1024.github.io/feed.xml" rel="self" type="application/rss+xml"/>
     <item>
       <title>微积分 09 · 微积分在计算机与机器学习中的实战</title>
       <link>https://gyhh1024.github.io/posts/calculus-09-calculus-in-cs-ml/</link>
       <guid>https://gyhh1024.github.io/posts/calculus-09-calculus-in-cs-ml/</guid>
-      <description>对比前向与反向自动微分，完整推导反向传播、Softmax+交叉熵梯度与梯度下降收敛步长上界，串起动量、牛顿法、KL/ELBO，并手写可运行的迷你自动微分引擎。</description>
+      <description>从求导三条路线到反向传播、Softmax+交叉熵、梯度下降收敛与 KL/ELBO；最后手写可运行的 mini-autograd 项目，训练 XOR 并做梯度检查，附验收、排错与面试速查。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>操作系统 09 · 现代 OS 隔离与全景串联：Namespace/Cgroup 与迷你内核实验</title>
       <link>https://gyhh1024.github.io/posts/operating-systems-09-containers-mini-os/</link>
       <guid>https://gyhh1024.github.io/posts/operating-systems-09-containers-mini-os/</guid>
-      <description>拆解 Linux Namespace、cgroup v2 与 OverlayFS 如何无虚拟机开销构建容器，串联从敲下 ls 到像素上屏全链路，并用 Python 集成迷你 OS 实验。</description>
+      <description>拆解 Namespace、cgroup v2 与 OverlayFS 如何用共享内核拼出容器，串起 ls 到像素上屏的全链路；附容器排错命令、全链路面试题，以及可运行的 miniOS 与容器实验项目。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>微积分 08 · 多元微积分、梯度 Hessian 与拉格朗日乘子</title>
       <link>https://gyhh1024.github.io/posts/calculus-08-multivariable-lagrange/</link>
       <guid>https://gyhh1024.github.io/posts/calculus-08-multivariable-lagrange/</guid>
-      <description>建立多元极限、偏导、方向导数与梯度最陡上升，推导雅可比矩阵与 Hessian 正定判别，由等高线与梯度正交推出拉格朗日乘子法与 KKT 直观，并做极坐标二重积分换元。</description>
+      <description>把梯度、Hessian 与约束优化落到代码：用 NumPy 做梯度检查、用特征值判鞍点、用拉格朗日/KKT 解释正则与影子价格，并做极坐标采样验证；附面试速查与优化体检项目。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机图形学 08 · PBR 微表面模型、IBL 与全局光照</title>
       <link>https://gyhh1024.github.io/posts/computer-graphics-08-pbr-gi/</link>
       <guid>https://gyhh1024.github.io/posts/computer-graphics-08-pbr-gi/</guid>
-      <description>完整推导 Cook-Torrance 微表面 BRDF 的 GGX 法线分布、Schlick 菲涅耳与 Smith 几何遮蔽，讲透金属度-粗糙度工作流、Split-Sum IBL 近似及 PCSS/延迟渲染/GI 技术全景。</description>
+      <description>把 Blinn-Phong 升级为物理材质：Cook–Torrance、金属度-粗糙度、IBL 与实时 GI。附可运行验证与 mini IBL 项目：预滤波、DFG LUT、球体渲染和验收测试。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机网络 08 · 网络安全、TLS 1.3 推导与抓包排障实战</title>
       <link>https://gyhh1024.github.io/posts/computer-networks-08-tls-diagnostics/</link>
       <guid>https://gyhh1024.github.io/posts/computer-networks-08-tls-diagnostics/</guid>
-      <description>从密码学四件套与 CA 信任链出发，手算经典 DH 与有限域椭圆曲线 ECDHE，对照 TLS 1.2 vs 1.3 握手时序，剖析常见攻击防御并交付生产级抓包排障手册。</description>
+      <description>用程序员视角讲 HTTPS 与排障：证书链、ECDHE 前向安全、TLS 1.3 握手、攻击与抓包证据链；配可运行探测脚本和抓包排障项目，学完能定位证书错配、TLS 慢与 RST。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机组成原理 08 · 总线、中断、DMA 与综合实战：手写五段流水线模拟器</title>
       <link>https://gyhh1024.github.io/posts/computer-organization-08-bus-io-simulator/</link>
       <guid>https://gyhh1024.github.io/posts/computer-organization-08-bus-io-simulator/</guid>
-      <description>拆解同步/异步总线、PCIe 编码与带宽计算、MMIO/中断/DMA 零拷贝流程，并以完整可运行的 Python 五段流水线模拟器完成全系列毕业实战。</description>
+      <description>从程序员视角看总线、中断与 DMA 到毕业项目：会算 PCIe 带宽、会写 volatile 与屏障、能排查 IO 瓶颈，并完成带前递、Load-Use 与分支冲刷的流水线模拟器及自动验收。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机系统原理 08 · 系统级 I/O、并发与高并发网络编程</title>
       <link>https://gyhh1024.github.io/posts/computer-systems-08-io-network-concurrency/</link>
       <guid>https://gyhh1024.github.io/posts/computer-systems-08-io-network-concurrency/</guid>
-      <description>拆解 Unix 三层文件表、RIO 健壮读写、epoll 内核红黑树与 LT/ET 差异、线程同步与死锁条件，并实现迷你线程池与非阻塞状态机。</description>
+      <description>用程序员视角打通 I/O 与高并发：读懂三层文件表、写健壮读写与 epoll ET 服务器，掌握线程池、死锁与信号处理，并完成可压测的迷你 Reactor 项目与排错清单。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>C++ 08 · 工程化工具链与 Sanitizer 实战</title>
       <link>https://gyhh1024.github.io/posts/cpp-08-toolchain-sanitizers/</link>
       <guid>https://gyhh1024.github.io/posts/cpp-08-toolchain-sanitizers/</guid>
-      <description>以 CMake 组织多目录工程，结合 ASan/UBSan/TSan、Valgrind、GoogleTest、benchmark 与 clang-tidy/perf 建立完整的现代 C++ 质量与性能工程闭环。</description>
+      <description>用 CMake、警告、clang-tidy、Sanitizer、基准与 perf 搭起质量闭环；附线程池项目实战，带测试、CI 与验收标准，学完能独立搭工程、排查常见内存与并发问题、做性能回归。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>数据库 08 · 分布式数据库、复制、分片与 Raft 共识</title>
       <link>https://gyhh1024.github.io/posts/databases-08-distributed-raft/</link>
       <guid>https://gyhh1024.github.io/posts/databases-08-distributed-raft/</guid>
-      <description>全景拆解主从复制与半同步、分库分表与一致性哈希虚拟节点、Snowflake ID 位域、CAP/PACELC 定理、分布式事务方案，以及 Raft 选举/日志复制/脑裂防御原理与实验。</description>
+      <description>从主从延迟、分片迁移率到 Raft 选主与日志复制：搭建 mini-distributed-lab，跑通一致性哈希、Snowflake 回拨保护与 5 节点分区恢复；附排查命令与面试速答。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>嵌入式 08 · 综合项目：环境监测站与低功耗工程</title>
       <link>https://gyhh1024.github.io/posts/embedded-08-capstone-engineering/</link>
       <guid>https://gyhh1024.github.io/posts/embedded-08-capstone-engineering/</guid>
-      <description>串联传感器采集、RTOS 多任务与串口上报构建环境监测站，并覆盖低功耗模式、看门狗、Bootloader/OTA 与软硬件联合调试方法论。</description>
+      <description>把前七章装成一台能长期运行的环境监测站：传感器采集、FreeRTOS 队列上报、低功耗与看门狗、A/B OTA 与 HardFault 定位，附项目结构、构建烧录与验收脚本。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>FFmpeg 08 · 音视频同步原理与多线程迷你播放器架构</title>
       <link>https://gyhh1024.github.io/posts/ffmpeg-08-avsync-player/</link>
       <guid>https://gyhh1024.github.io/posts/ffmpeg-08-avsync-player/</guid>
-      <description>证明为何自由播放必然不同步，对比 Audio/Video/External Clock 三种同步策略与阈值公式，设计解码/渲染/音频回调三线程与有界安全队列，剖析迷你播放器核心代码。</description>
+      <description>从零搭一个 C 迷你播放器：用 Audio Master 与阈值滞回管住音画同步，设计有界 Packet/Frame/Audio 队列和音频回调，附完整项目结构、验收脚本、排错命令与面试速查。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>线性代数 08 · PCA、二次型与 Transformer 的矩阵视角</title>
       <link>https://gyhh1024.github.io/posts/linear-algebra-08-pca-transformer/</link>
       <guid>https://gyhh1024.github.io/posts/linear-algebra-08-pca-transformer/</guid>
-      <description>从协方差矩阵与最大方差推导 PCA，讲清白化与 SVD 的关系，延伸至二次型、正定矩阵，并用矩阵视角解读注意力机制与推荐系统。</description>
+      <description>学完能用 PCA 做降维与白化、用 Cholesky 做高斯采样，并从矩阵视角看懂注意力、KV Cache 与显存预算；附面试速查、排错命令和一个可交付的 PCA + 注意力小项目。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>大模型 08 · 综合实战：迷你 GPT、评测与安全对齐</title>
       <link>https://gyhh1024.github.io/posts/llm-08-capstone-eval/</link>
       <guid>https://gyhh1024.github.io/posts/llm-08-capstone-eval/</guid>
-      <description>用可运行代码串起迷你 GPT 的完整训练管线，设计端到端 RAG+Agent 项目，并建立评测基准、安全对齐/红队、部署成本与学习路线。</description>
+      <description>学完你能从零跑通迷你 GPT，搭出可评测的报销 RAG+Agent 项目，并用 pass@k、置信区间、红队与显存成本账本完成上线验收；附项目结构、命令与验收清单。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>OpenCV 08 · 综合实战：文档扫描仪、车牌定位与视频 DNN 推理</title>
       <link>https://gyhh1024.github.io/posts/opencv-08-capstone-projects/</link>
       <guid>https://gyhh1024.github.io/posts/opencv-08-capstone-projects/</guid>
-      <description>串联角点排序、单应性矫正与自适应二值化完成文档扫描仪；用颜色/形态学/Otsu 多先验做车牌字符分割；最后实现光流追踪与 cv2.dnn 加载 ONNX 的 NMS 后处理。</description>
+      <description>用三个可运行项目收束 OpenCV：文档扫描仪（找边→四角→单应→自适应阈值）、车牌定位与字符分割、光流加 ONNX 检测与按类 NMS；附项目结构、运行命令、验收标准、性能优化与排错清单。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>OpenGL 08 · 实例化渲染、切线空间法线贴图与 PBR 实战</title>
       <link>https://gyhh1024.github.io/posts/opengl-08-instancing-normal-pbr/</link>
       <guid>https://gyhh1024.github.io/posts/opengl-08-instancing-normal-pbr/</guid>
-      <description>剖析 DrawCall 瓶颈与实例化渲染 API，推导 TBN 切线空间与法线贴图朝向，给出金属度-粗糙度 PBR Cook-Torrance 完整 GLSL 核心代码与 IBL 集成路线。</description>
+      <description>以可运行项目收尾：用实例化渲染 512 个 PBR 球体，接入切线空间法线贴图、方向光阴影与 ACES 合成；附项目结构、关键代码、运行验收、排错命令与面试速查。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>操作系统 08 · 文件系统、inode、日志崩溃一致性与块 I/O</title>
       <link>https://gyhh1024.github.io/posts/operating-systems-08-filesystem-io/</link>
       <guid>https://gyhh1024.github.io/posts/operating-systems-08-filesystem-io/</guid>
-      <description>从机械盘寻道延迟与 ATA PIO/DMA 出发，拆解 ext2/ext4 分区布局、inode 多级间接块容量推导、VFS 四大对象、Journaling 崩溃一致性与零拷贝 sendfile。</description>
+      <description>从 inode、目录项与页缓存讲清文件怎样真正落盘、断电时日志怎样保证一致；附 df -i、lsof +L1、strace、iostat 排错命令、手写一个迷你 inode 文件系统和原子替换实战。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>微积分 07 · 无穷级数、幂级数与傅里叶级数</title>
       <link>https://gyhh1024.github.io/posts/calculus-07-series-fourier/</link>
       <guid>https://gyhh1024.github.io/posts/calculus-07-series-fourier/</guid>
-      <description>从部分和极限与调和级数发散讲到比较/比值/根值判别法、莱布尼茨判别与绝对/条件收敛，推导幂级数收敛半径，并用正交投影推导傅里叶级数与吉布斯现象。</description>
+      <description>把无穷级数当成流式累加：判断收敛、求幂级数、用傅里叶分解信号；用 Python 做谐波、吉布斯与加窗实验，附面试速查、排错和可运行小任务。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机图形学 07 · 光线追踪、BVH 加速与蒙特卡洛路径追踪</title>
       <link>https://gyhh1024.github.io/posts/computer-graphics-07-raytracing-bvh/</link>
       <guid>https://gyhh1024.github.io/posts/computer-graphics-07-raytracing-bvh/</guid>
-      <description>推导 Möller–Trumbore 射线求交与 AABB Slab 算法，图解 BVH 构建与 SAH 代价模型，从蒙特卡洛积分、重要性采样到俄罗斯轮盘赌，手写可运行的球体路径追踪器。</description>
+      <description>从像素反向发射射线：求交、AABB/BVH、蒙特卡洛与轮盘赌，落到可运行的球体路径追踪器。附 BVH 实战、排错命令与面试题；学完能自己写并调通小型路径追踪器。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机网络 07 · 应用层核心：DNS、HTTP/1.1→2→3 与 QUIC</title>
       <link>https://gyhh1024.github.io/posts/computer-networks-07-dns-http-quic/</link>
       <guid>https://gyhh1024.github.io/posts/computer-networks-07-dns-http-quic/</guid>
-      <description>拆解 DNS 递归/迭代解析与 RFC 1035 指针压缩，沿着队头阻塞主线穿透 HTTP/1.1→HTTP/2（分帧/HPACK）→HTTP/3（QUIC/0-RTT/连接迁移），并对比 WebSocket 与 gRPC。</description>
+      <description>用程序员视角拆 DNS、HTTP/2、HTTP/3 与 QUIC：实测解析与建连、分帧压缩、0-RTT 与连接迁移；配报文编解码代码、CDN 排错和面试速查，学完能定位 DNS 慢与队头阻塞。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机组成原理 07 · 存储器层次、DRAM 与 Cache 底层机制</title>
       <link>https://gyhh1024.github.io/posts/computer-organization-07-memory-cache/</link>
       <guid>https://gyhh1024.github.io/posts/computer-organization-07-memory-cache/</guid>
-      <description>对比 SRAM/DRAM 物理结构与行列复用，拆解组相联 Cache 地址映射、PLRU 替换、写回与 AMAT 计算，并用状态机透视 MESI 缓存一致性与伪共享。</description>
+      <description>从程序员视角吃透 Cache：会拆地址三段、会算 AMAT，能用 C 模拟器复现行/列访问差异，用 perf 定位缓存缺失与伪共享，面试能讲清 3C、写回策略与 MESI。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机系统原理 07 · 虚拟内存地址翻译与手写动态分配器</title>
       <link>https://gyhh1024.github.io/posts/computer-systems-07-vm-malloc/</link>
       <guid>https://gyhh1024.github.io/posts/computer-systems-07-vm-malloc/</guid>
-      <description>剖析 x86-64 四级页表翻译与 TLB、mmap/COW 机制，并从零实现带 16 字节对齐、边界标记和四情况合并的完整 C 动态分配器。</description>
+      <description>用程序员视角理解虚拟内存、页表/TLB、COW/mmap 与手写 malloc：会读 /proc/self/maps 和 strace 排查缺页、泄漏与 OOM，能写带边界标记和合并的迷你分配器，答清页表/碎片面试题。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>C++ 07 · 并发编程与原子内存模型</title>
       <link>https://gyhh1024.github.io/posts/cpp-07-concurrency-memory-model/</link>
       <guid>https://gyhh1024.github.io/posts/cpp-07-concurrency-memory-model/</guid>
-      <description>系统掌握 std::thread 生命周期、锁与条件变量，深入 atomic 内存序与 happens-before，手写无锁栈并用 TSan 捕捉数据竞争。</description>
+      <description>多线程不是加个锁就完事：从 thread/jthread 生命周期、锁与条件变量，到 atomic 内存序，再到无锁栈与 TSan 排错。附有界队列实战、面试速查与排错命令。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>数据库 07 · 锁机制、间隙锁、临键锁与死锁检测</title>
       <link>https://gyhh1024.github.io/posts/databases-07-locks-concurrency/</link>
       <guid>https://gyhh1024.github.io/posts/databases-07-locks-concurrency/</guid>
-      <description>拆解共享/排他/意向锁兼容矩阵，手推唯一与非唯一索引上 Record/Gap/Next-Key 精确加锁范围，解析插入意向锁、Wait-For Graph 死锁检测与死锁日志逐行阅读实战。</description>
+      <description>把 InnoDB 行锁讲成能上手排查的手艺：用 performance_schema 看真实加锁范围，用 Python 写死锁检测器，附死锁日志逐行读法、锁等待排查命令与面试速答。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>嵌入式 07 · FreeRTOS 任务调度与同步机制</title>
       <link>https://gyhh1024.github.io/posts/embedded-07-freertos/</link>
       <guid>https://gyhh1024.github.io/posts/embedded-07-freertos/</guid>
-      <description>对比裸机大循环与 RTOS，深入任务状态机、抢占/时间片调度，掌握队列、信号量、互斥量与事件组，并能处理优先级翻转与栈溢出。</description>
+      <description>从裸机大循环的阻塞痛点讲到 FreeRTOS 调度：任务状态、队列/信号量/互斥量/事件组怎么选，优先级翻转与栈溢出怎么复现和定位，附可运行多任务示例、排错手段与面试速查。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>FFmpeg 07 · 编码、x264 参数调优、NALU 结构与推流切片</title>
       <link>https://gyhh1024.github.io/posts/ffmpeg-07-encode-nalu-streaming/</link>
       <guid>https://gyhh1024.github.io/posts/ffmpeg-07-encode-nalu-streaming/</guid>
-      <description>厘清 CRF/CBR/VBR/ABR 码控与 preset/tune 调参本质，对比 Annex-B 起始码与 MP4 AVCC 长度前缀，给出 H.264+MP4 编码程序及 RTMP/HLS 推流切片要点。</description>
+      <description>从码控到推流：用 C 把原始帧编成 H.264 并封装 MP4，讲清码率、画质与延迟的取舍，读懂 Annex-B/AVCC 装箱与参数集，附切片调参、排错命令与面试速查。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>线性代数 07 · 奇异值分解 SVD 与低秩近似</title>
       <link>https://gyhh1024.github.io/posts/linear-algebra-07-svd/</link>
       <guid>https://gyhh1024.github.io/posts/linear-algebra-07-svd/</guid>
-      <description>由 A^T A 的特征分解推导 SVD 的几何意义（旋转-拉伸-旋转），证明 Eckart-Young 最优低秩近似，实战图像压缩、伪逆与条件数。</description>
+      <description>学完能用 SVD 做图像压缩、低秩近似、伪逆与数值秩判断，并用 NumPy 跑通奇异值谱与降维；附面试速查、排错命令和一个可交付的压缩实战。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>大模型 07 · RAG、Function Calling 与 Agent 工程</title>
       <link>https://gyhh1024.github.io/posts/llm-07-rag-agents/</link>
       <guid>https://gyhh1024.github.io/posts/llm-07-rag-agents/</guid>
-      <description>从文本嵌入与 ANN 检索讲到 RAG 完整流水线、切分与重排评估，再深入 Function Calling 协议、ReAct 循环、工具可靠性、MCP 与提示工程安全。</description>
+      <description>学完你能搭出带引用、可拒答、可评估的 RAG 流水线，写可靠的 Function Calling 与 ReAct 编排，处理重试、幂等与注入，并用 recall@k、忠实度与攻击成功率定位和验收。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>OpenCV 07 · 相机标定、对极几何与双目深度</title>
       <link>https://gyhh1024.github.io/posts/opencv-07-calibration-stereo/</link>
       <guid>https://gyhh1024.github.io/posts/opencv-07-calibration-stereo/</guid>
-      <description>由针孔模型推导 K[R|t] 与径向切向畸变多项式，讲透张正友棋盘格标定、本质/基础矩阵与极线约束，并用视差公式 Z=fB/d 做误差分析。</description>
+      <description>把像素变成可测量的三维几何：用棋盘格标定求 K 与畸变、用对极几何和 RANSAC 求位姿、用 SGBM 视差算深度；附完整数值脚本、误差表、排错命令与面试速查，重点讲清怎么调、怎么验收。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>OpenGL 07 · 帧缓冲 FBO、HDR Bloom 与阴影映射</title>
       <link>https://gyhh1024.github.io/posts/opengl-07-fbo-hdr-shadows/</link>
       <guid>https://gyhh1024.github.io/posts/opengl-07-fbo-hdr-shadows/</guid>
-      <description>拆解离屏 FBO 附件与后处理链，推导 Reinhard/ACES 色调映射与高斯模糊乒乓 Bloom，深入阴影映射两遍渲染、Shadow Acne/Peter Panning 成因及 PCF 软阴影实现。</description>
+      <description>用程序员视角拆解离屏 FBO、HDR 色调映射、乒乓 Bloom 与阴影映射：能搭后处理链、会调曝光与阴影偏置、能按症状排错，附完整 C++/GLSL、调试命令与面试速查。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>操作系统 07 · 页面置换、工作集、mmap 与 OOM</title>
       <link>https://gyhh1024.github.io/posts/operating-systems-07-page-replacement-mmap/</link>
       <guid>https://gyhh1024.github.io/posts/operating-systems-07-page-replacement-mmap/</guid>
-      <description>用逐步演示表剖析 OPT/FIFO/LRU/Clock 与 Belady 异常，讲透工作集抖动、Linux 双链表 LRU、mmap 按需分页与 OOM Killer 打分逻辑，附 Python 对比实验。</description>
+      <description>用 Python 实验跑通四种页面置换算法与 Belady 异常，讲透工作集抖动、Linux 双链表 LRU、mmap 与 OOM 的排查；教你用系统工具定位抖动与缺页，附脚本和面试速查。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>微积分 06 · 定积分、微积分基本定理与积分技巧</title>
       <link>https://gyhh1024.github.io/posts/calculus-06-integrals-ftc/</link>
       <guid>https://gyhh1024.github.io/posts/calculus-06-integrals-ftc/</guid>
-      <description>用黎曼和上下和夹逼建立可积性，完整证明变上限积分求导与牛顿-莱布尼茨公式，系统训练换元、分部、裂项技巧，并区分反常积分与辛普森数值积分。</description>
+      <description>把积分当累加器：从黎曼和、变上限积分到牛顿-莱布尼茨公式，用 Python 实现梯形/辛普森并验证误差阶，覆盖换元、分部、裂项、反常积分与排错，附面试速查和可运行小任务。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机图形学 06 · 辐射度量学与渲染方程</title>
       <link>https://gyhh1024.github.io/posts/computer-graphics-06-radiometry-rendering/</link>
       <guid>https://gyhh1024.github.io/posts/computer-graphics-06-radiometry-rendering/</guid>
-      <description>系统定义立体角、辐射通量、辐射强度、辐照度与辐射率，推导朗伯余弦与平方反比衰减、BRDF 三条物理属性，逐项拆解 Kajiya 渲染方程与直接/间接光照。</description>
+      <description>用程序员能对账的方式讲清 Φ、I、E、L、BRDF 与渲染方程：单位换算、白炉测试、直接/间接光拆分。附可运行 Python 验证、收敛排错与面试速查；调亮度差 π 倍时知道先查哪里。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机网络 06 · TCP 可靠传输、流量控制与拥塞控制</title>
       <link>https://gyhh1024.github.io/posts/computer-networks-06-tcp-reliability-cc/</link>
       <guid>https://gyhh1024.github.io/posts/computer-networks-06-tcp-reliability-cc/</guid>
-      <description>推导 GBN/SR 窗口上限与 Jacobson/Karels RTO 公式，绘出滑动窗口与 Reno/CUBIC 曲线，量化长肥网络痛点并剖析 Google BBR 模型与 Python 仿真。</description>
+      <description>从程序员视角讲 TCP 可靠传输与拥塞控制：滑动窗口、SACK、RTO、Reno/CUBIC/BBR，配仿真、抓包与 ss 排错；学完能判断慢在丢包、接收窗口还是应用，并能复现 40 ms 卡顿。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机组成原理 06 · 超标量、乱序执行与 SIMD 向量化</title>
       <link>https://gyhh1024.github.io/posts/computer-organization-06-superscalar-ooo-simd/</link>
       <guid>https://gyhh1024.github.io/posts/computer-organization-06-superscalar-ooo-simd/</guid>
-      <description>剖析 ILP 瓶颈与假依赖，详解寄存器重命名、Tomasulo 保留站/CDB 与 ROB 精确异常机制，并揭示功耗墙与 AVX2 SIMD 向量加速原理。</description>
+      <description>从程序员视角拆开超标量、乱序执行与 SIMD：计算功耗墙与内存墙，用 AVX2 验证 8 倍算力为何只换来不到 2 倍加速，面试能讲清重命名、ROB、精确异常与内存序。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机系统原理 06 · 异常控制流、进程控制与信号机制</title>
       <link>https://gyhh1024.github.io/posts/computer-systems-06-ecf-signals/</link>
       <guid>https://gyhh1024.github.io/posts/computer-systems-06-ecf-signals/</guid>
-      <description>梳理四类硬件异常与进程生命周期，剖析 Linux 信号位图与非排队特性、异步信号安全准则、sigprocmask 竞态修复及非局部跳转。</description>
+      <description>用程序员视角理解 fork/execve/waitpid、信号位图与异步信号安全：能写无竞态的 SIGCHLD 回收与进程组转发，用 ps/strace/gdb 排查僵尸和卡死，答清 fork/信号/竞态面试题，附排错命令与实战任务。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>C++ 06 · STL 容器内部结构与性能</title>
       <link>https://gyhh1024.github.io/posts/cpp-06-stl-internals/</link>
       <guid>https://gyhh1024.github.io/posts/cpp-06-stl-internals/</guid>
-      <description>拆开 STL 容器的内存布局：vector 增长与迭代器失效、deque 分段映射、红黑树与哈希桶、string SSO，建立容器选型与复杂度分析能力。</description>
+      <description>拆开 STL 容器的内存布局：vector 扩容、迭代器失效、deque 分段、红黑树与哈希桶、string 短串内联；讲清怎么选、怎么测、怎么排错，附 LRU 缓存实战与面试速查。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>数据库 06 · MVCC 多版本并发控制与隔离级别</title>
       <link>https://gyhh1024.github.io/posts/databases-06-mvcc-isolation/</link>
       <guid>https://gyhh1024.github.io/posts/databases-06-mvcc-isolation/</guid>
-      <description>用交错时间线图解剖脏读、不可重复读、幻读与写偏斜，推导 InnoDB 隐藏列版本链与 ReadView 四字段可见性算法，辨析 RC/RR 时机差异并对比 PostgreSQL VACUUM。</description>
+      <description>把 ReadView 四字段判定、RC/RR 差异和写偏斜写成可跑代码：用时间线复现脏读、不可重复读、幻读，给出隔离级别选型、长事务排查命令与面试速答。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>嵌入式 06 · I2C 与 SPI 总线时序解剖</title>
       <link>https://gyhh1024.github.io/posts/embedded-06-i2c-spi/</link>
       <guid>https://gyhh1024.github.io/posts/embedded-06-i2c-spi/</guid>
-      <description>切开 I2C 开漏物理层与完整时序（起始/地址/ACK/重复起始），驱动 MPU6050；再对比 SPI 四种模式与全双工时序，掌握 Flash/TFT 屏幕驱动要点。</description>
+      <description>从 I2C 扫不到设备、SPI 读回全 FF、屏幕花屏等现场问题出发，讲清开漏总线与上拉、位时序、SPI 四种模式，给出三款常用器件的可运行驱动，附排错步骤与面试速查，帮读者少走弯路。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>FFmpeg 06 · 解码、图像缩放与音频重采样实战</title>
       <link>https://gyhh1024.github.io/posts/ffmpeg-06-decode-sws-swr/</link>
       <guid>https://gyhh1024.github.io/posts/ffmpeg-06-decode-sws-swr/</guid>
-      <description>拆解 libavcodec send/receive 解码状态机、EAGAIN/EOF 与 B 帧 Flush 丢帧陷阱，剖析 AVFrame linesize 对齐坑，完成 libswscale 缩放与 libswresample 重采样的可编译 C 程序。</description>
+      <description>用 C 跑通解码—缩放—重采样管线：吃透 send/receive 状态机与 NULL 排空，避开 linesize 对齐、色彩范围与重采样尾样本的坑，附可编译程序、验收命令与面试速查。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>线性代数 06 · 正交投影、Gram-Schmidt 与最小二乘</title>
       <link>https://gyhh1024.github.io/posts/linear-algebra-06-orthogonal-least-squares/</link>
       <guid>https://gyhh1024.github.io/posts/linear-algebra-06-orthogonal-least-squares/</guid>
-      <description>从正交基与投影矩阵推导 Gram-Schmidt 正交化与 QR 分解，完整证明最小二乘法与正规方程，分析数值稳定性与条件数并做直线拟合实战。</description>
+      <description>学完能用最小二乘拟合数据、写正交投影矩阵，并用 QR 或 lstsq 稳定求解、排查病态与共线性；附面试速查、条件数诊断命令和传感器标定实战。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>大模型 06 · 推理、KV Cache 与量化优化</title>
       <link>https://gyhh1024.github.io/posts/llm-06-inference-kv-cache/</link>
       <guid>https://gyhh1024.github.io/posts/llm-06-inference-kv-cache/</guid>
-      <description>拆解自回归 prefill/decode 两阶段与 KV Cache 显存账本，算清 MHA/GQA 的 KV 占用，讲透 INT8/INT4/FP8 量化、GPTQ/AWQ、解码策略、投机解码与 vLLM PagedAttention。</description>
+      <description>学完你能用 KV 账本估一张 GPU 能并发多少条请求，算清量化、采样与投机解码的收益，排查长上下文 OOM 与吞吐瓶颈，并在面试里讲清 PagedAttention 与连续批处理。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>OpenCV 06 · 轮廓特征、霍夫投票与角点/特征匹配</title>
       <link>https://gyhh1024.github.io/posts/opencv-06-contours-hough-features/</link>
       <guid>https://gyhh1024.github.io/posts/opencv-06-contours-hough-features/</guid>
-      <description>解析 Suzuki-Abe 轮廓层级树、格林公式面积与 Hu 矩、Douglas-Peucker 逼近，推导霍夫直线极坐标投票、Harris 结构张量响应与 ORB/RANSAC 特征匹配。</description>
+      <description>从二值图里找轮廓、按层级取外框/孔/字符，用面积、矩与 Hu 矩做形状筛选，再学模板匹配、霍夫找直线/圆、ORB 特征与 RANSAC 求单应；附可运行脚本、NMS 去重、排错命令与面试速查。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>OpenGL 06 · 光照模型、法线矩阵与多光源架构</title>
       <link>https://gyhh1024.github.io/posts/opengl-06-lighting-materials/</link>
       <guid>https://gyhh1024.github.io/posts/opengl-06-lighting-materials/</guid>
-      <description>对比 Phong 与 Blinn-Phong 半程向量高光，严格推导法线逆转置矩阵，构建材质结构体、平行光/点光源二次衰减/聚光灯平滑圆锥与 GLSL 多光源架构。</description>
+      <description>从 Lambert 到 Blinn-Phong，再到多光源前向架构：能手写材质与三类光源上传，按固定顺序排查全黑、高光错位与空间不一致，附完整 GLSL/C++、排错命令和面试速查。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>操作系统 06 · 物理内存管理、多级页表与 TLB</title>
       <link>https://gyhh1024.github.io/posts/operating-systems-06-paging-vm/</link>
       <guid>https://gyhh1024.github.io/posts/operating-systems-06-paging-vm/</guid>
-      <description>拆解物理页帧 free-list、Buddy 伙伴系统与 Slab/Slub 分配器，精确推导 x86 两级与 x86-64 四级页表切分、PTE 标志位、TLB/PCID 与缺页异常全流程。</description>
+      <description>讲清 Buddy/Slab 如何管物理页、页表与 TLB 如何翻译地址；手把手教你读懂线上内存占用、定位段错误，附地址切分脚本、/proc 与 perf 排错和面试速查。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>微积分 05 · 泰勒展开、余项推导与数值近似</title>
       <link>https://gyhh1024.github.io/posts/calculus-05-taylor-error/</link>
       <guid>https://gyhh1024.github.io/posts/calculus-05-taylor-error/</guid>
-      <description>从多项式逼近几何直觉出发，严格推导泰勒定理与皮亚诺/拉格朗日余项，掌握常用麦克劳林展开与收敛区间，并定量估计 sin(0.1) 与 e 的近似误差及差分阶数。</description>
+      <description>把泰勒展开当成可预算的近似误差工具：高阶贴合、皮亚诺/拉格朗日余项、五个麦克劳林展开、sin(0.1) 与 e 的精度预算、差分阶数与最优步长，配 Python 验证、排错与 20 分钟误差实验室。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机图形学 05 · 局部光照、法线变换与切线空间</title>
       <link>https://gyhh1024.github.io/posts/computer-graphics-05-shading-normal/</link>
       <guid>https://gyhh1024.github.io/posts/computer-graphics-05-shading-normal/</guid>
-      <description>从 Lambert 余弦定律与 Phong/Blinn-Phong 高光模型出发，严格推导法线矩阵 (M^{-1})^T、Gouraud 与 Phong 着色频率差异、TBN 切线空间与法线贴图，并剖析阴影贴图流程与 Bias 成因。</description>
+      <description>从光照公式到可落地的着色器：搞定 Blinn-Phong、法线矩阵、TBN 与阴影偏移。附可运行 Python 验证、排错清单与面试题；学完能定位高光错位、法线贴图反向和阴影条纹。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机网络 05 · 传输层：UDP 与 TCP 状态机/建连断连</title>
       <link>https://gyhh1024.github.io/posts/computer-networks-05-udp-tcp-handshake/</link>
       <guid>https://gyhh1024.github.io/posts/computer-networks-05-udp-tcp-handshake/</guid>
-      <description>剖析五元组复用分用、UDP 与 TCP 20 字节首部、字节流序列号，深入追问三次握手/ISN/TIME_WAIT 2MSL，绘出完整 TCP 11 状态迁移图并拆解半/全连接队列。</description>
+      <description>用程序员视角讲 UDP/TCP：端口复用、字节流定界、握手挥手与状态机，配抓包排错、可运行代码和面试速查；学完能定位 CLOSE_WAIT 堆积、建连超时与端口耗尽。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机组成原理 05 · 五段流水线、冒险转发与分支预测</title>
       <link>https://gyhh1024.github.io/posts/computer-organization-05-pipeline-hazards/</link>
       <guid>https://gyhh1024.github.io/posts/computer-organization-05-pipeline-hazards/</guid>
-      <description>拆解经典五段 RISC 流水线与段间寄存器，推导 EX/MEM 前递布尔方程与 Load-Use 停顿检测，详解两位饱和计数器、BTB 与分支冲刷 CPI 账本。</description>
+      <description>把五段流水线落到能跑、能查、能答题：看懂段间寄存器与转发旁路，算清 Load-Use 气泡与分支误预测账本，用 C 仿真预测器、用 perf 定位瓶颈，面试能讲清 CPI 与取舍。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机系统原理 05 · 存储器山、Cache 分块与 Roofline 模型</title>
       <link>https://gyhh1024.github.io/posts/computer-systems-05-cache-roofline/</link>
       <guid>https://gyhh1024.github.io/posts/computer-systems-05-cache-roofline/</guid>
-      <description>剖析组相联 Cache 地址拆解与缺失率手算、矩阵乘法分块工作集推导、多核伪共享以及用于定位瓶颈的 Roofline 算术强度曲线。</description>
+      <description>用程序员视角吃透 Cache、存储器山、矩阵分块与 Roofline：学会用 perf/valgrind 定位缓存瓶颈、写伪共享对照实验，面试能讲清算术强度与优化方向，附可运行代码与排错清单。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>C++ 05 · 模板元编程、SFINAE 与 Concepts</title>
       <link>https://gyhh1024.github.io/posts/cpp-05-templates-concepts/</link>
       <guid>https://gyhh1024.github.io/posts/cpp-05-templates-concepts/</guid>
-      <description>从模板实例化与推导规则讲到特化、SFINAE 与 type_traits，掌握可变参数模板与折叠表达式，并用 C++20 Concepts 写出可读的约束与编译期计算。</description>
+      <description>从程序员视角重讲模板：实例化、特化、SFINAE、折叠表达式与 C++20 Concepts。重点是怎样读懂报错、怎么写约束、面试怎么答，附可运行示例、编译排错命令与一个小型序列化器实战。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>数据库 05 · 事务 ACID、WAL 日志与崩溃恢复</title>
       <link>https://gyhh1024.github.io/posts/databases-05-transactions-wal/</link>
       <guid>https://gyhh1024.github.io/posts/databases-05-transactions-wal/</guid>
-      <description>从 ACID 工程本质出发，拆解 Undo Log 回滚段、Redo Log 环形缓冲与 WAL 刷盘三档参数、Steal/No-Force 矩阵、ARIES 三阶段恢复、组提交与 MySQL 两阶段提交 2PC。</description>
+      <description>从一次 COMMIT 到掉电重启：跑通 ARIES 三阶段恢复，算清 Redo 环形缓冲与「双 1」刷盘配置，判断哪些参数会丢数据、主从为何分叉；附崩溃恢复与长事务排查命令和面试速答。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>嵌入式 05 · UART 串口通信与自定义协议帧</title>
       <link>https://gyhh1024.github.io/posts/embedded-05-uart-protocol/</link>
       <guid>https://gyhh1024.github.io/posts/embedded-05-uart-protocol/</guid>
-      <description>拆解 UART 帧格式与波特率误差，对比轮询/中断/DMA 收发，实现环形缓冲、printf 重定向与带 CRC16 的自定义协议帧解析状态机。</description>
+      <description>从串口乱码、丢字节、粘包这些现场问题出发，讲清 UART 帧格式与波特率误差，给出轮询/中断/DMA 取舍、环形缓冲、printf 重定向与 CRC16 协议状态机的代码，附排错步骤与面试速查。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>FFmpeg 05 · libavformat 解封装 C API 与引用计数纪律</title>
       <link>https://gyhh1024.github.io/posts/ffmpeg-05-libavformat-demux/</link>
       <guid>https://gyhh1024.github.io/posts/ffmpeg-05-libavformat-demux/</guid>
-      <description>系统梳理 FFmpeg 七大核心库与 4.x~7.x API 演进，图解 AVFormatContext 对象关系与 AVPacket 零拷贝引用计数，附完整可编译 C 解封装程序与自定义 AVIO 思路。</description>
+      <description>用 C 跑通 libavformat 解封装：读懂核心对象与引用计数，处理 EAGAIN 和超时取消，自定义 AVIO 读取内存或加密源，附完整可编译程序、排错命令与面试速查。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>线性代数 05 · 特征值、对角化与谱定理</title>
       <link>https://gyhh1024.github.io/posts/linear-algebra-05-eigen-spectral/</link>
       <guid>https://gyhh1024.github.io/posts/linear-algebra-05-eigen-spectral/</guid>
-      <description>建立特征值与特征向量的几何直觉，掌握特征多项式、对角化条件与矩阵幂，证明实对称矩阵谱定理并串联正定二次型与马尔可夫链。</description>
+      <description>学完能算特征值/特征向量、用对角化快速求矩阵幂、判断正定，并用 NumPy 跑通马尔可夫链与幂迭代；附面试速查、排错命令与迷你 PageRank 实战。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>大模型 05 · 微调、LoRA 与对齐：PPO/DPO/GRPO</title>
       <link>https://gyhh1024.github.io/posts/llm-05-finetuning-alignment/</link>
       <guid>https://gyhh1024.github.io/posts/llm-05-finetuning-alignment/</guid>
-      <description>从指令微调 SFT 讲到参数高效微调 LoRA/QLoRA 的秩分解推导，完整拆解 RLHF 三阶段、PPO 目标与 KL 约束、DPO 解析解与 GRPO，并讨论奖励模型、幻觉与评估。</description>
+      <description>学完你能给 7B/13B 模型算出全参、LoRA、QLoRA 的训练显存账本并选型，用 Python 复算 DPO/GRPO 损失与优势，读懂三类对齐算法的取舍，修好模板、掩码与评测问题。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>OpenCV 05 · 梯度边缘、Canny 四步与数学形态学</title>
       <link>https://gyhh1024.github.io/posts/opencv-05-edges-morphology/</link>
       <guid>https://gyhh1024.github.io/posts/opencv-05-edges-morphology/</guid>
-      <description>从 Taylor 展开推演 Sobel/Scharr 差分核与 CV_16S 溢出坑，图解 Canny 四步流水线，系统梳理腐蚀、膨胀、开闭运算与顶帽黑帽的集合定义与结构元选择。</description>
+      <description>用 Canny 与形态学把图变干净：先高斯再 Canny、选对 ddepth 与阈值，再用腐蚀膨胀开闭修掩膜；附可运行脚本、调参经验、溢出与噪点排错，面试能答清四步流程和开闭区别。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>OpenGL 05 · 3D 坐标系、MVP 变换与自由摄像机</title>
       <link>https://gyhh1024.github.io/posts/opengl-05-camera-coords/</link>
       <guid>https://gyhh1024.github.io/posts/opengl-05-camera-coords/</guid>
-      <description>打通局部→世界→观察→裁剪→NDC→屏幕六空间变换，由 Right/Up/Forward 推导 LookAt 矩阵，实现帧率无关的自由 Camera 类并解决 pitch/yaw 万向锁问题。</description>
+      <description>以程序员视角打通 MVP 与自由相机：学完能写出可运行的 Camera 类，会按时间差调移动、能排查 Z-Fighting 与万向锁，附 C++/GLSL 代码、调试命令与面试速查。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>操作系统 05 · 并发同步、原子指令、锁与死锁</title>
       <link>https://gyhh1024.github.io/posts/operating-systems-05-concurrency-locks/</link>
       <guid>https://gyhh1024.github.io/posts/operating-systems-05-concurrency-locks/</guid>
-      <description>从竞态条件与原子指令 xchg/CAS/Ticket Lock 出发，讲透自旋锁缓存代价、Mutex/futex、条件变量与哲学家就餐、银行家算法手算及优先级反转。</description>
+      <description>从 counter++ 的三条指令讲到自旋锁、futex、条件变量与死锁：手写 Ticket Lock、生产者-消费者与银行家算法；用 TSan、perf、lockdep 排查竞态、伪共享与死锁。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>微积分 04 · 微分中值定理、洛必达法则与最优化</title>
       <link>https://gyhh1024.github.io/posts/calculus-04-mvt-lhopital/</link>
       <guid>https://gyhh1024.github.io/posts/calculus-04-mvt-lhopital/</guid>
-      <description>沿费马引理→罗尔→拉格朗日→柯西中值定理递进证明，讲透洛必达法则的适用条件与失效反例，并用一阶/二阶导数分析单调性、凹凸性、极值与最优化。</description>
+      <description>把导数从一点放大到整个区间：费马→罗尔→拉格朗日→柯西一条证明链，洛必达的条件与失效反例，单调/凹凸/极值与 Jensen，配黄金分割搜索、驻点校验、面试速查和 20 分钟调参实战。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机图形学 04 · 深度缓冲、纹理映射与过滤</title>
       <link>https://gyhh1024.github.io/posts/computer-graphics-04-zbuffer-textures/</link>
       <guid>https://gyhh1024.github.io/posts/computer-graphics-04-zbuffer-textures/</guid>
-      <description>对比画家算法与 Z-Buffer 并解析 Early-Z/Hi-Z，深入推演双线性插值、Mipmap 三线性插值、dFdx/dFdy 足迹计算、各向异性过滤与 Cubemap 环境贴图。</description>
+      <description>从可见性到纹理过滤：深度缓冲、Early-Z/Hi-Z、双线性、Mipmap、三线性、各向异性与 Cubemap 的工程落地；附闪烁与 Z-fighting 排错、可运行采样器、面试题与实战小任务。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机网络 04 · 路由算法与自治系统：OSPF 与 BGP</title>
       <link>https://gyhh1024.github.io/posts/computer-networks-04-routing-as/</link>
       <guid>https://gyhh1024.github.io/posts/computer-networks-04-routing-as/</guid>
-      <description>辨析转发表 FIB 与路由表 RIB，完整手推 Dijkstra 与 Bellman-Ford（含无穷计数与毒性逆转），剖析 OSPF 分区洪泛、BGP 策略选路、路由反射器与 Anycast。</description>
+      <description>学完能分清路由表与转发表、手跑最短路与距离矢量算法、看懂 OSPF/BGP 选路与排错；附模拟脚本、排错命令和面试速答，覆盖路由运维与云网络排障。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机组成原理 04 · 单周期与多周期处理器设计</title>
       <link>https://gyhh1024.github.io/posts/computer-organization-04-single-multi-cycle/</link>
       <guid>https://gyhh1024.github.io/posts/computer-organization-04-single-multi-cycle/</guid>
-      <description>从零搭建完整的 RISC-V 单周期数据通路与两级控制真值表，算清关键路径木桶效应，再拆解多周期共享架构、微程序控制与 CPI 定量账本。</description>
+      <description>从零搭 RISC-V 单周期/多周期处理器：画数据通路、写控制真值表、算关键路径与 CPI 账本，附微程序 C 仿真、perf 实测 CPI 与面试高频。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机系统原理 04 · 程序性能优化与关键路径分析</title>
       <link>https://gyhh1024.github.io/posts/computer-systems-04-cpu-performance/</link>
       <guid>https://gyhh1024.github.io/posts/computer-systems-04-cpu-performance/</guid>
-      <description>从超标量乱序执行与 CPE 指标出发，拆解编译器优化障碍、循环展开与多路累积打破依赖链，并定量分析分支预测失败惩罚。</description>
+      <description>用性能工程师视角拆解 CPE、关键路径与分支预测：能读懂 perf/objdump，写出多路累加与无分支循环，解释为什么 -O3 救不了你；附基准测试、拟合脚本与面试速查。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>C++ 04 · 对象布局、vtable 与面向对象底层</title>
       <link>https://gyhh1024.github.io/posts/cpp-04-classes-vtable-oop/</link>
       <guid>https://gyhh1024.github.io/posts/cpp-04-classes-vtable-oop/</guid>
-      <description>透视对象内存布局、对齐与空基类优化，解析 vtable/vptr 虚调用机制、多重继承与虚继承布局，讲清对象切片、RTTI 与 CRTP 静态多态。</description>
+      <description>用程序员视角拆解对象布局、vptr 与 vtable、多重继承的 this 调整、切片、运行时类型信息与静态多态；附对象布局实测、排错命令、面试速查和实战。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>数据库 04 · 查询优化器 CBO、JOIN 算法与 EXPLAIN 精读</title>
       <link>https://gyhh1024.github.io/posts/databases-04-optimizer-explain/</link>
       <guid>https://gyhh1024.github.io/posts/databases-04-optimizer-explain/</guid>
-      <description>拆解逻辑优化与基于代价的优化器 CBO，推导选择率与全表/回表临界公式，定量对比 NLJ、BNL、Hash Join 与 Sort-Merge Join，逐列精读 EXPLAIN 与 EXPLAIN ANALYZE 闭环调优。</description>
+      <description>学完你能读懂 EXPLAIN 每一列、用 EXPLAIN ANALYZE 核对估算与实际行数、判断优化器为什么弃用索引，能手算 JOIN 代价并把一条慢查询从 1.8 秒改到毫秒级。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>嵌入式 04 · ADC 采样、DMA 搬运与乒乓缓冲</title>
       <link>https://gyhh1024.github.io/posts/embedded-04-adc-dma/</link>
       <guid>https://gyhh1024.github.io/posts/embedded-04-adc-dma/</guid>
-      <description>从逐次逼近 ADC 原理与采样时间取舍出发，讲透 DMA 通道与乒乓双缓冲，实现高速连续采集、电压换算、滑动滤波与 DAC 输出。</description>
+      <description>从 SAR ADC 采样时间、规则/注入组到 DMA 乒乓双缓冲，打通连续采集、滤波换算与 DAC 波形输出。附可跑工程、overrun 定位与示波器/GDB 排错，学完能搭稳定的数据采集流水线。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>FFmpeg 04 · 音频编码、声道重采样与时间基 PTS/DTS 数学</title>
       <link>https://gyhh1024.github.io/posts/ffmpeg-04-audio-timebase/</link>
       <guid>https://gyhh1024.github.io/posts/ffmpeg-04-audio-timebase/</guid>
-      <description>拆解人耳临界频带与心理声学掩蔽模型、AAC/MP3/Opus 帧长与 Planar/Packed 布局，深入 AVRational 时间基与 av_rescale_q 零漂移换算数学。</description>
+      <description>从听感讲清 AAC/Opus 帧长与音频内存布局，再把有理数时间基换算写成可运行脚本：手算 44.1k 到 90k 映射、定位负 PTS 与音画漂移，附排错清单和面试题。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>线性代数 04 · 行列式：有向体积与代数余子式</title>
       <link>https://gyhh1024.github.io/posts/linear-algebra-04-determinant/</link>
       <guid>https://gyhh1024.github.io/posts/linear-algebra-04-determinant/</guid>
-      <description>从面积/体积缩放与定向的公理化定义出发，推导行列式性质、Leibniz 公式、余子式展开与伴随矩阵，讲清 Cramer 法则与可逆性判据。</description>
+      <description>用程序员视角重学行列式：从有向面积、定向与体积缩放讲起，用 NumPy 验证性质、余子式、伴随矩阵与 Cramer 法则，讲清可逆性、特征值与病态判断，附面试题、排错与变换体检实战。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>大模型 04 · 预训练、Scaling Laws 与分布式并行</title>
       <link>https://gyhh1024.github.io/posts/llm-04-pretraining-scaling/</link>
       <guid>https://gyhh1024.github.io/posts/llm-04-pretraining-scaling/</guid>
-      <description>梳理预训练目标与数据工程，手算 Chinchilla 缩放律最优分配，剖析训练稳定性、DP/TP/PP/SP 并行与 ZeRO 显存账本及 FlashAttention 的 IO 优化。</description>
+      <description>学完能估算预训练要多少卡时与租金，读懂规模缩放律、显存切分与四种并行策略；附损失尖峰排查、预算脚本与面试速答，训练选型不再拍脑袋。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>OpenCV 04 · 空间滤波、卷积可分离与双边保边</title>
       <link>https://gyhh1024.github.io/posts/opencv-04-filtering-frequency/</link>
       <guid>https://gyhh1024.github.io/posts/opencv-04-filtering-frequency/</guid>
-      <description>辨析相关与卷积、边界填充模式，推导高斯核可分离 O(k²)→O(2k) 加速与中值抗椒盐原理，手算双边滤波空间×值域权重并建立二维 DFT 频谱直觉。</description>
+      <description>用程序员视角选滤波器：分清相关与卷积、默认边界，写对高斯/中值/双边调用，理解可分离加速与 PSNR，附选型脚本、排错命令与面试速答。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>OpenGL 04 · 纹理系统、Mipmap 与 sRGB 线性工作流</title>
       <link>https://gyhh1024.github.io/posts/opengl-04-textures-gamma/</link>
       <guid>https://gyhh1024.github.io/posts/opengl-04-textures-gamma/</guid>
-      <description>手算双线性插值与 Mipmap 显存开销，拆解纹理单元槽位绑定机制，用数值证明 Gamma 2.2 失真根源并构建 sRGB 线性渲染管线与多纹理示例。</description>
+      <description>学完能正确加载游戏/视频纹理、配好 Mipmap/各向异性，避开黑图与倒置；搞懂 sRGB/Gamma 为何让画面发灰或死黑，可用 RenderDoc 查纹理与帧缓冲，附排错与面试速答。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>操作系统 04 · CPU 调度算法、MLFQ 与 Linux CFS</title>
       <link>https://gyhh1024.github.io/posts/operating-systems-04-cpu-scheduling/</link>
       <guid>https://gyhh1024.github.io/posts/operating-systems-04-cpu-scheduling/</guid>
-      <description>用统一作业集手算对比 FCFS/SJF/SRTF/RR 的周转与响应指标，拆解 MLFQ 五条规则与 Linux CFS vruntime 红黑树公式，并附完整 Python 模拟器。</description>
+      <description>手算四种经典调度算法，理解多级反馈队列与 Linux 公平调度的虚拟时间红黑树；用 nice、taskset、perf sched 排查 CPU 争抢、延迟毛刺与容器限流。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>微积分 03 · 导数、微分与求导法则完整证明</title>
       <link>https://gyhh1024.github.io/posts/calculus-03-derivatives-rules/</link>
       <guid>https://gyhh1024.github.io/posts/calculus-03-derivatives-rules/</guid>
-      <description>从割线到切线的极限与线性逼近出发，严格证明可导必连续、和差积商与链式法则（含零增量漏洞修补）、反函数/隐函数/对数求导、莱布尼茨高阶导数公式及双曲函数。</description>
+      <description>从割线到切线讲清导数、微分与局部线性逼近；把积商法则、链式法则、反函数与隐函数求导、莱布尼茨公式的证明收进折叠块，主流程配自动微分小引擎、差分校验、面试速查和 20 分钟实战。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机图形学 03 · 裁剪、透视除法与软件光栅化</title>
       <link>https://gyhh1024.github.io/posts/computer-graphics-03-rasterization-interp/</link>
       <guid>https://gyhh1024.github.io/posts/computer-graphics-03-rasterization-interp/</guid>
-      <description>完整贯通齐次裁剪、透视除法、视口变换、Bresenham 画线与 Edge Function 光栅化，严格推导 1/z 透视矫正插值并剖析 SSAA/MSAA/FXAA，最后实现输出 PPM 的迷你光栅化器。</description>
+      <description>从裁剪、透视除法到像素光栅化：把齐次裁剪、Bresenham、边函数、左上规则与透视矫正写成可运行代码，附抗锯齿取舍、纹理折痕排错与面试题，推导折叠。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机网络 03 · 网络层核心：IPv4/IPv6、CIDR 子网划分与 NAT</title>
       <link>https://gyhh1024.github.io/posts/computer-networks-03-ip-subnetting/</link>
       <guid>https://gyhh1024.github.io/posts/computer-networks-03-ip-subnetting/</guid>
-      <description>拆解 IPv4 20 字节首部、反码校验和与分片偏移手算，精通 CIDR 最长前缀匹配与 VLSM 子网划分，剖析 ICMP/Traceroute、IPv6 与 NAPT 打洞原理。</description>
+      <description>学完能划子网、做地址聚合、算 IPv4 分片与校验和，能用路由、路径与抓包命令排查不通和大包卡死；附工具脚本、排错清单与面试速答。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机组成原理 03 · 指令集架构：RISC-V 与 x86-64 深度剖析</title>
       <link>https://gyhh1024.github.io/posts/computer-organization-03-isa-assembly/</link>
       <guid>https://gyhh1024.github.io/posts/computer-organization-03-isa-assembly/</guid>
-      <description>对比 CISC 与 RISC 设计哲学，用位域图拆解 RV32I 六种指令格式与立即数重排的硬件动机，详解 ABI 栈帧约定并逐条手算递归函数机器码。</description>
+      <description>从程序员视角拆解 RISC-V 与 x86-64：看懂指令位域、ABI 栈帧与机器码，能手写编码器/反汇编器，定位调用约定与对齐问题，附面试高频与实战反汇编任务。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机系统原理 03 · 编译流水线、ELF 结构与动态链接</title>
       <link>https://gyhh1024.github.io/posts/computer-systems-03-linking-elf/</link>
       <guid>https://gyhh1024.github.io/posts/computer-systems-03-linking-elf/</guid>
-      <description>走通预处理到链接四阶段，剖析 ELF 双视角、强弱符号规则、重定位字节手算、静态库顺序陷阱及 PIC/GOT/PLT 延迟绑定全流程。</description>
+      <description>用排错视角走通编译链接：看懂 ELF 节与段、强弱符号、重定位和静态库顺序，能定位未定义符号、缺共享库与延迟绑定；附 readelf/objdump/nm 命令与面试速查。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>C++ 03 · 值类别、移动语义与完美转发</title>
       <link>https://gyhh1024.github.io/posts/cpp-03-value-categories-move/</link>
       <guid>https://gyhh1024.github.io/posts/cpp-03-value-categories-move/</guid>
-      <description>辨析左值/xvalue/prvalue 与 glvalue/rvalue，揭示 std::move 只是类型转换，查清移动构造、RVO 与 noexcept 的配合，并推导引用折叠与万能转发。</description>
+      <description>把 std::move 还原成一次 static_cast，从值类别、noexcept、返回值优化讲到引用折叠与完美转发；附构造计数、性能实测、排错命令、面试速查和二十分钟实战。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>数据库 03 · B+ 树索引原理、分裂合并与代价计算</title>
       <link>https://gyhh1024.github.io/posts/databases-03-bplustree-index/</link>
       <guid>https://gyhh1024.github.io/posts/databases-03-bplustree-index/</guid>
-      <description>从磁盘 I/O 定量模型出发对比 B 树、B+ 树与 LSM-Tree，精确计算 16KB 页 3 层 B+ 树千万级容量，剖析页分裂、聚簇/覆盖索引、最左前缀、ICP/MRR 与十大失效场景。</description>
+      <description>学完你能为慢 SQL 设计联合索引、判断覆盖索引与回表，手算 3 层 B+ 树能装多少行，用 EXPLAIN 和 key_len 验证索引是否生效，并避开 UUID 主键、深分页与十大索引失效坑。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>嵌入式 03 · NVIC 中断系统与定时器/PWM</title>
       <link>https://gyhh1024.github.io/posts/embedded-03-nvic-timers-pwm/</link>
       <guid>https://gyhh1024.github.io/posts/embedded-03-nvic-timers-pwm/</guid>
-      <description>剖析 NVIC 优先级分组与中断响应全过程，推导通用定时器 PSC/ARR/CNT 定时公式，实战 PWM 呼吸灯、舵机控制与输入捕获测频。</description>
+      <description>从 NVIC 优先级分组、EXTI 到定时器 PWM 与输入捕获，讲清中断嵌套与时间基准。附 3 个可跑寄存器程序、示波器/逻辑分析仪排错与舵机实战，学完能配中断、算 PWM、测频率。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>FFmpeg 03 · 视频编码核心原理：H.264/HEVC 帧内帧间与量化</title>
       <link>https://gyhh1024.github.io/posts/ffmpeg-03-video-codecs-h264/</link>
       <guid>https://gyhh1024.github.io/posts/ffmpeg-03-video-codecs-h264/</guid>
-      <description>从空间与时间冗余出发，逐模块剖析宏块/CTU、I/P/B 帧重排、帧内与运动补偿预测、二维 DCT 量化手算、去块滤波、CABAC 及标准演进权衡。</description>
+      <description>把 H.264 当成工程里的压缩器：I/P/B 与 GOP 如何影响延迟和拖动，CRF 与 QP 怎么取舍，花屏、色带、卡顿如何排查；附带手算折叠的变换量化、Python 实测、排错命令与面试题。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>线性代数 03 · 四大基本子空间与秩-零化度定理</title>
       <link>https://gyhh1024.github.io/posts/linear-algebra-03-four-subspaces/</link>
       <guid>https://gyhh1024.github.io/posts/linear-algebra-03-four-subspaces/</guid>
-      <description>系统梳理列空间、零空间、行空间与左零空间，证明秩-零化度定理与正交补关系，给出 Ax=b 可解性判据与通解结构。</description>
+      <description>用四张子空间地图读懂 Ax=b：用 NumPy 求列空间、零空间、行空间与左零空间，验证秩–零化度与正交补，推导最小二乘，附面试题、排错命令和直线拟合实战。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>大模型 03 · GQA、MLA 与 MoE：现代架构演进</title>
       <link>https://gyhh1024.github.io/posts/llm-03-architectures-gqa-moe/</link>
       <guid>https://gyhh1024.github.io/posts/llm-03-architectures-gqa-moe/</guid>
-      <description>对比 Encoder/Decoder/Decoder-only 三大架构，算清 MHA/MQA/GQA/MLA 的 KV 显存与计算账本，并剖析 MoE 路由、负载均衡与长上下文技术。</description>
+      <description>学完能读模型配置算清缓存显存与单卡并发，在分组查询、低秩压缩与混合专家之间做选型；附部署参数、压测排错步骤与面试速答，直接服务推理与选型。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>OpenCV 03 · 几何变换、单应性与图像重采样</title>
       <link>https://gyhh1024.github.io/posts/opencv-03-geometry-homography/</link>
       <guid>https://gyhh1024.github.io/posts/opencv-03-geometry-homography/</guid>
-      <description>拆解坐标映射与重采样两步框架，推导旋转扩画布公式、6 自由度仿射与 8 自由度 DLT 单应性矩阵，剖析反向映射避坑及双线性插值二维手算。</description>
+      <description>用程序员视角做几何变换与透视校正：分清 shape/dsize/坐标，写对旋转扩画布和四点单应性，选对插值并排查矩阵方向与黑边，附扶正脚本、排错命令与面试速答。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>OpenGL 03 · GLSL 着色器语言、数据传递与热重载</title>
       <link>https://gyhh1024.github.io/posts/opengl-03-glsl-shaders/</link>
       <guid>https://gyhh1024.github.io/posts/opengl-03-glsl-shaders/</guid>
-      <description>剖析 GLSL 编译链接与透视校正重心插值推导，图解 UBO std140 字节对齐规则与 SSBO 对比，封装支持文件变更热重载的 RAII Shader C++ 类。</description>
+      <description>学完能编译链接 GLSL，写对插值与 std140 UBO，封装热重载 Shader 类；适用于材质/滤镜/可视化效果，附 RenderDoc 排错与面试速答。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>操作系统 03 · 中断、异常、IDT 与系统调用机制</title>
       <link>https://gyhh1024.github.io/posts/operating-systems-03-interrupt-syscall/</link>
       <guid>https://gyhh1024.github.io/posts/operating-systems-03-interrupt-syscall/</guid>
-      <description>剖析 x86 特权级三件套、IDT 门描述符与 trapframe 压栈现场，配置 8259A/PIT 时钟中断并对比 int 0x80 与 x86-64 快速 syscall/sysret 机制。</description>
+      <description>看懂中断、异常与系统调用如何穿过特权级：亲手配好中断门、时钟与系统调用分派表；线上用 strace、perf、/proc/interrupts 排查中断风暴、EOI 死锁与调用变慢。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>微积分 02 · 连续性、间断点与实数完备性直觉</title>
       <link>https://gyhh1024.github.io/posts/calculus-02-continuity-completeness/</link>
       <guid>https://gyhh1024.github.io/posts/calculus-02-continuity-completeness/</guid>
-      <description>建立函数连续性的 ε-δ 定义与四类间断点图谱，揭开有理数空洞与实数确界原理的面纱，证明闭区间三大定理、一致连续性反例与二分法收敛误差上界。</description>
+      <description>把连续当成接口契约：输入微扰，输出误差可控。讲清四类间断点、实数完备性与闭区间三大定理，配二分法求根代码、区间与容差排错、面试速查和 20 分钟稳健求根实战。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机图形学 02 · 齐次坐标、旋转四元数与透视投影矩阵</title>
       <link>https://gyhh1024.github.io/posts/computer-graphics-02-transforms-projection/</link>
       <guid>https://gyhh1024.github.io/posts/computer-graphics-02-transforms-projection/</guid>
-      <description>揭示齐次坐标统一平移与仿射变换的代数本质，完整推导 TRS、Rodrigues、四元数与 SLERP、LookAt 及透视投影矩阵，并剖析非线性深度 Z 精度分布。</description>
+      <description>把 MVP 变换写成能跑的代码：齐次坐标、TRS、四元数与 SLERP、LookAt、透视投影逐项落地；附深度精度脚本、Z-fighting 排错步骤、面试高频题与练习，长推导折叠。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机网络 02 · 物理层与数据链路层：编码、CRC 与以太网</title>
       <link>https://gyhh1024.github.io/posts/computer-networks-02-physical-link/</link>
       <guid>https://gyhh1024.github.io/posts/computer-networks-02-physical-link/</guid>
-      <description>推导奈奎斯特与香农信道容量极限，剖析曼彻斯特/4B5B 编码波形、CRC 模 2 除法手算、CSMA/CD 退避、以太网交换机学习、ARP 与 802.1Q VLAN。</description>
+      <description>学完能估算信道上限、手写 CRC 校验、看懂以太网帧与 VLAN/ARP，排查环路和误码；附验证脚本、抓包排错清单与面试速答，覆盖协议开发和网络运维。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机组成原理 02 · 组合电路、时序电路、ALU 与寄存器堆</title>
       <link>https://gyhh1024.github.io/posts/computer-organization-02-circuits-alu/</link>
       <guid>https://gyhh1024.github.io/posts/computer-organization-02-circuits-alu/</guid>
-      <description>从多路选择器与锁存器过渡到边沿触发 D 触发器，严格推导建立/保持时间与最高主频，并完成 32 位 ALU、寄存器堆与三段式 FSM 的 Verilog 实现。</description>
+      <description>用 Verilog 与时序预算表讲透 MUX、触发器、建立/保持时间、FSM 与 32 位 ALU：附 iverilog 自检、时序违规排查和面试高频，学完能读能改 RTL。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>计算机系统原理 02 · x86-64 机器级表示与栈帧剖析</title>
       <link>https://gyhh1024.github.io/posts/computer-systems-02-machine-code/</link>
       <guid>https://gyhh1024.github.io/posts/computer-systems-02-machine-code/</guid>
-      <description>拆解 x86-64 寄存器分工、System V 调用约定、寻址与条件传送、递归栈帧布局、结构体对齐填充及栈溢出防护机制。</description>
+      <description>从排错视角拆解 x86-64：看懂寄存器与调用约定、会读反汇编和 gdb 栈帧、算对结构体对齐、理解栈溢出与 Canary/NX/ASLR；附可运行 C、objdump/gdb 命令与常用面试速查。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>C++ 02 · RAII 与智能指针：控制块内存布局</title>
       <link>https://gyhh1024.github.io/posts/cpp-02-raii-smart-pointers/</link>
       <guid>https://gyhh1024.github.io/posts/cpp-02-raii-smart-pointers/</guid>
-      <description>从异常安全与资源泄漏出发建立 RAII 心智模型，拆解 unique_ptr/shared_ptr/weak_ptr 的所有权语义、控制块内存布局与引用计数开销，并手写一个简易 shared_ptr。</description>
+      <description>从线上内存泄漏、句柄耗尽与重复释放出发，用程序员视角讲透 RAII、智能指针控制块、引用计数与 weak_ptr 破环；含手写 shared_ptr、ASan 排错、面试速查和实战。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>数据库 02 · 存储引擎内部：页布局与 Buffer Pool</title>
       <link>https://gyhh1024.github.io/posts/databases-02-storage-bufferpool/</link>
       <guid>https://gyhh1024.github.io/posts/databases-02-storage-bufferpool/</guid>
-      <description>剖析行存与列存的硬件局部性权衡，逐字节拆解 InnoDB 16KB 数据页七区结构、Compact/Dynamic 行格式、行溢出指针，以及 Buffer Pool 改进型 LRU 与双写缓冲机制。</description>
+      <description>学完你能说清 InnoDB 为什么用 16KB 页、一行记录怎么算字节、Buffer Pool 为何不会被全表扫描冲垮，并能用命令查命中率、脏页、行格式和双写状态，排查缓存污染与磁盘暴涨。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>嵌入式 02 · 寄存器级 GPIO 与时钟树配置</title>
       <link>https://gyhh1024.github.io/posts/embedded-02-gpio-clock-tree/</link>
       <guid>https://gyhh1024.github.io/posts/embedded-02-gpio-clock-tree/</guid>
-      <description>从寄存器基地址与位操作出发，讲透 GPIO 八种模式、推挽/开漏与上下拉，手算 HSE/HSI/PLL 时钟树并实现帧率无关的 SysTick 延时与按键消抖。</description>
+      <description>从寄存器位操作与 GPIO 八种模式讲起，手算 F1/F4 时钟树到 SysTick 节拍与按键消抖。附可跑通的寄存器版工程、MCO/调试器排错步骤，学完能独立配时钟、点灯、读按键并排查引脚不动。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>FFmpeg 02 · 命令行架构、流选择与复杂滤镜图</title>
       <link>https://gyhh1024.github.io/posts/ffmpeg-02-cli-filtergraph/</link>
       <guid>https://gyhh1024.github.io/posts/ffmpeg-02-cli-filtergraph/</guid>
-      <description>拆解 FFmpeg 内部解封装-解码-滤镜-编码-封装管线，深入 -c copy、-map 流映射、-ss 双模式 seek 原理、filter_complex 拓扑与 ffprobe 分析。</description>
+      <description>把 ffmpeg 命令当成可复用的工程配方：读懂管线与选项位置，用 -map 保住多音轨，选对 -ss 与 -c copy，写对滤镜图；附画中画与拼接模板、ffprobe 排错和面试速查。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>线性代数 02 · 高斯消元、LU 分解与矩阵求逆</title>
       <link>https://gyhh1024.github.io/posts/linear-algebra-02-matrices-lu/</link>
       <guid>https://gyhh1024.github.io/posts/linear-algebra-02-matrices-lu/</guid>
-      <description>把矩阵视为线性变换，推导高斯消元与带部分主元的 LU 分解，讲透置换矩阵、矩阵求逆、秩与运算复杂度，并手写可运行的 LU 求解器。</description>
+      <description>把矩阵当线性变换：用 NumPy 跑通高斯消元、LU 与 PA=LU、求逆和复杂度，讲清三种解的情况、为什么别显式求逆，附面试题、排错命令与批量求解实战。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>大模型 02 · 自注意力、缩放点积与 RoPE 位置编码</title>
       <link>https://gyhh1024.github.io/posts/llm-02-attention-rope/</link>
       <guid>https://gyhh1024.github.io/posts/llm-02-attention-rope/</guid>
-      <description>从 RNN 的瓶颈讲到自注意力，推导缩放点积的 1/√d_k 方差理由、多头注意力与因果掩码，并用复数旋转推导 RoPE 及 Transformer Block 全貌。</description>
+      <description>学完能写对因果注意力与旋转位置编码，看懂缩放点积在防什么，并用代码验证掩码不泄露未来；附显存估算、训练排错清单与面试速答，长文与部署都用得上。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>OpenCV 02 · 颜色空间解耦与阈值分割</title>
       <link>https://gyhh1024.github.io/posts/opencv-02-color-threshold/</link>
       <guid>https://gyhh1024.github.io/posts/opencv-02-color-threshold/</guid>
-      <description>完整推导 RGB→HSV 分段公式、H/2 量化与红色双区间，剖析直方图均衡化 CDF、Otsu 类间方差最大化及 1D 手算表，并对比局部自适应阈值抗阴影机制。</description>
+      <description>用程序员视角做颜色与阈值分割：摸清 HSV 区间和红色双区间，写对 inRange 掩膜，用 Otsu 与自适应阈值处理文档和质检图，附调参脚本、排错命令与面试速答。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>OpenGL 02 · GPU 缓冲内存布局：VAO/VBO/EBO 与首个三角形</title>
       <link>https://gyhh1024.github.io/posts/opengl-02-vao-vbo-triangle/</link>
       <guid>https://gyhh1024.github.io/posts/opengl-02-vao-vbo-triangle/</guid>
-      <description>追踪顶点数据经 PCIe 上传显存的全路径，图解 VAO/VBO/EBO 绑定陷阱，手算交错数组 stride/offset 与视口变换，并用 EBO 绘制索引复用矩形。</description>
+      <description>学完能把模型/UI 顶点按 stride/offset 上传 GPU，画出索引复用矩形；看懂 VAO/VBO/EBO 绑定，会用 RenderDoc 查顶点与索引，附黑屏排查与面试速答。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
     <item>
       <title>操作系统 02 · 进程、线程、PCB 与上下文切换汇编</title>
       <link>https://gyhh1024.github.io/posts/operating-systems-02-process-threads/</link>
       <guid>https://gyhh1024.github.io/posts/operating-systems-02-process-threads/</guid>
-      <description>解剖进程虚拟地址空间、双栈架构与 PCB 五态模型，逐行分析 ctx_switch 与 xv6 swtch.S 上下文切换汇编，并讲透 fork/exec/wait 与写时复制。</description>
+      <description>从进程、线程到协程：手写 PCB 与五态模型，读懂上下文切换汇编、fork 返回两次与写时复制；用 ps、strace、perf 排查僵尸进程、线程暴涨与切换异常。</description>
       <pubDate>2026-12-23T00:00:00Z</pubDate>
     </item>
   </channel>

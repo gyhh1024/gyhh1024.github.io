@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="从向量叉积与齐次投影矩阵推导开始，讲透光栅化与透视矫正插值、Z-Buffer 与 Mipmap、TBN 法线贴图、渲染方程、光线追踪 BVH/SAH 与 PBR Cook-Torrance 微表面模型。">
+<meta name="description" content="面向图形程序员的渲染入门：向量与矩阵、光栅化、着色、纹理、光线追踪与 PBR，配可运行代码、调试技巧与面试题。">
 <title>计算机图形学 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -32,105 +32,106 @@
       <div class="course-badge" style="--course-color:#db2777;width:52px;height:52px;font-size:1rem">CG</div>
       <h1>计算机图形学</h1>
     </div>
-    <p class="desc">从向量叉积与齐次投影矩阵推导开始，讲透光栅化与透视矫正插值、Z-Buffer 与 Mipmap、TBN 法线贴图、渲染方程、光线追踪 BVH/SAH 与 PBR Cook-Torrance 微表面模型。</p>
+    <p class="desc">面向图形程序员的渲染入门：向量与矩阵、光栅化、着色、纹理、光线追踪与 PBR，配可运行代码、调试技巧与面试题。</p>
     <div class="syllabus-meta">
       <span class="pill">进阶</span>
       <span>前置知识：线性代数、微积分、C++</span>
       <span>·</span>
       <span>8 章</span>
       <span>·</span>
-      <span>4.0 万字</span>
+      <span>8.4 万字</span>
       <span>·</span>
-      <span>约 231 分钟</span>
+      <span>约 402 分钟</span>
     </div>
     <a class="btn-primary" href="/posts/computer-graphics-01-math-spaces/">从第 01 章开始学习 →</a>
   </section>
+  <p class="reading-hint">每章固定结构：程序员视角（用在哪）→ 正文与代码（数学推导折叠可选）→ 面试高频与速查 → 常见坑与排错 → 实战小任务 → 小结与练习。</p>
   <div class="chapter-list"><a class="chapter-item" href="/posts/computer-graphics-01-math-spaces/" data-slug="computer-graphics-01-math-spaces">
   <div class="chapter-num">01</div>
   <div class="chapter-body">
     <h3>计算机图形学 01 · 图形学数学与坐标空间</h3>
-    <p>从点与向量的本质区别出发，完整推导点积投影、叉积与法线、Gram-Schmidt 正交基、三角形面积与重心坐标，以及左右手坐标系转换。</p>
+    <p>从程序员视角重学图形学数学：把点积叉积、重心坐标与手性转换写成可运行代码，学会排查退化法线、NaN 污染和模型翻面，附面试题、排错步骤与实战任务。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,768 字</span>
-    <span>约 32 min</span>
+    <span>9,855 字</span>
+    <span>约 45 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-graphics-02-transforms-projection/" data-slug="computer-graphics-02-transforms-projection">
   <div class="chapter-num">02</div>
   <div class="chapter-body">
     <h3>计算机图形学 02 · 齐次坐标、旋转四元数与透视投影矩阵</h3>
-    <p>揭示齐次坐标统一平移与仿射变换的代数本质，完整推导 TRS、Rodrigues、四元数与 SLERP、LookAt 及透视投影矩阵，并剖析非线性深度 Z 精度分布。</p>
+    <p>把 MVP 变换写成能跑的代码：齐次坐标、TRS、四元数与 SLERP、LookAt、透视投影逐项落地；附深度精度脚本、Z-fighting 排错步骤、面试高频题与练习，长推导折叠。</p>
   </div>
   <div class="chapter-stats">
-    <span>4,357 字</span>
-    <span>约 28 min</span>
+    <span>8,860 字</span>
+    <span>约 45 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-graphics-03-rasterization-interp/" data-slug="computer-graphics-03-rasterization-interp">
   <div class="chapter-num">03</div>
   <div class="chapter-body">
     <h3>计算机图形学 03 · 裁剪、透视除法与软件光栅化</h3>
-    <p>完整贯通齐次裁剪、透视除法、视口变换、Bresenham 画线与 Edge Function 光栅化，严格推导 1/z 透视矫正插值并剖析 SSAA/MSAA/FXAA，最后实现输出 PPM 的迷你光栅化器。</p>
+    <p>从裁剪、透视除法到像素光栅化：把齐次裁剪、Bresenham、边函数、左上规则与透视矫正写成可运行代码，附抗锯齿取舍、纹理折痕排错与面试题，推导折叠。</p>
   </div>
   <div class="chapter-stats">
-    <span>4,180 字</span>
-    <span>约 24 min</span>
+    <span>10,058 字</span>
+    <span>约 45 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-graphics-04-zbuffer-textures/" data-slug="computer-graphics-04-zbuffer-textures">
   <div class="chapter-num">04</div>
   <div class="chapter-body">
     <h3>计算机图形学 04 · 深度缓冲、纹理映射与过滤</h3>
-    <p>对比画家算法与 Z-Buffer 并解析 Early-Z/Hi-Z，深入推演双线性插值、Mipmap 三线性插值、dFdx/dFdy 足迹计算、各向异性过滤与 Cubemap 环境贴图。</p>
+    <p>从可见性到纹理过滤：深度缓冲、Early-Z/Hi-Z、双线性、Mipmap、三线性、各向异性与 Cubemap 的工程落地；附闪烁与 Z-fighting 排错、可运行采样器、面试题与实战小任务。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,781 字</span>
-    <span>约 22 min</span>
+    <span>10,180 字</span>
+    <span>约 45 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-graphics-05-shading-normal/" data-slug="computer-graphics-05-shading-normal">
   <div class="chapter-num">05</div>
   <div class="chapter-body">
     <h3>计算机图形学 05 · 局部光照、法线变换与切线空间</h3>
-    <p>从 Lambert 余弦定律与 Phong/Blinn-Phong 高光模型出发，严格推导法线矩阵 (M^{-1})^T、Gouraud 与 Phong 着色频率差异、TBN 切线空间与法线贴图，并剖析阴影贴图流程与 Bias 成因。</p>
+    <p>从光照公式到可落地的着色器：搞定 Blinn-Phong、法线矩阵、TBN 与阴影偏移。附可运行 Python 验证、排错清单与面试题；学完能定位高光错位、法线贴图反向和阴影条纹。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,191 字</span>
-    <span>约 32 min</span>
+    <span>10,637 字</span>
+    <span>约 51 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-graphics-06-radiometry-rendering/" data-slug="computer-graphics-06-radiometry-rendering">
   <div class="chapter-num">06</div>
   <div class="chapter-body">
     <h3>计算机图形学 06 · 辐射度量学与渲染方程</h3>
-    <p>系统定义立体角、辐射通量、辐射强度、辐照度与辐射率，推导朗伯余弦与平方反比衰减、BRDF 三条物理属性，逐项拆解 Kajiya 渲染方程与直接/间接光照。</p>
+    <p>用程序员能对账的方式讲清 Φ、I、E、L、BRDF 与渲染方程：单位换算、白炉测试、直接/间接光拆分。附可运行 Python 验证、收敛排错与面试速查；调亮度差 π 倍时知道先查哪里。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,465 字</span>
-    <span>约 28 min</span>
+    <span>10,753 字</span>
+    <span>约 45 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-graphics-07-raytracing-bvh/" data-slug="computer-graphics-07-raytracing-bvh">
   <div class="chapter-num">07</div>
   <div class="chapter-body">
     <h3>计算机图形学 07 · 光线追踪、BVH 加速与蒙特卡洛路径追踪</h3>
-    <p>推导 Möller–Trumbore 射线求交与 AABB Slab 算法，图解 BVH 构建与 SAH 代价模型，从蒙特卡洛积分、重要性采样到俄罗斯轮盘赌，手写可运行的球体路径追踪器。</p>
+    <p>从像素反向发射射线：求交、AABB/BVH、蒙特卡洛与轮盘赌，落到可运行的球体路径追踪器。附 BVH 实战、排错命令与面试题；学完能自己写并调通小型路径追踪器。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,439 字</span>
-    <span>约 34 min</span>
+    <span>11,179 字</span>
+    <span>约 59 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-graphics-08-pbr-gi/" data-slug="computer-graphics-08-pbr-gi">
   <div class="chapter-num">08</div>
   <div class="chapter-body">
     <h3>计算机图形学 08 · PBR 微表面模型、IBL 与全局光照</h3>
-    <p>完整推导 Cook-Torrance 微表面 BRDF 的 GGX 法线分布、Schlick 菲涅耳与 Smith 几何遮蔽，讲透金属度-粗糙度工作流、Split-Sum IBL 近似及 PCSS/延迟渲染/GI 技术全景。</p>
+    <p>把 Blinn-Phong 升级为物理材质：Cook–Torrance、金属度-粗糙度、IBL 与实时 GI。附可运行验证与 mini IBL 项目：预滤波、DFG LUT、球体渲染和验收测试。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,371 字</span>
-    <span>约 31 min</span>
+    <span>12,222 字</span>
+    <span>约 67 min</span>
   </div>
 </a></div>
 </main>

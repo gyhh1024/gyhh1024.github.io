@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="拒绝调包黑盒：手推 BPE 分词、缩放点积注意力方差、RoPE 复数旋转、GQA/MLA/MoE、Chinchilla 缩放律与显存账本、ZeRO/FlashAttention、LoRA/DPO/GRPO 推导、KV Cache 与 RAG/Agent。">
+<meta name="description" content="大模型应用工程视角：分词、注意力直觉、架构演进、微调与对齐、推理部署、RAG 与 Agent，附代码、选型表、面试题与可跑的小项目。">
 <title>大模型 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -32,105 +32,106 @@
       <div class="course-badge" style="--course-color:#4338ca;width:52px;height:52px;font-size:1rem">LLM</div>
       <h1>大模型</h1>
     </div>
-    <p class="desc">拒绝调包黑盒：手推 BPE 分词、缩放点积注意力方差、RoPE 复数旋转、GQA/MLA/MoE、Chinchilla 缩放律与显存账本、ZeRO/FlashAttention、LoRA/DPO/GRPO 推导、KV Cache 与 RAG/Agent。</p>
+    <p class="desc">大模型应用工程视角：分词、注意力直觉、架构演进、微调与对齐、推理部署、RAG 与 Agent，附代码、选型表、面试题与可跑的小项目。</p>
     <div class="syllabus-meta">
       <span class="pill">进阶 → 前沿</span>
       <span>前置知识：微积分、线性代数、Python</span>
       <span>·</span>
       <span>8 章</span>
       <span>·</span>
-      <span>4.3 万字</span>
+      <span>8.2 万字</span>
       <span>·</span>
-      <span>约 229 分钟</span>
+      <span>约 390 分钟</span>
     </div>
     <a class="btn-primary" href="/posts/llm-01-tokenization-bpe/">从第 01 章开始学习 →</a>
   </section>
+  <p class="reading-hint">每章固定结构：程序员视角（用在哪）→ 正文与代码（数学推导折叠可选）→ 面试高频与速查 → 常见坑与排错 → 实战小任务 → 小结与练习。</p>
   <div class="chapter-list"><a class="chapter-item" href="/posts/llm-01-tokenization-bpe/" data-slug="llm-01-tokenization-bpe">
   <div class="chapter-num">01</div>
   <div class="chapter-body">
     <h3>大模型 01 · 分词、BPE 与词表：从字节到 token</h3>
-    <p>从语言模型的概率视角与 next-token prediction 出发，手算 BPE 合并过程，对比 WordPiece/Unigram 与字节级 BPE，理解词表大小与嵌入矩阵的权衡。</p>
+    <p>学完能用目标分词器实测中文与代码的 token 数，算清上下文、显存和调用账单；手写可运行 BPE，附预算脚本、排错步骤与面试速答，几分钟就能上手。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,150 字</span>
-    <span>约 25 min</span>
+    <span>8,946 字</span>
+    <span>约 40 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/llm-02-attention-rope/" data-slug="llm-02-attention-rope">
   <div class="chapter-num">02</div>
   <div class="chapter-body">
     <h3>大模型 02 · 自注意力、缩放点积与 RoPE 位置编码</h3>
-    <p>从 RNN 的瓶颈讲到自注意力，推导缩放点积的 1/√d_k 方差理由、多头注意力与因果掩码，并用复数旋转推导 RoPE 及 Transformer Block 全貌。</p>
+    <p>学完能写对因果注意力与旋转位置编码，看懂缩放点积在防什么，并用代码验证掩码不泄露未来；附显存估算、训练排错清单与面试速答，长文与部署都用得上。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,083 字</span>
-    <span>约 26 min</span>
+    <span>10,418 字</span>
+    <span>约 48 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/llm-03-architectures-gqa-moe/" data-slug="llm-03-architectures-gqa-moe">
   <div class="chapter-num">03</div>
   <div class="chapter-body">
     <h3>大模型 03 · GQA、MLA 与 MoE：现代架构演进</h3>
-    <p>对比 Encoder/Decoder/Decoder-only 三大架构，算清 MHA/MQA/GQA/MLA 的 KV 显存与计算账本，并剖析 MoE 路由、负载均衡与长上下文技术。</p>
+    <p>学完能读模型配置算清缓存显存与单卡并发，在分组查询、低秩压缩与混合专家之间做选型；附部署参数、压测排错步骤与面试速答，直接服务推理与选型。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,439 字</span>
-    <span>约 29 min</span>
+    <span>9,702 字</span>
+    <span>约 47 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/llm-04-pretraining-scaling/" data-slug="llm-04-pretraining-scaling">
   <div class="chapter-num">04</div>
   <div class="chapter-body">
     <h3>大模型 04 · 预训练、Scaling Laws 与分布式并行</h3>
-    <p>梳理预训练目标与数据工程，手算 Chinchilla 缩放律最优分配，剖析训练稳定性、DP/TP/PP/SP 并行与 ZeRO 显存账本及 FlashAttention 的 IO 优化。</p>
+    <p>学完能估算预训练要多少卡时与租金，读懂规模缩放律、显存切分与四种并行策略；附损失尖峰排查、预算脚本与面试速答，训练选型不再拍脑袋。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,488 字</span>
-    <span>约 28 min</span>
+    <span>11,266 字</span>
+    <span>约 53 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/llm-05-finetuning-alignment/" data-slug="llm-05-finetuning-alignment">
   <div class="chapter-num">05</div>
   <div class="chapter-body">
     <h3>大模型 05 · 微调、LoRA 与对齐：PPO/DPO/GRPO</h3>
-    <p>从指令微调 SFT 讲到参数高效微调 LoRA/QLoRA 的秩分解推导，完整拆解 RLHF 三阶段、PPO 目标与 KL 约束、DPO 解析解与 GRPO，并讨论奖励模型、幻觉与评估。</p>
+    <p>学完你能给 7B/13B 模型算出全参、LoRA、QLoRA 的训练显存账本并选型，用 Python 复算 DPO/GRPO 损失与优势，读懂三类对齐算法的取舍，修好模板、掩码与评测问题。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,500 字</span>
-    <span>约 27 min</span>
+    <span>11,115 字</span>
+    <span>约 48 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/llm-06-inference-kv-cache/" data-slug="llm-06-inference-kv-cache">
   <div class="chapter-num">06</div>
   <div class="chapter-body">
     <h3>大模型 06 · 推理、KV Cache 与量化优化</h3>
-    <p>拆解自回归 prefill/decode 两阶段与 KV Cache 显存账本，算清 MHA/GQA 的 KV 占用，讲透 INT8/INT4/FP8 量化、GPTQ/AWQ、解码策略、投机解码与 vLLM PagedAttention。</p>
+    <p>学完你能用 KV 账本估一张 GPU 能并发多少条请求，算清量化、采样与投机解码的收益，排查长上下文 OOM 与吞吐瓶颈，并在面试里讲清 PagedAttention 与连续批处理。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,368 字</span>
-    <span>约 31 min</span>
+    <span>9,986 字</span>
+    <span>约 50 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/llm-07-rag-agents/" data-slug="llm-07-rag-agents">
   <div class="chapter-num">07</div>
   <div class="chapter-body">
     <h3>大模型 07 · RAG、Function Calling 与 Agent 工程</h3>
-    <p>从文本嵌入与 ANN 检索讲到 RAG 完整流水线、切分与重排评估，再深入 Function Calling 协议、ReAct 循环、工具可靠性、MCP 与提示工程安全。</p>
+    <p>学完你能搭出带引用、可拒答、可评估的 RAG 流水线，写可靠的 Function Calling 与 ReAct 编排，处理重试、幂等与注入，并用 recall@k、忠实度与攻击成功率定位和验收。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,497 字</span>
-    <span>约 30 min</span>
+    <span>10,400 字</span>
+    <span>约 50 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/llm-08-capstone-eval/" data-slug="llm-08-capstone-eval">
   <div class="chapter-num">08</div>
   <div class="chapter-body">
     <h3>大模型 08 · 综合实战：迷你 GPT、评测与安全对齐</h3>
-    <p>用可运行代码串起迷你 GPT 的完整训练管线，设计端到端 RAG+Agent 项目，并建立评测基准、安全对齐/红队、部署成本与学习路线。</p>
+    <p>学完你能从零跑通迷你 GPT，搭出可评测的报销 RAG+Agent 项目，并用 pass@k、置信区间、红队与显存成本账本完成上线验收；附项目结构、命令与验收清单。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,500 字</span>
-    <span>约 33 min</span>
+    <span>10,219 字</span>
+    <span>约 54 min</span>
   </div>
 </a></div>
 </main>

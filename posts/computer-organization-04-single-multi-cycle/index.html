@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="从零搭建完整的 RISC-V 单周期数据通路与两级控制真值表，算清关键路径木桶效应，再拆解多周期共享架构、微程序控制与 CPI 定量账本。">
+<meta name="description" content="从零搭 RISC-V 单周期/多周期处理器：画数据通路、写控制真值表、算关键路径与 CPI 账本，附微程序 C 仿真、perf 实测 CPI 与面试高频。">
 <title>计算机组成原理 04 · 单周期与多周期处理器设计 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -76,37 +76,52 @@
       <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/computer-organization/">计算机组成原理</a><span class="sep">/</span><span>第 04 章</span></div>
       <header class="post-header">
         <h1 class="post-title">计算机组成原理 04 · 单周期与多周期处理器设计</h1>
-        <p class="post-summary">从零搭建完整的 RISC-V 单周期数据通路与两级控制真值表，算清关键路径木桶效应，再拆解多周期共享架构、微程序控制与 CPI 定量账本。</p>
+        <p class="post-summary">从零搭 RISC-V 单周期/多周期处理器：画数据通路、写控制真值表、算关键路径与 CPI 账本，附微程序 C 仿真、perf 实测 CPI 与面试高频。</p>
         <div class="post-meta">
           <time datetime="2026-12-23">2026-12-23</time>
           <span>·</span>
-          <span>3,643 字</span>
+          <span>10,083 字</span>
           <span>·</span>
-          <span>约 23 min</span>
+          <span>约 49 min</span>
           <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
           <a href="/tags/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BB%84%E6%88%90%E5%8E%9F%E7%90%86/" class="tag">计算机组成原理</a><a href="/tags/%E5%8D%95%E5%91%A8%E6%9C%9F%E5%A4%84%E7%90%86%E5%99%A8/" class="tag">单周期处理器</a><a href="/tags/%E5%A4%9A%E5%91%A8%E6%9C%9F%E5%A4%84%E7%90%86%E5%99%A8/" class="tag">多周期处理器</a><a href="/tags/%E6%95%B0%E6%8D%AE%E9%80%9A%E8%B7%AF/" class="tag">数据通路</a><a href="/tags/%E5%BE%AE%E7%A8%8B%E5%BA%8F/" class="tag">微程序</a><a href="/tags/CPI/" class="tag">CPI</a>
         </div>
       </header>
+      <div class="reading-hint">程序员读法：先看「程序员视角：这章用在哪」，正文以结论、代码和排错为主；标有「数学推导（可选看）」的折叠块第一遍可以跳过；文末有面试速查、实战小任务与练习。</div>
       <div class="post-content">
 <h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
-<p>前两章造好了 ALU 和寄存器堆，第 3 章敲定了 RV32I 的二进制指令格式。本章把它们真正连成一颗<strong>能自主取指、译码、执行、访存、写回的完整处理器</strong>，并回答一个经典架构问题：为什么工业界几乎没人卖“单周期 CPU”，而“多周期 CPU”也只是迈向流水线的跳板？学完本章，你应当能够：</p>
+<p>前两章造好了 ALU 和寄存器堆，第 3 章敲定了 RV32I 的二进制指令格式。本章把它们真正连成一颗<strong>能自主取指、译码、执行、访存、写回的完整处理器</strong>，并回答一个经典架构问题：为什么工业界几乎没人卖“单周期 CPU”，而“多周期 CPU”也只是迈向流水线的跳板？这一章也是性能工程师的必修课：你会第一次把“指令条数、CPI、时钟周期、主频”这四个词放在同一张账本上算清楚。</p>
+<p>学完本章，你应当能够：</p>
 <ul>
-<li>独立画出支持 <code>R-type</code>/<code>addi</code>/<code>lw</code>/<code>sw</code>/<code>beq</code>/<code>jal</code> 的 RISC-V 单周期完整数据通路，并写出每一个 MUX 与写使能的控制信号连线。</li>
-<li>编写主控单元（Main Control）和两级 <code>ALUControl</code> 的精确真值表，解释为何 <code>opcode</code> 与 <code>funct3/funct7</code> 要分两级译码。</li>
-<li>对每类指令逐段累加传播延迟，算出单周期关键路径（木桶效应）与最高主频。</li>
-<li>通过插入非架构中间寄存器（<code>IR</code>, <code>MDR</code>, <code>A</code>, <code>B</code>, <code>ALUOut</code>）将处理器重构为多周期架构，定量计算混合指令集下的平均 CPI，对比硬布线控制与微程序控制（Control Store）的利弊。</li>
+<li>独立画出支持 <code>R-type</code>/<code>addi</code>/<code>lw</code>/<code>sw</code>/<code>beq</code>/<code>jal</code> 的 RISC-V 单周期完整数据通路，说出每条指令经过哪些模块、每个 MUX 由哪个控制信号驱动。</li>
+<li>编写主控单元（Main Control）和两级 <code>ALUControl</code> 的精确真值表，解释为什么 <code>opcode</code> 与 <code>funct3/funct7</code> 要分两级译码，并避开负数 <code>addi</code> 被误判为 <code>sub</code> 的经典坑。</li>
+<li>对每类指令逐段累加传播延迟，算出单周期关键路径（木桶效应）与最高主频；能说清单周期为什么“简单但慢”。</li>
+<li>通过插入非架构中间寄存器（<code>IR</code>、<code>MDR</code>、<code>A</code>、<code>B</code>、<code>ALUOut</code>）把处理器重构为多周期架构，定量计算混合指令集下的平均 CPI，解释“主频更高”为什么不一定“更快”。</li>
+<li>对比硬布线控制与微程序控制（Control Store），能算水平/垂直微码的 ROM 宽度，理解现代 CPU 微码更新为什么能修硬件 bug。</li>
+<li>能用 C 程序/脚本算 CPI 账本，能用 <code>perf stat</code> 实测 <code>cycles</code>/<code>instructions</code> 并换算 CPI/IPC，知道教学模型与真实 CPU 的差别。</li>
 </ul>
-<p><strong>前置知识</strong>：第 2 章的 D 触发器、MUX、ALU 与 2R1W 寄存器堆；第 3 章的 RV32I 六种指令格式与 <code>ImmGen</code> 重组规则。</p>
+<p><strong>前置知识</strong>：第 2 章的 D 触发器、MUX、ALU 与 2R1W 寄存器堆；第 3 章的 RV32I 六种指令格式、<code>ImmGen</code> 重组规则与 ABI 栈帧；第 1 章的 CPU 铁三角与 Amdahl 定律。</p>
+<h2 id="程序员视角这章用在哪"><a class="heading-anchor" href="#程序员视角这章用在哪" aria-hidden="true">#</a>程序员视角：这章用在哪</h2>
+<p><strong>做 CPU/SoC/FPGA 加速器</strong>的人，这一章是数据通路设计的第一课：单周期模型虽然不会直接拿去流片，但它是你理解每一级流水线、每一个转发路径、每一个停顿信号的“参考实现”。你在 RTL 里写的每个 MUX、每个写使能、每个状态机，都能在这张图上找到影子；验证工程师写的指令级测试、随机指令生成、和参考模型对拍，也先要有一个“指令语义正确”的单周期模型作为 golden reference。开源 RISC-V 核（PicoRV32、Ibex、Rocket、CVA6 等）的文档里，数据通路图和控制信号表大多就是从这个层次讲起的。</p>
+<p><strong>做软件性能工程</strong>的人，即使一辈子不写 RTL，也会天天和 <code>CPI</code>、<code>IPC</code>、<code>cycles</code>、<code>instructions</code> 打交道。<code>perf stat</code> 打印的 <code>instructions</code> 就是本章的 <code>IC</code>，<code>cycles</code> 就是 <code>IC × CPI</code>（在真实 CPU 上还可以有更复杂的事件），<code>IPC = instructions / cycles</code> 的倒数就是 CPI。老板问“为什么换了个服务器反而慢了”，答案可能在主频、IPC、分支预测、Cache、NUMA，也可能只是编译选项改动了 <code>IC</code>；只看 GHz 和核心数，就像只看单周期 CPU 的时钟频率而不看 CPI。本章的“CP 账本”就是帮你建立这种定量直觉：<strong>性能 = 指令数 × 每条指令周期数 × 周期时长</strong>，任何优化都要落到这三项之一。</p>
+<p><strong>面试与工具</strong>方面，“单周期/多周期/流水线有什么区别”“为什么多周期主频高了反而更慢”“CPI 和 IPC 怎么算”“硬布线和微程序怎么选”“为什么单周期要分离 IMem/DMem”“为什么多周期要存 OldPC”“<code>addi</code> 负数为什么会被做成减法”都是架构岗高频题；软件岗也常问 <code>perf</code> 指标、如何定位 CPU 密集、为什么 IPC 可能大于 1。本章的最后会带你用 <code>perf stat</code> 做一次真实的 CPI 对账。</p>
+<ul>
+<li><strong>真实工作场景</strong>：CPU/SoC RTL 设计、FPGA 软核与加速器、指令集模拟器、编译器后端与指令选择、性能剖析与容量规划、云服务器选型、嵌入式 MCU 选型、微码/固件更新。</li>
+<li><strong>常见技术栈</strong>：C/C++、Python、<code>perf stat</code>/<code>perf record</code>、<code>lscpu</code>、<code>objdump</code>、GVL/Spike 等 ISA 模拟器、Verilog/SystemVerilog、Vivado/Quartus 时序报告、RISC-V 参考模型。</li>
+<li><strong>面试关联</strong>：单周期 CPI=1 的含义、多周期 CPI 与 <code>T_clk</code>、木桶效应、两级译码与 <code>opcode[5]</code>、<code>OldPC</code>、硬布线 vs 微程序、微程序宽度、<code>perf</code> 的 CPI/IPC、超标量下 CPI 可小于 1。</li>
+<li><strong>可以先跳过</strong>：门级延迟的精确建模、微指令的逐 bit 编码、复杂异常/中断控制在多周期 FSM 里的细节；先把数据通路、控制表和 CPI 账本吃透，再进入第 5 章流水线。</li>
+<li><strong>学完产出</strong>：一份单周期/多周期性能账本（C + Python 两个版本）、一份微程序逐拍轨迹、一次用 <code>perf stat</code> 测出的 CPI/IPC 对账记录。</li>
+</ul>
 <h2 id="从零组装-risc-v-单周期处理器"><a class="heading-anchor" href="#从零组装-risc-v-单周期处理器" aria-hidden="true">#</a>从零组装 RISC-V 单周期处理器</h2>
-<p><strong>单周期（Single-Cycle）</strong>设计奉行最直白的哲学：<strong>每条指令都在恰好一个时钟周期内从头到尾全部完成</strong>（因此 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mo>≡</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\mathrm{CPI} \equiv 1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">CPI</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≡</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span>）。要把一条 RV32I 指令从二进制变成状态更新，需要五个逻辑步骤：</p>
+<p><strong>单周期（Single-Cycle）</strong>设计奉行最直白的哲学：<strong>每条指令都在恰好一个时钟周期内从头到尾全部完成</strong>（因此 CPI 恒为 1）。要把一条 RV32I 指令从二进制变成状态更新，需要五个逻辑步骤：</p>
 <ol>
 <li><strong>取指（IF）</strong>：以 <code>PC</code> 为地址从指令存储器（IMem）读出 32 位指令 <code>inst</code>，同时用独立加法器计算顺序地址 <code>PC + 4</code>。</li>
 <li><strong>译码与读源（ID）</strong>：将 <code>inst[19:15]</code>（<code>rs1</code>）、<code>inst[24:20]</code>（<code>rs2</code>）送入寄存器堆异步读出 <code>rd1, rd2</code>；同时 <code>ImmGen</code> 按 <code>opcode</code> 重组符号扩展立即数 <code>imm</code>；主控单元产生控制信号。</li>
-<li><strong>执行（EX）</strong>：<code>ALUSrc</code> 选择器决定 ALU 的 B 端接 <code>rd2</code>（R 型/<code>beq</code>）还是 <code>imm</code>（<code>addi</code>/<code>lw</code>/<code>sw</code>）；同时另一个独立加法器计算跳转目标地址 <code>PC + imm</code>（B/J 型已含最低位 <code>0</code>）。</li>
+<li><strong>执行（EX）</strong>：<code>ALUSrc</code> 选择器决定 ALU 的 B 端接 <code>rd2</code>（R 型/<code>beq</code>）还是 <code>imm</code>（<code>addi</code>/<code>lw</code>/<code>sw</code>）；同时另一个独立加法器计算跳转目标地址 <code>PC + imm</code>（B/J 型已含最低位 0）。</li>
 <li><strong>访存（MEM）</strong>：<code>lw</code> 从数据存储器（DMem）读出数据；<code>sw</code> 将 <code>rd2</code> 写入 DMem 地址 <code>ALU_Result</code>；其余指令旁路跳过。</li>
 <li><strong>写回（WB）</strong>：<code>ResultSrc</code> 多路选择器在 <code>ALU_Result</code>、<code>DMem_Out</code> 与 <code>PC + 4</code>（供 <code>jal</code> 保存返回地址）之间三选一，在下一个时钟上升沿写回 <code>rd</code>。</li>
 </ol>
-<aside class="callout callout-important"><div class="callout-title">重点</div><p>仔细数一数单周期处理器里<strong>被迫复制了多少套硬件</strong>：指令存储器（IMem）与数据存储器（DMem）必须物理分开（否则同一周期既要取指令又要读写数据）；同时芯片上摆了<strong>三个加法器</strong>——主 ALU、算 <code>PC+4</code> 的专用加法器、算 <code>PC+imm</code> 的专用加法器。因为在“一拍全干完”的死命令下，任何物理部件在同一周期内都绝不能被使用两次！</p>
+<aside class="callout callout-important"><div class="callout-title">重点</div><p>仔细数一数单周期处理器里<strong>被迫复制了多少套硬件</strong>：指令存储器（IMem）与数据存储器（DMem）必须物理分开（否则同一周期既要取指令又要读写数据）；同时芯片上摆了<strong>三个加法器</strong>——主 ALU、算 <code>PC+4</code> 的专用加法器、算 <code>PC+imm</code> 的专用加法器。因为在“一拍全干完”的死命令下，任何物理部件在同一周期内都绝不能被使用两次！这就是“用硬件复制换 CPI=1”的代价。</p>
 </aside>
 <figure class="diagram"><svg viewBox="0 0 760 350" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
   <rect x="0" y="0" width="760" height="350" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
@@ -249,6 +264,8 @@
   <text x="560" y="135" text-anchor="middle" font-size="8.5" fill="var(--svg-rose)" font-family="var(--font-mono)" dy="-20">MemWr</text>
   <text x="688" y="236" font-size="9" fill="var(--svg-rose)" font-family="var(--font-mono)">ResSrc</text>
 </svg><figcaption>图 4-1：RISC-V RV32I 单周期处理器完整数据通路（覆盖 R-type / addi / lw / sw / beq / jal）</figcaption></figure>
+<aside class="callout callout-tip"><div class="callout-title">技巧</div><p>读数据通路图的诀窍：<strong>先找状态元素</strong>（<code>PC</code> 和寄存器堆、存储器），再看它们之间的组合逻辑；控制信号只决定 MUX 选哪一路和写使能是否打开。单周期里所有状态更新都发生在时钟上升沿，组合逻辑在一个周期内“摊平”传播；因此只要最慢那条路径稳定了，整个周期才能结束。</p>
+</aside>
 <h2 id="主控单元与两级-alucontrol-真值表"><a class="heading-anchor" href="#主控单元与两级-alucontrol-真值表" aria-hidden="true">#</a>主控单元与两级 <code>ALUControl</code> 真值表</h2>
 <p>控制逻辑采用<strong>两级译码</strong>以压缩真值表体积：主控单元只看 7 位 <code>opcode</code>，输出粗粒度的 <code>ALUOp[1:0]</code> 和各路选通/写使能；下级的 <code>ALUControl</code> 再结合 <code>funct3</code> 与 <code>funct7[5]</code>（用来区分 <code>add/sub</code> 与 <code>srl/sra</code>）精准生成 3 位/4 位 ALU 操作码。</p>
 <div class="table-wrap"><table>
@@ -267,25 +284,25 @@
 </tr>
 </thead>
 <tbody><tr>
-<td>R-type (<code>add/sub/and/or/slt</code>)</td>
+<td>R-type（<code>add/sub/and/or/slt</code>）</td>
 <td align="center"><code>0110011</code></td>
 <td align="center"><code>1</code></td>
-<td align="center"><code>0</code> (<code>rd2</code>)</td>
+<td align="center"><code>0</code>（<code>rd2</code>）</td>
 <td align="center"><code>0</code></td>
 <td align="center"><code>0</code></td>
-<td align="center"><code>00</code> (ALU)</td>
+<td align="center"><code>00</code>（ALU）</td>
 <td align="center"><code>0</code></td>
 <td align="center"><code>0</code></td>
 <td align="center"><code>10</code></td>
 </tr>
 <tr>
-<td>I-ALU (<code>addi/andi/ori/slti</code>)</td>
+<td>I-ALU（<code>addi/andi/ori/slti</code>）</td>
 <td align="center"><code>0010011</code></td>
 <td align="center"><code>1</code></td>
-<td align="center"><code>1</code> (<code>imm</code>)</td>
+<td align="center"><code>1</code>（<code>imm</code>）</td>
 <td align="center"><code>0</code></td>
 <td align="center"><code>0</code></td>
-<td align="center"><code>00</code> (ALU)</td>
+<td align="center"><code>00</code>（ALU）</td>
 <td align="center"><code>0</code></td>
 <td align="center"><code>0</code></td>
 <td align="center"><code>10</code></td>
@@ -294,10 +311,10 @@
 <td><code>lw</code>（加载字）</td>
 <td align="center"><code>0000011</code></td>
 <td align="center"><code>1</code></td>
-<td align="center"><code>1</code> (<code>imm</code>)</td>
+<td align="center"><code>1</code>（<code>imm</code>）</td>
 <td align="center"><code>1</code></td>
 <td align="center"><code>0</code></td>
-<td align="center"><code>01</code> (DMem)</td>
+<td align="center"><code>01</code>（DMem）</td>
 <td align="center"><code>0</code></td>
 <td align="center"><code>0</code></td>
 <td align="center"><code>00</code></td>
@@ -306,7 +323,7 @@
 <td><code>sw</code>（存储字）</td>
 <td align="center"><code>0100011</code></td>
 <td align="center"><code>0</code></td>
-<td align="center"><code>1</code> (<code>imm</code>)</td>
+<td align="center"><code>1</code>（<code>imm</code>）</td>
 <td align="center"><code>0</code></td>
 <td align="center"><code>1</code></td>
 <td align="center"><code>XX</code></td>
@@ -318,7 +335,7 @@
 <td><code>beq</code>（相等分支）</td>
 <td align="center"><code>1100011</code></td>
 <td align="center"><code>0</code></td>
-<td align="center"><code>0</code> (<code>rd2</code>)</td>
+<td align="center"><code>0</code>（<code>rd2</code>）</td>
 <td align="center"><code>0</code></td>
 <td align="center"><code>0</code></td>
 <td align="center"><code>XX</code></td>
@@ -333,7 +350,7 @@
 <td align="center"><code>X</code></td>
 <td align="center"><code>0</code></td>
 <td align="center"><code>0</code></td>
-<td align="center"><code>10</code> (PC+4)</td>
+<td align="center"><code>10</code>（PC+4）</td>
 <td align="center"><code>0</code></td>
 <td align="center"><code>1</code></td>
 <td align="center"><code>XX</code></td>
@@ -342,10 +359,10 @@
 <td><code>lui</code>（高位立即数）</td>
 <td align="center"><code>0110111</code></td>
 <td align="center"><code>1</code></td>
-<td align="center"><code>1</code> (<code>imm</code>)</td>
+<td align="center"><code>1</code>（<code>imm</code>）</td>
 <td align="center"><code>0</code></td>
 <td align="center"><code>0</code></td>
-<td align="center"><code>00</code> (Pass B)</td>
+<td align="center"><code>00</code>（Pass B）</td>
 <td align="center"><code>0</code></td>
 <td align="center"><code>0</code></td>
 <td align="center"><code>11</code></td>
@@ -367,62 +384,80 @@
 <td><code>lw</code> / <code>sw</code>（算地址）</td>
 <td align="center"><code>XXX</code></td>
 <td align="center"><code>X</code></td>
-<td align="center"><code>000</code> (<code>ADD</code>)</td>
+<td align="center"><code>000</code>（<code>ADD</code>）</td>
 </tr>
 <tr>
 <td align="center"><code>01</code></td>
 <td><code>beq</code>（比相等）</td>
 <td align="center"><code>000</code></td>
 <td align="center"><code>X</code></td>
-<td align="center"><code>001</code> (<code>SUB</code>，看 <code>Zero</code>)</td>
+<td align="center"><code>001</code>（<code>SUB</code>，看 <code>Zero</code>）</td>
 </tr>
 <tr>
 <td align="center"><code>10</code></td>
 <td><code>add</code> / <code>addi</code></td>
 <td align="center"><code>000</code></td>
 <td align="center"><code>0</code></td>
-<td align="center"><code>000</code> (<code>ADD</code>)</td>
+<td align="center"><code>000</code>（<code>ADD</code>）</td>
 </tr>
 <tr>
 <td align="center"><code>10</code></td>
 <td><code>sub</code>（注意 <code>addi</code> 无减法！）</td>
 <td align="center"><code>000</code></td>
 <td align="center"><code>1</code></td>
-<td align="center"><code>001</code> (<code>SUB</code>)</td>
+<td align="center"><code>001</code>（<code>SUB</code>）</td>
 </tr>
 <tr>
 <td align="center"><code>10</code></td>
 <td><code>and</code> / <code>andi</code></td>
 <td align="center"><code>111</code></td>
 <td align="center"><code>X</code></td>
-<td align="center"><code>010</code> (<code>AND</code>)</td>
+<td align="center"><code>010</code>（<code>AND</code>）</td>
 </tr>
 <tr>
 <td align="center"><code>10</code></td>
 <td><code>or</code> / <code>ori</code></td>
 <td align="center"><code>110</code></td>
 <td align="center"><code>X</code></td>
-<td align="center"><code>011</code> (<code>OR</code>)</td>
+<td align="center"><code>011</code>（<code>OR</code>）</td>
 </tr>
 <tr>
 <td align="center"><code>10</code></td>
 <td><code>slt</code> / <code>slti</code></td>
 <td align="center"><code>010</code></td>
 <td align="center"><code>X</code></td>
-<td align="center"><code>101</code> (<code>SLT</code>)</td>
+<td align="center"><code>101</code>（<code>SLT</code>）</td>
 </tr>
 <tr>
 <td align="center"><code>11</code></td>
 <td><code>lui</code></td>
 <td align="center"><code>XXX</code></td>
 <td align="center"><code>X</code></td>
-<td align="center"><code>111</code> (<code>PASS_B</code>)</td>
+<td align="center"><code>111</code>（<code>PASS_B</code>）</td>
 </tr>
 </tbody></table></div>
-<aside class="callout callout-warning"><div class="callout-title">注意</div><p>一个极其经典的 RTL 坑：判断 <code>sub</code> 时<strong>绝对不能</strong>只看 <code>funct7[5] == 1</code>！因为 <code>addi</code> 是 I 型指令，它的 <code>[31:25]</code> 位其实就是 <code>imm[11:5]</code>——一旦你写 <code>addi x1, x2, -1</code>，其 <code>inst[30]</code>（即 <code>funct7[5]</code>）恰好也是 <code>1</code>！必须加上 <code>opcode[5] == 1</code>（区分 R 型 <code>0110011</code> 与 I 型 <code>0010011</code>），否则所有负数 <code>addi</code> 都会变成减法。</p>
+<aside class="callout callout-warning"><div class="callout-title">注意</div><p>一个极其经典的 RTL 坑：判断 <code>sub</code> 时<strong>绝对不能</strong>只看 <code>funct7[5] == 1</code>！因为 <code>addi</code> 是 I 型指令，它的 <code>[31:25]</code> 位其实就是 <code>imm[11:5]</code>——一旦你写 <code>addi x1, x2, -1</code>，其 <code>inst[30]</code>（即 <code>funct7[5]</code>）恰好也是 <code>1</code>！必须加上 <code>opcode[5] == 1</code>（区分 R 型 <code>0110011</code> 与 I 型 <code>0010011</code>），否则所有负数 <code>addi</code> 都会变成减法。这个坑在真实 RTL 里非常常见，写完控制逻辑一定要用 <code>addi</code> 负数做定向测试。</p>
 </aside>
+<details><summary>数学推导（可选看）：主控信号的布尔式与 opcode[5] &amp; funct7[5] 的由来</summary><div class="details-body"><p><strong>用布尔视角看控制单元</strong>：主控单元是一个 7 输入、多输出的组合逻辑，每个控制信号都是 opcode 各比特的布尔函数。记 <code>isR</code> 为 <code>opcode == 0110011</code>、<code>isI</code> 为 <code>0010011</code>、<code>isLW</code> 为 <code>0000011</code>、<code>isSW</code> 为 <code>0100011</code>、<code>isBEQ</code> 为 <code>1100011</code>、<code>isJAL</code> 为 <code>1101111</code>、<code>isLUI</code> 为 <code>0110111</code>，则：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">RegWrite = isR | isI | isLW | isJAL | isLUI
+ALUSrc   = isI | isLW | isSW | isLUI        // jal 可为 X；beq 用 rd2
+MemRead  = isLW
+MemWrite = isSW
+Branch   = isBEQ
+Jump     = isJAL</code></pre></div>
+<p><code>ResultSrc</code> 是三选一：<code>00</code> 选 ALU，<code>01</code> 选 DMem，<code>10</code> 选 PC+4；<code>sw</code>/<code>beq</code> 不写回，可标为 don&#39;t care。<code>ALUOp</code> 编码为：<code>00</code> 算地址（<code>lw/sw</code> 用 ADD）、<code>01</code> 比较（<code>beq</code> 用 SUB 看 Zero）、<code>10</code> 由 <code>funct3/funct7</code> 决定、<code>11</code> 直通 B（<code>lui</code> 的 PASS_B）。</p>
+<p><strong>为什么两级译码</strong>：如果把 <code>opcode + funct3 + funct7</code> 全部塞进一个 17 位真值表，表会迅速膨胀；而 RISC-V 的 <code>funct3/funct7</code> 只在 R 型和 I-ALU 型里有完整含义，其他指令根本不用。主控只按 <code>opcode</code> 产生粗粒度 <code>ALUOp</code>，下级 <code>ALUControl</code> 只处理 ALU 相关的位，逻辑被拆小，RTL 也好维护。这就是“先分大类、再分小类”的层次化译码。</p>
+<p><strong><code>opcode[5] &amp; funct7[5]</code> 的推导</strong>：</p>
+<ul>
+<li>对 R 型 <code>0110011</code>，<code>inst[30]</code> 是 <code>funct7[5]</code>：<code>add</code> 为 0，<code>sub</code> 为 1；<code>inst[31:25]</code> 就是 <code>funct7</code>。</li>
+<li>对 I 型 <code>0010011</code>，<code>inst[31:20]</code> 是 12 位立即数，<code>inst[30]</code> 是 <code>imm[10]</code>。因此 <code>addi x1, x2, -1</code>（<code>imm = 0xFFF</code>）的 <code>inst[30] = 1</code>，与 <code>sub</code> 的 <code>funct7[5] = 1</code> 撞车。</li>
+<li>观察 opcode 第 5 位：R 型 <code>0110011</code> 的 bit 5 是 1；I 型 <code>0010011</code> 的 bit 5 是 0。于是把条件写成 <code>opcode[5] &amp; funct7[5]</code>，就只在 R 型且 <code>funct7[5]=1</code> 时判定为 <code>sub</code>。</li>
+<li>注意 <code>lui</code> 的 opcode <code>0110111</code> 的 bit 5 也是 1，但 <code>lui</code> 的 <code>ALUOp=11</code>，在 <code>ALUControl</code> 里走的是 <code>PASS_B</code> 分支，不会进入 <code>ALUOp=10</code> 的 <code>add/sub</code> 判断；因此该表达式在两级译码的结构下是安全的。</li>
+</ul>
+<p><strong>一个更稳妥的写法</strong>：在 <code>ALUControl</code> 里先判断 <code>ALUOp == 2'b10</code>，再按 <code>funct3</code> 分派；<code>sub</code> 条件写成 <code>funct3 == 3'b000 &amp;&amp; opcode[5] &amp;&amp; funct7[5]</code>。若你还想支持 <code>srl/sra</code>（R 型）与 <code>srli/srai</code>（I 型），按 <code>funct3=101</code> 分到移位类，再用 <code>inst[30]</code>（R 型里是 <code>funct7[5]</code>，I 型里是 <code>imm[10]</code>）区分逻辑移位与算术移位；本章数据通路暂不展开移位类指令。</p>
+</div></details>
 <h2 id="关键路径延迟算账残酷的木桶效应"><a class="heading-anchor" href="#关键路径延迟算账残酷的木桶效应" aria-hidden="true">#</a>关键路径延迟算账：残酷的木桶效应</h2>
-<p>给图 4-1 中每个硬件模块赋上典型延迟参数：<code>PC</code> 寄存器输出 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mrow><mi>c</mi><mi>q</mi></mrow></msub><mo>=</mo><mn>20</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">t_{cq} = 20\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9012em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">c</span><span class="mord mathnormal mtight" style="margin-right:0.0359em;">q</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span>，指令存储器 <code>IMem</code> <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>200</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">200\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">200</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span>，寄存器堆读/写各 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>100</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">100\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">100</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span>，<code>ALU</code> <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>180</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">180\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">180</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span>，数据存储器 <code>DMem</code> <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>200</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">200\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">200</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span>，每个 <code>MUX</code> <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>20</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">20\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span>（忽略更短的控制译码与 <code>ImmGen</code> 并发路径）。逐条累加每类指令的最长路径：</p>
+<p>给图 4-1 中每个硬件模块赋上典型延迟参数：<code>PC</code> 寄存器输出 <code>t_cq = 20 ps</code>，指令存储器 <code>IMem</code> 200 ps，寄存器堆读/写各 100 ps，<code>ALU</code> 180 ps，数据存储器 <code>DMem</code> 200 ps，每个 <code>MUX</code> 20 ps（忽略更短的控制译码与 <code>ImmGen</code> 并发路径）。逐条累加每类指令的最长路径：</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -457,14 +492,23 @@
 <td align="center">340</td>
 </tr>
 </tbody></table></div>
-<p>这就是单周期处理器的致命软肋——<strong>木桶效应</strong>：明明 <code>jal</code> 只需 340 ps、<code>R-type</code> 只需 640 ps，但为了照顾最慢的 <code>lw</code>，所有指令都必须按 <strong>840 ps</strong> 的统一周期慢慢挪步，主频被死死按在 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>f</mi><mi>max</mi><mo>⁡</mo></msub><mo>=</mo><mn>1000</mn><mi mathvariant="normal">/</mi><mn>840</mn><mo>≈</mo><mrow><mn mathvariant="bold">1.19</mn><mtext> </mtext><mtext>GHz</mtext></mrow></mrow><annotation encoding="application/x-tex">f_{\max} = 1000 / 840 \approx \mathbf{1.19\,\text{GHz}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mop mtight"><span class="mtight">m</span><span class="mtight">a</span><span class="mtight">x</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1000/840</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathbf">1.19</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">GHz</span></span></span></span></span></span></span>。哪怕 <code>lw</code> 只占程序的 1%，其余 99% 的指令也要白白干等。</p>
+<p>这就是单周期处理器的致命软肋——<strong>木桶效应</strong>：明明 <code>jal</code> 只需 340 ps、<code>R-type</code> 只需 640 ps，但为了照顾最慢的 <code>lw</code>，所有指令都必须按 <strong>840 ps</strong> 的统一周期慢慢挪步，主频被死死按在 <code>f_max = 1000 / 840 ≈ 1.19 GHz</code>。哪怕 <code>lw</code> 只占程序的 1%，其余 99% 的指令也要白白干等；这也是为什么单周期 CPU 在真实产品里几乎绝迹，只作为教学模型和微架构验证的起点。</p>
+<details><summary>数学推导（可选看）：关键路径、木桶效应与 f_max 的账本</summary><div class="details-body"><p><strong>单周期时钟周期</strong>：所有指令共享同一个时钟周期，周期必须取所有指令路径的最大值：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>T</mi><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">k</mi><mo separator="true">,</mo><mi mathvariant="normal">S</mi><mi mathvariant="normal">C</mi></mrow></msub><mo>=</mo><munder><mrow><mi>max</mi><mo>⁡</mo></mrow><mrow><mi>i</mi><mo>∈</mo><mtext>instructions</mtext></mrow></munder><msub><mi>T</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">T_{\mathrm{clk,SC}} = \max_{i \in \text{instructions}} T_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">clk</span><span class="mpunct mtight">,</span><span class="mord mathrm mtight">SC</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.4442em;vertical-align:-0.7609em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.4306em;"><span style="top:-2.3665em;margin-left:0em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mrel mtight">∈</span><span class="mord text mtight"><span class="mord mtight">instructions</span></span></span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span><span class="mop">max</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.7609em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span></div>
+<p>于是 <code>T_clk,SC = 840 ps</code>，<code>f_max = 1 / T_clk,SC = 1.19 GHz</code>。每条指令都占用 840 ps，CPI 恒为 1。</p>
+<p><strong>单周期执行时间</strong>：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>T</mi><mrow><mi mathvariant="normal">e</mi><mi mathvariant="normal">x</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">c</mi><mo separator="true">,</mo><mi mathvariant="normal">S</mi><mi mathvariant="normal">C</mi></mrow></msub><mo>=</mo><mrow><mi mathvariant="normal">I</mi><mi mathvariant="normal">C</mi></mrow><mo>×</mo><mn>1</mn><mo>×</mo><msub><mi>T</mi><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">k</mi><mo separator="true">,</mo><mi mathvariant="normal">S</mi><mi mathvariant="normal">C</mi></mrow></msub><mo>=</mo><mrow><mi mathvariant="normal">I</mi><mi mathvariant="normal">C</mi></mrow><mo>×</mo><mn>840</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">T_{\mathrm{exec,SC}} = \mathrm{IC} \times 1 \times T_{\mathrm{clk,SC}} = \mathrm{IC} \times 840\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">exec</span><span class="mpunct mtight">,</span><span class="mord mathrm mtight">SC</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathrm">IC</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">clk</span><span class="mpunct mtight">,</span><span class="mord mathrm mtight">SC</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathrm">IC</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">840</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span></div>
+<p><strong>木桶效应的量化</strong>：若 <code>lw</code> 占比为 <code>f_lw</code>，即使把 <code>lw</code> 优化到和 <code>R-type</code> 一样快，只要它仍是关键路径，时钟周期也不变；反过来，只优化 <code>jal</code>/<code>R-type</code> 不会降低 <code>T_clk,SC</code>，因为 <code>lw</code> 的 840 ps 卡住了所有人。有效优化必须砍掉最长路径（例如让 DMem 与 RegW 并行、把写回拆到下一拍，或者做流水线），而不是优化一条本来就短的路径。</p>
+<p><strong>多条路径的并行</strong>：<code>PC+4</code> 与 <code>PC+imm</code> 由独立加法器计算，与主 ALU 并行；<code>ImmGen</code> 与寄存器堆读取并行；控制译码与数据通路并行。关键路径只关心“最慢的串联链”，不关心并行支路。</p>
+<p><strong>与 Amdahl 的关系</strong>：如果程序 99% 的指令是 <code>R-type</code>、1% 是 <code>lw</code>，单周期下所有指令周期相同，你无法让 99% 跑得更快；到了流水线（第 5 章），虽然 <code>lw</code> 仍是最慢阶段，但不同指令的阶段可以重叠，平均 CPI 会接近 1，同时时钟周期降到单个阶段长度，这才是“结构改变”带来的收益。</p>
+</div></details>
 <h2 id="多周期处理器拆分与控制实现对比"><a class="heading-anchor" href="#多周期处理器拆分与控制实现对比" aria-hidden="true">#</a>多周期处理器拆分与控制实现对比</h2>
 <p><strong>多周期（Multi-Cycle）</strong>设计的破局思路很直接：<strong>把一条指令拆成若干个时长相近的小步骤</strong>，每个步骤只占 1 个极短的时钟周期。这立刻带来两大好处：</p>
 <ol>
 <li><strong>硬件大幅复用</strong>：不再需要分开的 IMem/DMem，合并为单一统一存储器（靠 <code>IorD</code> MUX 切换取指与访存）；不再需要 3 个加法器，全部复用同一个主 ALU（<code>PC+4</code> 和 <code>PC+imm</code> 分别在不同拍内算完）。</li>
 <li><strong>指令按需花周期</strong>：快的指令（如 <code>beq</code>、<code>jal</code>）3 拍就收工，最慢的 <code>lw</code> 才花 5 拍。</li>
 </ol>
-<p>为此必须在各步骤之间插入 5 个<strong>非架构寄存器</strong>（软件 ISA 看不到它们，仅在周期边界暂存上一步结果）：<code>IR</code>（指令寄存器）、<code>MDR</code>（内存数据寄存器）、<code>A</code>、<code>B</code>（读出的源操作数）以及 <code>ALUOut</code>（上拍 ALU 输出）。</p>
+<p>为此必须在各步骤之间插入 5 个<strong>非架构寄存器</strong>（软件 ISA 看不到它们，仅在周期边界暂存上一步结果）：<code>IR</code>（指令寄存器）、<code>MDR</code>（内存数据寄存器）、<code>A</code>、<code>B</code>（读出的源操作数）以及 <code>ALUOut</code>（上拍 ALU 输出）。此外还需要 <code>OldPC</code> 锁存取指时的 <code>PC</code>：因为 <code>S0_Fetch</code> 已经把 <code>PC</code> 更新为 <code>PC+4</code>，后续 <code>S1_Decode</code> 要算 <code>PC+imm</code> 时得用原始的 <code>PC</code>。</p>
 <figure class="diagram"><svg viewBox="0 0 760 280" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
   <rect x="0" y="0" width="760" height="280" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
   <text x="380" y="25" text-anchor="middle" font-size="14" font-weight="700" fill="var(--svg-ink)">多周期处理器控制器有限状态转移图（FSM：每步 ≤ 200 ps 逻辑延迟）</text>
@@ -552,21 +596,138 @@
   <!-- Cycle count summary labels -->
   <text x="380" y="270" text-anchor="middle" font-size="11" fill="var(--svg-muted)">指令周期数：lw = 5 拍  |  sw = 4 拍  |  R-type / addi = 4 拍  |  beq / jal = 3 拍（执行完毕统一返回 S0）</text>
 </svg><figcaption>图 4-2：多周期处理器共享 ALU/统一存储器抽象与核心有限状态转移（FSM）</figcaption></figure>
+<p>下面追踪一条 <code>lw</code> 在多周期控制器里的完整 5 拍微操作控制信号表（<code>ALUSrcB</code>: <code>00=B, 01=4, 10=imm</code>；<code>ALUSrcA</code>: <code>00=PC, 01=OldPC, 10=A</code>）：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="center">状态</th>
+<th>动作 (RTL)</th>
+<th align="center"><code>IorD</code></th>
+<th align="center"><code>IRWrite</code></th>
+<th align="center"><code>PCWrite</code></th>
+<th align="center"><code>ALUSrcA</code></th>
+<th align="center"><code>ALUSrcB</code></th>
+<th align="center"><code>ALUOp</code></th>
+<th align="center"><code>RegWrite</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="center"><code>S0_Fetch</code></td>
+<td><code>IR←Mem[PC]; OldPC←PC; PC←PC+4</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>1</code></td>
+<td align="center"><code>1</code></td>
+<td align="center"><code>00</code></td>
+<td align="center"><code>01</code>（<code>4</code>）</td>
+<td align="center"><code>00</code>（<code>+</code>）</td>
+<td align="center"><code>0</code></td>
+</tr>
+<tr>
+<td align="center"><code>S1_Decode</code></td>
+<td><code>A,B←RF; ALUOut←OldPC+imm</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>01</code></td>
+<td align="center"><code>10</code>（<code>imm</code>）</td>
+<td align="center"><code>00</code>（<code>+</code>）</td>
+<td align="center"><code>0</code></td>
+</tr>
+<tr>
+<td align="center"><code>S2_MemAdr</code></td>
+<td><code>ALUOut←A+imm</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>10</code>（<code>A</code>）</td>
+<td align="center"><code>10</code>（<code>imm</code>）</td>
+<td align="center"><code>00</code>（<code>+</code>）</td>
+<td align="center"><code>0</code></td>
+</tr>
+<tr>
+<td align="center"><code>S3_MemRead</code></td>
+<td><code>MDR←Mem[ALUOut]</code></td>
+<td align="center"><code>1</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>0</code></td>
+</tr>
+<tr>
+<td align="center"><code>S4_MemWB</code></td>
+<td><code>RF[rd]←MDR</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>0</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>X</code></td>
+<td align="center"><code>1</code></td>
+</tr>
+</tbody></table></div>
 <h3 id="定量-cpi-计算多周期一定比单周期快吗"><a class="heading-anchor" href="#定量-cpi-计算多周期一定比单周期快吗" aria-hidden="true">#</a>定量 CPI 计算：多周期一定比单周期快吗？</h3>
 <p>假设一段典型整数基准程序的指令占比为：<code>lw</code> 25%，<code>sw</code> 10%，<code>R-type</code>/<code>addi</code> 45%，<code>beq</code> 15%，<code>jal</code> 5%。多周期各指令拍数为 <code>lw=5, sw=4, R=4, beq=3, jal=3</code>，于是平均 CPI 为：</p>
-<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mrow><mi mathvariant="normal">M</mi><mi mathvariant="normal">C</mi></mrow></msub><mo>=</mo><mn>0.25</mn><mo>×</mo><mn>5</mn><mo>+</mo><mn>0.10</mn><mo>×</mo><mn>4</mn><mo>+</mo><mn>0.45</mn><mo>×</mo><mn>4</mn><mo>+</mo><mn>0.15</mn><mo>×</mo><mn>3</mn><mo>+</mo><mn>0.05</mn><mo>×</mo><mn>3</mn><mo>=</mo><mn>1.25</mn><mo>+</mo><mn>0.40</mn><mo>+</mo><mn>1.80</mn><mo>+</mo><mn>0.45</mn><mo>+</mo><mn>0.15</mn><mo>=</mo><mn mathvariant="bold">4.05</mn></mrow><annotation encoding="application/x-tex">\mathrm{CPI}_{\mathrm{MC}} = 0.25 \times 5 + 0.10 \times 4 + 0.45 \times 4 + 0.15 \times 3 + 0.05 \times 3 = 1.25 + 0.40 + 1.80 + 0.45 + 0.15 = \mathbf{4.05}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord"><span class="mord mathrm">CPI</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">MC</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.25</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">5</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.10</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.45</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.15</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.05</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1.25</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.40</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1.80</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0.45</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.15</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord"><span class="mord mathbf">4.05</span></span></span></span></span></span></div>
-<p>现在算最关键的一笔账——<strong>平均每条指令耗时 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mrow><mi mathvariant="normal">i</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">t</mi></mrow></msub><mo>=</mo><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mo>×</mo><msub><mi>T</mi><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">k</mi></mrow></msub></mrow><annotation encoding="application/x-tex">T_{\mathrm{inst}} = \mathrm{CPI} \times T_{\mathrm{clk}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3175em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">inst</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathrm">CPI</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">clk</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span></strong>：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">CPI_MC = 0.25*5 + 0.10*4 + 0.45*4 + 0.15*3 + 0.05*3
+       = 1.25 + 0.40 + 1.80 + 0.45 + 0.15
+       = 4.05</code></pre></div>
+<p>现在算最关键的一笔账——<strong>平均每条指令耗时 = CPI × 时钟周期</strong>：</p>
 <ul>
-<li><strong>单周期处理器</strong>：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mrow><mi mathvariant="normal">S</mi><mi mathvariant="normal">C</mi></mrow></msub><mo>=</mo><mn>840</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">T_{\mathrm{SC}} = 840\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">SC</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">840</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span>，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\mathrm{CPI}=1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">CPI</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span>，每条指令耗时 <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>840.0</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">840.0\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">840.0</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span></strong>。</li>
-<li><strong>理想多周期（忽略中间寄存器开销）</strong>：每拍取最慢单步 <code>Mem = 200 ps</code>（主频高达 5.0 GHz！），每条指令平均耗时 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4.05</mn><mo>×</mo><mn>200</mn><mo>=</mo><mrow><mn mathvariant="bold">810.0</mn><mtext> </mtext><mtext>ps</mtext></mrow></mrow><annotation encoding="application/x-tex">4.05 \times 200 = \mathbf{810.0\,\text{ps}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4.05</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">200</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathbf">810.0</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span></span>，仅仅比单周期快 <strong>1.037 倍</strong>！</li>
-<li><strong>计入真实寄存器开销（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mrow><mi>c</mi><mi>q</mi></mrow></msub><mo>+</mo><msub><mi>t</mi><mrow><mi>s</mi><mi>u</mi></mrow></msub><mo>=</mo><mn>20</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">t_{cq} + t_{su} = 20\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9012em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">c</span><span class="mord mathnormal mtight" style="margin-right:0.0359em;">q</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7651em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">s</span><span class="mord mathnormal mtight">u</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span>）</strong>：每拍被迫拉长到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>220</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">220\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">220</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span>，每条指令平均耗时 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4.05</mn><mo>×</mo><mn>220</mn><mo>=</mo><mrow><mn mathvariant="bold">891.0</mn><mtext> </mtext><mtext>ps</mtext></mrow></mrow><annotation encoding="application/x-tex">4.05 \times 220 = \mathbf{891.0\,\text{ps}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4.05</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">220</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathbf">891.0</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span></span>，<strong>反而比单周期慢了 6%！</strong></li>
+<li><strong>单周期处理器</strong>：<code>T_SC = 840 ps</code>，<code>CPI=1</code>，每条指令耗时 <strong>840.0 ps</strong>。</li>
+<li><strong>理想多周期（忽略中间寄存器开销）</strong>：每拍取最慢单步 <code>Mem = 200 ps</code>（主频高达 5.0 GHz），每条指令平均耗时 <code>4.05 × 200 = 810.0 ps</code>，仅仅比单周期快 <strong>1.037 倍</strong>！</li>
+<li><strong>计入真实寄存器开销（<code>t_cq + t_su = 20 ps</code>）</strong>：每拍被迫拉长到 220 ps，每条指令平均耗时 <code>4.05 × 220 = 891.0 ps</code>，<strong>反而比单周期慢了 6%！</strong></li>
 </ul>
 <p>这揭示了体系结构里一条发人深省的真理：<strong>“主频更高”绝不等于“跑得更快”</strong>！多周期最大的真正贡献是省掉重复硬件、为变长指令（如浮点除法 20 拍）留出弹性，以及自然催生了下一章的<strong>五段流水线</strong>（让 5 个步骤在不同指令间<strong>重叠并行</strong>，同时拿到 220 ps 高主频和接近 1.0 的 CPI）。</p>
+<p>下面把不同指令分布下的账本写成可复用的 Python 脚本 <code>cpi_ledger.py</code>，改一改占比就能看趋势：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-comment"># cpi_ledger.py：单周期 vs 多周期账本（单位 ps）</span>
+SINGLE = <span class="hljs-number">840.0</span>        <span class="hljs-comment"># 单周期 lw 关键路径</span>
+T_MC_IDEAL = <span class="hljs-number">200.0</span>    <span class="hljs-comment"># 多周期最慢单步（内存）</span>
+T_MC_REAL = <span class="hljs-number">220.0</span>     <span class="hljs-comment"># 计入中间寄存器 t_cq + t_su</span>
+CYC = {<span class="hljs-string">&quot;lw&quot;</span>: <span class="hljs-number">5</span>, <span class="hljs-string">&quot;sw&quot;</span>: <span class="hljs-number">4</span>, <span class="hljs-string">&quot;r&quot;</span>: <span class="hljs-number">4</span>, <span class="hljs-string">&quot;beq&quot;</span>: <span class="hljs-number">3</span>, <span class="hljs-string">&quot;jal&quot;</span>: <span class="hljs-number">3</span>}
+
+MIXES = {
+    <span class="hljs-string">&quot;典型整数&quot;</span>: {<span class="hljs-string">&quot;lw&quot;</span>: <span class="hljs-number">0.25</span>, <span class="hljs-string">&quot;sw&quot;</span>: <span class="hljs-number">0.10</span>, <span class="hljs-string">&quot;r&quot;</span>: <span class="hljs-number">0.45</span>, <span class="hljs-string">&quot;beq&quot;</span>: <span class="hljs-number">0.15</span>, <span class="hljs-string">&quot;jal&quot;</span>: <span class="hljs-number">0.05</span>},
+    <span class="hljs-string">&quot;计算密集&quot;</span>: {<span class="hljs-string">&quot;lw&quot;</span>: <span class="hljs-number">0.10</span>, <span class="hljs-string">&quot;sw&quot;</span>: <span class="hljs-number">0.05</span>, <span class="hljs-string">&quot;r&quot;</span>: <span class="hljs-number">0.65</span>, <span class="hljs-string">&quot;beq&quot;</span>: <span class="hljs-number">0.15</span>, <span class="hljs-string">&quot;jal&quot;</span>: <span class="hljs-number">0.05</span>},
+    <span class="hljs-string">&quot;访存密集&quot;</span>: {<span class="hljs-string">&quot;lw&quot;</span>: <span class="hljs-number">0.40</span>, <span class="hljs-string">&quot;sw&quot;</span>: <span class="hljs-number">0.20</span>, <span class="hljs-string">&quot;r&quot;</span>: <span class="hljs-number">0.25</span>, <span class="hljs-string">&quot;beq&quot;</span>: <span class="hljs-number">0.10</span>, <span class="hljs-string">&quot;jal&quot;</span>: <span class="hljs-number">0.05</span>},
+}
+
+<span class="hljs-keyword">for</span> name, mix <span class="hljs-keyword">in</span> MIXES.items():
+    cpi = <span class="hljs-built_in">sum</span>(mix[k] * CYC[k] <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> CYC)
+    t_ideal = cpi * T_MC_IDEAL
+    t_real = cpi * T_MC_REAL
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;<span class="hljs-subst">{name}</span>: CPI=<span class="hljs-subst">{cpi:<span class="hljs-number">.2</span>f}</span>  T_inst(理想)=<span class="hljs-subst">{t_ideal:<span class="hljs-number">.1</span>f}</span> ps  &quot;</span>
+          <span class="hljs-string">f&quot;T_inst(真实)=<span class="hljs-subst">{t_real:<span class="hljs-number">.1</span>f}</span> ps  相对单周期=<span class="hljs-subst">{SINGLE / t_real:<span class="hljs-number">.3</span>f}</span>x&quot;</span>)
+
+<span class="hljs-comment"># 只有 R 与 beq 时，解 (4 - p) * 220 &lt; 840</span>
+threshold = <span class="hljs-number">4</span> - SINGLE / T_MC_REAL
+<span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;若程序只有 R 与 beq：beq 占比 &gt; <span class="hljs-subst">{threshold * <span class="hljs-number">100</span>:<span class="hljs-number">.2</span>f}</span>% 时，真实多周期才反超单周期&quot;</span>)</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">典型整数: CPI=4.05  T_inst(理想)=810.0 ps  T_inst(真实)=891.0 ps  相对单周期=0.943x
+计算密集: CPI=3.90  T_inst(理想)=780.0 ps  T_inst(真实)=858.0 ps  相对单周期=0.979x
+访存密集: CPI=4.25  T_inst(理想)=850.0 ps  T_inst(真实)=935.0 ps  相对单周期=0.898x
+若程序只有 R 与 beq：beq 占比 &gt; 18.18% 时，真实多周期才反超单周期</code></pre></div>
+<aside class="callout callout-tip"><div class="callout-title">技巧</div><p>在 Windows 的旧控制台里，Python 中文输出可能显示乱码；先执行 <code>chcp 65001</code>，或在 PowerShell 里设置 <code>$env:PYTHONUTF8=1</code> 再运行即可。账本数值不受编码影响。</p>
+</aside>
 <p>顺带补充两个经常被追问的设计细节：</p>
 <ol>
 <li><strong><code>jal</code> 与 <code>lui</code> 在多周期里各花几拍？</strong> 在 <code>S1_Decode</code> 中硬件已利用 <code>OldPC</code> 算好 <code>ALUOut = OldPC + imm</code>，因此 <code>jal</code> 只需在新增的第 3 拍 <code>S9_Jump</code> 里同时完成 <code>RF[rd] = PC</code>（注意此时 <code>PC</code> 已是 <code>OldPC + 4</code>！）与 <code>PC = ALUOut</code>，合计 <strong>3 拍</strong>即可收工；<code>lui</code> 更简单，从 <code>S1</code> 直达 <code>S10_LUI</code> 将 <code>imm</code> 写回 <code>rd</code>，仅需 <strong>3 拍</strong>。</li>
 <li><strong>为什么不直接给单周期做“动态变长时钟”（<code>lw</code> 走 840 ps、<code>jal</code> 走 340 ps）？</strong> 理论上的确可行，称为<strong>异步/自定时数据通路</strong>；但在真实数字芯片里，动态切换时钟频率需要锁相环（PLL）稳定时间或复杂的多相脉冲门控网络，跨时钟域静态时序分析（STA）与片外总线同步都会成倍复杂化。因此工业界宁愿坚持单一固定时钟周期，再用多周期或流水线把每个周期切均匀。</li>
 </ol>
+<details><summary>数学推导（可选看）：平均 CPI、每条指令耗时与多周期反超阈值</summary><div class="details-body"><p><strong>平均 CPI</strong>：设指令类型 i 的占比为 <code>f_i</code>、周期数为 <code>c_i</code>，则：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mrow><mi mathvariant="normal">M</mi><mi mathvariant="normal">C</mi></mrow></msub><mo>=</mo><munder><mo>∑</mo><mi>i</mi></munder><msub><mi>f</mi><mi>i</mi></msub><mo>⋅</mo><msub><mi>c</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">\mathrm{CPI}_{\mathrm{MC}} = \sum_i f_i \cdot c_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord"><span class="mord mathrm">CPI</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">MC</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.3277em;vertical-align:-1.2777em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.05em;"><span style="top:-1.8723em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span><span style="top:-3.05em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.2777em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">c</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span></div>
+<p>代入典型分布：<code>0.25*5 + 0.10*4 + 0.45*4 + 0.15*3 + 0.05*3 = 4.05</code>。</p>
+<p><strong>每条指令平均耗时</strong>：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>T</mi><mrow><mi mathvariant="normal">i</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">t</mi></mrow></msub><mo>=</mo><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mo>×</mo><msub><mi>T</mi><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">k</mi></mrow></msub></mrow><annotation encoding="application/x-tex">T_{\mathrm{inst}} = \mathrm{CPI} \times T_{\mathrm{clk}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3175em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">inst</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathrm">CPI</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">clk</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span></div>
+<p>单周期：<code>1 × 840 ps = 840 ps</code>；理想多周期：<code>4.05 × 200 ps = 810 ps</code>，加速比 <code>840/810 ≈ 1.037</code>；真实多周期：<code>4.05 × 220 ps = 891 ps</code>，加速比 <code>840/891 ≈ 0.943</code>，即反而慢约 6%。</p>
+<p><strong>反超阈值</strong>：设程序只含 <code>R-type</code> 与 <code>beq</code>，<code>beq</code> 占比为 <code>p</code>，则 <code>R</code> 占比为 <code>1-p</code>，<code>CPI = 3p + 4(1-p) = 4 - p</code>。要求多周期耗时低于单周期：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mo stretchy="false">(</mo><mn>4</mn><mo>−</mo><mi>p</mi><mo stretchy="false">)</mo><mo>×</mo><mn>220</mn><mo>&lt;</mo><mn>840</mn></mrow><annotation encoding="application/x-tex">(4 - p) \times 220 &lt; 840</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">p</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6835em;vertical-align:-0.0391em;"></span><span class="mord">220</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">840</span></span></span></span></span></div>
+<p>解得 <code>4 - p &lt; 3.818</code>，即 <code>p &gt; 0.182</code>（约 18.2%）。也就是说，只有分支占比足够高、把平均 CPI 从 4 拉低到 3.8 附近时，真实多周期才可能反超单周期；访存和算术密集型程序下，CPI 的上升会吃掉主频红利。</p>
+<p><strong>为什么不能直接用主频比较</strong>：两个设计的执行时间比是：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mfrac><msub><mi>T</mi><mrow><mi mathvariant="normal">M</mi><mi mathvariant="normal">C</mi></mrow></msub><msub><mi>T</mi><mrow><mi mathvariant="normal">S</mi><mi mathvariant="normal">C</mi></mrow></msub></mfrac><mo>=</mo><mfrac><msub><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mrow><mi mathvariant="normal">M</mi><mi mathvariant="normal">C</mi></mrow></msub><msub><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mrow><mi mathvariant="normal">S</mi><mi mathvariant="normal">C</mi></mrow></msub></mfrac><mo>⋅</mo><mfrac><msub><mi>T</mi><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">k</mi><mo separator="true">,</mo><mi mathvariant="normal">M</mi><mi mathvariant="normal">C</mi></mrow></msub><msub><mi>T</mi><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">k</mi><mo separator="true">,</mo><mi mathvariant="normal">S</mi><mi mathvariant="normal">C</mi></mrow></msub></mfrac></mrow><annotation encoding="application/x-tex">\frac{T_{\mathrm{MC}}}{T_{\mathrm{SC}}} = \frac{\mathrm{CPI}_{\mathrm{MC}}}{\mathrm{CPI}_{\mathrm{SC}}} \cdot \frac{T_{\mathrm{clk,MC}}}{T_{\mathrm{clk,SC}}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:2.1963em;vertical-align:-0.836em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">SC</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">MC</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.836em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.1963em;vertical-align:-0.836em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord"><span class="mord mathrm">CPI</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">SC</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord"><span class="mord mathrm">CPI</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">MC</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.836em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.3324em;vertical-align:-0.9721em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">clk</span><span class="mpunct mtight">,</span><span class="mord mathrm mtight">SC</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">clk</span><span class="mpunct mtight">,</span><span class="mord mathrm mtight">MC</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.9721em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+<p>只有当 CPI 的增长倍数小于时钟周期的缩小倍数时，多周期才更快。本例中周期缩小 <code>840/220 ≈ 3.82</code> 倍，CPI 增大 <code>4.05/1 = 4.05</code> 倍，所以反而略慢。这个式子对“换 CPU”“开超线程”“加核”“提频”同样成立：别只看一个因子。</p>
+<p><strong>流水线为什么能破局</strong>：流水线把单条指令拆成 5 段，但让不同指令的段重叠。理想情况下 <code>CPI ≈ 1</code>，而 <code>T_clk</code> 接近单段（约 220 ps），于是 <code>T_inst ≈ 220 ps</code>，比单周期快约 3.8 倍；当然真实流水线还有冒险、气泡和 Cache 停顿，后面章节会算。</p>
+</div></details>
 <h3 id="硬布线控制-vs-微程序控制"><a class="heading-anchor" href="#硬布线控制-vs-微程序控制" aria-hidden="true">#</a>硬布线控制 vs 微程序控制</h3>
 <p>为了看清多周期如何用更少的硅片跑完同样的指令，先列出它相比单周期增删的核心硬件与逐拍信号激活清单：</p>
 <div class="table-wrap"><table>
@@ -609,77 +770,6 @@
 <td>保护指令字不被 <code>S3</code> 访存数据冲掉</td>
 </tr>
 </tbody></table></div>
-<p>下面追踪一条 <code>lw</code> 在多周期控制器里的完整 5 拍微操作控制信号表（<code>ALUSrcB</code>: <code>00=B, 01=4, 10=imm</code>；<code>ALUSrcA</code>: <code>00=PC, 01=OldPC, 10=A</code>）：</p>
-<div class="table-wrap"><table>
-<thead>
-<tr>
-<th align="center">状态</th>
-<th>动作 (RTL)</th>
-<th align="center"><code>IorD</code></th>
-<th align="center"><code>IRWrite</code></th>
-<th align="center"><code>PCWrite</code></th>
-<th align="center"><code>ALUSrcA</code></th>
-<th align="center"><code>ALUSrcB</code></th>
-<th align="center"><code>ALUOp</code></th>
-<th align="center"><code>RegWrite</code></th>
-</tr>
-</thead>
-<tbody><tr>
-<td align="center"><code>S0_Fetch</code></td>
-<td><code>IR←Mem[PC]; OldPC←PC; PC←PC+4</code></td>
-<td align="center"><code>0</code></td>
-<td align="center"><code>1</code></td>
-<td align="center"><code>1</code></td>
-<td align="center"><code>00</code></td>
-<td align="center"><code>01</code> (<code>4</code>)</td>
-<td align="center"><code>00</code> (<code>+</code>)</td>
-<td align="center"><code>0</code></td>
-</tr>
-<tr>
-<td align="center"><code>S1_Decode</code></td>
-<td><code>A,B←RF; ALUOut←OldPC+imm</code></td>
-<td align="center"><code>X</code></td>
-<td align="center"><code>0</code></td>
-<td align="center"><code>0</code></td>
-<td align="center"><code>01</code></td>
-<td align="center"><code>10</code> (<code>imm</code>)</td>
-<td align="center"><code>00</code> (<code>+</code>)</td>
-<td align="center"><code>0</code></td>
-</tr>
-<tr>
-<td align="center"><code>S2_MemAdr</code></td>
-<td><code>ALUOut←A+imm</code></td>
-<td align="center"><code>X</code></td>
-<td align="center"><code>0</code></td>
-<td align="center"><code>0</code></td>
-<td align="center"><code>10</code> (<code>A</code>)</td>
-<td align="center"><code>10</code> (<code>imm</code>)</td>
-<td align="center"><code>00</code> (<code>+</code>)</td>
-<td align="center"><code>0</code></td>
-</tr>
-<tr>
-<td align="center"><code>S3_MemRead</code></td>
-<td><code>MDR←Mem[ALUOut]</code></td>
-<td align="center"><code>1</code></td>
-<td align="center"><code>0</code></td>
-<td align="center"><code>0</code></td>
-<td align="center"><code>X</code></td>
-<td align="center"><code>X</code></td>
-<td align="center"><code>X</code></td>
-<td align="center"><code>0</code></td>
-</tr>
-<tr>
-<td align="center"><code>S4_MemWB</code></td>
-<td><code>RF[rd]←MDR</code></td>
-<td align="center"><code>X</code></td>
-<td align="center"><code>0</code></td>
-<td align="center"><code>0</code></td>
-<td align="center"><code>X</code></td>
-<td align="center"><code>X</code></td>
-<td align="center"><code>X</code></td>
-<td align="center"><code>1</code></td>
-</tr>
-</tbody></table></div>
 <p>实现图 4-2 中的多周期控制器有两条经典技术路线：</p>
 <div class="table-wrap"><table>
 <thead>
@@ -717,11 +807,19 @@
 </tbody></table></div>
 <p><strong>微程序控制存储器宽度算账</strong>：假设一颗复杂处理器一共有 30 根独立控制线、控制存储器共有 256 条微指令（地址 8 bit）：</p>
 <ul>
-<li>若用<strong>完全水平微码</strong>（零译码）：每条微指令需 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>30</mn><mtext> (控制位)</mtext><mo>+</mo><mn>8</mn><mtext> (下址字段)</mtext><mo>+</mo><mn>2</mn><mtext> (跳转模式)</mtext><mo>=</mo><mn>40</mn></mrow><annotation encoding="application/x-tex">30\text{ (控制位)} + 8\text{ (下址字段)} + 2\text{ (跳转模式)} = 40</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">30</span><span class="mord text"><span class="mord"> (</span><span class="mord cjk_fallback">控制位</span><span class="mord">)</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">8</span><span class="mord text"><span class="mord"> (</span><span class="mord cjk_fallback">下址字段</span><span class="mord">)</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">2</span><span class="mord text"><span class="mord"> (</span><span class="mord cjk_fallback">跳转模式</span><span class="mord">)</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">40</span></span></span></span></span> 位，总 ROM 容量 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>=</mo><mn>256</mn><mo>×</mo><mn>40</mn><mo>=</mo><mn>10,240</mn></mrow><annotation encoding="application/x-tex">= 256 \times 40 = 10{,}240</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">256</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">40</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">10</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">240</span></span></span></span></span> bit。优点是微指令读出后<strong>零译码延迟</strong>直驱数据通路！</li>
-<li>若用<strong>垂直微码</strong>（按互斥控制组做编码，例如把 8 个互斥的 ALU 操作压成 3 位）：微指令宽度可缩减到 16~20 位，ROM 省掉一半以上面积，代价是每根控制线前多插一层译码器延迟。现代 x86 CPU（如 Intel/AMD）甚至保留了一小块<strong>可打补丁的微码 RAM（Microcode Update）</strong>，操作系统开机时加载 CPU 微码更新就能在不换芯片的情况下修复硬件勘误表（Errata）甚至缓解部分安全漏洞！</li>
+<li>若用<strong>完全水平微码</strong>（零译码）：每条微指令需 30 位控制位 + 8 位下址字段 + 2 位跳转模式 = 40 位，总 ROM 容量 <code>256 × 40 = 10,240 bit</code>。优点是微指令读出后<strong>零译码延迟</strong>直驱数据通路！</li>
+<li>若用<strong>垂直微码</strong>（按互斥控制组做编码，例如把 8 个互斥的 ALU 操作压成 3 位）：微指令宽度可缩减到 16~20 位，ROM 省掉一半以上面积，代价是每根控制线前多插一层译码器延迟。现代 x86 CPU（如 Intel/AMD）甚至保留了一小块<strong>可打补丁的微码 RAM（Microcode Update）</strong>，操作系统开机时加载 CPU 微码更新就能在不换芯片的情况下修复硬件勘误表（Errata）甚至缓解部分安全漏洞！当然，微码更新也带来攻击面，微码作为“硬件补丁”的签名与加载策略是安全研究的热点。</li>
 </ul>
+<details><summary>数学推导（可选看）：微程序控制存储器宽度、水平/垂直微码与可补丁微码</summary><div class="details-body"><p><strong>水平微码的宽度</strong>：若控制线 <code>C</code> 根、微指令数 <code>M = 2^a</code>（<code>a</code> 位下址）、跳转模式 <code>b</code> 位，则每条微指令宽度为 <code>C + a + b</code>，总容量：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>ROM bits</mtext><mo>=</mo><mi>M</mi><mo>×</mo><mo stretchy="false">(</mo><mi>C</mi><mo>+</mo><mi>a</mi><mo>+</mo><mi>b</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{ROM bits} = M \times (C + a + b)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">ROM bits</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">M</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal">a</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">b</span><span class="mclose">)</span></span></span></span></span></div>
+<p>代入 <code>C=30, M=256 (a=8), b=2</code>：<code>256 × (30+8+2) = 10,240 bit</code>。</p>
+<p><strong>垂直微码的宽度</strong>：把互斥的控制信号分组编码。例如 8 个互斥的 ALU 操作压成 3 位、4 个寄存器写端口选择压成 2 位，再加上少量必须独立控制的位（如 <code>MemRead</code>、<code>MemWrite</code>、<code>PCWrite</code>），总宽度可降到 16~20 位。容量变为 <code>256 × 16 ≈ 4,096 bit</code> 到 <code>256 × 20 = 5,120 bit</code>，比水平微码省一半以上；代价是每条控制线前加一级译码，关键路径增加若干门延迟，且微码可读性变差（需要查编码表）。</p>
+<p><strong>水平 vs 垂直的取舍</strong>：水平微码“宽而快”，适合控制信号多、时序紧、指令集简单的机器；垂直微码“窄而慢”，适合微指令多、控制复杂、面积敏感的 CISC。实际设计常混合使用：把关键、互斥少的信号直接下放，把成组的操作编码。</p>
+<p><strong>可补丁微码的工程含义</strong>：微码 ROM/RAM 在芯片内，CPU 启动时可由 BIOS/OS 加载更新。这样硬件勘误（Errata）或某些安全缓解（例如对特定指令序列的微码级联）、甚至新指令的“软扩展”都能在不大改硅片的情况下完成。代价是：微码更新必须有签名校验、版本匹配和回滚机制；攻击者若能让 CPU 执行恶意微码，影响在指令集之下，传统安全边界会失效。</p>
+<p><strong>CPI 与流水线的区别</strong>：多周期是“一条指令串行占用多个周期”，流水线是“多条指令的多个阶段重叠”。多周期 <code>CPI &gt; 1</code>，流水线理想 <code>CPI ≈ 1</code>；两者都把 <code>T_clk</code> 降到单步/单段，但只有流水线能同时保持低 CPI。这是第 5 章的核心。</p>
+</div></details>
 <h2 id="完整可运行-c-程序性能账本与微程序状态机仿真"><a class="heading-anchor" href="#完整可运行-c-程序性能账本与微程序状态机仿真" aria-hidden="true">#</a>完整可运行 C 程序：性能账本与微程序状态机仿真</h2>
-<p>下面的零依赖 C 程序同时做了两件事：（1）定量计算单周期与多周期在不同指令分布下的吞吐对比；（2）用一张<strong>微指令控制表（Control Store）</strong>模拟多周期处理器逐拍执行一条 <code>lw</code> 和一条 <code>beq</code>：</p>
+<p>下面的零依赖 C 程序同时做了两件事：（1）定量计算单周期与多周期在不同指令分布下的吞吐对比；（2）用一张<strong>微指令控制表（Control Store）</strong>模拟多周期处理器逐拍执行一条 <code>lw</code>、<code>sw</code>、<code>add</code> 和 <code>beq</code>：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
 <span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span></span>
 
@@ -798,7 +896,9 @@
     trace_inst(<span class="hljs-string">&quot;beq&quot;</span>,    <span class="hljs-number">0x63</span>);
     <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
 }</code></pre></div>
-<p>编译运行预期输出：</p>
+<p>编译运行：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">gcc -O2 -Wall -Wextra -std=c11 ch04_perf.c -o ch04_perf &amp;&amp; ./ch04_perf</code></pre></div>
+<p>预期输出：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">=== 单周期 vs 多周期定量对比 ===
 单周期:   CPI=1.00, T_clk=840 ps (1.19 GHz), T_inst=840.0 ps
 理想多周期: CPI=4.05, T_clk=200 ps (5.00 GHz), T_inst=810.0 ps (加速 1.037x)
@@ -809,6 +909,81 @@
 执行 sw       (opcode=0x23): S0_Fetch -&gt; S1_Decode -&gt; S2_MemAdr -&gt; S5_MemWr  [共 4 拍]
 执行 add      (opcode=0x33): S0_Fetch -&gt; S1_Decode -&gt; S6_ExecR -&gt; S7_ALUWB  [共 4 拍]
 执行 beq      (opcode=0x63): S0_Fetch -&gt; S1_Decode -&gt; S8_Branch  [共 3 拍]</code></pre></div>
+<p><strong>从这段输出你应该读出三件事</strong>：</p>
+<ol>
+<li>单周期尽管 CPI=1，但 <code>T_clk</code> 被 840 ps 锁死，<code>T_inst=840 ps</code>；多周期把周期压到 200/220 ps，却因为 CPI=4.05，平均每条指令耗时并没有显著下降，真实情况下还更慢。</li>
+<li>微程序的“程序计数器”是 <code>µPC</code>，每条微指令执行时驱动一组控制线；<code>S1_Decode</code> 之后根据 opcode <strong>分派</strong>到不同状态，这就是微程序里的“分支”。</li>
+<li>不同指令的拍数不同：<code>lw</code> 5 拍、<code>sw</code> 4 拍、<code>R</code> 4 拍、<code>beq</code> 3 拍；这解释了为什么平均 CPI 是各指令 CPI 的加权和，而不是某个固定值。</li>
+</ol>
+<details><summary>数学推导（可选看）：从 C 程序到 CPI/IPC 与 perf 计数器换算</summary><div class="details-body"><p><strong>C 程序里的账本</strong>：<code>cpi_mc = Σ f_i × cycles_i = 4.05</code>；<code>T_inst = CPI × T_clk</code>；<code>加速比 = T_sc / T_mc</code>。程序输出中 <code>1.037x</code> 是理想多周期，<code>0.943x</code> 是真实多周期；注意加速比大于 1 表示“比单周期快”，小于 1 表示“更慢”。</p>
+<p><strong>用 perf 实测 CPI/IPC</strong>：在真实 CPU 上运行一段程序，<code>perf stat</code> 会给出 <code>cycles</code>（时钟周期数）和 <code>instructions</code>（退休指令数），于是：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">s</mi><mi mathvariant="normal">u</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">d</mi></mrow></msub><mo>=</mo><mfrac><mtext>cycles</mtext><mtext>instructions</mtext></mfrac><mo separator="true">,</mo><mspace width="2em"/><mrow><mi mathvariant="normal">I</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">C</mi></mrow><mo>=</mo><mfrac><mtext>instructions</mtext><mtext>cycles</mtext></mfrac><mo>=</mo><mfrac><mn>1</mn><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow></mfrac></mrow><annotation encoding="application/x-tex">\mathrm{CPI}_{\mathrm{measured}} = \frac{\text{cycles}}{\text{instructions}}, \qquad \mathrm{IPC} = \frac{\text{instructions}}{\text{cycles}} = \frac{1}{\mathrm{CPI}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord"><span class="mord mathrm">CPI</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">measured</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0574em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3714em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord">instructions</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord">cycles</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathrm">IPC</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.2253em;vertical-align:-0.8804em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3449em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord">cycles</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord">instructions</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.8804em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathrm">CPI</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+<p>例如测得 <code>cycles = 3.0e9</code>、<code>instructions = 1.0e9</code>，则 CPI ≈ 3.0、IPC ≈ 0.33；若测得 <code>cycles = 1.0e9</code>、<code>instructions = 2.0e9</code>，则 CPI ≈ 0.5、IPC ≈ 2.0——这并不矛盾，说明 CPU 每个周期退休了约 2 条指令（超标量/乱序，第 6 章）。</p>
+<p><strong>与铁三角对账</strong>：若程序执行时间为 <code>T</code> 秒、平均有效频率为 <code>f_eff</code>，则 <code>cycles = T × f_eff</code>；<code>instructions</code> 就是 <code>IC</code>。于是：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>T</mi><mo>=</mo><mfrac><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">y</mi><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">s</mi></mrow><msub><mi>f</mi><mrow><mi mathvariant="normal">e</mi><mi mathvariant="normal">f</mi><mi mathvariant="normal">f</mi></mrow></msub></mfrac><mo>=</mo><mfrac><mrow><mrow><mi mathvariant="normal">I</mi><mi mathvariant="normal">C</mi></mrow><mo>×</mo><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow></mrow><msub><mi>f</mi><mrow><mi mathvariant="normal">e</mi><mi mathvariant="normal">f</mi><mi mathvariant="normal">f</mi></mrow></msub></mfrac></mrow><annotation encoding="application/x-tex">T = \frac{\mathrm{cycles}}{f_{\mathrm{eff}}} = \frac{\mathrm{IC} \times \mathrm{CPI}}{f_{\mathrm{eff}}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.2519em;vertical-align:-0.8804em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3714em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight" style="margin-right:0.0778em;">eff</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathrm">cycles</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.8804em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.2408em;vertical-align:-0.8804em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight" style="margin-right:0.0778em;">eff</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathrm">IC</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord"><span class="mord mathrm">CPI</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.8804em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+<p>这和教材的 <code>T_exec = IC × CPI × T_clk</code> 完全同构，只不过真实 CPU 的 <code>f_eff</code> 会受频率调节、Turbo、温度、其他负载影响，<code>cycles</code> 也可能被 <code>perf</code> 以多路复用方式估算。比较两次测量时，要保证相同程序、相同输入、相同编译选项、相近机器状态，最好固定 CPU 核（<code>taskset</code>）并重复多次。</p>
+<p><strong>为什么实测 CPI 不能直接和单周期 CPI=1、多周期 CPI=4.05 比</strong>：单周期/多周期是教学模型；真实 CPU 可能每个周期发射多条指令，IPC 可大于 1；同时 Cache miss、分支预测失败、内存延迟会造成停顿，让 CPI 远大于流水线理想值。<code>perf stat</code> 的 <code>instructions</code> 还包括内核/动态链接器等额外指令，做精细分析时要用 <code>perf stat -e instructions:u</code> 只看用户态，或对同一进程做差分。</p>
+<p><strong>测量噪声</strong>：共享机器上 <code>cycles</code> 会受邻居、Turbo、频率调节影响；用 <code>taskset -c N</code> 固定核、<code>-r 3</code> 重复、比较中位数、先预热（warm-up）再测；对短程序放大工作量，避免启动开销占主导。<code>perf stat</code> 的 <code>task-clock</code> 与 <code>seconds time elapsed</code> 可以帮你判断是不是被调度/IO 拖慢。</p>
+</div></details>
+<h2 id="面试高频与速查"><a class="heading-anchor" href="#面试高频与速查" aria-hidden="true">#</a>面试高频与速查</h2>
+<p><strong>Q：单周期处理器为什么 CPI=1，却仍然很慢？</strong> A：CPI=1 意味着每条指令占一个周期，但周期长度必须等于最慢指令（<code>lw</code>）的最长组合路径，且一个周期内串行完成 IF/ID/EX/MEM/WB；其他快指令也得等满 840 ps。所以“CPI 低”不等于“时间短”，还要看 <code>T_clk</code>。</p>
+<p><strong>Q：为什么单周期要分离 IMem 和 DMem，还要三个加法器？</strong> A：单周期内同一时刻既要取指令又要读写数据，单个存储器端口不够，只能物理分开；<code>PC+4</code>、<code>PC+imm</code>、主 ALU 的运算在同一周期都可能发生，不能复用同一个加法器，只能各配一个。多周期把这些操作分到不同拍，就能复用。</p>
+<p><strong>Q：多周期主频更高，为什么不一定更快？</strong> A：多周期把每拍压到最慢单步（约 200 ps），但一条指令要串行占 3~5 拍，CPI 升到 4 左右；若每拍还有 20 ps 的寄存器开销，<code>CPI × T_clk</code> 可能反而大于单周期。记住 <code>T_inst = CPI × T_clk</code>，不能只看主频。</p>
+<p><strong>Q：多周期里的 <code>OldPC</code>、<code>IR</code>、<code>MDR</code>、<code>A</code>、<code>B</code>、<code>ALUOut</code> 是干什么的？为什么 <code>S0_Fetch</code> 已经更新 <code>PC</code>，还要 <code>OldPC</code>？</strong> A：<code>IR</code> 保存当前指令；<code>MDR</code> 暂存内存读出的数据；<code>A</code>、<code>B</code> 保存读出的两个源操作数；<code>ALUOut</code> 保存上一步 ALU 结果；它们都是<strong>非架构寄存器</strong>，软件看不到，只在多周期边界传递中间值。<code>OldPC</code> 保存取指前的 PC：<code>S0_Fetch</code> 取指后把 <code>PC</code> 更新为 <code>PC+4</code> 是顺序执行的基础，但 <code>beq</code>/<code>jal</code> 目标是 <code>OldPC+imm</code>，必须用旧 PC，否则会多 4 字节。</p>
+<p><strong>Q：控制单元为什么分两级译码？<code>sub</code> 的条件为什么不能只看 <code>funct7[5]</code>？</strong> A：两级译码让主控只看 opcode 产生 <code>ALUOp</code>，下级只看 <code>funct3/funct7</code>，真值表更小、RTL 更清晰。<code>addi</code> 的 <code>inst[30]</code> 是立即数 <code>imm[10]</code>，负数时为 1，和 <code>sub</code> 的 <code>funct7[5]=1</code> 撞车；用 <code>opcode[5] &amp; funct7[5]</code> 才能只在 R 型里识别 <code>sub</code>。</p>
+<p><strong>Q：硬布线控制和微程序控制怎么选？水平微码和垂直微码有什么区别？</strong> A：硬布线用组合逻辑+FSM，快、面积小，适合指令少而规整的 RISC；微程序把控制信号存成微指令表，改指令/修 bug 只需改 ROM，适合指令复杂、需要兼容性或可打补丁的 CISC。水平微码每一位直接对应一根控制线，宽而快、零译码；垂直微码把互斥的控制信号编码成少量位，窄、省 ROM，但要多一级译码、速度慢。现代 CPU 常混合：核心指令硬布线，复杂/冷门指令走微码，按控制线数量、微指令条数和时序预算折中。</p>
+<p><strong>Q：CPI 和 IPC 是什么？怎么用 <code>perf</code> 测？</strong> A：CPI = cycles / instructions，IPC = instructions / cycles = 1/CPI。用 <code>perf stat -e cycles,instructions</code> 采集两个计数，相除即可；还可以加上 <code>branches,branch-misses</code> 看分支、<code>cache-references,cache-misses</code> 看缓存，定位是“指令多”还是“每条指令慢”。注意事件名/可用性随 CPU 架构和内核版本不同，用 <code>perf list</code> 查。</p>
+<p><strong>Q：为什么实测 IPC 可能大于 1、CPI 小于 1？</strong> A：现代 CPU 是超标量、乱序执行，一个周期可以发射/退休多条指令（第 6 章），所以指令数可以大于周期数；而单周期/多周期的 CPI 是教学模型，不要直接套到真实 CPU 上。Cache miss、分支错误、依赖链会让 CPI 上升，可能远大于 1。</p>
+<p><strong>Q：如果要给单周期加 <code>jalr</code>，需要改什么？</strong> A：<code>jalr</code> 目标是 <code>(R[rs1] + sext(imm)) &amp; ~1</code>，正好可复用主 ALU（<code>ALUSrc=1</code>、<code>ALUOp=ADD</code>）；把 <code>PCSrc</code> 从 2:1 扩成 3:1，新增 ALU 结果（最低位清零）这一路；<code>ResultSrc</code> 仍选 <code>PC+4</code>、<code>RegWrite=1</code> 写回 <code>rd</code>。几乎零额外加法器成本。</p>
+<p><strong>Q：单周期、多周期、流水线怎么选？</strong> A：教学/极简嵌入式可用单周期，但主频低；多周期省硬件、适合复杂多拍指令，但 CPI 高；真实高性能 CPU 用流水线（再加超标量/乱序），把“阶段重叠”与“低 CPI”同时拿到。看下表速查：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>单周期</th>
+<th>多周期</th>
+<th>五段流水线（第 5 章）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>CPI</td>
+<td>恒为 1</td>
+<td>3~5（按指令）</td>
+<td>理想 ≈1，有冒险时 &gt;1</td>
+</tr>
+<tr>
+<td>时钟周期</td>
+<td>最慢整条指令路径（如 840 ps）</td>
+<td>最慢单步 + 寄存器开销（如 220 ps）</td>
+<td>最慢阶段 + 寄存器开销</td>
+</tr>
+<tr>
+<td>硬件</td>
+<td>复制 IMem/DMem、3 个加法器</td>
+<td>复用存储器/ALU，加中间寄存器</td>
+<td>阶段寄存器 + 转发/冒险控制</td>
+</tr>
+<tr>
+<td>主要问题</td>
+<td>木桶效应、主频低</td>
+<td>CPI 高、指令串行</td>
+<td>冒险、气泡、分支预测、Cache</td>
+</tr>
+<tr>
+<td>典型用途</td>
+<td>教学、极简 MCU</td>
+<td>教学、早期 CISC、复杂多拍指令</td>
+<td>现代通用 CPU 基础</td>
+</tr>
+</tbody></table></div>
+<p><strong>一句话记住</strong>：</p>
+<ul>
+<li><code>T_exec = IC × CPI × T_clk</code>：性能是三笔账，不是 GHz 一个数。</li>
+<li>单周期用硬件复制换 CPI=1，但周期被 <code>lw</code> 卡死；多周期用复用换高主频，但 CPI 涨到 4 左右。</li>
+<li>多周期“高主频不一定快”：<code>T_inst = CPI × T_clk</code>，真实情况下可能比单周期还慢。</li>
+<li>控制译码分两级；<code>sub</code> 条件用 <code>opcode[5] &amp; funct7[5]</code>，否则负数 <code>addi</code> 会变减法。</li>
+<li>硬布线快、微码活；水平微码宽而快、垂直微码窄而慢；真实 CPU 的 CPI/IPC 要用 <code>perf stat</code> 实测。</li>
+</ul>
 <h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -820,7 +995,7 @@
 </thead>
 <tbody><tr>
 <td>执行 <code>addi x1, x2, -1</code> 却算出了 <code>x2 - (-1)</code> 或错误减法</td>
-<td><code>ALUControl</code> 只用 <code>funct7[5]</code>（即 <code>inst[30]</code>）区分 <code>add/sub</code>，忘了负数立即数该位恰好也是 <code>1</code></td>
+<td><code>ALUControl</code> 只用 <code>funct7[5]</code>（即 <code>inst[30]</code>）区分 <code>add/sub</code>，忘了负数立即数该位恰好也是 1</td>
 <td>条件写死为 <code>opcode[5] &amp; funct7[5]</code>（仅当确实是 R 型指令时才看 <code>funct7[5]</code>）</td>
 </tr>
 <tr>
@@ -841,27 +1016,169 @@
 <tr>
 <td>盲目把“高主频”等同于“高性能”</td>
 <td>忽视 <code>CPI</code> 暴涨与非架构寄存器延迟开销，多周期反而输给单周期</td>
-<td>永远用 CPU 铁三角 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mrow><mi mathvariant="normal">e</mi><mi mathvariant="normal">x</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">c</mi></mrow></msub><mo>=</mo><mrow><mi mathvariant="normal">I</mi><mi mathvariant="normal">C</mi></mrow><mo>×</mo><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mo>×</mo><msub><mi>T</mi><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">k</mi></mrow></msub></mrow><annotation encoding="application/x-tex">T_{\mathrm{exec}} = \mathrm{IC} \times \mathrm{CPI} \times T_{\mathrm{clk}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">exec</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathrm">IC</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathrm">CPI</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">clk</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span> 做端到端算账</td>
+<td>永远用 CPU 铁三角 <code>T_exec = IC × CPI × T_clk</code> 做端到端算账，并用 <code>perf</code> 验证</td>
+</tr>
+<tr>
+<td>加了 <code>bge</code>/<code>slt</code>/<code>mul</code> 后仿真结果不对</td>
+<td>本章数据通路只实现了 <code>beq</code> 的相等比较，<code>bge</code> 需要 <code>SLT</code>/<code>N XOR V</code>；<code>mul</code> 属于 RV32M，不在 RV32I 数据通路里</td>
+<td>扩展 ALU 支持 <code>SLT</code>，增加 <code>bge</code> 控制（<code>funct3=101</code>）；<code>mul</code> 加乘法器或复用迭代乘法；先跑指令级测试</td>
+</tr>
+<tr>
+<td><code>jal</code>/<code>lui</code> 写回的值不对</td>
+<td><code>ResultSrc</code> 接错：<code>jal</code> 应选 <code>PC+4</code>，<code>lui</code> 应选立即数/Pass B；<code>lui</code> 若走 ALU ADD 会把 <code>rs1</code> 加进去</td>
+<td>按控制表逐项核对：<code>jal</code> 的 <code>ResultSrc=10</code>、<code>lui</code> 的 <code>ALUOp=11</code>、<code>RegWrite=1</code>；用单指令定向测试</td>
+</tr>
+<tr>
+<td><code>sw</code> 后寄存器堆被莫名改写</td>
+<td><code>sw</code> 的 <code>RegWrite</code> 误设为 1，或 <code>ResultSrc</code> 的 don&#39;t care 被实现成写回</td>
+<td><code>sw</code> 的 <code>RegWrite=0</code>、<code>MemWrite=1</code>；X 状态在 RTL 里显式置 0 或按安全默认值处理</td>
+</tr>
+<tr>
+<td>分支不跳转/总是跳转，或 <code>PC</code> 停在原地</td>
+<td><code>PCSrc</code> 的“<code>Zero</code> 与 <code>Branch</code> 相或、再与 <code>Jump</code> 相或”的逻辑写错；<code>PCWrite</code> 在分支未命中时也被错误使能；或 <code>Branch</code> 与 <code>beq</code> 的 <code>funct3</code> 不匹配</td>
+<td>在仿真里打印 <code>PC</code>、<code>Zero</code>、<code>Branch</code>、<code>Jump</code>、<code>PCSrc</code> 逐拍值；确认 <code>beq</code> 用 SUB 后 <code>Zero=1</code> 表示相等；核对 <code>PCWrite</code> 条件</td>
+</tr>
+<tr>
+<td>用 <code>perf stat</code> 测 CPI/IPC 波动很大、无法对账</td>
+<td>未固定 CPU/未预热/短程序启动开销大/CPU 频率调节/Turbo/其他负载；<code>perf</code> 计数器被多路复用缩放</td>
+<td><code>taskset -c N</code> 固定核、<code>-r 3</code> 重复、预热后测、放大工作量；用 <code>task-clock</code>/<code>seconds time elapsed</code> 判断是否被调度干扰；比较同一程序的不同版本而非跨机绝对数</td>
+</tr>
+<tr>
+<td>把 <code>perf stat</code> 的 <code>instructions</code> 当成程序的 <code>IC</code> 做精确比较</td>
+<td>计数器包含动态链接器、内核、库函数指令；不同编译选项/不同输入会改变指令数</td>
+<td>用 <code>instructions:u</code> 只看用户态，或用同一进程/同一输入的差分；明确测量边界，别把“整个进程”和“热点函数”混为一谈</td>
 </tr>
 </tbody></table></div>
+<h3 id="排错命令与定位步骤"><a class="heading-anchor" href="#排错命令与定位步骤" aria-hidden="true">#</a>排错命令与定位步骤</h3>
+<ol>
+<li><strong>先把账本跑起来，确认逻辑自洽</strong>：<code>gcc -O2 -Wall -Wextra -std=c11 ch04_perf.c -o ch04_perf &amp;&amp; ./ch04_perf</code>（或运行 <code>cpi_ledger.py</code>）。检查 <code>CPI=4.05</code>、<code>T_inst=891 ps</code>、微程序轨迹拍数是否与预期一致；如果拍数不对，先查 FSM 状态转移，而不是查性能。</li>
+<li><strong>用 <code>perf stat</code> 采集真实计数</strong>：<code>perf stat -e cycles,instructions,branches,branch-misses ./app</code>；用 <code>instructions/cycles</code> 得 IPC、<code>cycles/instructions</code> 得 CPI。若报 <code>Permission denied</code>，说明 <code>perf_event_paranoid</code> 限制或容器权限不足；换有权限的主机/容器，或在得到授权后由管理员调整 <code>kernel.perf_event_paranoid</code>，不要在生产机上随意改。</li>
+<li><strong>重复、固定核、看噪声</strong>：<code>taskset -c 0 perf stat -r 3 -e cycles,instructions,branches,branch-misses -- ./app</code>；若 <code>-r</code> 报告方差很大（方差百分比高），检查 Turbo/频率调节、其他进程、NUMA、是否命中同一 Cache；先跑热身循环再测。</li>
+<li><strong>拆分瓶颈并对底层指令</strong>：加 <code>cache-references,cache-misses</code> 看内存；加 <code>branches,branch-misses</code> 看分支；用 <code>perf record -g -- ./app</code> + <code>perf report</code> 找热点函数；用 <code>perf stat -e instructions:u</code> 排除内核/动态链接器噪声；再用 <code>objdump -d</code> 看热点循环有没有被向量化、有没有意外函数调用或慢指令，比较 <code>-O0</code>/<code>-O1</code>/<code>-O2</code> 的指令数与 CPI，判断优化是减少了 <code>IC</code>、降低了 <code>CPI</code>，还是只是换了频率。同时对照 <code>lscpu</code> 的主频/缓存/Turbo 信息，解释“为什么这台机器 CPI 不同”。</li>
+<li><strong>确认模型边界</strong>：教学单周期/多周期不是真实 CPU；如果你用 <code>perf</code> 测到 CPI 小于 1 或 IPC 大于 1，不要怀疑计数器坏了，先想到“超标量/乱序”。若用 RTL 仿真器，统计“周期数”与“退休指令数”时要注意仿真器是否把停顿、流水线冲刷算进去。</li>
+</ol>
+<h3 id="工程实践建议"><a class="heading-anchor" href="#工程实践建议" aria-hidden="true">#</a>工程实践建议</h3>
+<ul>
+<li><strong>先量后调</strong>：CPU 密集问题先用 <code>perf stat</code> 看 <code>instructions</code> 与 <code>cycles</code>，判断是 <code>IC</code> 大还是 <code>CPI</code> 大；算法/编译优化降 <code>IC</code>，数据布局/分支/缓存优化降 <code>CPI</code>；不要一上来就“加机器/提频”。</li>
+<li><strong>固定实验条件</strong>：同一程序、同一输入、同一编译选项、同一 CPU 核（<code>taskset</code>）、预热、多次重复取中位数；记录 <code>perf stat</code> 的方差与机器负载。跨代/跨云比较时同时看 GHz、IPC、Cache、内存带宽，而不是只看核心数。</li>
+<li><strong>理解教学模型与真实 CPU 的差距</strong>：单周期/多周期的 CPI 不能直接套到真实 CPU；真实 CPU 超标量、乱序、多级 Cache、分支预测、TLB、NUMA 都会影响 <code>CPI</code>。用 <code>perf</code> 的事件解释差异，而不是硬套 4.05。</li>
+<li><strong>多核与 Cache 线索</strong>：<code>perf stat -e cache-references,cache-misses</code> 能看出访存是否在拖 <code>CPI</code>；多线程程序若指令数不多但 <code>CPI</code> 偏高，可用 <code>perf c2c</code>（较新内核/perf 支持，具体可用性用 <code>perf list</code> 或 <code>perf c2c --help</code> 确认）查缓存行争用/伪共享，再用按 Cache 行对齐的 padding 或线程局部累加修复；第 7 章会展开 MESI 与伪共享。</li>
+<li><strong>微码与可维护性</strong>：硬布线适合指令少、时序紧的 RISC；微码适合复杂指令、需要勘误修复或兼容旧指令的 CISC；微码更新要有签名与回滚策略，别把“可打补丁”当成免费的安全红利。</li>
+<li><strong>性能预算要留余量</strong>：教学模型的 <code>840 ps</code> 只是 illustrative；真实设计要处理工艺角（PVT）、时钟偏斜、布线延迟、功耗与散热。做架构评估时先建立“周期级账本”，再用 RTL/模拟器验证，别用单点数值下结论。</li>
+<li><strong>从单周期到流水线</strong>：单周期图是理解流水线的基础；把 IF/ID/EX/MEM/WB 的中间寄存器加进去，就得到五段流水线。先把本章的数据通路和控制表吃透，第 5 章的冒险与转发会容易很多。</li>
+</ul>
+<h2 id="实战小任务"><a class="heading-anchor" href="#实战小任务" aria-hidden="true">#</a>实战小任务</h2>
+<p><strong>任务：用 <code>perf stat</code> 给一个 C 循环算 CPI/IPC，判断它是“指令多”还是“每条指令慢”（约 25–30 分钟）</strong></p>
+<p><strong>目标</strong>：编译一个分支版和一个无分支版循环，用 <code>perf stat</code> 采集 <code>cycles/instructions/branches/branch-misses</code>，计算 CPI、IPC、分支错误率，解释结果与教学模型（单周期 CPI=1、多周期 CPI=4.05）的差异。</p>
+<p><strong>步骤</strong>：</p>
+<ol>
+<li>新建 <code>branchy.c</code>：用伪随机数据做“大于阈值就累加”，<code>mode=0</code> 走分支，<code>mode=1</code> 走位掩码无分支；两个函数都加 <code>noinline</code>，避免被优化掉/内联。</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdlib.h&gt;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> N (1u &lt;&lt; 20)</span>
+<span class="hljs-type">static</span> <span class="hljs-type">uint32_t</span> a[N];
+
+__attribute__((noinline))
+<span class="hljs-type">uint64_t</span> <span class="hljs-title function_">sum_branchy</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">uint32_t</span> *p, <span class="hljs-type">size_t</span> n, <span class="hljs-type">uint32_t</span> th)</span> {
+    <span class="hljs-type">uint64_t</span> s = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; n; i++) {
+        <span class="hljs-keyword">if</span> (p[i] &gt;= th) s += p[i];
+    }
+    <span class="hljs-keyword">return</span> s;
+}
+
+__attribute__((noinline))
+<span class="hljs-type">uint64_t</span> <span class="hljs-title function_">sum_branchless</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">uint32_t</span> *p, <span class="hljs-type">size_t</span> n, <span class="hljs-type">uint32_t</span> th)</span> {
+    <span class="hljs-type">uint64_t</span> s = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">size_t</span> i = <span class="hljs-number">0</span>; i &lt; n; i++) {
+        <span class="hljs-type">uint32_t</span> x = p[i];
+        <span class="hljs-type">uint32_t</span> mask = (<span class="hljs-type">uint32_t</span>)-(<span class="hljs-type">int32_t</span>)(x &gt;= th); <span class="hljs-comment">/* 真则全 1，假则全 0 */</span>
+        s += (<span class="hljs-type">uint64_t</span>)(x &amp; mask);
+    }
+    <span class="hljs-keyword">return</span> s;
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">int</span> argc, <span class="hljs-type">char</span> **argv)</span> {
+    <span class="hljs-type">int</span> mode = (argc &gt; <span class="hljs-number">1</span>) ? atoi(argv[<span class="hljs-number">1</span>]) : <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">uint32_t</span> i = <span class="hljs-number">0</span>; i &lt; N; i++) {
+        a[i] = (<span class="hljs-type">uint32_t</span>)((i * <span class="hljs-number">2654435761u</span>) &gt;&gt; <span class="hljs-number">8</span>); <span class="hljs-comment">/* 高位伪随机 */</span>
+    }
+    <span class="hljs-type">uint32_t</span> th = <span class="hljs-number">1u</span> &lt;&lt; <span class="hljs-number">23</span>;
+    <span class="hljs-keyword">volatile</span> <span class="hljs-type">uint64_t</span> sink = <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> r = <span class="hljs-number">0</span>; r &lt; <span class="hljs-number">50</span>; r++) {
+        sink += (mode == <span class="hljs-number">0</span>) ? sum_branchy(a, N, th) : sum_branchless(a, N, th);
+    }
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;mode=%d result=%llu\n&quot;</span>, mode, (<span class="hljs-type">unsigned</span> <span class="hljs-type">long</span> <span class="hljs-type">long</span>)sink);
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}</code></pre></div>
+<ol start="2">
+<li>编译；为避免编译器把分支转成条件传送/向量化，GCC 上用 <code>-O2</code> 显式关闭 if-conversion 与向量化（其他编译器可退回 <code>-O1</code>，并用 <code>objdump -d</code> 确认 <code>sum_branchy</code> 里确实有条件分支）：</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">gcc -O2 -fno-tree-vectorize -fno-if-conversion -fno-if-conversion2 -std=c11 branchy.c -o branchy
+./branchy 0   <span class="hljs-comment"># 预期 mode=0 result=329852821721350</span>
+./branchy 1   <span class="hljs-comment"># 预期 mode=1 result=329852821721350（两个结果必须一致）</span>
+objdump -d branchy | sed -n <span class="hljs-string">&#x27;/&lt;sum_branchy&gt;/,/^$/p&#x27;</span> | <span class="hljs-built_in">head</span> -30   <span class="hljs-comment"># 确认看到条件跳转</span></code></pre></div>
+<ol start="3">
+<li>用 <code>perf stat</code> 分别测两种模式（数值随机器不同，重点看趋势和计算出的 CPI/IPC）。<code>taskset</code> 固定核、<code>-r 3</code> 重复：</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">taskset -c 0 perf <span class="hljs-built_in">stat</span> -r 3 -e cycles,instructions,branches,branch-misses -- ./branchy 0
+taskset -c 0 perf <span class="hljs-built_in">stat</span> -r 3 -e cycles,instructions,branches,branch-misses -- ./branchy 1</code></pre></div>
+<ol start="4">
+<li>记录两个模式的值，按下面公式手算或写脚本算：</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">CPI = cycles / instructions        IPC = instructions / cycles
+分支错误率 = branch-misses / branches</code></pre></div>
+<p><strong>预期输出</strong>：</p>
+<ul>
+<li>程序 stdout 固定为 <code>mode=0 result=329852821721350</code> 与 <code>mode=1 result=329852821721350</code>（结果一致说明无分支版本语义正确）。</li>
+<li><code>perf stat</code> 的计数器数值因 CPU 型号、频率、内核、编译器版本不同而不同；应观察到的趋势是：<ul>
+<li><code>mode=0</code>（分支版）的 <code>branches</code> 明显更多（每次迭代一个数据相关分支 + 循环分支），<code>branch-misses</code> 与分支错误率显著高于 <code>mode=1</code>；随机数据下数据分支错误率可能达到 20%~50%。</li>
+<li><code>mode=1</code>（无分支版）的 <code>branches</code> 少得多，<code>branch-misses</code> 主要来自循环分支（通常很低，常见小于 1%），<code>cycles</code> 通常更低、IPC 通常更高。</li>
+</ul>
+</li>
+<li>报告模板（把 <code>&lt;...&gt;</code> 换成实测值）：</li>
+</ul>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">模式       cycles        instructions   CPI        IPC        branch-miss rate
+branchy    &lt;...&gt;         &lt;...&gt;          &lt;...&gt;      &lt;...&gt;      &lt;...&gt;
+branchless &lt;...&gt;         &lt;...&gt;          &lt;...&gt;      &lt;...&gt;      &lt;...&gt;</code></pre></div>
+<p><strong>验收标准</strong>：</p>
+<ul>
+<li>两个模式输出 <code>result</code> 相同，说明用位掩码代替分支没有改变语义。</li>
+<li>能正确计算 CPI、IPC、分支错误率；能解释 <code>branchy</code> 的 <code>CPI</code> 为什么可能高于 <code>branchless</code>（分支预测失败导致流水线冲刷、重取指），以及 <code>branchless</code> 的 IPC 为什么可能大于 1（超标量、循环可并行/乱序执行）。</li>
+<li>能把实测 CPI 与教学模型对照：单周期 <code>CPI=1</code> 是“一条指令占一个 840 ps 周期”，多周期 <code>CPI=4.05</code> 是“一条指令串行占多拍”，真实 CPU 的 CPI 是“多发射 + 停顿 + Cache/分支”综合结果，三者不能直接等同。</li>
+<li>能说出至少一个让测量更可信的措施（固定核、重复、预热、放大工作量、<code>instructions:u</code>）。</li>
+</ul>
+<p><strong>可选扩展</strong>：</p>
+<ul>
+<li>把数据改成“排序后”或“全大于阈值/全小于阈值”，看分支错误率如何变化；理解分支预测对规律的依赖。</li>
+<li>加 <code>perf stat -e cache-references,cache-misses</code>，把数组大小从 1M 扩大到 64M，观察 Cache 未命中上升、CPI 上升，理解“每条指令慢”不一定是分支。</li>
+<li>用 <code>perf record -g -- ./branchy 0</code> + <code>perf report</code> 看热点落在 <code>sum_branchy</code> 还是分配/输出；用 <code>objdump -d</code> 检查两个函数的汇编差异。</li>
+<li>把真实的 <code>branchless</code> 思路改写成 <code>cmov</code>/掩码，和编译器自动生成的条件传送版本对比。</li>
+</ul>
 <h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
 <ul>
-<li>单周期处理器靠“硬件复制”（分离 IMem/DMem、三个独立加法器）换取 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\mathrm{CPI}=1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">CPI</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span> 与极简控制，但被最慢的 <code>lw</code>（840 ps）拖累产生严重木桶效应。</li>
-<li>主控与 <code>ALUControl</code> 两级译码能显著精简逻辑；必须警惕 <code>opcode[5]</code> 与 <code>funct7[5]</code> 的联合判断。</li>
-<li>多周期处理器引入 <code>IR</code>/<code>MDR</code>/<code>A</code>/<code>B</code>/<code>ALUOut</code> 复用单一存储器与 ALU，将每拍压缩至 200~220 ps；但由于指令串行推进、<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mo>=</mo><mn>4.05</mn></mrow><annotation encoding="application/x-tex">\mathrm{CPI}=4.05</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">CPI</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4.05</span></span></span></span></span>，考虑寄存器开销后未必比单周期快。</li>
-<li>硬布线控制快而紧凑（RISC 主力），微程序控制易扩展易打补丁（复杂 CISC 指令救星）。</li>
+<li><strong>单周期 CPU 用硬件复制换 CPI=1</strong>：IMem/DMem 分离、3 个加法器、每条指令一拍完成；但时钟周期被最慢的 <code>lw</code>（840 ps）锁死，主频约 1.19 GHz，木桶效应严重。</li>
+<li><strong>控制逻辑用两级译码</strong>：主控按 <code>opcode</code> 出 <code>ALUOp</code> 与控制字，<code>ALUControl</code> 再看 <code>funct3/funct7</code>；<code>sub</code> 必须用 <code>opcode[5] &amp; funct7[5]</code>，否则负数 <code>addi</code> 会误判。</li>
+<li><strong>多周期 CPU 用复用换高主频</strong>：统一存储器、单个 ALU、5 个非架构寄存器（<code>IR/MDR/A/B/ALUOut</code>）加 <code>OldPC</code>；<code>lw</code> 5 拍、<code>sw</code>/<code>R</code> 4 拍、<code>beq</code>/<code>jal</code> 3 拍，平均 CPI 约 4.05。</li>
+<li><strong>主频高不等于快</strong>：<code>T_inst = CPI × T_clk</code>；多周期理想情况仅比单周期快 1.037 倍，计入 20 ps 寄存器开销后反而慢约 6%。只有 CPI 增幅小于周期降幅时，多周期才赢。</li>
+<li><strong>硬布线 vs 微程序</strong>：硬布线快而紧凑，适合 RISC；微程序把控制信号存表，易扩展、可打补丁，适合复杂 CISC 指令；水平微码宽而快，垂直微码窄而慢。</li>
+<li><strong>实测与教学模型要分开看</strong>：用 <code>perf stat</code> 测 <code>cycles/instructions/branches/cache</code> 计算 CPI/IPC；真实 CPU 超标量、乱序、Cache、分支预测会让 CPI 与 4.05 完全不同，甚至小于 1。</li>
 </ul>
 <p>下一章（第 5 章），我们终于要把多周期里那 5 个干瞪眼排队的阶段<strong>重叠起来</strong>——构建经典的 <strong>五段流水线</strong>，正面迎战结构、数据、控制三大冒险，推导前递（Forwarding）布尔方程、Load-Use 气泡检测与两位饱和分支预测器！</p>
 <h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
 <p><strong>练习 1（拓展 <code>jalr</code> 指令数据通路）</strong>：在图 4-1 的单周期数据通路中，如果要新增无条件间接跳转指令 <code>jalr rd, offset(rs1)</code>（语义：<code>R[rd] = PC + 4; PC = (R[rs1] + sext(imm)) &amp; ~1</code>），需要改动哪些多路选择器与控制连线？它能否复用主 ALU 算目标地址？</p>
 <details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
-<li><strong>完全可以复用主 ALU</strong>！<code>jalr</code> 的目标是 <code>R[rs1] + sext(imm)</code>，正好就是 <code>ALUSrc = 1</code>、<code>ALUOp = 00 (ADD)</code> 时的主 ALU 输出！</li>
+<li><strong>完全可以复用主 ALU</strong>！<code>jalr</code> 的目标是 <code>R[rs1] + sext(imm)</code>，正好就是 <code>ALUSrc = 1</code>、<code>ALUOp = 00 (ADD)</code> 时的主 ALU 输出。</li>
 <li>只需在 <strong><code>PCSrc</code> 多路选择器</strong>上从 2:1 扩充为 <strong>3:1</strong>，新增第三路输入：<code>{ALU_Result[31:1], 1'b0}</code>（注意规范强制把最低位清零以保证 2 字节对齐）。</li>
-<li><code>ResultSrc</code> 继续选 <code>10</code>（<code>PC + 4</code>），<code>RegWrite = 1</code>，把返回地址写入 <code>rd</code>。因此新增 <code>jalr</code> 几乎零额外加法器成本！</li>
+<li><code>ResultSrc</code> 继续选 <code>10</code>（<code>PC + 4</code>），<code>RegWrite = 1</code>，把返回地址写入 <code>rd</code>；<code>Jump</code> 控制信号对应 <code>jalr</code> 也要置位（或由 <code>PCSrc</code> 的独热编码直接控制）。因此新增 <code>jalr</code> 几乎零额外加法器成本。</li>
+<li>注意立即数字段：<code>jalr</code> 是 I 型，<code>imm = sext(inst[31:20])</code>；<code>rs1 = inst[19:15]</code>、<code>rd = inst[11:7]</code>，控制单元需识别 opcode <code>0x67</code> 与 <code>funct3=000</code>。</li>
 </ol>
 </div></details>
 <p><strong>练习 2（多周期反超阈值计算）</strong>：在本章“真实多周期”假设下（<code>T_mc = 220 ps</code>，各指令拍数为 <code>lw=5, sw=4, R=4, beq=3, jal=3</code>，单周期 <code>T_sc = 840 ps</code>），如果一个程序没有 <code>lw</code> 和 <code>sw</code>，只包含 <code>R-type</code> 与条件分支 <code>beq</code>，那么 <code>beq</code> 占比至少达到多少时，真实多周期的平均每条指令耗时才能反超单周期？</p>
-<details><summary>参考答案与解题思路</summary><div class="details-body"><p>设 <code>beq</code> 占比为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi></mrow><annotation encoding="application/x-tex">p</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span></span></span></span></span>，则 <code>R-type</code> 占比为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>−</mo><mi>p</mi></mrow><annotation encoding="application/x-tex">1 - p</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span></span></span></span></span>。多周期平均 CPI 为：</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>设 <code>beq</code> 占比为 <code>p</code>，则 <code>R-type</code> 占比为 <code>1 - p</code>。多周期平均 CPI 为：</p>
 <div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><mo>=</mo><mn>3</mn><mi>p</mi><mo>+</mo><mn>4</mn><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>p</mi><mo stretchy="false">)</mo><mo>=</mo><mn>4</mn><mo>−</mo><mi>p</mi></mrow><annotation encoding="application/x-tex">\mathrm{CPI} = 3p + 4(1 - p) = 4 - p</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">CPI</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">3</span><span class="mord mathnormal">p</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">4</span><span class="mopen">(</span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">p</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span></span></span></span></span></div>
 <p>要求多周期耗时低于单周期耗时：</p>
 <div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mo stretchy="false">(</mo><mn>4</mn><mo>−</mo><mi>p</mi><mo stretchy="false">)</mo><mo>×</mo><mn>220</mn><mo>&lt;</mo><mn>840</mn><mtext>  </mtext><mo>⟹</mo><mtext>  </mtext><mn>4</mn><mo>−</mo><mi>p</mi><mo>&lt;</mo><mfrac><mn>840</mn><mn>220</mn></mfrac><mo>≈</mo><mn>3.818</mn><mtext>  </mtext><mo>⟹</mo><mtext>  </mtext><mi>p</mi><mo>&gt;</mo><mrow><mn mathvariant="bold">0.182</mn><mtext>  </mtext><mo stretchy="false">(</mo><mn mathvariant="bold">18.2</mn><mi mathvariant="bold">%</mi><mo stretchy="false">)</mo></mrow></mrow><annotation encoding="application/x-tex">(4 - p) \times 220 &lt; 840 \implies 4 - p &lt; \frac{840}{220} \approx 3.818 \implies p &gt; \mathbf{0.182\;(18.2\%)}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">p</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6835em;vertical-align:-0.0391em;"></span><span class="mord">220</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6684em;vertical-align:-0.024em;"></span><span class="mord">840</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⟹</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7335em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">220</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">840</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6684em;vertical-align:-0.024em;"></span><span class="mord">3.818</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⟹</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7335em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathbf">0.182</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mopen">(</span><span class="mord mathbf">18.2%</span><span class="mclose">)</span></span></span></span></span></span></div>
@@ -869,15 +1186,16 @@
 </div></details>
 <p><strong>练习 3（为什么单周期处理器中 <code>sw</code> 的关键路径是 720 ps 而非 640 ps）</strong>：如果把 <code>DMem</code> 的延迟从 200 ps 进一步拉长到 400 ps（例如模拟极慢的片外 SRAM），单周期时钟周期和多周期（保持寄存器开销 20 ps、ALU 为 180 ps）的平均每条指令耗时分别是多少？（仍用 25% <code>lw</code>, 10% <code>sw</code>, 45% <code>R</code>, 15% <code>beq</code>, 5% <code>jal</code>。）</p>
 <details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
-<li><strong>单周期</strong>：<code>IMem</code> 与 <code>DMem</code> 分别拉长 200 ps（若同材质），则 <code>lw</code> 关键路径 = <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>20</mn><mo>+</mo><mn>400</mn><mo>+</mo><mn>100</mn><mo>+</mo><mn>20</mn><mo>+</mo><mn>180</mn><mo>+</mo><mn>400</mn><mo>+</mo><mn>20</mn><mo>+</mo><mn>100</mn><mo>=</mo><mrow><mn mathvariant="bold">1240</mn><mtext> </mtext><mtext>ps</mtext></mrow></mrow><annotation encoding="application/x-tex">20 + 400 + 100 + 20 + 180 + 400 + 20 + 100 = \mathbf{1240\,\text{ps}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">400</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">100</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">180</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">400</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">100</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathbf">1240</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span></span>（仅 <code>DMem</code> 变慢 200 ps 则是 <code>1040 ps</code>）。</li>
-<li><strong>多周期</strong>：最慢单步变成 <code>Mem = 400 ps</code>（加 20 ps 开销为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">c</mi></mrow></msub><mo>=</mo><mn>420</mn><mtext> </mtext><mtext>ps</mtext></mrow><annotation encoding="application/x-tex">T_{\mathrm{mc}} = 420\,\text{ps}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathrm mtight">mc</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">420</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span>）。<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">P</mi><mi mathvariant="normal">I</mi></mrow><annotation encoding="application/x-tex">\mathrm{CPI}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">CPI</span></span></span></span></span></span> 仍是 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4.05</mn></mrow><annotation encoding="application/x-tex">4.05</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4.05</span></span></span></span></span>，平均耗时 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>=</mo><mn>4.05</mn><mo>×</mo><mn>420</mn><mo>=</mo><mrow><mn mathvariant="bold">1701</mn><mtext> </mtext><mtext>ps</mtext></mrow></mrow><annotation encoding="application/x-tex">= 4.05 \times 420 = \mathbf{1701\,\text{ps}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4.05</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">420</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathbf">1701</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ps</span></span></span></span></span></span></span>！</li>
-<li><strong>深刻结论</strong>：单拍等长多周期面对极慢内存时反而极其吃亏——连不碰内存的 <code>beq</code>/<code>R-type</code> 也被迫拖着 420 ps 的龟速拍子跑！真正解法是<strong>多拍等待握手</strong>（让 <code>S0/S3/S5</code> 在内存未返回前自旋停顿 <code>Ready</code> 信号，其余拍仍跑 220 ps），这就是现代 CPU 应对 Cache Miss 停顿（Stall）的真实机制。</li>
+<li><strong>单周期</strong>：<code>sw</code> 的路径到 DMem 结束，比 <code>lw</code> 少了 <code>ResSrc MUX</code> 与 <code>RegW</code> 两段；所以 <code>sw</code> 是 720 ps 而非 640 ps。若只有 DMem 变慢 200 ps（IMem 仍 200 ps），<code>lw</code> 关键路径 = <code>20 + 200 + 100 + 20 + 180 + 400 + 20 + 100 = 1040 ps</code>；若 IMem 与 DMem 同材质都变慢（同到 400 ps），则 <code>lw = 20 + 400 + 100 + 20 + 180 + 400 + 20 + 100 = 1240 ps</code>。</li>
+<li><strong>多周期</strong>：最慢单步变成 <code>Mem = 400 ps</code>（加 20 ps 开销为 <code>T_mc = 420 ps</code>）。CPI 仍是 4.05，平均耗时 <code>= 4.05 × 420 = 1701 ps</code>。</li>
+<li><strong>深刻结论</strong>：单拍等长多周期面对极慢内存时反而极其吃亏——连不碰内存的 <code>beq</code>/<code>R-type</code> 也被迫拖着 420 ps 的龟速拍子跑。真正解法是<strong>多拍等待握手</strong>（让 <code>S0/S3/S5</code> 在内存未返回前自旋停顿 <code>Ready</code> 信号，其余拍仍跑 220 ps），这就是现代 CPU 应对 Cache Miss 停顿（Stall）的真实机制；再进一步就是流水线 + 非阻塞 Cache/预取。</li>
 </ol>
 </div></details>
 <p><strong>练习 4（把 <code>S1_Decode</code> 的投机分支目标计算算明白）</strong>：观察图 4-2 的 <code>S1_Decode</code> 状态——此时主控单元<strong>甚至还没有判断当前指令到底是不是 <code>beq</code></strong>，就已经顺手让闲着的 ALU 算出了 <code>ALUOut = OldPC + imm</code>！请问这样做会不会对 <code>lw</code>/<code>sw</code>/<code>R-type</code> 产生任何副作用？它又为 <code>beq</code> 省下了什么？</p>
 <details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
-<li><strong>零副作用</strong>：<code>ALUOut</code> 是一个<strong>非架构中间寄存器</strong>，且在 <code>S1_Decode</code> 中 <code>PCWrite=0</code>、<code>RegWrite=0</code>、<code>MemWrite=0</code>。如果译码后发现指令是 <code>lw</code> 或 <code>R-type</code>，下一步 <code>S2_MemAdr</code> 或 <code>S6_ExecuteR</code> 直接把 <code>ALUOut</code> 覆盖掉即可，完全不影响任何程序员可见状态！</li>
-<li><strong>省下整整 1 个时钟周期</strong>：如果等到 <code>S8_Branch</code> 才去算 <code>OldPC + imm</code>，而 ALU 同时还要做 <code>A - B</code> 判相等，单一 ALU 一拍干不了两件事，就必须把 <code>beq</code> 拆成 <strong>4 拍</strong>（多出一拍算跳转目标）！借助 <code>S1</code> 空闲 ALU <strong>提前投机计算</strong>，直接把 <code>beq</code> 压缩成 3 拍——在典型 15% 分支占比的程序中直接砍掉 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.15</mn></mrow><annotation encoding="application/x-tex">0.15</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.15</span></span></span></span></span> 的平均 CPI！</li>
+<li><strong>零副作用</strong>：<code>ALUOut</code> 是一个<strong>非架构中间寄存器</strong>，且在 <code>S1_Decode</code> 中 <code>PCWrite=0</code>、<code>RegWrite=0</code>、<code>MemWrite=0</code>。如果译码后发现指令是 <code>lw</code> 或 <code>R-type</code>，下一步 <code>S2_MemAdr</code> 或 <code>S6_ExecuteR</code> 直接把 <code>ALUOut</code> 覆盖掉即可，完全不影响任何程序员可见状态。</li>
+<li><strong>省下整整 1 个时钟周期</strong>：如果等到 <code>S8_Branch</code> 才去算 <code>OldPC + imm</code>，而 ALU 同时还要做 <code>A - B</code> 判相等，单一 ALU 一拍干不了两件事，就必须把 <code>beq</code> 拆成 <strong>4 拍</strong>（多出一拍算跳转目标）。借助 <code>S1</code> 空闲 ALU <strong>提前投机计算</strong>，直接把 <code>beq</code> 压缩成 3 拍——在典型 15% 分支占比的程序中直接砍掉 <code>0.15</code> 的平均 CPI。</li>
+<li>这也体现了微架构设计中的常见套路：<strong>利用空闲硬件做投机计算</strong>，只要结果写在非架构寄存器、不影响提交状态，失败时覆盖即可。后面的分支预测、乱序执行、预取都是同一思想的不同层次。</li>
 </ol>
 </div></details>
 
@@ -893,6 +1211,7 @@
   <div class="toc-title">本页目录</div>
   <ul class="toc-list">
     <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#程序员视角这章用在哪">程序员视角：这章用在哪</a></li>
     <li class="toc-h2"><a href="#从零组装-risc-v-单周期处理器">从零组装 RISC-V 单周期处理器</a></li>
     <li class="toc-h2"><a href="#主控单元与两级-alucontrol-真值表">主控单元与两级 ALUControl 真值表</a></li>
     <li class="toc-h2"><a href="#关键路径延迟算账残酷的木桶效应">关键路径延迟算账：残酷的木桶效应</a></li>
@@ -900,7 +1219,11 @@
     <li class="toc-h3"><a href="#定量-cpi-计算多周期一定比单周期快吗">定量 CPI 计算：多周期一定比单周期快吗？</a></li>
     <li class="toc-h3"><a href="#硬布线控制-vs-微程序控制">硬布线控制 vs 微程序控制</a></li>
     <li class="toc-h2"><a href="#完整可运行-c-程序性能账本与微程序状态机仿真">完整可运行 C 程序：性能账本与微程序状态机仿真</a></li>
+    <li class="toc-h2"><a href="#面试高频与速查">面试高频与速查</a></li>
     <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h3"><a href="#排错命令与定位步骤">排错命令与定位步骤</a></li>
+    <li class="toc-h3"><a href="#工程实践建议">工程实践建议</a></li>
+    <li class="toc-h2"><a href="#实战小任务">实战小任务</a></li>
     <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
     <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
   </ul>

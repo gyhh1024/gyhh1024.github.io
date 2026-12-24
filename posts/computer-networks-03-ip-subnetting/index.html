@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="拆解 IPv4 20 字节首部、反码校验和与分片偏移手算，精通 CIDR 最长前缀匹配与 VLSM 子网划分，剖析 ICMP/Traceroute、IPv6 与 NAPT 打洞原理。">
+<meta name="description" content="学完能划子网、做地址聚合、算 IPv4 分片与校验和，能用路由、路径与抓包命令排查不通和大包卡死；附工具脚本、排错清单与面试速答。">
 <title>计算机网络 03 · 网络层核心：IPv4/IPv6、CIDR 子网划分与 NAT — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -76,28 +76,41 @@
       <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/computer-networks/">计算机网络</a><span class="sep">/</span><span>第 03 章</span></div>
       <header class="post-header">
         <h1 class="post-title">计算机网络 03 · 网络层核心：IPv4/IPv6、CIDR 子网划分与 NAT</h1>
-        <p class="post-summary">拆解 IPv4 20 字节首部、反码校验和与分片偏移手算，精通 CIDR 最长前缀匹配与 VLSM 子网划分，剖析 ICMP/Traceroute、IPv6 与 NAPT 打洞原理。</p>
+        <p class="post-summary">学完能划子网、做地址聚合、算 IPv4 分片与校验和，能用路由、路径与抓包命令排查不通和大包卡死；附工具脚本、排错清单与面试速答。</p>
         <div class="post-meta">
           <time datetime="2026-12-23">2026-12-23</time>
           <span>·</span>
-          <span>3,758 字</span>
+          <span>8,030 字</span>
           <span>·</span>
-          <span>约 22 min</span>
+          <span>约 39 min</span>
           <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
           <a href="/tags/IPv4%E4%B8%8EIPv6/" class="tag">IPv4与IPv6</a><a href="/tags/CIDR%E4%B8%8EVLSM/" class="tag">CIDR与VLSM</a><a href="/tags/ICMP/" class="tag">ICMP</a><a href="/tags/NAT%E7%A9%BF%E9%80%8F/" class="tag">NAT穿透</a>
         </div>
       </header>
+      <div class="reading-hint">程序员读法：先看「程序员视角：这章用在哪」，正文以结论、代码和排错为主；标有「数学推导（可选看）」的折叠块第一遍可以跳过；文末有面试速查、实战小任务与练习。</div>
       <div class="post-content">
 <h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
 <p>第 2 章的以太网把数据送出了本机网卡，但交换机只认识扁平的 48 位 MAC 地址，无法扩展到全球数十亿台设备。<strong>网络层（IP 层）</strong>的使命是用具有<strong>层次化结构</strong>的逻辑地址，把分组跨越无数异构局域网和广域网送到最终目的地，同时尽力隐藏底层链路的差异。读完本章后你应当能够：</p>
 <ul>
-<li>逐位读懂 IPv4 的 20 字节固定首部，独立完成<strong>首部校验和反码求和</strong>验证与 <strong>MTU 分片偏移</strong>手算。</li>
-<li>掌握 CIDR 无类别域间路由与<strong>最长前缀匹配（LPM）</strong>规则，能够针对任意主机需求执行零碎片的 <strong>VLSM 变长子网划分</strong>。</li>
-<li>讲清 ICMP 在 <strong>Ping</strong>、<strong>Traceroute</strong> 与 <strong>Path MTU 发现（PMTUD）</strong>中的报文交互与底层机制。</li>
-<li>掌握 IPv6 简化首部的设计取舍与冒号十六进制压缩规则，理解 NDP 为何能彻底取代 ARP。</li>
-<li>区分四类 NAT/NAPT 行为，从端口映射表层面解释 <strong>P2P UDP 打洞</strong>如何成功、又为何在<strong>对称型 NAT</strong>下失效。</li>
+<li>看懂抓包里的 IPv4 首部：版本、IHL、总长度、TTL、协议、标志与分片偏移，一眼判断一个包有没有被分片。</li>
+<li>给一个 <code>/24</code> 做 VLSM 划分与 CIDR 聚合，写云网络/ACL 时子网、掩码、网关、广播地址不出错。</li>
+<li>算 IPv4 首部校验和与分片参数，理解为什么校验和每跳重算、分片偏移以 8 字节为单位。</li>
+<li>排查“ping 通但服务不通”“大包卡死”“traceroute 星号”“IPv6 不通”等常见问题，并知道该看哪条命令的输出。</li>
+<li>解释 NAT/NAPT、锥形/对称 NAT 与 STUN/TURN 打洞，知道什么时候必须回退到中继。</li>
+<li>面试能答：校验和为什么只覆盖首部、分片与 PMTUD、CIDR/LPM、IPv6 简化、NAT 类型。</li>
 </ul>
-<p><strong>前置知识</strong>：第 1、2 章的封装边界与以太网 MTU（1500 B）概念，二进制与/或/按位取反运算。</p>
+<p><strong>前置知识</strong>：第 1、2 章的封装边界与以太网 MTU（1500 B）概念，二进制与/或/按位取反运算；会看十六进制和 CIDR 写法即可，不需要复杂的位运算证明。</p>
+<h2 id="程序员视角这章用在哪"><a class="heading-anchor" href="#程序员视角这章用在哪" aria-hidden="true">#</a>程序员视角：这章用在哪</h2>
+<p>写业务代码也逃不开网络层。云上 VPC/子网/Security Group、Kubernetes 的 Pod CIDR 与 Service CIDR、VPN 与专线、数据库白名单，本质上都是“一个地址段 + 一条路由 + 一条规则”。掩码算错、两个子网重叠、网关配在子网外，都会表现成“服务明明起着却连不上”；安全组只放行了 /24 但实际 Pod 在另一个网段，也会让你查半天应用日志。联调不通时，先 <code>ip route get</code> 看本机怎么走、<code>traceroute</code> 看路径、<code>tcpdump</code> 看包有没有到，往往十分钟就能把锅分给应用、网络还是防火墙。</p>
+<p>抓包和 MTU 是另一条主线。容器 overlay、VPN、PPPoE 会降低路径实际 MTU，若中间防火墙又屏蔽了 ICMP“需要分片”，就会出现典型的 <strong>PMTUD 黑洞</strong>：小请求正常、一传大响应就卡死。做音视频、游戏、WebRTC 或 P2P 的人还会直接撞上 NAT：家里路由器多是锥形 NAPT，打洞成功率尚可；运营商级 CGNAT 常是对称型，STUN 拿到的端口对端打不进来，只能回退 TURN 中继，成本和延迟随即上升。IPv6 则越来越常见：双栈环境里 AAAA 优先但 IPv6 路由/防火墙没通，也会造成“偶发慢、偶发连不上”。</p>
+<p>面试方面，子网划分、CIDR 聚合、IPv4 分片、IPv6 压缩、NAT 类型都是高频计算题或八股题。建议先掌握“表格法 + 几条铁律”：分片偏移 8 字节、VLSM 降序对齐、<code>::</code> 只用一次、对称 NAT 换目标就换端口；校验和与分片的逐步手算可以等需要时再展开折叠块，面试更常问原则、命令和排障判断。</p>
+<ul>
+<li><strong>云网络/K8s</strong>：规划 VPC/子网与 Pod/Service CIDR，避免重叠；排查路由表、安全组与 NAT 网关。</li>
+<li><strong>后端联调</strong>：用 <code>ip route get</code>、<code>tracepath</code>、<code>tcpdump</code> 区分 DNS、路由、防火墙、服务端口问题；理解为什么 <code>ping</code> 通不代表端口通。</li>
+<li><strong>音视频/游戏/WebRTC</strong>：判断 NAT 类型、STUN/TURN/ICE 策略；理解 IPv6 直连对 P2P 的价值。</li>
+<li><strong>抓包分析</strong>：看懂 TTL、DF、分片偏移、ICMP Type/Code，判断 PMTUD 黑洞与环路。</li>
+<li><strong>面试与取舍</strong>：子网/聚合/分片/压缩/NAT 是常考项；先记规则与表格，校验和十词手算、分片公式逐项代数、IPv6 扩展首部逐字段可以先跳过，需要时再翻折叠块。</li>
+</ul>
 <h2 id="ipv4-固定首部反码校验和与分片偏移"><a class="heading-anchor" href="#ipv4-固定首部反码校验和与分片偏移" aria-hidden="true">#</a>IPv4 固定首部、反码校验和与分片偏移</h2>
 <p>IPv4 数据报采用大端字节序（Network Byte Order），在不含可选项（Options）时固定为 <strong>20 字节</strong>（5 行 × 32 比特），如图 3-1 所示。</p>
 <figure class="diagram"><svg viewBox="0 0 760 282" xmlns="http://www.w3.org/2000/svg">
@@ -180,31 +193,35 @@
 </svg><figcaption>图 3-1：IPv4 20 字节固定首部位域图（按 RFC 791，每行 32 比特，大端序）</figcaption></figure>
 <p>其中三个细节最容易被忽视，却是理解整个网络层的关键：</p>
 <ol>
-<li><strong>IHL 的单位是 4 字节</strong>（4 bit 最大值 15，故首部上限 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>15</mn><mo>×</mo><mn>4</mn><mo>=</mo><mn>60</mn><mtext> B</mtext></mrow><annotation encoding="application/x-tex">15 \times 4 = 60\text{ B}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">15</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">60</span><span class="mord text"><span class="mord"> B</span></span></span></span></span></span>），因此 Options 必须用零填充到 4 字节整数倍。</li>
+<li><strong>IHL 的单位是 4 字节</strong>（4 bit 最大值 15，故首部上限 60 B），因此 Options 必须用零填充到 4 字节整数倍。抓包看到 IHL 大于 5，说明带了选项，首部不再是 20 B。</li>
 <li><strong>Protocol 字段</strong>指明了 L3 剥皮后交给哪个上层协议：<code>1</code> 为 ICMP、<code>6</code> 为 TCP、<code>17</code> 为 UDP、<code>41</code> 为 IPv6 隧道封装、<code>89</code> 为 OSPF。</li>
 <li><strong>Header Checksum 只校验首部不校验载荷</strong>：原因在于路由器每转发一跳都要把 TTL 减 1，必须重算 IP 首部校验和；如果把上层数据也囊括进来，核心路由器每微秒就要扫描几千字节，算力根本吃不消（端到端载荷完整性交给 L2 的 FCS 和 L4 的 TCP/UDP 校验和）。</li>
 </ol>
 <h3 id="反码求和校验和ones-complement-sum完整手算"><a class="heading-anchor" href="#反码求和校验和ones-complement-sum完整手算" aria-hidden="true">#</a>反码求和校验和（One&#39;s Complement Sum）完整手算</h3>
 <p>计算规则：将首部校验和字段先置为 <code>0x0000</code>，把 20 字节首部拆成 <strong>10 个 16 位无符号整数</strong>逐个相加，把超出 16 位的<strong>进位回卷（End-Around Carry）</strong>加回低 16 位，最后对结果<strong>按位取反</strong>得到校验和。</p>
-<p>以一个真实抓包首部为例（十六进制）：
-<code>4500  003c  1c46  4000  4006  [0000]  ac10  0a63  ac10  0a0c</code>
-（版本 4、IHL=5、总长 60 B、DF=1 不分片、TTL=64、TCP=6、源 <code>172.16.10.99</code>、目的 <code>172.16.10.12</code>）</p>
-<ol>
-<li><strong>十词累加</strong>：
-<code>0x4500 + 0x003c + 0x1c46 + 0x4000 + 0x4006 + 0x0000 + 0xac10 + 0x0a63 + 0xac10 + 0x0a0c = 0x24e17</code></li>
-<li><strong>进位回卷</strong>：高 16 位进位是 <code>0x0002</code>，低 16 位是 <code>0x4e17</code>，回卷相加：
-<code>0x4e17 + 0x0002 = 0x4e19</code>（无新进位）。</li>
-<li><strong>按位取反（异或 <code>0xFFFF</code>）</strong>：
-<code>~0x4e19 &amp; 0xffff = 0xb1e6</code>！</li>
-<li><strong>接收端验证</strong>：把收到的全部 10 个词（含填入的 <code>0xb1e6</code>）相加并回卷，得到 <code>0x4e19 + 0xb1e6 = 0xffff</code>，再按位取反恰为 <strong><code>0x0000</code></strong>。</li>
-</ol>
-<aside class="callout callout-tip"><div class="callout-title">技巧</div><p>路由器只把 TTL 减 1（相当于高字节减 <code>0x0100</code>）时，不需要重新把 10 个词全部加一遍，而是遵循 RFC 1624 增量更新公式：<code>HC' = ~(~HC - 0x0100)</code>，一条 CPU 指令就能完成重算！</p>
+<p>以一个真实抓包首部为例（十六进制）：<code>4500 003c 1c46 4000 4006 [0000] ac10 0a63 ac10 0a0c</code>（版本 4、IHL=5、总长 60 B、DF=1 不分片、TTL=64、TCP=6、源 <code>172.16.10.99</code>、目的 <code>172.16.10.12</code>）。十词累加并回卷后，取反得到的校验和是 <strong><code>0xb1e6</code></strong>。接收端把收到的 10 个词（含 <code>0xb1e6</code>）相加并回卷，应得到 <code>0xffff</code>，再按位取反恰为 <code>0x0000</code>。</p>
+<aside class="callout callout-tip"><div class="callout-title">技巧</div><p>路由器只把 TTL 减 1（相当于高字节减 <code>0x0100</code>）时，不需要重新把 10 个词全部加一遍，而是遵循 RFC 1624 的增量更新：</p>
 </aside>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msup><mtext>HC</mtext><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup><mo>=</mo><mo>∼</mo><mo stretchy="false">(</mo><mo>∼</mo><mtext>HC</mtext><mo>−</mo><mtext>0x0100</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{HC}&#x27; = \sim(\sim\text{HC} - \text{0x0100})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8251em;"></span><span class="mord"><span class="mord text"><span class="mord">HC</span></span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8251em;"><span style="top:-3.1362em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=∼</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mrel">∼</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">HC</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">0x0100</span></span><span class="mclose">)</span></span></span></span></span></div>
+<p>一条 CPU 指令就能完成重算，这也是“校验和只覆盖首部”能落地的关键工程细节。</p>
+<details><summary>数学推导（可选看）：0xb1e6 是怎样从 10 个 16 位字算出来的</summary><div class="details-body"><p>首部 20 字节按 16 位大端拆成 10 个字：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">4500  003c  1c46  4000  4006  0000  ac10  0a63  ac10  0a0c</code></pre></div>
+<ol>
+<li><strong>十词累加</strong>：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mi>x</mi><mn>4500</mn><mo>+</mo><mn>0</mn><mi>x</mi><mn>003</mn><mi>c</mi><mo>+</mo><mn>0</mn><mi>x</mi><mn>1</mn><mi>c</mi><mn>46</mn><mo>+</mo><mn>0</mn><mi>x</mi><mn>4000</mn><mo>+</mo><mn>0</mn><mi>x</mi><mn>4006</mn><mo>+</mo><mn>0</mn><mi>x</mi><mn>0000</mn><mo>+</mo><mn>0</mn><mi>x</mi><mi>a</mi><mi>c</mi><mn>10</mn><mo>+</mo><mn>0</mn><mi>x</mi><mn>0</mn><mi>a</mi><mn>63</mn><mo>+</mo><mn>0</mn><mi>x</mi><mi>a</mi><mi>c</mi><mn>10</mn><mo>+</mo><mn>0</mn><mi>x</mi><mn>0</mn><mi>a</mi><mn>0</mn><mi>c</mi><mo>=</mo><mn>0</mn><mi>x</mi><mn>24</mn><mi>e</mi><mn>17</mn></mrow><annotation encoding="application/x-tex">0x4500 + 0x003c + 0x1c46 + 0x4000 + 0x4006 + 0x0000 + 0xac10 + 0x0a63 + 0xac10 + 0x0a0c = 0x24e17</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord">4500</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord">003</span><span class="mord mathnormal">c</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord">1</span><span class="mord mathnormal">c</span><span class="mord">46</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord">4000</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord">4006</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord">0000</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord mathnormal">a</span><span class="mord mathnormal">c</span><span class="mord">10</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord">0</span><span class="mord mathnormal">a</span><span class="mord">63</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord mathnormal">a</span><span class="mord mathnormal">c</span><span class="mord">10</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord">0</span><span class="mord mathnormal">a</span><span class="mord">0</span><span class="mord mathnormal">c</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord">24</span><span class="mord mathnormal">e</span><span class="mord">17</span></span></span></span></span>。</li>
+<li><strong>进位回卷</strong>：高 16 位进位是 <code>0x0002</code>，低 16 位是 <code>0x4e17</code>，回卷相加：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mi>x</mi><mn>4</mn><mi>e</mi><mn>17</mn><mo>+</mo><mn>0</mn><mi>x</mi><mn>0002</mn><mo>=</mo><mn>0</mn><mi>x</mi><mn>4</mn><mi>e</mi><mn>19</mn></mrow><annotation encoding="application/x-tex">0x4e17 + 0x0002 = 0x4e19</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord">4</span><span class="mord mathnormal">e</span><span class="mord">17</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord">0002</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord">4</span><span class="mord mathnormal">e</span><span class="mord">19</span></span></span></span></span>（无新进位）。</li>
+<li><strong>按位取反</strong>：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>∼</mo><mn>0</mn><mi>x</mi><mn>4</mn><mi>e</mi><mn>19</mn><mo mathvariant="normal" lspace="0.22em" rspace="0.22em">&amp;</mo><mn>0</mn><mi>x</mi><mi>f</mi><mi>f</mi><mi>f</mi><mi>f</mi><mo>=</mo><mn>0</mn><mi>x</mi><mi>b</mi><mn>1</mn><mi>e</mi><mn>6</mn></mrow><annotation encoding="application/x-tex">\sim 0x4e19 \mathbin{\&amp;} 0xffff = 0xb1e6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">∼</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord">4</span><span class="mord mathnormal">e</span><span class="mord">19</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin"><span class="mord">&amp;</span></span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord mathnormal">b</span><span class="mord">1</span><span class="mord mathnormal">e</span><span class="mord">6</span></span></span></span></span>。</li>
+<li><strong>接收端验证</strong>：把收到的全部 10 个词（含填入的 <code>0xb1e6</code>）相加并回卷，得到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mi>x</mi><mn>4</mn><mi>e</mi><mn>19</mn><mo>+</mo><mn>0</mn><mi>x</mi><mi>b</mi><mn>1</mn><mi>e</mi><mn>6</mn><mo>=</mo><mn>0</mn><mi>x</mi><mi>f</mi><mi>f</mi><mi>f</mi><mi>f</mi></mrow><annotation encoding="application/x-tex">0x4e19 + 0xb1e6 = 0xffff</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord">4</span><span class="mord mathnormal">e</span><span class="mord">19</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord mathnormal">b</span><span class="mord">1</span><span class="mord mathnormal">e</span><span class="mord">6</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="mord mathnormal" style="margin-right:0.1076em;">f</span><span class="mord mathnormal" style="margin-right:0.1076em;">f</span></span></span></span></span>，再按位取反恰为 <code>0x0000</code>。</li>
+</ol>
+<p><strong>为什么用反码求和</strong>：反码求和具有“进位回卷”的循环特性，且对 16 位字序不敏感，硬件实现简单、延迟低；接收端把校验和字段一起加，合法报文的和必为 <code>0xffff</code>。注意校验和字段本身在计算时先置 0，求出后填入。</p>
+<p><strong>增量更新推导</strong>：把 TTL 从 64 减到 63 等价于从首部和中减去 <code>0x0100</code>。由于反码运算中“减去一个数”等于“加上它的反码”，又因为 <code>~x = 0xffff - x</code>，可以推出：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msup><mtext>HC</mtext><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup><mo>=</mo><mo>∼</mo><mo fence="true" stretchy="true" minsize="1.2em" maxsize="1.2em">(</mo><mo>∼</mo><mtext>HC</mtext><mo>−</mo><mn>0</mn><mi>x</mi><mn>0100</mn><mo fence="true" stretchy="true" minsize="1.2em" maxsize="1.2em">)</mo></mrow><annotation encoding="application/x-tex">\text{HC}&#x27; = \sim\bigl(\sim\text{HC} - 0x0100\bigr)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8251em;"></span><span class="mord"><span class="mord text"><span class="mord">HC</span></span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8251em;"><span style="top:-3.1362em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=∼</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mopen"><span class="delimsizing size1">(</span></span><span class="mrel">∼</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">HC</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord">0</span><span class="mord mathnormal">x</span><span class="mord">0100</span><span class="mclose"><span class="delimsizing size1">)</span></span></span></span></span></span></div>
+<p>这就是 RFC 1624 推荐的增量更新方式，避免了每跳重算 10 个字。</p>
+</div></details>
 <h3 id="mtu-与-ipv4-分片偏移手算"><a class="heading-anchor" href="#mtu-与-ipv4-分片偏移手算" aria-hidden="true">#</a>MTU 与 IPv4 分片偏移手算</h3>
-<p>当一个 <code>3820 B</code> 的 IPv4 数据报（20 B 首部 + <code>3800 B</code> ICMP/UDP 载荷）要驶入默认 MTU 为 <code>1500 B</code> 的以太网链路时，路由器（若 DF=0）必须将其切分成多个独立分片。因为 <strong>Fragment Offset 字段只有 13 bit</strong>，无法直接表达 <code>0~65535</code> 字节位置，标准把它的计量单位定为 <strong>8 字节</strong>（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>13</mn></msup><mo>×</mo><mn>8</mn><mo>=</mo><mn>65536</mn></mrow><annotation encoding="application/x-tex">2^{13} \times 8 = 65536</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8974em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">13</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">65536</span></span></span></span></span>）。因此：<strong>除最后一个分片外，每个分片的数据载荷长度必须是 8 字节的整数倍！</strong></p>
-<p>计算单分片最大数据载荷：</p>
-<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>L</mi><mtext>frag, max</mtext></msub><mo>=</mo><mrow><mo fence="true">⌊</mo><mfrac><mrow><mtext>MTU</mtext><mo>−</mo><mn>20</mn></mrow><mn>8</mn></mfrac><mo fence="true">⌋</mo></mrow><mo>×</mo><mn>8</mn><mo>=</mo><mrow><mo fence="true">⌊</mo><mfrac><mn>1480</mn><mn>8</mn></mfrac><mo fence="true">⌋</mo></mrow><mo>×</mo><mn>8</mn><mo>=</mo><mn>185</mn><mo>×</mo><mn>8</mn><mo>=</mo><mn>1480</mn><mtext> B</mtext></mrow><annotation encoding="application/x-tex">L_{\text{frag, max}} = \left\lfloor \frac{\text{MTU} - 20}{8} \right\rfloor \times 8 = \left\lfloor \frac{1480}{8} \right\rfloor \times 8 = 185 \times 8 = 1480\text{ B}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">frag, max</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">⌊</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">8</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord">MTU</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">20</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">⌋</span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">⌊</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">8</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1480</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">⌋</span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">185</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">1480</span><span class="mord text"><span class="mord"> B</span></span></span></span></span></span></div>
-<p>将 <code>3800 B</code> 载荷逐段切分：</p>
+<p>当一个 3820 B 的 IPv4 数据报（20 B 首部 + 3800 B ICMP/UDP 载荷）要驶入默认 MTU 为 1500 B 的以太网链路时，路由器（若 DF=0）必须将其切分成多个独立分片。因为 <strong>Fragment Offset 字段只有 13 bit</strong>，无法直接表达 0~65535 字节位置，标准把它的计量单位定为 <strong>8 字节</strong>，因此：<strong>除最后一个分片外，每个分片的数据载荷长度必须是 8 字节的整数倍！</strong></p>
+<p>单分片最大数据载荷为：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>L</mi><mtext>frag, max</mtext></msub><mo>=</mo><mrow><mo fence="true">⌊</mo><mfrac><mrow><mtext>MTU</mtext><mo>−</mo><mn>20</mn></mrow><mn>8</mn></mfrac><mo fence="true">⌋</mo></mrow><mo>×</mo><mn>8</mn><mo>=</mo><mrow><mo fence="true">⌊</mo><mfrac><mn>1480</mn><mn>8</mn></mfrac><mo fence="true">⌋</mo></mrow><mo>×</mo><mn>8</mn><mo>=</mo><mn>1480</mn><mtext> B</mtext></mrow><annotation encoding="application/x-tex">L_{\text{frag, max}} = \left\lfloor \frac{\text{MTU} - 20}{8} \right\rfloor \times 8 = \left\lfloor \frac{1480}{8} \right\rfloor \times 8 = 1480\text{ B}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">frag, max</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">⌊</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">8</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord">MTU</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">20</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">⌋</span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">⌊</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">8</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1480</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">⌋</span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">1480</span><span class="mord text"><span class="mord"> B</span></span></span></span></span></span></div>
+<p>将 3800 B 载荷逐段切分（所有分片携带相同 Identification，可在途中乱序，<strong>只在最终目的主机重组</strong>，绝不在中途路由器重组）：</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -241,26 +258,57 @@
 <td><code>370</code></td>
 </tr>
 </tbody></table></div>
-<p>所有分片都携带相同的 <code>Identification</code>；它们在互联网上可以走不同路径、乱序到达，并且<strong>只在最终目的主机重组</strong>（绝不在中途路由器重组）。一旦任意一个分片丢失，整个 <code>3820 B</code> 数据报就全部作废。正因分片效率极差且容易引发安全漏洞，现代 TCP 会主动把 <code>DF</code>（Don&#39;t Fragment）置为 <code>1</code>，并通过 <strong>Path MTU Discovery（PMTUD）</strong>动态探测最小路径 MTU：若途经某跳 MTU 装不下，该路由器丢弃报文并返回 <strong>ICMP Type 3 Code 4（需要分片但 DF=1，附带下一跳 MTU）</strong>，发送端据此调小 MSS。</p>
+<p>一旦任意一个分片丢失，整个 3820 B 数据报就全部作废。正因分片效率差且容易引发安全漏洞（如分片重叠攻击），现代 TCP 会主动把 <strong>DF（Don&#39;t Fragment）置为 1</strong>，并通过 <strong>Path MTU Discovery（PMTUD）</strong>动态探测最小路径 MTU：若途经某跳 MTU 装不下，该路由器丢弃报文并返回 <strong>ICMP Type 3 Code 4（需要分片但 DF=1，附带下一跳 MTU）</strong>，发送端据此调小 MSS。实践中“大包卡死、小包正常”十有八九是这条 ICMP 被防火墙丢了。</p>
+<details><summary>数学推导（可选看）：为什么偏移单位是 8 字节、3820 B 如何切分</summary><div class="details-body"><p><strong>为什么是 8 字节</strong>：Total Length 用 16 bit 可表示到 65535 B；而 Fragment Offset 只有 13 bit，最多表示 8191 个单位。若以 1 字节为单位，只能表示到 8191 B，不够用；取 8 字节为单位后，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>13</mn></msup><mo>×</mo><mn>8</mn><mo>=</mo><mn>65536</mn></mrow><annotation encoding="application/x-tex">2^{13}\times 8 = 65536</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8974em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">13</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">65536</span></span></span></span></span>，覆盖了整个 16 位长度空间。代价是<strong>非最后一个分片的载荷必须按 8 字节对齐</strong>：1480 能整除 8，所以正好；如果 MTU 是 1502，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>1502</mn><mo>−</mo><mn>20</mn><mo stretchy="false">)</mo><mo>=</mo><mn>1482</mn></mrow><annotation encoding="application/x-tex">(1502-20)=1482</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">1502</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">20</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1482</span></span></span></span></span> 不是 8 的倍数，最多只能取 1472，剩下 10 字节会留到下一片（或浪费 10 B 容量）。</p>
+<p><strong>切分计算</strong>：数据报总长 3820 B，首部 20 B，原始载荷 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3820</mn><mo>−</mo><mn>20</mn><mo>=</mo><mn>3800</mn></mrow><annotation encoding="application/x-tex">3820-20=3800</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">3820</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3800</span></span></span></span></span> B。单分片最大载荷：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>L</mi><mi>max</mi><mo>⁡</mo></msub><mo>=</mo><mrow><mo fence="true">⌊</mo><mfrac><mrow><mn>1500</mn><mo>−</mo><mn>20</mn></mrow><mn>8</mn></mfrac><mo fence="true">⌋</mo></mrow><mo>×</mo><mn>8</mn><mo>=</mo><mn>1480</mn><mtext> B</mtext></mrow><annotation encoding="application/x-tex">L_{\max}=\left\lfloor\frac{1500-20}{8}\right\rfloor\times 8=1480\text{ B}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mop mtight"><span class="mtight">m</span><span class="mtight">a</span><span class="mtight">x</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">⌊</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">8</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1500</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">20</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">⌋</span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">1480</span><span class="mord text"><span class="mord"> B</span></span></span></span></span></span></div>
+<p>切分过程：</p>
+<ul>
+<li>分片 1：载荷 1480 B，偏移字节 0，Offset 字段 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mi mathvariant="normal">/</mi><mn>8</mn><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">0/8=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">0/8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span></span>，MF=1。</li>
+<li>分片 2：载荷 1480 B，偏移字节 1480，Offset 字段 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1480</mn><mi mathvariant="normal">/</mi><mn>8</mn><mo>=</mo><mn>185</mn></mrow><annotation encoding="application/x-tex">1480/8=185</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1480/8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">185</span></span></span></span></span>，MF=1。</li>
+<li>分片 3：载荷 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3800</mn><mo>−</mo><mn>2</mn><mo>×</mo><mn>1480</mn><mo>=</mo><mn>840</mn></mrow><annotation encoding="application/x-tex">3800-2\times 1480=840</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">3800</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1480</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">840</span></span></span></span></span> B，偏移字节 2960，Offset 字段 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2960</mn><mi mathvariant="normal">/</mi><mn>8</mn><mo>=</mo><mn>370</mn></mrow><annotation encoding="application/x-tex">2960/8=370</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">2960/8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">370</span></span></span></span></span>，MF=0。</li>
+</ul>
+<p>三片载荷之和 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1480</mn><mo>+</mo><mn>1480</mn><mo>+</mo><mn>840</mn><mo>=</mo><mn>3800</mn></mrow><annotation encoding="application/x-tex">1480+1480+840=3800</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1480</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1480</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">840</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3800</span></span></span></span></span> B，重组后恢复原载荷。若任一片丢失，目的端无法重组，整个数据报作废；IPv4 没有“只重传某一片”的机制（传输层 TCP 会重传，UDP 直接丢）。</p>
+</div></details>
 <h2 id="cidr最长前缀匹配与-vlsm-子网划分"><a class="heading-anchor" href="#cidr最长前缀匹配与-vlsm-子网划分" aria-hidden="true">#</a>CIDR、最长前缀匹配与 VLSM 子网划分</h2>
-<p>早期互联网按 A/B/C 三类死板划分网段，导致 B 类（65,534 地址）太浪费、C 类（254 地址）不够用，IPv4 地址与路由表双双濒临枯竭。1993 年引入的 <strong>CIDR（无类别域间路由）</strong>彻底抛弃类别概念，使用 <code>IP/前缀长度</code>（例如 <code>192.168.10.0/24</code>）弹性表示任意 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mrow><mn>32</mn><mo>−</mo><mi>p</mi></mrow></msup></mrow><annotation encoding="application/x-tex">2^{32-p}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">32</span><span class="mbin mtight">−</span><span class="mord mathnormal mtight">p</span></span></span></span></span></span></span></span></span></span></span></span></span> 大小的连续地址块。</p>
+<p>早期互联网按 A/B/C 三类死板划分网段，导致 B 类（65,534 地址）太浪费、C 类（254 地址）不够用，IPv4 地址与路由表双双濒临枯竭。1993 年引入的 <strong>CIDR（无类别域间路由）</strong>彻底抛弃类别概念，使用 <code>IP/前缀长度</code>（例如 <code>192.168.10.0/24</code>）弹性表示任意 <code>2^(32-p)</code> 大小的连续地址块。</p>
 <h3 id="最长前缀匹配longest-prefix-match-lpm"><a class="heading-anchor" href="#最长前缀匹配longest-prefix-match-lpm" aria-hidden="true">#</a>最长前缀匹配（Longest Prefix Match, LPM）</h3>
 <p>当路由器把多个细分子网汇聚（Aggregate）后，同一目的 IP 可能同时命中转发表里的多条前缀。例如某路由器有三条表项：</p>
-<ul>
-<li><code>10.1.0.0/16</code> → 接口 E1</li>
-<li><code>10.1.8.0/22</code> → 接口 E2（覆盖 <code>10.1.8.0 ~ 10.1.11.255</code>）</li>
-<li><code>0.0.0.0/0</code> → 默认网关 E0</li>
-</ul>
-<p>若来了一个目的地址为 <code>10.1.9.42</code> 的包，三条规则<strong>全部匹配</strong>！此时路由器严格选择<strong>前缀掩码位数最长</strong>的那一条（<code>/22</code> &gt; <code>/16</code> &gt; <code>/0</code>），将其送往接口 <strong>E2</strong>。硬件路由器为了在 100 Gbps 线速下每秒完成上亿次 LPM 查找，普遍使用 <strong>TCAM（三态内容可寻址存储器，按比特同时比对 <code>0</code>/<code>1</code>/<code>*</code> 并在单时钟周期内选出最长命中）</strong>或压缩前缀树（DIR-24-8 / LC-Trie）。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>前缀</th>
+<th>出接口</th>
+<th>覆盖范围</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>10.1.0.0/16</code></td>
+<td>E1</td>
+<td><code>10.1.0.0 ~ 10.1.255.255</code></td>
+</tr>
+<tr>
+<td><code>10.1.8.0/22</code></td>
+<td>E2</td>
+<td><code>10.1.8.0 ~ 10.1.11.255</code></td>
+</tr>
+<tr>
+<td><code>0.0.0.0/0</code></td>
+<td>E0</td>
+<td>默认路由，所有地址</td>
+</tr>
+</tbody></table></div>
+<p>若来了一个目的地址为 <code>10.1.9.42</code> 的包，三条规则<strong>全部匹配</strong>！此时路由器严格选择<strong>前缀掩码位数最长</strong>的那一条（<code>/22</code> &gt; <code>/16</code> &gt; <code>/0</code>），将其送往接口 <strong>E2</strong>。硬件路由器为了在 100 Gbps 线速下每秒完成上亿次 LPM 查找，普遍使用 <strong>TCAM（三态内容可寻址存储器，按比特同时比对 <code>0</code>/<code>1</code>/<code>*</code> 并在单时钟周期内选出最长命中）</strong>或压缩前缀树（如 DIR-24-8、LC-Trie）。</p>
+<p>LPM 的工程含义是“<strong>明细优先于汇总，汇总优先于默认</strong>”。配置路由时，默认路由提供兜底，汇总路由减少表项，明细路由用来覆盖特例；删除或写错一条明细，流量就会悄悄切到汇总/默认路径上，这正是“路由泄露”和“回程绕路”的常见诱因。</p>
 <h3 id="vlsm-变长子网划分完整算例"><a class="heading-anchor" href="#vlsm-变长子网划分完整算例" aria-hidden="true">#</a>VLSM 变长子网划分完整算例</h3>
 <p>假设公司获批了 <code>192.168.10.0/24</code>（共 256 个 IP），需要为以下 5 个区域划分互不重叠的子网：研发部 100 台主机、市场部 50 台主机、行政部 25 台主机、路由器点对点链路 A-B（2 个接口）、链路 B-C（2 个接口）。</p>
-<p><strong>铁律：务必按需求主机数从大到小降序分配</strong>，否则小网段会把整块大地址的二进制对齐边界切碎！对需要 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi></mrow><annotation encoding="application/x-tex">H</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0813em;">H</span></span></span></span></span> 台可用主机的子网，必须预留网络号（全 0）和广播地址（全 1），故所需主机位数 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><mo stretchy="false">⌈</mo><msub><mrow><mi>log</mi><mo>⁡</mo></mrow><mn>2</mn></msub><mo stretchy="false">(</mo><mi>H</mi><mo>+</mo><mn>2</mn><mo stretchy="false">)</mo><mo stretchy="false">⌉</mo></mrow><annotation encoding="application/x-tex">h = \lceil \log_2(H + 2) \rceil</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">⌈</span><span class="mop"><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.207em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0813em;">H</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">2</span><span class="mclose">)⌉</span></span></span></span></span>，前缀长度 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>=</mo><mn>32</mn><mo>−</mo><mi>h</mi></mrow><annotation encoding="application/x-tex">p = 32 - h</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">32</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span></span></span></span></span>，块大小 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mi>h</mi></msup></mrow><annotation encoding="application/x-tex">2^h</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8491em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8491em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">h</span></span></span></span></span></span></span></span></span></span></span></span>：</p>
+<p><strong>铁律：务必按需求主机数从大到小降序分配</strong>，否则小网段会把整块大地址的二进制对齐边界切碎！对需要 <code>H</code> 台可用主机的子网，必须预留网络号（全 0）和广播地址（全 1）共 2 个地址，所以“块大小”取不小于 <code>H + 2</code> 的最小 2 的幂；前缀长度由块大小反推，块大小为 128 对应 <code>/25</code>，64 对应 <code>/26</code>，依此类推。</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
 <th>部门/链路</th>
 <th>需求主机</th>
-<th>计算 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi></mrow><annotation encoding="application/x-tex">h</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span></span></span></span></span></th>
+<th>块大小</th>
 <th>CIDR 子网</th>
 <th>子网掩码</th>
 <th>可用主机范围</th>
@@ -271,7 +319,7 @@
 <tbody><tr>
 <td>研发部</td>
 <td>100</td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>7</mn></mrow><annotation encoding="application/x-tex">7</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">7</span></span></span></span></span> (<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>128</mn><mo>≥</mo><mn>102</mn></mrow><annotation encoding="application/x-tex">128\ge 102</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7804em;vertical-align:-0.136em;"></span><span class="mord">128</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">102</span></span></span></span></span>)</td>
+<td>128</td>
 <td><code>192.168.10.0/25</code></td>
 <td><code>255.255.255.128</code></td>
 <td><code>.1 ~ .126</code></td>
@@ -281,7 +329,7 @@
 <tr>
 <td>市场部</td>
 <td>50</td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>6</mn></mrow><annotation encoding="application/x-tex">6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">6</span></span></span></span></span> (<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>64</mn><mo>≥</mo><mn>52</mn></mrow><annotation encoding="application/x-tex">64\ge 52</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7804em;vertical-align:-0.136em;"></span><span class="mord">64</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">52</span></span></span></span></span>)</td>
+<td>64</td>
 <td><code>192.168.10.128/26</code></td>
 <td><code>255.255.255.192</code></td>
 <td><code>.129 ~ .190</code></td>
@@ -291,7 +339,7 @@
 <tr>
 <td>行政部</td>
 <td>25</td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>5</mn></mrow><annotation encoding="application/x-tex">5</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">5</span></span></span></span></span> (<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>32</mn><mo>≥</mo><mn>27</mn></mrow><annotation encoding="application/x-tex">32\ge 27</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7804em;vertical-align:-0.136em;"></span><span class="mord">32</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">27</span></span></span></span></span>)</td>
+<td>32</td>
 <td><code>192.168.10.192/27</code></td>
 <td><code>255.255.255.224</code></td>
 <td><code>.193 ~ .222</code></td>
@@ -301,7 +349,7 @@
 <tr>
 <td>链路 A-B</td>
 <td>2</td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn></mrow><annotation encoding="application/x-tex">2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span></span></span></span></span> (<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>≥</mo><mn>4</mn></mrow><annotation encoding="application/x-tex">4\ge 4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7804em;vertical-align:-0.136em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span></span></span></span></span>)</td>
+<td>4</td>
 <td><code>192.168.10.224/30</code></td>
 <td><code>255.255.255.252</code></td>
 <td><code>.225 ~ .226</code></td>
@@ -311,7 +359,7 @@
 <tr>
 <td>链路 B-C</td>
 <td>2</td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn></mrow><annotation encoding="application/x-tex">2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span></span></span></span></span> (<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>≥</mo><mn>4</mn></mrow><annotation encoding="application/x-tex">4\ge 4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7804em;vertical-align:-0.136em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span></span></span></span></span>)</td>
+<td>4</td>
 <td><code>192.168.10.228/30</code></td>
 <td><code>255.255.255.252</code></td>
 <td><code>.229 ~ .230</code></td>
@@ -319,9 +367,15 @@
 <td>2（100.0%）</td>
 </tr>
 </tbody></table></div>
-<p>整块地址还干净地剩下 <code>192.168.10.232 ~ .255</code> 共 24 个连续备用地址（可以继续切出一个 <code>/28</code> 和一个 <code>/29</code>），没有任何内部对齐浪费。注：在纯点对点路由器互联场景中，RFC 3021 还允许使用 <code>/31</code>（省去网络/广播号，两个地址全部给接口用），使公网 IP 利用率翻倍。</p>
+<p>整块地址还干净地剩下 <code>192.168.10.232 ~ .255</code> 共 24 个连续备用地址（可以继续切出一个 <code>/28</code> 和一个 <code>/29</code>），没有任何内部对齐浪费。注：在纯点对点路由器互联场景中，RFC 3021 还允许使用 <code>/31</code>（省去网络/广播号，两个地址全部给接口用），使公网 IP 利用率翻倍；但终端子网不要用 <code>/31</code>，否则网关与广播地址都不存在，很多系统会直接报错。</p>
+<details><summary>数学推导（可选看）：VLSM 的块大小、二进制对齐与降序为什么重要</summary><div class="details-body"><p><strong>块大小推导</strong>：需要 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi></mrow><annotation encoding="application/x-tex">H</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0813em;">H</span></span></span></span></span> 台可用主机，网络号与广播地址占 2 个，因此地址总数至少为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>H</mi><mo>+</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">H+2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.0813em;">H</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span></span></span></span></span>。设主机位为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi></mrow><annotation encoding="application/x-tex">h</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span></span></span></span></span>，则块大小 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mi>h</mi></msup><mo>≥</mo><mi>H</mi><mo>+</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">2^h \ge H+2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9851em;vertical-align:-0.136em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8491em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">h</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.0813em;">H</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span></span></span></span></span>，取最小满足者：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>h</mi><mo>=</mo><mrow><mo fence="true">⌈</mo><msub><mrow><mi>log</mi><mo>⁡</mo></mrow><mn>2</mn></msub><mo stretchy="false">(</mo><mi>H</mi><mo>+</mo><mn>2</mn><mo stretchy="false">)</mo><mo fence="true">⌉</mo></mrow><mo separator="true">,</mo><mspace width="2em"/><mi>p</mi><mo>=</mo><mn>32</mn><mo>−</mo><mi>h</mi><mo separator="true">,</mo><mspace width="2em"/><mtext>block</mtext><mo>=</mo><msup><mn>2</mn><mi>h</mi></msup></mrow><annotation encoding="application/x-tex">h=\left\lceil \log_2(H+2) \right\rceil,\qquad p=32-h,\qquad \text{block}=2^h</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;">⌈</span><span class="mop"><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.207em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0813em;">H</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">2</span><span class="mclose">)</span><span class="mclose delimcenter" style="top:0em;">⌉</span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">p</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">32</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">h</span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">block</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8991em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8991em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">h</span></span></span></span></span></span></span></span></span></span></span></span></div>
+<p>代入本例：100 → <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><mn>7</mn></mrow><annotation encoding="application/x-tex">h=7</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">7</span></span></span></span></span>（128 ≥ 102），50 → <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><mn>6</mn></mrow><annotation encoding="application/x-tex">h=6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">6</span></span></span></span></span>（64 ≥ 52），25 → <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><mn>5</mn></mrow><annotation encoding="application/x-tex">h=5</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">5</span></span></span></span></span>（32 ≥ 27），2 → <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">h=2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span></span></span></span></span>（4 ≥ 4）。前缀长度分别为 <code>32-h</code>，即 <code>/25</code>、<code>/26</code>、<code>/27</code>、<code>/30</code>。</p>
+<p><strong>二进制对齐</strong>：一个 <code>/p</code> 子网的网络地址必须是块大小 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mrow><mn>32</mn><mo>−</mo><mi>p</mi></mrow></msup></mrow><annotation encoding="application/x-tex">2^{32-p}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">32</span><span class="mbin mtight">−</span><span class="mord mathnormal mtight">p</span></span></span></span></span></span></span></span></span></span></span></span></span> 的整数倍。例如 <code>/25</code> 的基址只能是 <code>.0</code> 或 <code>.128</code>，<code>/26</code> 只能是 <code>.0</code>、<code>.64</code>、<code>.128</code>、<code>.192</code>。如果先分一个小块占掉 <code>.0 ~ .3</code>，那么 <code>.0 ~ .127</code> 就不再是完整连续的 128 地址，<code>/25</code> 只能退到 <code>.128</code>，原本能放两个 <code>/25</code> 的 <code>/24</code> 最多只能放一个，剩余 <code>.4 ~ .127</code> 被碎成若干小段——这就是必须降序分配的数学原因。</p>
+<p><strong>对齐检查</strong>：对每个子网，验证 <code>network_address % block == 0</code> 且各子网两两不重叠；Python 的 <code>ipaddress</code> 模块可直接完成这些校验，本章后文和实战任务会给出代码。</p>
+</div></details>
 <h2 id="icmpping-与-traceroute-的底层原理"><a class="heading-anchor" href="#icmpping-与-traceroute-的底层原理" aria-hidden="true">#</a>ICMP、Ping 与 Traceroute 的底层原理</h2>
-<p>IP 本身是无连接、尽力而为的哑协议，一旦分组丢弃或超时需要有一套信令通知源主机——这就是封装在 IP 协议号 <code>1</code> 里的 <strong>ICMP（Internet Control Message Protocol）</strong>。三个工程师每天都要用的工具都建立在它之上：</p>
+<p>IP 本身是无连接、尽力而为的哑协议，一旦分组丢弃或超时需要一套信令通知源主机——这就是封装在 IP 协议号 <code>1</code> 里的 <strong>ICMP（Internet Control Message Protocol）</strong>。三个工程师每天都要用的工具都建立在它之上：</p>
 <ul>
 <li><strong>Ping</strong>：发送 <strong>ICMP Echo Request（Type 8, Code 0）</strong>，对方回复 <strong>Echo Reply（Type 0, Code 0）</strong>，通过发收时间戳差测 RTT。注意：<strong>Ping 通不代表目标服务端口可用，Ping 不通也可能是防火墙丢弃了 ICMP</strong>。</li>
 <li><strong>Traceroute（Linux 默认发 UDP，Windows <code>tracert</code> 发 ICMP）</strong>：利用了一个极巧妙的“自毁式探测”技巧！<ol>
@@ -332,13 +386,78 @@
 </ol>
 </li>
 </ul>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>机制</th>
+<th>关键报文</th>
+<th>用来判断什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Ping</td>
+<td>Echo Request / Echo Reply（Type 8 / 0）</td>
+<td>RTT、抖动、丢包，但只能证明 IP 层可达</td>
+</tr>
+<tr>
+<td>Traceroute</td>
+<td>TTL 递增 + Time Exceeded（Type 11 / 0）；终点 Port Unreachable（Type 3 / 3）</td>
+<td>路径、每跳 RTT、绕路与黑洞位置</td>
+</tr>
+<tr>
+<td>PMTUD</td>
+<td>Type 3 Code 4（Fragmentation Needed，携带下一跳 MTU）</td>
+<td>大包为什么被丢、MSS 该调多小</td>
+</tr>
+</tbody></table></div>
+<p>补充：<code>traceroute -T -p 443</code> 用 TCP SYN 探测，能绕过只放行 TCP 的防火墙；<code>mtr</code> 把 ping 与 traceroute 合成持续探测，更适合观察丢包率与抖动。若从某跳开始一直到最后都是星号且业务不通，才更像真实故障。</p>
 <h2 id="ipv6简化首部与地址压缩"><a class="heading-anchor" href="#ipv6简化首部与地址压缩" aria-hidden="true">#</a>IPv6：简化首部与地址压缩</h2>
-<p>IPv4 仅有 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>32</mn></msup><mo>≈</mo><mn>42.9</mn></mrow><annotation encoding="application/x-tex">2^{32} \approx 42.9</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">32</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">42.9</span></span></span></span></span> 亿个地址，早已被分配殆尽。<strong>IPv6</strong> 将地址扩展至 <strong>128 比特</strong>（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>128</mn></msup><mo>≈</mo><mn>3.4</mn><mo>×</mo><msup><mn>10</mn><mn>38</mn></msup></mrow><annotation encoding="application/x-tex">2^{128} \approx 3.4 \times 10^{38}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">128</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">3.4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">38</span></span></span></span></span></span></span></span></span></span></span></span></span>），并趁机做了彻底的“减法重构”：</p>
+<p>IPv4 仅有约 42.9 亿个地址，早已被分配殆尽。<strong>IPv6</strong> 将地址扩展至 <strong>128 比特</strong>（约 <code>3.4e38</code> 个），并趁机做了彻底的“减法重构”：</p>
 <ul>
-<li><strong>固定 40 字节简洁首部</strong>：相比 IPv4，<strong>彻底删除了 IHL、分片字段（ID/Flags/Offset）和首部校验和</strong>！路由器不再需要在途分片（要求链路最小 MTU 为 <code>1280 B</code>，源端自行分片），也不必每跳重算 IP 校验和，硬件转发效率大幅提升；可选扩展信息通过 <code>Next Header</code> 链表挂载，形成类似单链表的<strong>扩展首部</strong>。新增 20 bit 的 <code>Flow Label</code> 便于路由器做流级负载均衡与 QoS。</li>
+<li><strong>固定 40 字节简洁首部</strong>：相比 IPv4，<strong>彻底删除了 IHL、分片字段（ID/Flags/Offset）和首部校验和</strong>！路由器不再需要在途分片（要求链路最小 MTU 为 1280 B，源端自行分片），也不必每跳重算 IP 校验和，硬件转发效率大幅提升；可选扩展信息通过 <code>Next Header</code> 链表挂载，形成类似单链表的<strong>扩展首部</strong>。新增 20 bit 的 <code>Flow Label</code> 便于路由器做流级负载均衡与 QoS。</li>
 <li><strong>冒号十六进制压缩规则</strong>：每 16 bit 写为 4 位十六进制数，用 <code>:</code> 分隔成 8 组。规则两条：(1) 每组<strong>前导零可省略</strong>（全零组写 <code>0</code>）；(2) 连续多组全零可压缩为 <strong><code>::</code>，但整串地址中最多只能出现一次 <code>::</code></strong>（否则无法唯一还原组数）。例如 <code>2001:0db8:0000:0000:0000:0000:0000:0001</code> 简写为 <code>2001:db8::1</code>。</li>
 <li><strong>NDP 与 SLAAC 替代 ARP/DHCP</strong>：IPv6 取消了泛滥的局域网广播，改用 <strong>NDP（邻居发现协议，基于 ICMPv6）</strong>配合组播地址完成地址解析；每块网卡自动生成 <code>fe80::/10</code> 链路本地地址，结合路由器通告（RA）前缀实现即插即用的 <strong>SLAAC 无状态地址自动配置</strong>。</li>
 </ul>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>对比项</th>
+<th>IPv4</th>
+<th>IPv6</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>地址长度</td>
+<td>32 bit</td>
+<td>128 bit</td>
+</tr>
+<tr>
+<td>固定首部</td>
+<td>20 B，含校验和、可选字段</td>
+<td>40 B，无校验和；扩展首部链式挂载</td>
+</tr>
+<tr>
+<td>分片</td>
+<td>路由器可对 DF=0 的包分片</td>
+<td>路由器不分片，仅源端用分片扩展头</td>
+</tr>
+<tr>
+<td>地址解析</td>
+<td>ARP（广播）</td>
+<td>NDP（ICMPv6，组播/单播）</td>
+</tr>
+<tr>
+<td>自动配置</td>
+<td>DHCP 为主</td>
+<td>SLAAC / DHCPv6</td>
+</tr>
+<tr>
+<td>广播</td>
+<td>有</td>
+<td>无（用组播替代）</td>
+</tr>
+</tbody></table></div>
+<p>IPv6 删掉首部校验和安全吗？本章练习 4 会展开：L2 的 CRC-32 拦住链路误码，L4 的 TCP/UDP 校验和带“伪首部”覆盖源/目的 IPv6 地址，路由器内部转发错误也能被端到端发现；省下的每跳重算开销，对核心路由器更值钱。</p>
 <h2 id="nat-napt-与-p2p-打洞失效分析"><a class="heading-anchor" href="#nat-napt-与-p2p-打洞失效分析" aria-hidden="true">#</a>NAT / NAPT 与 P2P 打洞失效分析</h2>
 <p>IPv4 枯竭至今仍能撑住全球数十亿设备上网，全靠 <strong>NAT（网络地址转换）</strong>，尤其是家用/企业出口最常见的 <strong>NAPT（网络地址端口转换）</strong>。内网主机统一使用 RFC 1918 私有地址段（<code>10.0.0.0/8</code>、<code>172.16.0.0/12</code>、<code>192.168.0.0/16</code>），出门经过路由器时把<strong>源 IP 与源端口</strong>改写为公网出口 IP 和一个临时分配的公网端口，并在内存里维护一张双向映射表。</p>
 <figure class="diagram"><svg viewBox="0 0 760 288" xmlns="http://www.w3.org/2000/svg">
@@ -420,8 +539,43 @@
   <text x="412" y="252" fill="var(--svg-ink)" font-size="10.5">WebRTC/ICE 只能回退至 TURN 服务器中继转发。</text>
 </svg><figcaption>图 3-2：NAPT 端口映射转换与对称型 NAT（Symmetric NAT）导致 P2P 打洞失败示意图</figcaption></figure>
 <p>如图 3-2 所示，<strong>锥形 NAT 的映射只取决于内网 <code>(src_ip, src_port)</code></strong>，所以主机 A 向 STUN 服务器打招呼时暴露的公网端口（如 <code>:40001</code>）可以直接告诉对端 B；A、B 再几乎同时朝对方的公网 <code>IP:Port</code> 发出 UDP 探测包，各自在自己的 NAT 里提前“打出一个允许对方回包的表项洞”，后续直连畅通无阻。而<strong>对称型 NAT 的映射键是 <code>(src_ip, src_port, dst_ip, dst_port)</code> 四元组</strong>——换了通信目标就换新公网端口，STUN 拿到的端口对 B 彻底失效，最终只能靠 TURN 中继兜底（耗费服务器带宽）。</p>
-<p>此外，NAPT 还有两个结构性代价：破坏了端到端可达性（外网无法主动向内网发包），并且一个公网 IP 的 16 位端口池上限约 <code>65,535</code>，当大规模公司出口或运营商级 CGNAT 背后有数千终端并发时极易触发端口耗尽。</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>NAT 类型</th>
+<th>映射依据</th>
+<th>入站限制</th>
+<th>P2P 打洞难度</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>完全锥形（Full Cone）</td>
+<td>内网 <code>(IP, Port)</code> 固定映射</td>
+<td>任何外部 IP:Port 都能发入</td>
+<td>低</td>
+</tr>
+<tr>
+<td>受限锥形（Restricted Cone）</td>
+<td>同上</td>
+<td>仅允许 A 曾发过包的外部 IP</td>
+<td>中</td>
+</tr>
+<tr>
+<td>端口受限锥形（Port-Restricted Cone）</td>
+<td>同上</td>
+<td>仅允许 A 曾发过的外部 IP:Port</td>
+<td>中高，需协调探测</td>
+</tr>
+<tr>
+<td>对称型（Symmetric）</td>
+<td>四元组，每个目标分配新端口</td>
+<td>仅对应会话可入</td>
+<td>高，常需 TURN</td>
+</tr>
+</tbody></table></div>
+<p>此外，NAPT 还有两个结构性代价：破坏了端到端可达性（外网无法主动向内网发包），并且一个公网 IP 的 16 位端口池上限约 <code>65,535</code>，当大规模公司出口或运营商级 CGNAT 背后有数千终端并发时极易触发端口耗尽。WebRTC 的 ICE 框架会同时尝试直连（STUN 发现候选地址）与中继（TURN），并在连接建立时做连通性检查；IPv6 普及后，端到端地址充足，P2P 直连率会明显改善。</p>
 <h2 id="可运行代码ipv4-校验和分片lpm-与-vlsm-工具集"><a class="heading-anchor" href="#可运行代码ipv4-校验和分片lpm-与-vlsm-工具集" aria-hidden="true">#</a>可运行代码：IPv4 校验和、分片、LPM 与 VLSM 工具集</h2>
+<p>下面的 Python 脚本（仅标准库）把本章几个容易算错的点固化成可复用的工具：IPv4 校验和、分片、LPM 与 VLSM 划分：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-keyword">import</span> ipaddress
 <span class="hljs-keyword">import</span> math
 
@@ -538,6 +692,24 @@
 链路A-B  (需  2) -&gt; 192.168.10.224/30  可用 192.168.10.225~192.168.10.226 广播 192.168.10.227 利用率 100.0%
 链路B-C  (需  2) -&gt; 192.168.10.228/30  可用 192.168.10.229~192.168.10.230 广播 192.168.10.231 利用率 100.0%
 剩余未分配: 192.168.10.232 ~ 192.168.10.255 (24 个地址)</code></pre></div>
+<h2 id="面试高频与速查"><a class="heading-anchor" href="#面试高频与速查" aria-hidden="true">#</a>面试高频与速查</h2>
+<p><strong>Q：IPv4 首部固定多长？校验和为什么只覆盖首部？</strong> A：20 B（IHL=5），最大 60 B（IHL=15，单位为 4 B）。校验和只覆盖首部，因为路由器每跳都要把 TTL 减 1，需要快速重算；若覆盖载荷，核心路由器每跳扫几千字节数据，延迟和算力不可接受。载荷完整性由 L2 FCS、L4 TCP/UDP 校验和与端到端重传保证。</p>
+<p><strong>Q：分片偏移为什么以 8 字节为单位？什么时候分片、在哪里重组？</strong> A：13 bit 偏移若按 1 字节只能覆盖 8191 B，不够；乘 8 后覆盖 65536 B，匹配 16 位总长度。IPv4 路由器在出接口 MTU 小于包长且 DF=0 时可直接分片；所有分片带相同 ID，只在最终目的主机重组。现代 TCP 通常置 DF=1，用 PMTUD 探测路径 MTU。</p>
+<p><strong>Q：IPv4 校验和怎么算？TTL 变化时为什么要增量更新？</strong> A：校验和字段置 0，首部按 16 位大端字累加，进位回卷，再按位取反。接收端把含校验和的所有字相加并回卷，应为 <code>0xffff</code>（取反为 0）。TTL 减 1 只需对校验和做增量更新 <code>HC' = ~(~HC - 0x0100)</code>，不必每跳重算整段首部。</p>
+<p><strong>Q：CIDR 和最长前缀匹配是什么？路由聚合有什么风险？</strong> A：CIDR 用“IP/前缀长度”表示任意连续地址块；LPM 在多个匹配前缀里选最长（最具体）的那条。路由聚合能压缩路由表，但聚合块可能包含不属于自己的地址，造成“流量被吸过来却无处可去”；因此聚合要精确、边界要配黑洞路由或明细兜底。</p>
+<p><strong>Q：给一个 /24 划分科室子网，步骤是什么？为什么必须从大到小？</strong> A：算出每个需求加 2 后的最小 2 的幂作为块大小，按块大小降序排列，从低地址开始、每次按块大小对齐分配；小块先分会破坏大块的连续对齐空间，导致大子网只能后移、留下不可用碎片。点对点链路可用 /30，RFC 3021 下可用 /31。</p>
+<p><strong>Q：ping 通但服务连不上，怎么排查？</strong> A：ping 只测 IP/ICMP 可达，不证明端口在听。依次查：本机路由与目标是否走对网关；目标端口是否监听（<code>ss -lntp</code>）；中间防火墙/安全组是否放行该端口；<code>tcpdump</code> 看 SYN 是否到达、有无 RST 或静默丢弃；若只有大包失败，再查 MTU/PMTUD。</p>
+<p><strong>Q：traceroute 中间某跳 <code>* * *</code> 一定是故障吗？</strong> A：不一定。路由器常对 ICMP Time Exceeded 限速或禁发，但数据面转发正常。判断标准：后续跳是否仍能正常显示并最终到达目标；若从某跳起一直星号且业务不通，才考虑黑洞、ACL 或路由问题。可换 TCP traceroute（<code>-T -p 443</code>）或 <code>mtr</code> 交叉验证。</p>
+<p><strong>Q：IPv6 为什么敢删首部校验和与分片字段？地址怎么压缩？</strong> A：L2 CRC 拦住链路误码，L4 校验和用伪首部覆盖 IPv6 源/目的地址，端到端仍可发现错误；路由器不再分片、也不再每跳重算校验和，转发更简单。压缩规则：每组可去前导零；连续全零组用 <code>::</code> 代替且全地址只能出现一次；例如 <code>2001:db8::1</code>。</p>
+<p><strong>Q：对称型 NAT 为什么打洞失败？WebRTC 怎么办？</strong> A：对称 NAT 按“内网 IP/端口 + 目标 IP/端口”四元组分配映射，换个目标就换公网端口；STUN 看到的端口对端打不进来。WebRTC 用 ICE 同时尝试 STUN 直连与 TURN 中继，失败就回退 TURN；IPv6 直连或端口预测可提高成功率，但运营商级 CGNAT 往往无法预测。</p>
+<p><strong>一句话记住：</strong></p>
+<ul>
+<li>首部校验和只保护首部，因为 TTL 每跳都在变；载荷交给 L2/L4。</li>
+<li>分片偏移以 8 字节为单位，重组只在目的主机，DF=1 靠 PMTUD 探路。</li>
+<li>掩码决定“谁和我在同一网段”，LPM 决定“明细优先、默认兜底”。</li>
+<li>VLSM 从大到小、2 的幂对齐；先分小块必留碎片。</li>
+<li>IPv6 没有广播、没有首部校验和、路由器不分片，<code>::</code> 全地址只用一次；对称 NAT 按目标换端口，P2P 失败是映射模型决定的，不是“网不好”。</li>
+</ul>
 <h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -567,17 +739,180 @@
 <td>至少一方位于运营商级对称型 NAT（CGNAT）后，UDP 打洞失败退化到了 TURN 中继</td>
 <td>检测 NAT 类型（如 STUN 探测）；部署就近 TURN 节点或优先启用 IPv6 端到端直连</td>
 </tr>
+<tr>
+<td>同网段两台主机互相不通，但都能 ping 通网关</td>
+<td>一端掩码写错，把对方判成跨网段，包发给了网关，而网关没有回到对方的回程路由</td>
+<td><code>ip -br addr</code> 对比两端掩码；<code>ip route get</code> 看是否误走网关；修正掩码或补静态路由</td>
+</tr>
+<tr>
+<td>双栈服务偶发连接超时，IPv4 正常</td>
+<td>DNS 返回 AAAA 但 IPv6 路由/防火墙未通；客户端优先尝试 IPv6 后超时回退</td>
+<td><code>dig AAAA</code>、<code>ip -6 route</code>、<code>curl -6</code>/<code>curl -4</code> 对比；修复 IPv6 路由与防火墙，确认 happy eyeballs 行为</td>
+</tr>
+<tr>
+<td><code>ping</code> 目标 IP 通，但 <code>curl</code> 访问端口超时</td>
+<td>ICMP 可达不代表 TCP 端口监听或被放行</td>
+<td>目标机 <code>ss -lntp</code> 看监听；逐跳查 ACL/安全组；在两端 <code>tcpdump</code> 看 SYN 与 RST/无响应</td>
+</tr>
+<tr>
+<td>NAPT 环境下长连接隔一段时间就断</td>
+<td>NAT 会话表项超时（常见 UDP/TCP idle timeout），或端口耗尽</td>
+<td>应用层心跳/keepalive 续期；检查 NAT 设备的超时配置与端口使用量；必要时换长连接策略或 IPv6</td>
+</tr>
 </tbody></table></div>
+<h3 id="排错命令与定位步骤"><a class="heading-anchor" href="#排错命令与定位步骤" aria-hidden="true">#</a>排错命令与定位步骤</h3>
+<p>以下命令以 Linux 为例；Windows 可用 <code>ipconfig</code>、<code>route print</code>、<code>tracert</code>、<code>Test-NetConnection</code>，macOS 有 <code>ifconfig</code>、<code>netstat -rn</code>、<code>traceroute</code>。</p>
+<p><strong>第 1 步：确认本机地址、掩码与路由</strong></p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># 看地址/掩码/接口状态；确认目标同网段还是走网关</span>
+ip -br addr
+ip route show
+ip route get 203.0.113.10</code></pre></div>
+<p>示例输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">eth0             UP             192.168.1.20/24
+default via 192.168.1.1 dev eth0
+203.0.113.10 via 192.168.1.1 dev eth0 src 192.168.1.20</code></pre></div>
+<p><code>ip route get</code> 的输出会直接告诉你源地址、出接口与下一跳；如果目标被误判为直连（<code>dev eth0</code> 而非 <code>via</code>），先检查掩码。</p>
+<p><strong>第 2 步：看路径与逐跳延迟</strong></p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># tracepath 会显示路径 MTU；没有就 traceroute -n；更持续观察用 mtr</span>
+tracepath 203.0.113.10
+<span class="hljs-comment"># 或</span>
+traceroute -n 203.0.113.10
+mtr -rc 20 203.0.113.10</code></pre></div>
+<p>示例输出（节选）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text"> 1?: [LOCALHOST]                      pmtu 1500
+ 1:  192.168.1.1                       1.102ms
+ 2:  10.0.0.1                          3.428ms
+ 3:  203.0.113.10                      8.201ms reached</code></pre></div>
+<p>如果 <code>pmtu</code> 小于 1500（例如 1492/1400），大包就要小心；如果从某跳开始延迟高但丢包为 0，多是绕路或跨运营商互联；如果某跳开始持续丢包且后续也丢，才考虑链路拥塞/故障。</p>
+<p><strong>第 3 步：验证 PMTUD / 大包</strong></p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># Linux：-M do 置 DF，-s 是 ICMP 载荷大小；1472 + 20 IP + 8 ICMP = 1500</span>
+ping -M <span class="hljs-keyword">do</span> -s 1472 203.0.113.10
+ping -M <span class="hljs-keyword">do</span> -s 1400 203.0.113.10
+
+<span class="hljs-comment"># Windows 用: ping -f -l 1472 203.0.113.10</span>
+<span class="hljs-comment"># macOS 用:   ping -D -s 1472 203.0.113.10</span></code></pre></div>
+<p>若 1472 失败、1400 成功，说明路径 MTU 在 1428~1500 之间；若所有大包都失败但小包正常，重点查 ICMP Type 3 Code 4 是否被丢弃。修复方向是放行 ICMP、调低接口 MTU 或配置 MSS Clamping。</p>
+<p><strong>第 4 步：抓包确认分片、TTL 与 ICMP</strong></p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># -vv 打印 TTL、ID、DF、offset、proto 等；同时看 ICMP 差错</span>
+<span class="hljs-built_in">sudo</span> tcpdump -nn -vv -c 10 <span class="hljs-string">&#x27;icmp or (ip and host 203.0.113.10)&#x27;</span> 2&gt;/dev/null</code></pre></div>
+<p>示例输出（节选）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">IP (tos 0x0, ttl 64, id 12345, offset 0, flags [DF], proto ICMP (1), length 84)
+    192.168.1.20 &gt; 203.0.113.10: ICMP echo request, id 1, seq 1, length 64
+IP (tos 0x0, ttl 63, id 12346, offset 1480, flags [none], proto UDP (17), length 1500)</code></pre></div>
+<p><code>flags [DF]</code> 表示不允许分片；<code>offset 1480</code>（实际显示为字节偏移）说明这是分片；若看到 <code>ICMP 203.0.113.10 unreachable - need to frag (mtu 1400)</code>，就是 PMTUD 的关键证据。注意 tcpdump 常因校验和卸载显示 <code>bad cksum</code>，以 <code>ethtool -S</code> 与业务现象为准。</p>
+<p><strong>第 5 步：IPv6 专项检查</strong></p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">ip -6 addr show scope global
+ip -6 route show
+ip -6 route get 2606:4700:4700::1111
+curl -6 -sS -o /dev/null -w <span class="hljs-string">&#x27;ipv6 http=%{http_code}\n&#x27;</span> https://example.com/
+curl -4 -sS -o /dev/null -w <span class="hljs-string">&#x27;ipv4 http=%{http_code}\n&#x27;</span> https://example.com/
+
+<span class="hljs-comment"># 对比 AAAA 与 A 记录，确认客户端为什么会优先尝试 IPv6</span>
+dig +short AAAA example.com
+dig +short A example.com</code></pre></div>
+<p>示例输出（实际地址随站点解析变化）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">2606:2800:220:1:248:1893:25c8:1946
+93.184.216.34</code></pre></div>
+<p>IPv6 不通时，先确认是否有全局地址和默认路由，再查防火墙是否放行 ICMPv6（NDP 依赖 ICMPv6，粗暴屏蔽会直接导致邻居发现失败）。</p>
+<h3 id="工程实践建议"><a class="heading-anchor" href="#工程实践建议" aria-hidden="true">#</a>工程实践建议</h3>
+<ul>
+<li><strong>地址规划先于分配</strong>：给每个 VPC/机房留出增长空间，避免业务网段与容器/办公网重叠；用 IPAM 或至少一张表记录 CIDR、网关、VLAN/VPC、负责人。</li>
+<li><strong>不要屏蔽 PMTUD 依赖的 ICMP</strong>：至少放行 Type 3 Code 4（IPv4）与 ICMPv6 Packet Too Big；同时在出口做 TCP MSS Clamping，避免依赖客户端探测。</li>
+<li><strong>MTU 全链路一致或显式降级</strong>：隧道/VPN 入口按封装开销设置接口 MTU，测试时用 <code>ping -M do</code> 验证最大可通包，不要只看小包。</li>
+<li><strong>NAT 与长连接</strong>：UDP 打洞/中继策略要按 NAT 类型设计；长连接加应用层心跳；出口 NAT 关注端口使用量与超时。</li>
+<li><strong>IPv6 当作一等公民</strong>：监控 AAAA、IPv6 路由与防火墙，别让“双栈”变成“IPv4 单栈 + 偶发超时”。</li>
+<li><strong>排障顺序固定</strong>：本机地址/掩码 → 路由 → 邻居/NAT → 防火墙/端口 → 抓包。先证明包到了哪一跳，再讨论“服务有没有问题”。</li>
+<li><strong>理解“ping 通”的边界</strong>：ICMP 可达只是 IP 层证据；服务可用性要测端口与应用层，别用 ping 下结论。</li>
+</ul>
+<h2 id="实战小任务设计并自动校验一个-24-vlsm-方案"><a class="heading-anchor" href="#实战小任务设计并自动校验一个-24-vlsm-方案" aria-hidden="true">#</a>实战小任务：设计并自动校验一个 /24 VLSM 方案</h2>
+<p><strong>目标</strong>（15–30 分钟）：给 <code>192.168.50.0/24</code> 规划 6 个子网（研发 90 台、市场 40 台、行政 20 台、访客 10 台、链路 A-B 2 个接口、链路 B-C 2 个接口），用 Python 自动分配并校验“无重叠、2 的幂对齐、网关/广播正确”，最后解释为什么这个顺序不能乱。</p>
+<p><strong>步骤</strong>：</p>
+<ol>
+<li>运行下面的 Python 脚本（仅标准库 <code>ipaddress</code>）。它按需求降序分配，并自动检查重叠与对齐。</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-keyword">import</span> ipaddress
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">plan_vlsm</span>(<span class="hljs-params">base_cidr: <span class="hljs-built_in">str</span>, needs: <span class="hljs-built_in">list</span>[<span class="hljs-built_in">tuple</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">int</span>]]</span>) -&gt; <span class="hljs-literal">None</span>:
+    <span class="hljs-string">&quot;&quot;&quot;按需求降序做 VLSM 分配，并校验对齐、重叠、剩余空间。&quot;&quot;&quot;</span>
+    base = ipaddress.ip_network(base_cidr, strict=<span class="hljs-literal">True</span>)
+    cur = <span class="hljs-built_in">int</span>(base.network_address)
+    end = <span class="hljs-built_in">int</span>(base.broadcast_address)
+    rows = []
+
+    <span class="hljs-keyword">for</span> name, hosts <span class="hljs-keyword">in</span> <span class="hljs-built_in">sorted</span>(needs, key=<span class="hljs-keyword">lambda</span> x: -x[<span class="hljs-number">1</span>]):
+        <span class="hljs-comment"># 块大小：不小于 hosts + 2（网络号 + 广播）的最小 2 的幂</span>
+        host_bits = (hosts + <span class="hljs-number">1</span>).bit_length()
+        block = <span class="hljs-number">1</span> &lt;&lt; host_bits
+        <span class="hljs-comment"># 对齐到块大小的整数倍</span>
+        <span class="hljs-keyword">if</span> cur % block:
+            cur = (cur // block + <span class="hljs-number">1</span>) * block
+        <span class="hljs-keyword">if</span> cur + block - <span class="hljs-number">1</span> &gt; end:
+            <span class="hljs-keyword">raise</span> ValueError(<span class="hljs-string">f&quot;地址空间不足: <span class="hljs-subst">{name}</span> 需要 <span class="hljs-subst">{block}</span> 个地址&quot;</span>)
+        net = ipaddress.ip_network((cur, <span class="hljs-number">32</span> - host_bits), strict=<span class="hljs-literal">True</span>)
+        rows.append((name, hosts, net, cur + <span class="hljs-number">1</span>, cur + block - <span class="hljs-number">2</span>, cur + block - <span class="hljs-number">1</span>))
+        cur += block
+
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;=== <span class="hljs-subst">{base_cidr}</span> VLSM 方案 ===&quot;</span>)
+    <span class="hljs-keyword">for</span> name, hosts, net, first, last, bcast <span class="hljs-keyword">in</span> rows:
+        usable = net.num_addresses - <span class="hljs-number">2</span>
+        util = hosts / usable * <span class="hljs-number">100</span> <span class="hljs-keyword">if</span> usable <span class="hljs-keyword">else</span> <span class="hljs-number">0.0</span>
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;<span class="hljs-subst">{name:6s}</span> 需 <span class="hljs-subst">{hosts:3d}</span> 台 -&gt; <span class="hljs-subst">{<span class="hljs-built_in">str</span>(net):18s}</span> &quot;</span>
+              <span class="hljs-string">f&quot;可用 <span class="hljs-subst">{ipaddress.IPv4Address(first)}</span> ~ <span class="hljs-subst">{ipaddress.IPv4Address(last):15s}</span> &quot;</span>
+              <span class="hljs-string">f&quot;广播 <span class="hljs-subst">{ipaddress.IPv4Address(bcast):15s}</span> 利用率 <span class="hljs-subst">{util:<span class="hljs-number">5.1</span>f}</span>%&quot;</span>)
+
+    nets = [r[<span class="hljs-number">2</span>] <span class="hljs-keyword">for</span> r <span class="hljs-keyword">in</span> rows]
+    overlaps = <span class="hljs-built_in">sum</span>(
+        <span class="hljs-number">1</span> <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-built_in">len</span>(nets)) <span class="hljs-keyword">for</span> j <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(i + <span class="hljs-number">1</span>, <span class="hljs-built_in">len</span>(nets)) <span class="hljs-keyword">if</span> nets[i].overlaps(nets[j])
+    )
+    misaligned = <span class="hljs-built_in">sum</span>(<span class="hljs-number">1</span> <span class="hljs-keyword">for</span> n <span class="hljs-keyword">in</span> nets <span class="hljs-keyword">if</span> <span class="hljs-built_in">int</span>(n.network_address) % n.num_addresses != <span class="hljs-number">0</span>)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;校验: 重叠 <span class="hljs-subst">{overlaps}</span> 组, 未对齐 <span class="hljs-subst">{misaligned}</span> 个&quot;</span>)
+    <span class="hljs-keyword">if</span> cur &lt;= end:
+        remain = end - cur + <span class="hljs-number">1</span>
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;剩余: <span class="hljs-subst">{ipaddress.IPv4Address(cur)}</span> ~ <span class="hljs-subst">{ipaddress.IPv4Address(end)}</span> (<span class="hljs-subst">{remain}</span> 个)&quot;</span>)
+    <span class="hljs-keyword">else</span>:
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;剩余: 0 个&quot;</span>)
+
+
+<span class="hljs-keyword">if</span> __name__ == <span class="hljs-string">&quot;__main__&quot;</span>:
+    requests = [
+        (<span class="hljs-string">&quot;研发部&quot;</span>, <span class="hljs-number">90</span>),
+        (<span class="hljs-string">&quot;市场部&quot;</span>, <span class="hljs-number">40</span>),
+        (<span class="hljs-string">&quot;行政部&quot;</span>, <span class="hljs-number">20</span>),
+        (<span class="hljs-string">&quot;访客&quot;</span>, <span class="hljs-number">10</span>),
+        (<span class="hljs-string">&quot;链路A-B&quot;</span>, <span class="hljs-number">2</span>),
+        (<span class="hljs-string">&quot;链路B-C&quot;</span>, <span class="hljs-number">2</span>),
+    ]
+    plan_vlsm(<span class="hljs-string">&quot;192.168.50.0/24&quot;</span>, requests)</code></pre></div>
+<ol start="2">
+<li>对照手算结果，确认每个子网的块大小：90→128、40→64、20→32、10→16、2→4、2→4，最后剩余 8 个地址（<code>/29</code>）。</li>
+<li>尝试把 <code>(&quot;访客&quot;, 10)</code> 调到列表最前面再运行，观察输出变化；再故意把 <code>requests</code> 里加一个 130 台的需求，观察报错信息。</li>
+</ol>
+<p><strong>预期输出</strong>：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">=== 192.168.50.0/24 VLSM 方案 ===
+研发部    需  90 台 -&gt; 192.168.50.0/25    可用 192.168.50.1 ~ 192.168.50.126  广播 192.168.50.127  利用率  71.4%
+市场部    需  40 台 -&gt; 192.168.50.128/26  可用 192.168.50.129 ~ 192.168.50.190  广播 192.168.50.191  利用率  64.5%
+行政部    需  20 台 -&gt; 192.168.50.192/27  可用 192.168.50.193 ~ 192.168.50.222  广播 192.168.50.223  利用率  66.7%
+访客     需  10 台 -&gt; 192.168.50.224/28  可用 192.168.50.225 ~ 192.168.50.238  广播 192.168.50.239  利用率  71.4%
+链路A-B  需   2 台 -&gt; 192.168.50.240/30  可用 192.168.50.241 ~ 192.168.50.242  广播 192.168.50.243  利用率 100.0%
+链路B-C  需   2 台 -&gt; 192.168.50.244/30  可用 192.168.50.245 ~ 192.168.50.246  广播 192.168.50.247  利用率 100.0%
+校验: 重叠 0 组, 未对齐 0 个
+剩余: 192.168.50.248 ~ 192.168.50.255 (8 个)</code></pre></div>
+<p><strong>验收标准</strong>：脚本输出与上表一致；能解释“为什么 90 台需要 <code>/25</code> 而不是 <code>/26</code>”“为什么 <code>/30</code> 只放 2 个可用地址”；能说明把访客 <code>/28</code> 提前会怎样破坏后续对齐（对照脚本输出）；能说出剩余 8 个地址可继续划一个 <code>/29</code>。</p>
+<p><strong>可选扩展</strong>：给研发部再加 30 台（共 120 台，仍可放 <code>/25</code>），假设研发扩到 130 台，说明需要怎么调整；或把方案改成 IPv6 <code>2001:db8:50::/48</code>，给 6 个部门各切一个 <code>/64</code>，说明地址数量与对齐方式的变化；再用 <code>ipcalc</code>（若已安装）复核其中一个子网。</p>
 <h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
 <ul>
-<li>IPv4 固定首部 20 字节，<strong>反码求和校验和</strong>仅覆盖首部以适应每跳 TTL 递减重算；分片偏移以 <strong>8 字节</strong>为单位，现代网络靠 <code>DF=1</code> 与 PMTUD 尽量消灭在途分片。</li>
-<li><strong>CIDR + 最长前缀匹配</strong>让路由表得以层级聚合且保持精准；<strong>VLSM 按降序分配</strong>可避免地址碎片。</li>
-<li>ICMP 支撑了 Ping/Traceroute 与差错反馈；IPv6 抛弃冗余字段走向硬件友好；NAT/NAPT 延缓了 IPv4 枯竭，但对称型 NAT 的四元组映射特性成为 P2P 直连的天然屏障。</li>
+<li><strong>IPv4 首部</strong>：固定 20 B，IHL 以 4 B 为单位；校验和只覆盖首部，TTL 每跳减 1、校验和可增量更新；Protocol 告诉 L3 把载荷交给谁。</li>
+<li><strong>分片</strong>：偏移单位为 8 B，分片只在目的主机重组；DF=1 时依赖 PMTUD，ICMP Type 3 Code 4 被丢会造成“大包卡死、小包正常”。</li>
+<li><strong>CIDR 与 LPM</strong>：前缀长度决定地址块大小；LPM 选最长匹配，等价于“明细优先于汇总、汇总优先于默认”。路由聚合要精确，防止吸走不属于自己的流量。</li>
+<li><strong>VLSM</strong>：需求加 2 后取最小 2 的幂作为块大小；从大到小分配、按块对齐；点对点链路用 <code>/30</code>（RFC 3021 可用 <code>/31</code>）。</li>
+<li><strong>ICMP/NAT/IPv6</strong>：Ping 只测 IP 可达，Traceroute 靠 TTL 递增与 ICMP 差错；NAT 按映射类型决定打洞难度，对称型常需 TURN；IPv6 无广播、无首部校验和、路由器不分片，<code>::</code> 全地址只用一次。</li>
+<li><strong>遇到问题查哪里</strong>：<code>ip -br addr</code> 看掩码、<code>ip route get</code> 看出接口、<code>tracepath</code> 看路径与 PMTU、<code>tcpdump -vv</code> 看 DF/offset/ICMP；大包问题优先查 PMTUD 与 MSS。</li>
 </ul>
 <p>现在我们已经理解单个 IP 包的格式与子网划分，下一章第 4 章将回答网络层最核心的算法问题：<strong>全世界数十万台路由器究竟如何协作算出那张转发表？</strong>我们将手推 Dijkstra 与 Bellman-Ford，并拆解 OSPF 与支撑整个互联网商业骨架的 BGP 协议。</p>
 <h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
 <ol>
-<li><strong>嵌套分片计算</strong>：若一个总长为 <code>3000 B</code>（20 B 首部 + <code>2980 B</code> 载荷）的 IPv4 分组先经过 MTU=<code>1500 B</code> 链路分片，随后这几个分片又必须经过一条 <strong>MTU=<code>800 B</code></strong>（例如某种封装隧道）的链路。请写出最终到达目的主机的全部分片参数（载荷长度、总长、MF、Fragment Offset 字段值）。</li>
+<li><strong>嵌套分片计算</strong>：若一个总长为 3000 B（20 B 首部 + 2980 B 载荷）的 IPv4 分组先经过 MTU=1500 B 链路分片，随后这几个分片又必须经过一条 <strong>MTU=800 B</strong>（例如某种封装隧道）的链路。请写出最终到达目的主机的全部分片参数（载荷长度、总长、MF、Fragment Offset 字段值）。</li>
 </ol>
 <details><summary>参考答案与解题思路</summary><div class="details-body"><p>第一级（MTU=1500，最大载荷 1480）：</p>
 <ul>
@@ -593,15 +928,15 @@
 <li>B2：载荷 <code>704 B</code>，总长 <code>724 B</code>，MF=<code>1</code>，字节偏移 <code>2256</code> → Offset=<code>282</code></li>
 <li>C：载荷 <code>20 B</code>，总长 <code>40 B</code>，MF=<code>0</code>，字节偏移 <code>2960</code> → Offset=<code>370</code></li>
 </ul>
-<p>总计 5 个分片，载荷和 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>776</mn><mo>+</mo><mn>704</mn><mo>+</mo><mn>776</mn><mo>+</mo><mn>704</mn><mo>+</mo><mn>20</mn><mo>=</mo><mn>2980</mn><mtext> B</mtext></mrow><annotation encoding="application/x-tex">776+704+776+704+20 = 2980\text{ B}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">776</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">704</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">776</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">704</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">2980</span><span class="mord text"><span class="mord"> B</span></span></span></span></span></span>，严丝合缝！</p>
+<p>总计 5 个分片，载荷和 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>776</mn><mo>+</mo><mn>704</mn><mo>+</mo><mn>776</mn><mo>+</mo><mn>704</mn><mo>+</mo><mn>20</mn><mo>=</mo><mn>2980</mn><mtext> B</mtext></mrow><annotation encoding="application/x-tex">776+704+776+704+20 = 2980\text{ B}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">776</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">704</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">776</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">704</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">2980</span><span class="mord text"><span class="mord"> B</span></span></span></span></span></span>，严丝合缝！注意原分片 C 已是最后一片（MF=0），再次经过小 MTU 时因 20 B 小于 776 B，不再分裂。</p>
 </div></details>
 <ol start="2">
 <li><strong>VLSM 反面教材分析</strong>：若有人不按降序，先把 <code>192.168.10.0/24</code> 的 <code>192.168.10.0/30</code> 分给了链路 A-B，接下来想给研发部分配一个容纳 100 台主机的 <code>/25</code> 子网，请问还能否从 <code>.0</code> 开始分配？最终最多还能切出几个 <code>/25</code>？</li>
 </ol>
-<details><summary>参考答案与解题思路</summary><div class="details-body"><p><code>192.168.10.0/25</code> 要求整个 <code>0 ~ 127</code> 范围连续空闲，但 <code>.0 ~ .3</code> 已被链路 A-B 占用，所以<strong>前一半（<code>.0 ~ .127</code>）被切碎</strong>，无法再划分出一个 <code>/25</code>。研发部被迫挪到下半区 <code>192.168.10.128/25</code>。原本能放下两个 <code>/25</code> 的 <code>/24</code> 地址块，现在最多只能切出 <strong>1 个 <code>/25</code></strong>，剩余 <code>.4 ~ .127</code>（124 个地址）被碎化为 <code>/30</code>, <code>/29</code>, <code>/28</code>, <code>/27</code>, <code>/26</code> 一堆零碎块。这就是 VLSM 必须降序分配并保持 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mi>h</mi></msup></mrow><annotation encoding="application/x-tex">2^h</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8491em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8491em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">h</span></span></span></span></span></span></span></span></span></span></span></span> 对齐的原因。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p><code>192.168.10.0/25</code> 要求整个 <code>0 ~ 127</code> 范围连续空闲，但 <code>.0 ~ .3</code> 已被链路 A-B 占用，所以<strong>前一半（<code>.0 ~ .127</code>）被切碎</strong>，无法再划分出一个 <code>/25</code>。研发部被迫挪到下半区 <code>192.168.10.128/25</code>。原本能放下两个 <code>/25</code> 的 <code>/24</code> 地址块，现在最多只能切出 <strong>1 个 <code>/25</code></strong>，剩余 <code>.4 ~ .127</code>（124 个地址）被碎化为 <code>/30</code>, <code>/29</code>, <code>/28</code>, <code>/27</code>, <code>/26</code> 一堆零碎块。这就是 VLSM 必须降序分配并保持 2 的幂对齐的原因。</p>
 </div></details>
 <ol start="3">
-<li><strong>ICMPv4 路由汇聚</strong>：某企业拥有 4 个连续子网 <code>172.16.16.0/24</code>、<code>172.16.17.0/24</code>、<code>172.16.18.0/24</code>、<code>172.16.19.0/24</code>，若要向核心路由器通告一条聚合后的超级网（Supernet）CIDR 前缀，它是什么？如果再增加一个 <code>172.16.20.0/24</code> 呢？</li>
+<li><strong>路由汇聚</strong>：某企业拥有 4 个连续子网 <code>172.16.16.0/24</code>、<code>172.16.17.0/24</code>、<code>172.16.18.0/24</code>、<code>172.16.19.0/24</code>，若要向核心路由器通告一条聚合后的超级网（Supernet）CIDR 前缀，它是什么？如果再增加一个 <code>172.16.20.0/24</code> 呢？</li>
 </ol>
 <details><summary>参考答案与解题思路</summary><div class="details-body"><p>把第 3 个字节展开为 8 位二进制：</p>
 <ul>
@@ -611,12 +946,13 @@
 <li><code>19 = 0001 0011</code></li>
 </ul>
 <p>前 6 位完全相同（<code>0001 00</code>），加上前两个字节 16 位，共有 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>16</mn><mo>+</mo><mn>6</mn><mo>=</mo><mn>22</mn></mrow><annotation encoding="application/x-tex">16 + 6 = 22</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">16</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">6</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">22</span></span></span></span></span> 位相同前缀，故精确汇聚为 <strong><code>172.16.16.0/22</code></strong>。</p>
-<p>如果再加入 <code>20 = 0001 0100</code>，共同前缀会缩短到 21 位（<code>172.16.16.0/21</code>），但它会顺带囊括不属于你的 <code>21, 22, 23</code> 三个网段！因此不能盲目合并，只能通告两条路由：<code>172.16.16.0/22</code> 和 <code>172.16.20.0/24</code>。</p>
+<p>如果再加入 <code>20 = 0001 0100</code>，共同前缀会缩短到 21 位（<code>172.16.16.0/21</code>），但它会顺带囊括不属于你的 <code>21, 22, 23</code> 三个网段！因此不能盲目合并，只能通告两条路由：<code>172.16.16.0/22</code> 和 <code>172.16.20.0/24</code>。工程上可以把 <code>172.16.20.0/22</code> 配成黑洞/丢弃路由兜底，避免未分配地址被错误吸引流量。</p>
 </div></details>
 <ol start="4">
 <li><strong>IPv6 为何敢删掉首部校验和？</strong> 如果在物理线路上某个比特翻转刚好改动了 IPv6 数据包的目的地址，没有 L3 校验和难道不会把包送到错误机器上吗？</li>
 </ol>
 <details><summary>参考答案与解题思路</summary><div class="details-body"><p>两道防线兜底：第一，每一跳的 <strong>L2 数据链路层</strong>都有强得多的 <strong>CRC-32（FCS）</strong>，在物理线路上翻位的数据帧在进入路由器时就会被直接丢弃；第二，端到端 <strong>L4 传输层（TCP/UDP）</strong>的校验和包含一个<strong>伪首部（Pseudo-header）</strong>，将 IPv6 的源地址、目的地址、载荷长度和 Next Header 全部纳入计算——一旦包被误递到错误主机或路由器内部内存翻转了目的地址，接收端 TCP/UDP 校验必然失败并丢包！去掉 IPv6 首部校验和不仅没有牺牲可靠性，还省下了核心路由器每跳重算校验的昂贵开销。</p>
+<p>补充：IPv6 路由器也不做分片，路径 MTU 不足时由源端按 PMTUD/ICMPv6 Packet Too Big 调整分片扩展头；这让转发路径更简单，代价是路径 MTU 发现机制必须工作正常。</p>
 </div></details>
 
       </div>
@@ -631,6 +967,7 @@
   <div class="toc-title">本页目录</div>
   <ul class="toc-list">
     <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#程序员视角这章用在哪">程序员视角：这章用在哪</a></li>
     <li class="toc-h2"><a href="#ipv4-固定首部反码校验和与分片偏移">IPv4 固定首部、反码校验和与分片偏移</a></li>
     <li class="toc-h3"><a href="#反码求和校验和ones-complement-sum完整手算">反码求和校验和（One's Complement Sum）完整手算</a></li>
     <li class="toc-h3"><a href="#mtu-与-ipv4-分片偏移手算">MTU 与 IPv4 分片偏移手算</a></li>
@@ -641,7 +978,11 @@
     <li class="toc-h2"><a href="#ipv6简化首部与地址压缩">IPv6：简化首部与地址压缩</a></li>
     <li class="toc-h2"><a href="#nat-napt-与-p2p-打洞失效分析">NAT / NAPT 与 P2P 打洞失效分析</a></li>
     <li class="toc-h2"><a href="#可运行代码ipv4-校验和分片lpm-与-vlsm-工具集">可运行代码：IPv4 校验和、分片、LPM 与 VLSM 工具集</a></li>
+    <li class="toc-h2"><a href="#面试高频与速查">面试高频与速查</a></li>
     <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h3"><a href="#排错命令与定位步骤">排错命令与定位步骤</a></li>
+    <li class="toc-h3"><a href="#工程实践建议">工程实践建议</a></li>
+    <li class="toc-h2"><a href="#实战小任务设计并自动校验一个-24-vlsm-方案">实战小任务：设计并自动校验一个 /24 VLSM 方案</a></li>
     <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
     <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
   </ul>

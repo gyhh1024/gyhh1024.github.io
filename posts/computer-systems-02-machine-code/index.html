@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="拆解 x86-64 寄存器分工、System V 调用约定、寻址与条件传送、递归栈帧布局、结构体对齐填充及栈溢出防护机制。">
+<meta name="description" content="从排错视角拆解 x86-64：看懂寄存器与调用约定、会读反汇编和 gdb 栈帧、算对结构体对齐、理解栈溢出与 Canary/NX/ASLR；附可运行 C、objdump/gdb 命令与常用面试速查。">
 <title>计算机系统原理 02 · x86-64 机器级表示与栈帧剖析 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -76,30 +76,41 @@
       <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/computer-systems/">计算机系统原理</a><span class="sep">/</span><span>第 02 章</span></div>
       <header class="post-header">
         <h1 class="post-title">计算机系统原理 02 · x86-64 机器级表示与栈帧剖析</h1>
-        <p class="post-summary">拆解 x86-64 寄存器分工、System V 调用约定、寻址与条件传送、递归栈帧布局、结构体对齐填充及栈溢出防护机制。</p>
+        <p class="post-summary">从排错视角拆解 x86-64：看懂寄存器与调用约定、会读反汇编和 gdb 栈帧、算对结构体对齐、理解栈溢出与 Canary/NX/ASLR；附可运行 C、objdump/gdb 命令与常用面试速查。</p>
         <div class="post-meta">
           <time datetime="2026-12-23">2026-12-23</time>
           <span>·</span>
-          <span>4,511 字</span>
+          <span>8,406 字</span>
           <span>·</span>
-          <span>约 24 min</span>
+          <span>约 41 min</span>
           <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
           <a href="/tags/x86-64/" class="tag">x86-64</a><a href="/tags/%E6%B1%87%E7%BC%96/" class="tag">汇编</a><a href="/tags/%E6%A0%88%E5%B8%A7/" class="tag">栈帧</a>
         </div>
       </header>
+      <div class="reading-hint">程序员读法：先看「程序员视角：这章用在哪」，正文以结论、代码和排错为主；标有「数学推导（可选看）」的折叠块第一遍可以跳过；文末有面试速查、实战小任务与练习。</div>
       <div class="post-content">
 <h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
 <p>高级语言把变量、循环和函数调用包装得井井有条，但在 CPU 眼里只有平坦的字节数组、一组寄存器和一条按顺序（或被跳转打断）前进的指令流。读懂 x86-64 汇编并非为了手写汇编程序，而是为了在面对诡异崩溃、反常性能回退、结构体意外膨胀或安全漏洞时，能够直接看穿编译器与硬件之间的契约。</p>
 <p>学完本章后，你应当能够：</p>
 <ul>
-<li>说出 x86-64 全部 16 个通用寄存器在 System V AMD64 ABI 中的分工，分清调用者保存（Caller-Saved）与被调用者保存（Callee-Saved）寄存器。</li>
-<li>徒手计算任意 <code>Imm(rb, ri, s)</code> 内存操作数的有效地址，解释编译器为何偏爱用 <code>leaq</code> 做整数算术。</li>
-<li>从条件码 <code>CF</code>、<code>ZF</code>、<code>SF</code>、<code>OF</code> 推导无符号与有符号比较跳转的条件组合，并指出 <code>cmov</code> 条件传送在什么场景下会产生致命副作用。</li>
-<li>画出递归函数的完整运行时栈帧，严格满足 16 字节栈对齐约束。</li>
-<li>精确计算任意 C 结构体的成员偏移量、填充字节与总大小，并通过重排成员显著压缩内存占用。</li>
-<li>解释栈缓冲区溢出如何劫持返回地址，以及 Canary、NX、ASLR 三道现代防线的各自原理。</li>
+<li>说出 16 个通用寄存器在 System V ABI 中的分工，分清 caller-saved 与 callee-saved，读懂函数序言和尾声。</li>
+<li>计算任意 <code>Imm(rb, ri, s)</code> 的有效地址，解释编译器为什么爱用 <code>leaq</code> 做整数算术。</li>
+<li>根据 <code>cmp</code> 后的条件码判断无符号与有符号大小，知道 <code>cmov</code> 在什么场景会引发段错误。</li>
+<li>用 gdb 看栈帧、用 <code>objdump -d</code> 读循环和调用点，定位栈对齐、返回地址和参数传递问题。</li>
+<li>精确计算结构体偏移、填充和总大小并重排优化；能解释栈溢出与 Canary、NX、ASLR 的作用边界。</li>
+<li>面试能答调用约定、栈帧布局、结构体对齐、<code>cmov</code> 与栈溢出防护等高频题。</li>
 </ul>
 <p><strong>前置知识</strong>：第 1 章的补码表示、无符号与有符号溢出以及字节序概念（本章汇编默认采用 Linux / GCC 生态常用的 AT&amp;T 语法：源操作数在前，目的操作数在后，寄存器带 <code>%</code> 前缀，立即数带 <code>$</code> 前缀）。</p>
+<h2 id="程序员视角这章用在哪"><a class="heading-anchor" href="#程序员视角这章用在哪" aria-hidden="true">#</a>程序员视角：这章用在哪</h2>
+<p>你大概率不会去写汇编，但你一定会遇到：线上 core dump 里一串看不懂的地址、只在 release 出现的段错误、<code>bt</code> 里满屏的 <code>??</code>、结构体跨进程/跨语言传过去突然变大、Python <code>ctypes</code> 或 Rust FFI 调 C 回调时参数错位、以及安全扫描报“栈溢出风险”。这些问题的共同语言就是本章的 ABI、栈帧和内存布局。会读汇编不是为了炫技，而是为了在“源码看起来没问题”时，能顺着寄存器和栈把最后一公里走完。</p>
+<p>不做算法工程师，这些同样是硬通货。面试里“函数调用时参数怎么传”“为什么入口栈是 16 字节对齐”“结构体为什么大了一圈”“<code>cmov</code> 有什么坑”“Canary/NX/ASLR 各防什么”几乎必问；工作中，结构体布局直接影响内存占用和缓存行利用率，帧指针是否保留决定火焰图好不好看，栈保护与编译选项是安全基线，跨语言调用则要求你理解 C ABI 而不是只会写 <code>extern &quot;C&quot;</code>。至于 x86 指令编码、条件码的完整布尔证明、红区与 16 字节对齐的完整账本，可以先跳过，需要时再展开折叠块。</p>
+<ul>
+<li><strong>崩溃排查</strong>：core dump、<code>gdb bt</code>、<code>info registers</code>、<code>x/</code> 看栈；release 版本崩溃优先怀疑栈越界、野指针、ABI 不一致。</li>
+<li><strong>性能与内存</strong>：结构体按对齐值降序重排、避免 packed、关注缓存行；<code>-fno-omit-frame-pointer</code> 对火焰图和 <code>bt</code> 可读性的影响。</li>
+<li><strong>跨语言与 FFI</strong>：C ABI、Python <code>ctypes</code>、Rust FFI、JNI、回调与可变参数；一定要按 ABI 传参，不能“能跑就行”。</li>
+<li><strong>安全</strong>：栈缓冲区溢出、Canary、NX、ASLR、RELRO、ROP；理解每道防线防什么、绕什么，面试常考。</li>
+<li><strong>可以先跳过</strong>：指令二进制编码、条件码公式的完整推导、16 字节对齐的地址账本、红区细节；先学会用 <code>gdb</code>/<code>objdump</code> 和数结构体偏移。</li>
+</ul>
 <h2 id="16-个通用寄存器与-system-v-abi-契约"><a class="heading-anchor" href="#16-个通用寄存器与-system-v-abi-契约" aria-hidden="true">#</a>16 个通用寄存器与 System V ABI 契约</h2>
 <p>x86-64 处理器提供了 <strong>16 个 64 位通用整数寄存器</strong>（<code>%rax</code> 到 <code>%r15</code>），此外还有指令指针 <code>%rip</code>、标志寄存器 <code>%rflags</code> 以及用于浮点和 SIMD 的 <code>%xmm0</code>～<code>%xmm15</code>（扩展至 AVX-512 为 <code>%zmm</code>）。</p>
 <p>每个 64 位通用寄存器都可以按低 32 位、低 16 位和低 8 位独立寻址。这里藏着一条 x86-64 架构极其关键的硬件规则：</p>
@@ -190,21 +201,22 @@
 </tbody></table></div>
 <p>除了前 6 个整型/指针参数依次放入 <code>%rdi, %rsi, %rdx, %rcx, %r8, %r9</code> 之外，System V ABI 还有三条必须牢记的铁律：</p>
 <ol>
-<li><strong>浮点参数与超长参数</strong>：前 8 个浮点参数走 <code>%xmm0</code>～<code>%xmm7</code>（独立于整型计数）；第 7 个及以上的整型参数通过<strong>栈</strong>传递，调用者把第 7 个参数放到栈顶 <code>0(%rsp)</code> 处，第 8 个放到 <code>8(%rsp)</code>，依此类推（即从右到左压栈）。</li>
-<li><strong>16 字节栈对齐</strong>：在执行 <code>call</code> 指令的<strong>前一刻</strong>，<code>%rsp</code> 必须满足 <strong>16 字节对齐</strong>（<code>%rsp % 16 == 0</code>），因为函数内部常会使用要求 16 字节对齐的 SSE 指令（如 <code>movaps</code>）。<code>call</code> 指令本身会把 8 字节返回地址压入栈中，所以<strong>刚进入被调用函数的第一条指令时，<code>%rsp % 16 == 8</code></strong>！因此函数序言里常能看到 <code>subq $8, %rsp</code> 或 <code>pushq %rbp</code>（再减 8 字节）以重新恢复 16 字节对齐。</li>
+<li><strong>浮点参数与超长参数</strong>：前 8 个浮点参数走 <code>%xmm0</code>～<code>%xmm7</code>（独立于整型计数）；第 7 个及以上的整型参数通过<strong>栈</strong>传递，调用者把第 7 个参数放到栈顶 <code>0(%rsp)</code> 处，第 8 个放到 <code>8(%rsp)</code>，依此类推（即从右到左压栈）。注意在<strong>被调用函数入口</strong>，因为 <code>call</code> 压入了返回地址，第 7 个参数位于 <code>8(%rsp)</code>、第 8 个位于 <code>16(%rsp)</code>。</li>
+<li><strong>16 字节栈对齐</strong>：在执行 <code>call</code> 指令的<strong>前一刻</strong>，<code>%rsp</code> 必须是 16 的倍数，因为函数内部常会使用要求 16 字节对齐的 SSE 指令（如 <code>movaps</code>）。<code>call</code> 本身会把 8 字节返回地址压入栈中，所以<strong>刚进入被调用函数的第一条指令时，<code>%rsp</code> 除以 16 余 8</strong>！因此函数序言里常能看到 <code>subq $8, %rsp</code> 或 <code>pushq %rbp</code>（再减 8 字节）以重新恢复 16 字节对齐。</li>
 <li><strong>红区（Red Zone）</strong>：叶子函数（不再调用其他函数的函数）可以合法地使用 <code>%rsp</code> 下方（低地址方向）最多 <strong>128 字节</strong>作为临时存储而无需显式移动 <code>%rsp</code>。内核中断与信号处理保证不会踩踏这片区域（Linux 内核本身编译时使用 <code>-mno-red-zone</code>）。</li>
 </ol>
+<aside class="callout callout-note"><div class="callout-title">说明</div><p>以上是 Linux/macOS/BSD 的 System V ABI。<strong>Windows x64 不同</strong>：前 4 个整型参数在 <code>%rcx/%rdx/%r8/%r9</code>，调用者还要预留 32 字节 shadow space，callee-saved 寄存器集合也不同；ARM64 又是另一套（前 8 个参数在 <code>x0</code>～<code>x7</code>）。做跨平台 FFI 时不要假设一套 ABI 通吃。</p>
+</aside>
 <h2 id="寻址模式与-leaq-的双重身份"><a class="heading-anchor" href="#寻址模式与-leaq-的双重身份" aria-hidden="true">#</a>寻址模式与 <code>leaq</code> 的双重身份</h2>
 <p>x86-64 最灵活内存操作数格式是比例变址寻址 <code>Imm(rb, ri, s)</code>，其有效地址（Effective Address）计算公式为：</p>
-<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Addr</mtext><mo>=</mo><mrow><mi mathvariant="normal">I</mi><mi mathvariant="normal">m</mi><mi mathvariant="normal">m</mi></mrow><mo>+</mo><mi>R</mi><mo stretchy="false">[</mo><msub><mi>r</mi><mi>b</mi></msub><mo stretchy="false">]</mo><mo>+</mo><mi>R</mi><mo stretchy="false">[</mo><msub><mi>r</mi><mi>i</mi></msub><mo stretchy="false">]</mo><mo>⋅</mo><mi>s</mi></mrow><annotation encoding="application/x-tex">\text{Addr} = \mathrm{Imm} + R[r_b] + R[r_i] \cdot s</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">Addr</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathrm">Imm</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mopen">[</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">]</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mopen">[</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">]</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">s</span></span></span></span></span></div>
-<p>其中 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">I</mi><mi mathvariant="normal">m</mi><mi mathvariant="normal">m</mi></mrow><annotation encoding="application/x-tex">\mathrm{Imm}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">Imm</span></span></span></span></span></span> 是有符号常偏移（Displacement），<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>r</mi><mi>b</mi></msub></mrow><annotation encoding="application/x-tex">r_b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span> 是基址寄存器，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>r</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">r_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span> 是变址寄存器，比例因子 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi></mrow><annotation encoding="application/x-tex">s</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">s</span></span></span></span></span> <strong>只能取 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">{</mo><mn>1</mn><mo separator="true">,</mo><mn>2</mn><mo separator="true">,</mo><mn>4</mn><mo separator="true">,</mo><mn>8</mn><mo stretchy="false">}</mo></mrow><annotation encoding="application/x-tex">\{1, 2, 4, 8\}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">{</span><span class="mord">1</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">2</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">4</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">8</span><span class="mclose">}</span></span></span></span></span></strong>（恰好对应 <code>char</code>, <code>short</code>, <code>int</code>, <code>long</code>/<code>double</code> 的字节宽度）。</p>
-<p>举例来说，若 <code>%rdx = 0x1000</code>、<code>%rcx = 0x10</code>，则操作数 <code>0x100(%rdx, %rcx, 8)</code> 指向的地址是：</p>
-<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>0x100</mtext><mo>+</mo><mtext>0x1000</mtext><mo>+</mo><mtext>0x10</mtext><mo>×</mo><mn>8</mn><mo>=</mo><mtext>0x1180</mtext></mrow><annotation encoding="application/x-tex">\text{0x100} + \text{0x1000} + \text{0x10} \times 8 = \text{0x1180}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">0x100</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">0x1000</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">0x10</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord text"><span class="mord">0x1180</span></span></span></span></span></span></div>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mrow><mi mathvariant="normal">A</mi><mi mathvariant="normal">d</mi><mi mathvariant="normal">d</mi><mi mathvariant="normal">r</mi></mrow><mo>=</mo><mrow><mi mathvariant="normal">I</mi><mi mathvariant="normal">m</mi><mi mathvariant="normal">m</mi></mrow><mo>+</mo><mi>R</mi><mo stretchy="false">[</mo><msub><mi>r</mi><mi>b</mi></msub><mo stretchy="false">]</mo><mo>+</mo><mi>R</mi><mo stretchy="false">[</mo><msub><mi>r</mi><mi>i</mi></msub><mo stretchy="false">]</mo><mo>⋅</mo><mi>s</mi></mrow><annotation encoding="application/x-tex">\mathrm{Addr} = \mathrm{Imm} + R[r_b] + R[r_i] \cdot s</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord"><span class="mord mathrm">Addr</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathrm">Imm</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mopen">[</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">]</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="mopen">[</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0278em;">r</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">]</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">s</span></span></span></span></span></div>
+<p>其中 <code>Imm</code> 是有符号常偏移（Displacement），<code>rb</code> 是基址寄存器，<code>ri</code> 是变址寄存器，比例因子 <code>s</code> <strong>只能取 <code>{1, 2, 4, 8}</code></strong>（恰好对应 <code>char</code>、<code>short</code>、<code>int</code>、<code>long</code>/<code>double</code> 的字节宽度）。</p>
+<p>举例来说，若 <code>%rdx = 0x1000</code>、<code>%rcx = 0x10</code>，则操作数 <code>0x100(%rdx, %rcx, 8)</code> 指向的地址是 <code>0x100 + 0x1000 + 0x10 * 8 = 0x1180</code>。</p>
 <p>这一寻址硬件原本是为了加速数组元素 <code>a[i]</code> 与结构体字段 <code>ptr-&gt;field</code> 访问而设计的。但指令 <strong><code>leaq S, D</code></strong>（Load Effective Address）巧妙地复用了地址计算单元（AGU），却<strong>根本不访问内存</strong>——它只是把源操作数的有效地址值直接写入目的寄存器 <code>D</code>！因此编译器热衷于用 <code>leaq</code> 完成乘以 3、5、9 以及带偏置的加法：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">asm</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-asm"><span class="hljs-comment">; 假设 %rdi 存放变量 x</span>
 leaq  (%rdi,%rdi,<span class="hljs-number">2</span>), %rax    <span class="hljs-comment">; %rax = x + 2*x = 3*x（1 周期完成，不碰内存）</span>
 leaq  <span class="hljs-number">7</span>(%rax,%rax,<span class="hljs-number">4</span>), %rax   <span class="hljs-comment">; %rax = 5*(3*x) + 7 = 15*x + 7</span></code></pre></div>
-<p>相比之下，<code>movq 8(%rdi), %rax</code> 会真的去读地址 <code>%rdi + 8</code> 处的 8 字节内存，而 <code>leaq 8(%rdi), %rax</code> 只是算 <code>%rdi + 8</code> 的数值，且<strong>不改变任何条件码</strong>。</p>
+<p>相比之下，<code>movq 8(%rdi), %rax</code> 会真的去读地址 <code>%rdi + 8</code> 处的 8 字节内存，而 <code>leaq 8(%rdi), %rax</code> 只是算 <code>%rdi + 8</code> 的数值，且<strong>不改变任何条件码</strong>。这也是为什么反汇编里看到 <code>leaq</code> 不要条件反射地认为它在“取地址”——它经常只是在做算术。</p>
 <h2 id="条件码跳转指令与-cmov-无分支化"><a class="heading-anchor" href="#条件码跳转指令与-cmov-无分支化" aria-hidden="true">#</a>条件码、跳转指令与 <code>cmov</code> 无分支化</h2>
 <p>CPU 内部有一组单比特状态位（位于 <code>%rflags</code> 中），称为<strong>条件码（Condition Codes）</strong>，算术逻辑指令会顺带更新它们：</p>
 <ul>
@@ -213,80 +225,83 @@ leaq  <span class="hljs-number">7</span>(%rax,%rax,<span class="hljs-number">4</
 <li><strong><code>SF</code>（Sign Flag，符号标志）</strong>：最近一次结果的最高有效位为 <code>1</code>（补码视角为负）。</li>
 <li><strong><code>OF</code>（Overflow Flag，溢出标志）</strong>：最近一次操作发生了<strong>补码有符号溢出</strong>。</li>
 </ul>
-<p>设 ALU 执行 <code>a - b</code> 得到结果 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi></mrow><annotation encoding="application/x-tex">t</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span></span></span></span></span>，硬件按纯布尔逻辑生成四个标志：</p>
-<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>OF</mtext><mo>=</mo><mo fence="false" stretchy="true" minsize="1.2em" maxsize="1.2em">(</mo><mo stretchy="false">(</mo><mi>a</mi><mo>&lt;</mo><mn>0</mn><mo stretchy="false">)</mo><mo mathvariant="normal">≠</mo><mo stretchy="false">(</mo><mi>b</mi><mo>&lt;</mo><mn>0</mn><mo stretchy="false">)</mo><mo fence="false" stretchy="true" minsize="1.2em" maxsize="1.2em">)</mo><mo>∧</mo><mo fence="false" stretchy="true" minsize="1.2em" maxsize="1.2em">(</mo><mo stretchy="false">(</mo><mi>t</mi><mo>&lt;</mo><mn>0</mn><mo stretchy="false">)</mo><mo mathvariant="normal">≠</mo><mo stretchy="false">(</mo><mi>a</mi><mo>&lt;</mo><mn>0</mn><mo stretchy="false">)</mo><mo fence="false" stretchy="true" minsize="1.2em" maxsize="1.2em">)</mo></mrow><annotation encoding="application/x-tex">\text{OF} = \big((a &lt; 0) \neq (b &lt; 0)\big) \land \big((t &lt; 0) \neq (a &lt; 0)\big)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">OF</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mopen">(</span><span class="mord mathnormal">a</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">0</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel"><span class="mrel"><span class="mord vbox"><span class="thinbox"><span class="rlap"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="inner"><span class="mord"><span class="mrel"></span></span></span><span class="fix"></span></span></span></span></span><span class="mspace nobreak"></span><span class="mrel">=</span></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal">b</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord">0</span><span class="mclose">)</span><span class="mord"><span class="delimsizing size1">)</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">∧</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mopen">(</span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">0</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel"><span class="mrel"><span class="mord vbox"><span class="thinbox"><span class="rlap"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="inner"><span class="mord"><span class="mrel"></span></span></span><span class="fix"></span></span></span></span></span><span class="mspace nobreak"></span><span class="mrel">=</span></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal">a</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord">0</span><span class="mclose">)</span><span class="mord"><span class="delimsizing size1">)</span></span></span></span></span></span></div>
 <p>比较指令 <code>cmpq b, a</code>（注意 AT&amp;T 顺序计算的是 <strong><code>a - b</code></strong>！）和 <code>testq b, a</code>（计算 <code>a &amp; b</code>）只更新条件码而丢弃结果。随后的 <code>set*</code>、<code>j*</code> 或 <code>cmov*</code> 组合读取这些标志得出大小关系：</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
 <th>助记后缀</th>
 <th>语义（针对 <code>cmp b, a</code>）</th>
-<th>条件码逻辑表达式</th>
+<th>条件码逻辑</th>
 <th>适用类型</th>
 </tr>
 </thead>
 <tbody><tr>
 <td><code>e</code> / <code>z</code></td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>=</mo><mi>b</mi></mrow><annotation encoding="application/x-tex">a = b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">a</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">b</span></span></span></span></span></td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Z</mi><mi mathvariant="normal">F</mi></mrow><annotation encoding="application/x-tex">\mathrm{ZF}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">ZF</span></span></span></span></span></span></td>
+<td><code>a = b</code></td>
+<td><code>ZF</code></td>
 <td>通用</td>
 </tr>
 <tr>
 <td><code>ne</code> / <code>nz</code></td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo mathvariant="normal">≠</mo><mi>b</mi></mrow><annotation encoding="application/x-tex">a \ne b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">a</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel"><span class="mrel"><span class="mord vbox"><span class="thinbox"><span class="rlap"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="inner"><span class="mord"><span class="mrel"></span></span></span><span class="fix"></span></span></span></span></span><span class="mspace nobreak"></span><span class="mrel">=</span></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">b</span></span></span></span></span></td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">¬</mi><mrow><mi mathvariant="normal">Z</mi><mi mathvariant="normal">F</mi></mrow></mrow><annotation encoding="application/x-tex">\neg \mathrm{ZF}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">¬</span><span class="mord"><span class="mord mathrm">ZF</span></span></span></span></span></span></td>
+<td><code>a != b</code></td>
+<td><code>!ZF</code></td>
 <td>通用</td>
 </tr>
 <tr>
 <td><code>l</code></td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>&lt;</mo><mi>b</mi></mrow><annotation encoding="application/x-tex">a &lt; b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="mord mathnormal">a</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">b</span></span></span></span></span></td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">S</mi><mi mathvariant="normal">F</mi></mrow><mo>⊕</mo><mrow><mi mathvariant="normal">O</mi><mi mathvariant="normal">F</mi></mrow></mrow><annotation encoding="application/x-tex">\mathrm{SF} \oplus \mathrm{OF}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathrm">SF</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⊕</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">OF</span></span></span></span></span></span></td>
+<td><code>a &lt; b</code></td>
+<td><code>SF ^ OF</code></td>
 <td>有符号</td>
 </tr>
 <tr>
 <td><code>le</code></td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>≤</mo><mi>b</mi></mrow><annotation encoding="application/x-tex">a \le b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7719em;vertical-align:-0.136em;"></span><span class="mord mathnormal">a</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">b</span></span></span></span></span></td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mrow><mi mathvariant="normal">S</mi><mi mathvariant="normal">F</mi></mrow><mo>⊕</mo><mrow><mi mathvariant="normal">O</mi><mi mathvariant="normal">F</mi></mrow><mo stretchy="false">)</mo><mo>∨</mo><mrow><mi mathvariant="normal">Z</mi><mi mathvariant="normal">F</mi></mrow></mrow><annotation encoding="application/x-tex">(\mathrm{SF} \oplus \mathrm{OF}) \lor \mathrm{ZF}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord"><span class="mord mathrm">SF</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⊕</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm">OF</span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">∨</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">ZF</span></span></span></span></span></span></td>
+<td><code>a &lt;= b</code></td>
+<td><code>(SF ^ OF) \| ZF</code></td>
 <td>有符号</td>
 </tr>
 <tr>
 <td><code>g</code></td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>&gt;</mo><mi>b</mi></mrow><annotation encoding="application/x-tex">a &gt; b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="mord mathnormal">a</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">b</span></span></span></span></span></td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">¬</mi><mo stretchy="false">(</mo><mrow><mi mathvariant="normal">S</mi><mi mathvariant="normal">F</mi></mrow><mo>⊕</mo><mrow><mi mathvariant="normal">O</mi><mi mathvariant="normal">F</mi></mrow><mo stretchy="false">)</mo><mo>∧</mo><mi mathvariant="normal">¬</mi><mrow><mi mathvariant="normal">Z</mi><mi mathvariant="normal">F</mi></mrow></mrow><annotation encoding="application/x-tex">\neg(\mathrm{SF} \oplus \mathrm{OF}) \land \neg \mathrm{ZF}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">¬</span><span class="mopen">(</span><span class="mord"><span class="mord mathrm">SF</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⊕</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm">OF</span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">∧</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">¬</span><span class="mord"><span class="mord mathrm">ZF</span></span></span></span></span></span></td>
+<td><code>a &gt; b</code></td>
+<td><code>!(SF ^ OF) &amp;&amp; !ZF</code></td>
 <td>有符号</td>
 </tr>
 <tr>
 <td><code>ge</code></td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>≥</mo><mi>b</mi></mrow><annotation encoding="application/x-tex">a \ge b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7719em;vertical-align:-0.136em;"></span><span class="mord mathnormal">a</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">b</span></span></span></span></span></td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">¬</mi><mo stretchy="false">(</mo><mrow><mi mathvariant="normal">S</mi><mi mathvariant="normal">F</mi></mrow><mo>⊕</mo><mrow><mi mathvariant="normal">O</mi><mi mathvariant="normal">F</mi></mrow><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\neg(\mathrm{SF} \oplus \mathrm{OF})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">¬</span><span class="mopen">(</span><span class="mord"><span class="mord mathrm">SF</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⊕</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm">OF</span></span><span class="mclose">)</span></span></span></span></span></td>
+<td><code>a &gt;= b</code></td>
+<td><code>!(SF ^ OF)</code></td>
 <td>有符号</td>
 </tr>
 <tr>
 <td><code>b</code></td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>&lt;</mo><mi>b</mi></mrow><annotation encoding="application/x-tex">a &lt; b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="mord mathnormal">a</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">b</span></span></span></span></span></td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">F</mi></mrow><annotation encoding="application/x-tex">\mathrm{CF}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">CF</span></span></span></span></span></span></td>
+<td><code>a &lt; b</code></td>
+<td><code>CF</code></td>
 <td>无符号</td>
 </tr>
 <tr>
 <td><code>be</code></td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>≤</mo><mi>b</mi></mrow><annotation encoding="application/x-tex">a \le b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7719em;vertical-align:-0.136em;"></span><span class="mord mathnormal">a</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">b</span></span></span></span></span></td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">F</mi></mrow><mo>∨</mo><mrow><mi mathvariant="normal">Z</mi><mi mathvariant="normal">F</mi></mrow></mrow><annotation encoding="application/x-tex">\mathrm{CF} \lor \mathrm{ZF}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">CF</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">∨</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">ZF</span></span></span></span></span></span></td>
+<td><code>a &lt;= b</code></td>
+<td><code>CF \| ZF</code></td>
 <td>无符号</td>
 </tr>
 <tr>
 <td><code>a</code></td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>&gt;</mo><mi>b</mi></mrow><annotation encoding="application/x-tex">a &gt; b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="mord mathnormal">a</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">b</span></span></span></span></span></td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">¬</mi><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">F</mi></mrow><mo>∧</mo><mi mathvariant="normal">¬</mi><mrow><mi mathvariant="normal">Z</mi><mi mathvariant="normal">F</mi></mrow></mrow><annotation encoding="application/x-tex">\neg \mathrm{CF} \land \neg \mathrm{ZF}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">¬</span><span class="mord"><span class="mord mathrm">CF</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">∧</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">¬</span><span class="mord"><span class="mord mathrm">ZF</span></span></span></span></span></span></td>
+<td><code>a &gt; b</code></td>
+<td><code>!CF &amp;&amp; !ZF</code></td>
 <td>无符号</td>
 </tr>
 <tr>
 <td><code>ae</code></td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>≥</mo><mi>b</mi></mrow><annotation encoding="application/x-tex">a \ge b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7719em;vertical-align:-0.136em;"></span><span class="mord mathnormal">a</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">b</span></span></span></span></span></td>
-<td><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">¬</mi><mrow><mi mathvariant="normal">C</mi><mi mathvariant="normal">F</mi></mrow></mrow><annotation encoding="application/x-tex">\neg \mathrm{CF}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">¬</span><span class="mord"><span class="mord mathrm">CF</span></span></span></span></span></span></td>
+<td><code>a &gt;= b</code></td>
+<td><code>!CF</code></td>
 <td>无符号</td>
 </tr>
 </tbody></table></div>
-<p>为什么有符号小于要判 <code>SF ^ OF</code>？验证一下就豁然开朗：假设 <code>a = -5, b = 3</code>，无溢出（<code>OF=0</code>），<code>a - b = -8</code>（<code>SF=1</code>），<code>1 ^ 0 = 1</code> 为真；假设 <code>a = INT64_MIN, b = 1</code>，<code>a - b</code> 发生负溢出回绕为 <code>INT64_MAX</code>（<code>SF=0, OF=1</code>），此时依然 <code>0 ^ 1 = 1</code> 为真！异或恰好抵消了有符号溢出导致的符号翻转。</p>
+<p>直观验证：<code>a = -5, b = 3</code> 时无溢出，<code>a - b = -8</code> 为负，<code>SF ^ OF = 1</code> 判为小于；<code>a = INT64_MIN, b = 1</code> 时负溢出回绕成 <code>INT64_MAX</code>，<code>SF = 0, OF = 1</code>，异或后仍然判为小于。完整的布尔定义见折叠块：</p>
+<details><summary>数学推导（可选看）：OF 的布尔定义与 SF^OF 为何能判定有符号大小</summary><div class="details-body"><p>设 ALU 执行 <code>a - b</code> 得到结果 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi></mrow><annotation encoding="application/x-tex">t</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span></span></span></span></span>。有符号溢出 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mi>F</mi></mrow><annotation encoding="application/x-tex">OF</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mord mathnormal" style="margin-right:0.1389em;">F</span></span></span></span></span> 发生在两个操作数异号、且结果的符号与 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi></mrow><annotation encoding="application/x-tex">a</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">a</span></span></span></span></span> 不同的时候：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mrow><mi mathvariant="normal">O</mi><mi mathvariant="normal">F</mi></mrow><mo>=</mo><mo fence="false" stretchy="true" minsize="1.2em" maxsize="1.2em">(</mo><mo stretchy="false">(</mo><mi>a</mi><mo>&lt;</mo><mn>0</mn><mo stretchy="false">)</mo><mo mathvariant="normal">≠</mo><mo stretchy="false">(</mo><mi>b</mi><mo>&lt;</mo><mn>0</mn><mo stretchy="false">)</mo><mo fence="false" stretchy="true" minsize="1.2em" maxsize="1.2em">)</mo><mo>∧</mo><mo fence="false" stretchy="true" minsize="1.2em" maxsize="1.2em">(</mo><mo stretchy="false">(</mo><mi>t</mi><mo>&lt;</mo><mn>0</mn><mo stretchy="false">)</mo><mo mathvariant="normal">≠</mo><mo stretchy="false">(</mo><mi>a</mi><mo>&lt;</mo><mn>0</mn><mo stretchy="false">)</mo><mo fence="false" stretchy="true" minsize="1.2em" maxsize="1.2em">)</mo></mrow><annotation encoding="application/x-tex">\mathrm{OF} = \big((a &lt; 0) \neq (b &lt; 0)\big) \land \big((t &lt; 0) \neq (a &lt; 0)\big)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathrm">OF</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mopen">(</span><span class="mord mathnormal">a</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">0</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel"><span class="mrel"><span class="mord vbox"><span class="thinbox"><span class="rlap"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="inner"><span class="mord"><span class="mrel"></span></span></span><span class="fix"></span></span></span></span></span><span class="mspace nobreak"></span><span class="mrel">=</span></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal">b</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord">0</span><span class="mclose">)</span><span class="mord"><span class="delimsizing size1">)</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">∧</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord"><span class="delimsizing size1">(</span></span><span class="mopen">(</span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">0</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel"><span class="mrel"><span class="mord vbox"><span class="thinbox"><span class="rlap"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="inner"><span class="mord"><span class="mrel"></span></span></span><span class="fix"></span></span></span></span></span><span class="mspace nobreak"></span><span class="mrel">=</span></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal">a</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord">0</span><span class="mclose">)</span><span class="mord"><span class="delimsizing size1">)</span></span></span></span></span></span></div>
+<p>其中 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi></mrow><annotation encoding="application/x-tex">t</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span></span></span></span></span> 是 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>w</mi></mrow><annotation encoding="application/x-tex">w</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0269em;">w</span></span></span></span></span> 位回绕后的结果。为什么有符号小于要看 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mi>F</mi><mo>⊕</mo><mi>O</mi><mi>F</mi></mrow><annotation encoding="application/x-tex">SF \oplus OF</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mord mathnormal" style="margin-right:0.1389em;">F</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⊕</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mord mathnormal" style="margin-right:0.1389em;">F</span></span></span></span></span>？设 <code>a = -5, b = 3</code>，无溢出（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mi>F</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">OF=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mord mathnormal" style="margin-right:0.1389em;">F</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span></span>），<code>a - b = -8</code>（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mi>F</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">SF=1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mord mathnormal" style="margin-right:0.1389em;">F</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span>），<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>⊕</mo><mn>0</mn><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">1 \oplus 0 = 1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⊕</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span> 为真。再设 <code>a = INT64_MIN, b = 1</code>，<code>a - b</code> 负溢出回绕为 <code>INT64_MAX</code>（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mi>F</mi><mo>=</mo><mn>0</mn><mo separator="true">,</mo><mi>O</mi><mi>F</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">SF=0, OF=1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mord mathnormal" style="margin-right:0.1389em;">F</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mord mathnormal" style="margin-right:0.1389em;">F</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span>），<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mo>⊕</mo><mn>1</mn><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">0 \oplus 1 = 1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">0</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⊕</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span> 依然为真：异或恰好抵消了溢出导致的符号翻转。无符号比较则只看借位 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mi>F</mi></mrow><annotation encoding="application/x-tex">CF</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="mord mathnormal" style="margin-right:0.1389em;">F</span></span></span></span></span>，因为无符号减法的借位就是“不够减”。</p>
+<p><code>testq b, a</code> 计算 <code>a &amp; b</code> 并更新 <code>ZF/SF</code>，常用于判零、判符号位与位掩码判断；<code>cmpq</code> 与 <code>testq</code> 都不会保存结果，只留下标志供 <code>set*</code>/<code>j*</code>/<code>cmov*</code> 使用。</p>
+</div></details>
 <h3 id="条件传送-cmov-与副作用陷阱"><a class="heading-anchor" href="#条件传送-cmov-与副作用陷阱" aria-hidden="true">#</a>条件传送 <code>cmov</code> 与副作用陷阱</h3>
 <p>传统 <code>if-else</code> 翻译为条件跳转 <code>jl .L_else</code>。一旦分支结果难以预测，流水线推测执行错误会浪费 15～20 个时钟周期（详见第 4 章）。<strong>条件传送指令 <code>cmov*</code></strong> 把控制依赖转化为<strong>数据依赖</strong>：先同时算出两条分支的值，再根据条件码决定是否覆盖目标寄存器，彻底消灭分支！</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-type">long</span> <span class="hljs-title function_">absdiff_branchless</span><span class="hljs-params">(<span class="hljs-type">long</span> x, <span class="hljs-type">long</span> y)</span> {
@@ -301,7 +316,7 @@ leaq  <span class="hljs-number">7</span>(%rax,%rax,<span class="hljs-number">4</
     cmpq    %rsi, %rdi      <span class="hljs-comment">; 比较 x 与 y</span>
     <span class="hljs-keyword">cmovl</span>   %rdx, %rax      <span class="hljs-comment">; 若 x &lt; y，则把 %rdx 覆盖进 %rax</span>
     <span class="hljs-keyword">ret</span></code></pre></div>
-<aside class="callout callout-warning"><div class="callout-title">注意</div><p><strong>切勿对带副作用或可能崩溃的分支强行改写成条件传送思维</strong>！比如 <code>long val = p ? *p : 0;</code>。如果编译器愚蠢地提前执行 <code>movq (%rdi), %rdx</code> 再用 <code>cmov</code>，当 <code>p == NULL</code> 时程序会立刻触发段错误 <code>SIGSEGV</code>！同样，如果两条分支分别包含耗时 100 周期的复杂计算或除零风险，编译器会主动放弃 <code>cmov</code> 而退回条件跳转。</p>
+<aside class="callout callout-warning"><div class="callout-title">注意</div><p><strong>切勿对带副作用或可能崩溃的分支强行改写成条件传送思维</strong>！比如 <code>long val = p ? *p : 0;</code>。如果编译器愚蠢地提前执行 <code>movq (%rdi), %rdx</code> 再用 <code>cmov</code>，当 <code>p == NULL</code> 时程序会立刻触发段错误 <code>SIGSEGV</code>！同样，如果两条分支分别包含耗时 100 周期的复杂计算或除零风险，编译器会主动放弃 <code>cmov</code> 而退回条件跳转。<code>cmov</code> 只是“把控制依赖变数据依赖”的工具，不是“所有 if 都该消灭”。</p>
 </aside>
 <h2 id="过程调用与递归栈帧剖析"><a class="heading-anchor" href="#过程调用与递归栈帧剖析" aria-hidden="true">#</a>过程调用与递归栈帧剖析</h2>
 <p>进程的用户态栈从<strong>高地址向低地址生长</strong>。每次发生函数调用，CPU 会遵循一套极简而优雅的协议来创建和销毁<strong>栈帧（Stack Frame）</strong>：</p>
@@ -390,12 +405,24 @@ leaq  <span class="hljs-number">7</span>(%rax,%rax,<span class="hljs-number">4</
   <line x1="138" y1="300" x2="196" y2="300" stroke="var(--svg-rose)" stroke-width="2" marker-end="url(#arrPtr)"/>
   <text x="360" y="352" text-anchor="middle" font-size="11" fill="var(--svg-muted)">说明：每个 frame 恰好 16B（8B 返回地址 + 8B saved %rbx），所以进入函数后压一次 %rbx 即恢复 16B 对齐！</text>
 </svg><figcaption>图 2-1：调用 fact(3) 展开至 fact(1) 时的 x86-64 运行时栈帧布局（高地址向低地址生长）</figcaption></figure>
-<p>请留意图中 <code>0x0F8 -&gt; 0x0F0 -&gt; 0x0E8 -&gt; 0x0E0</code> 这组地址变化！因为 <code>main</code> 调用 <code>fact(3)</code> 前 <code>%rsp = 0x100</code>（16 的倍数），<code>call</code> 压入返回地址后 <code>%rsp = 0x0F8</code>（模 16 余 8），接着 <code>pushq %rbx</code> 再减 8 恰好回到 <code>0x0F0</code>（重新 16 字节对齐）。若编译器开启<strong>尾递归优化</strong>（Tail Call Optimization），它甚至会在函数末尾直接用 <code>jmp</code> 跳回函数入口复用当前栈帧，把 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span> 栈空间压成 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span>。</p>
+<p>请留意图中 <code>0x0F8 -&gt; 0x0F0 -&gt; 0x0E8 -&gt; 0x0E0 -&gt; 0x0D8 -&gt; 0x0D0</code> 这组地址变化！因为 <code>main</code> 调用 <code>fact(3)</code> 前 <code>%rsp = 0x100</code>（16 的倍数），<code>call</code> 压入返回地址后 <code>%rsp = 0x0F8</code>（模 16 余 8），接着 <code>pushq %rbx</code> 再减 8 恰好回到 <code>0x0F0</code>（重新 16 字节对齐）。若编译器开启<strong>尾递归优化</strong>（Tail Call Optimization），它甚至会在函数末尾直接用 <code>jmp</code> 跳回函数入口复用当前栈帧，把 O(n) 栈空间压成 O(1)。</p>
+<details><summary>数学推导（可选看）：16 字节栈对齐的地址账本与红区</summary><div class="details-body"><p>System V AMD64 ABI 规定：<code>call</code> 指令执行前 <code>%rsp</code> 必须是 16 的倍数。<code>call</code> 本身把 8 字节返回地址压栈，所以刚进入被调用函数时 <code>%rsp</code> 模 16 余 8。若函数序言执行 <code>pushq %rbp</code>，<code>%rsp</code> 再减 8，恰好回到 16 的倍数；否则需要 <code>subq $8, %rsp</code> 补一次减法。之后每分配 16 字节的倍数，对齐都保持不变；若分配了非 16 倍数的局部空间，还要再做一次调整，保证下一次 <code>call</code> 前 <code>%rsp</code> 仍是 16 的倍数。</p>
+<p>以 <code>main</code> 调用 <code>fact(3)</code> 为例（<code>main</code> 调用前 <code>%rsp = 0x100</code>）：</p>
+<ul>
+<li><code>call fact(3)</code> 压入返回地址，<code>%rsp = 0x0F8</code>（模 16 余 8）；</li>
+<li><code>fact(3)</code> 序言 <code>pushq %rbx</code>，<code>%rsp = 0x0F0</code>（16 的倍数）；</li>
+<li>递归 <code>call fact(2)</code> 前不改变对齐，入口 <code>%rsp = 0x0E8</code>，<code>pushq %rbx</code> 后 <code>0x0E0</code>；</li>
+<li>递归 <code>call fact(1)</code> 同理，入口 <code>0x0D8</code>，<code>pushq %rbx</code> 后 <code>0x0D0</code>。</li>
+</ul>
+<p>这就是图 2-1 中每个 fact 帧恰好占 16 字节（8 字节返回地址 + 8 字节 saved <code>%rbx</code>）的原因。</p>
+<p><strong>红区（Red Zone）</strong>：ABI 允许叶子函数（不再调用其他函数）使用 <code>%rsp</code> 下方最多 128 字节做临时存储而不移动 <code>%rsp</code>；信号处理和内核保证不踩踏这片区域。Linux 内核自身用 <code>-mno-red-zone</code> 编译。注意：一旦函数里还要 <code>call</code> 别的函数，红区就不再安全。</p>
+<p><strong>尾调用优化</strong>：若函数末尾是 <code>return f(...)</code> 且没有额外收尾工作，编译器可能用 <code>jmp</code> 复用当前栈帧，把 O(n) 栈空间压到 O(1)。<code>-O0</code> 下通常看不到，调试递归时不要假设它会生效。</p>
+</div></details>
 <h2 id="结构体内存对齐与填充字节计算"><a class="heading-anchor" href="#结构体内存对齐与填充字节计算" aria-hidden="true">#</a>结构体内存对齐与填充字节计算</h2>
 <p>在 x86-64 上，虽然部分非对齐访存不会直接崩溃，但会带来跨缓存行（Cache Line）甚至跨页分裂的性能惩罚，且某些 SIMD 指令和原子操作强制要求地址对齐。因此 C 编译器遵循严格的两条<strong>对齐规则（Alignment Rules）</strong>：</p>
 <ol>
-<li><strong>成员内部对齐</strong>：每个标量成员（大小 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi></mrow><annotation encoding="application/x-tex">K</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">K</span></span></span></span></span> 字节）的起始偏移量必须是其对齐值（通常等于 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi></mrow><annotation encoding="application/x-tex">K</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0715em;">K</span></span></span></span></span>，如 <code>char</code>=1、<code>short</code>=2、<code>int</code>=4、<code>long</code>/<code>double</code>/指针=8）的整数倍。数组按其元素类型对齐，嵌套结构体按其内部最大成员对齐值对齐。</li>
-<li><strong>结构体整体尾填充</strong>：整个结构体的总大小必须是<strong>所有成员中最大对齐值</strong> <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mi>max</mi><mo>⁡</mo></msub></mrow><annotation encoding="application/x-tex">A_{\max}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">A</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mop mtight"><span class="mtight">m</span><span class="mtight">a</span><span class="mtight">x</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span> 的整数倍！这样才能保证在结构体数组 <code>arr[i]</code> 中，<strong>每一个元素</strong>的每一个成员都依然对齐。</li>
+<li><strong>成员内部对齐</strong>：每个标量成员的对齐值通常等于其大小：<code>char</code> 为 1、<code>short</code> 为 2、<code>int</code> 为 4、<code>long</code>/<code>double</code>/指针为 8。成员的起始偏移量必须是其对齐值的整数倍；数组按元素类型对齐，嵌套结构体按其内部最大成员对齐值对齐。</li>
+<li><strong>结构体整体尾填充</strong>：整个结构体的总大小必须是<strong>所有成员中最大对齐值</strong>的整数倍。这样才能保证在结构体数组 <code>arr[i]</code> 中，<strong>每一个元素</strong>的每一个成员都依然对齐。</li>
 </ol>
 <p>假设我们粗心写下 <code>struct Bad</code> 与经过<strong>按对齐值降序重排</strong>的 <code>struct Good</code>：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">Bad</span> {</span>
@@ -413,7 +440,32 @@ leaq  <span class="hljs-number">7</span>(%rax,%rax,<span class="hljs-number">4</
     <span class="hljs-type">char</span>  a;   <span class="hljs-comment">/* 1B */</span>
     <span class="hljs-type">char</span>  c;   <span class="hljs-comment">/* 1B */</span>
 };</code></pre></div>
-<p>两者包含的<strong>完全相同的有效数据只有 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>+</mo><mn>8</mn><mo>+</mo><mn>1</mn><mo>+</mo><mn>4</mn><mo>+</mo><mn>2</mn><mo>=</mo><mn>16</mn></mrow><annotation encoding="application/x-tex">1+8+1+4+2 = 16</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">16</span></span></span></span></span> 字节</strong>。但逐成员对齐后的真实内存布局差异高达 <strong>2 倍</strong>！</p>
+<p>两者包含的<strong>完全相同的有效数据只有 1+8+1+4+2 = 16 字节</strong>，但逐成员对齐后的真实内存布局差异高达 <strong>2 倍</strong>：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>结构体</th>
+<th>各成员偏移（字节）</th>
+<th><code>sizeof</code></th>
+<th>有效数据</th>
+<th>填充</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>struct Bad</code></td>
+<td><code>a=0, b=8, c=16, d=20, e=24</code></td>
+<td>32</td>
+<td>16</td>
+<td>16</td>
+</tr>
+<tr>
+<td><code>struct Good</code></td>
+<td><code>b=0, d=8, e=12, a=14, c=15</code></td>
+<td>16</td>
+<td>16</td>
+<td>0</td>
+</tr>
+</tbody></table></div>
 <figure class="diagram"><svg viewBox="0 0 760 250" xmlns="http://www.w3.org/2000/svg">
   <rect x="8" y="8" width="744" height="234" rx="12" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
   <text x="380" y="32" text-anchor="middle" font-size="14" font-weight="600" fill="var(--svg-ink)">结构体对齐与填充字节对比（每格 = 1 字节，总刻度 0..31）</text>
@@ -479,10 +531,52 @@ leaq  <span class="hljs-number">7</span>(%rax,%rax,<span class="hljs-number">4</
 
   <text x="380" y="230" text-anchor="middle" font-size="11" fill="var(--svg-muted)">提示：除非定义硬件寄存器或网络线协议报文，尽量避免 __attribute__((packed))，因为它会导致非对齐访存变慢。</text>
 </svg><figcaption>图 2-2：结构体成员重排前后的字节布局对比（struct Bad 占 32B，浪费 16B 填充；struct Good 占 16B，零浪费）</figcaption></figure>
-<p>在一个拥有 1000 万个节点的内存索引或高频交易订单簿里，仅仅调整成员声明顺序，就能直接省下 160 MB 内存并让 CPU Cache 命中率飙升！</p>
+<p>在一个拥有 1000 万个节点的内存索引或高频交易订单簿里，仅仅调整成员声明顺序，就能直接省下 160 MB 内存并让 CPU Cache 命中率飙升！完整的逐字节账本如下：</p>
+<details><summary>数学推导（可选看）：结构体偏移、填充与数组步长的完整账本</summary><div class="details-body"><p>对齐规则可以写成两条递推：</p>
+<ul>
+<li>成员 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>i</mi></mrow><annotation encoding="application/x-tex">i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6595em;"></span><span class="mord mathnormal">i</span></span></span></span></span> 的偏移量 = 把“上一个成员结束位置”向上取整到该成员对齐值 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>a</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">a_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">a</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span> 的倍数；</li>
+<li>结构体总大小 = 把“最后一个成员结束位置”向上取整到最大对齐值 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mi>max</mi><mo>⁡</mo></msub></mrow><annotation encoding="application/x-tex">A_{\max}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">A</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mop mtight"><span class="mtight">m</span><span class="mtight">a</span><span class="mtight">x</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span> 的倍数。</li>
+</ul>
+<p>对 <code>struct Bad</code>（<code>char a; long b; char c; int d; short e;</code>）：</p>
+<ul>
+<li><code>a</code>：偏移 0，占 1 字节；当前结束位置 1。</li>
+<li><code>b</code>（对齐 8）：把 1 向上取整到 8，偏移 8，占 8 字节；结束位置 16。</li>
+<li><code>c</code>（对齐 1）：偏移 16，占 1 字节；结束位置 17。</li>
+<li><code>d</code>（对齐 4）：把 17 向上取整到 20，偏移 20，占 4 字节；结束位置 24。</li>
+<li><code>e</code>（对齐 2）：偏移 24，占 2 字节；结束位置 26。</li>
+<li>尾部：最大对齐值 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mi>max</mi><mo>⁡</mo></msub><mo>=</mo><mn>8</mn></mrow><annotation encoding="application/x-tex">A_{\max}=8</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">A</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mop mtight"><span class="mtight">m</span><span class="mtight">a</span><span class="mtight">x</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span></span></span></span></span>，把 26 向上取整到 32；总大小 32 字节。</li>
+</ul>
+<p>对 <code>struct Good</code>（<code>long b; int d; short e; char a; char c;</code>）：<code>b</code> 偏移 0，<code>d</code> 偏移 8，<code>e</code> 偏移 12，<code>a</code> 偏移 14，<code>c</code> 偏移 15，结束位置 16，恰好是 8 的倍数，总大小 16 字节。</p>
+<p><strong>为什么尾部必须填充？</strong> 结构体数组的元素间隔就是 <code>sizeof(struct)</code>。若总大小不是 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mi>max</mi><mo>⁡</mo></msub></mrow><annotation encoding="application/x-tex">A_{\max}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">A</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mop mtight"><span class="mtight">m</span><span class="mtight">a</span><span class="mtight">x</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span> 的倍数，第二个元素的 <code>long</code> 成员就会落在非 8 的倍数地址上。把总大小向上取整到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mi>max</mi><mo>⁡</mo></msub></mrow><annotation encoding="application/x-tex">A_{\max}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">A</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mop mtight"><span class="mtight">m</span><span class="mtight">a</span><span class="mtight">x</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span> 的倍数，才能保证数组中每个元素的每个成员都满足对齐。</p>
+<p><strong>为什么不建议 <code>__attribute__((packed))</code>？</strong> 它会取消填充，让成员落在非对齐地址；x86-64 上通常能跑但可能跨缓存行、某些 SIMD/原子指令直接异常，ARM 等架构上可能触发对齐故障或由内核慢速模拟。只有协议报文/硬件寄存器这类必须逐字节对齐的场景才用，并配合显式序列化。</p>
+</div></details>
 <h2 id="栈缓冲区溢出原理与现代三大缓解机制"><a class="heading-anchor" href="#栈缓冲区溢出原理与现代三大缓解机制" aria-hidden="true">#</a>栈缓冲区溢出原理与现代三大缓解机制</h2>
 <p>由于栈上局部数组（如 <code>char buf[64]</code>）位于<strong>低地址</strong>，向高地址方向顺序写入，而<strong>保存的 <code>%rbp</code> 和返回地址</strong>恰好就紧挨在它的<strong>高地址</strong>上方。一旦使用不检查长度的函数（经典的 <code>gets()</code>、<code>strcpy()</code> 或未限制宽度的 <code>scanf(&quot;%s&quot;, buf)</code>）输入超过 64 字节的数据，多余字节就会一路向上覆盖返回地址。</p>
 <p>当该函数执行 <code>ret</code> 时，CPU 盲目地把被攻击者篡改过的 8 字节当成合法返回地址装入 <code>%rip</code>。在早期没有防护的年代，攻击者只需把一段恶意机器码（Shellcode）写入 <code>buf</code>，再把返回地址改写成 <code>buf</code> 的栈地址，即可完成任意代码执行（即 Stack Smashing）。即便不允许栈执行，也可以把返回地址改成程序自身或 <code>libc</code> 中的现有函数（<code>ret2libc</code> / ROP 面向返回编程）。</p>
+<p>下面这个最小示例只用于本地观察防护效果（不要用它写攻击代码）。它故意用 <code>strcpy</code> 把命令行参数拷进 16 字节的栈缓冲区：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* stack_demo.c：越界写入观察 Canary/ASan 如何拦截；仅用于本地实验 */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;string.h&gt;</span></span>
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">copy_name</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">char</span> *name)</span> {
+    <span class="hljs-type">char</span> buf[<span class="hljs-number">16</span>];
+    <span class="hljs-built_in">strcpy</span>(buf, name); <span class="hljs-comment">/* 危险：不检查长度；应改为 snprintf(buf, sizeof buf, &quot;%s&quot;, name) */</span>
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;name = %s\n&quot;</span>, buf);
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">int</span> argc, <span class="hljs-type">char</span> **argv)</span> {
+    <span class="hljs-type">const</span> <span class="hljs-type">char</span> *name = (argc &gt; <span class="hljs-number">1</span>) ? argv[<span class="hljs-number">1</span>] : <span class="hljs-string">&quot;alice&quot;</span>;
+    copy_name(name);
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}</code></pre></div>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># 正常输入 + 超长输入，观察栈保护/ASan 的反应</span>
+gcc -std=c11 -O0 -g -fstack-protector-strong stack_demo.c -o stack_demo
+./stack_demo alice
+./stack_demo AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA   <span class="hljs-comment"># 32 个 A，超过 buf[16]</span>
+
+gcc -std=c11 -O0 -g -fsanitize=address stack_demo.c -o stack_demo_asan
+./stack_demo_asan AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</code></pre></div>
+<p>预期现象：<code>./stack_demo alice</code> 正常打印 <code>name = alice</code>；超长输入时，只开 Canary 的版本通常会在函数返回前触发 <code>*** stack smashing detected ***: terminated</code>（或直接 <code>SIGSEGV</code>），开了 ASan 的版本则会报 <code>stack-buffer-overflow</code> 并给出写入地址与调用栈。具体表现随编译器/内核略有差异，但都不会“静默成功”。</p>
 <p>现代操作系统与编译器构建了纵深防御体系，其中最核心的三道防线是：</p>
 <div class="table-wrap"><table>
 <thead>
@@ -590,6 +684,35 @@ objdump -d abi_demo | awk <span class="hljs-string">&#x27;/&lt;absdiff_cmov&gt;:
   fact(1): &amp;marker = 0x7ffc8a1b43a0
   fact(3) = 6</code></pre></div>
 <p>可见每次递归调用 <code>trace_fact</code> 的局部变量地址恰好严格下降了 <code>0x20</code>（32 字节，是 16 字节对齐的整数倍）！</p>
+<h2 id="面试高频与速查"><a class="heading-anchor" href="#面试高频与速查" aria-hidden="true">#</a>面试高频与速查</h2>
+<p><strong>Q：函数调用时参数怎么传递？超过 6 个整型参数怎么办？浮点参数呢？</strong>
+A：System V AMD64 下前 6 个整型/指针参数依次放 <code>%rdi, %rsi, %rdx, %rcx, %r8, %r9</code>；前 8 个浮点参数走 <code>%xmm0</code>～<code>%xmm7</code>；超过的部分放栈上，调用者从右到左压栈。被调用函数入口时第 7 个整型参数在 <code>8(%rsp)</code>（返回地址占了 <code>0(%rsp)</code>），带帧指针时在 <code>16(%rbp)</code>。</p>
+<p><strong>Q：caller-saved 和 callee-saved 有什么区别？为什么需要？</strong>
+A：caller-saved 寄存器（<code>%rax, %rcx, %rdx, %rsi, %rdi, %r8~%r11</code>）调用者若想在调用后继续使用，必须在调用前自己保存；callee-saved（<code>%rbx, %rbp, %r12~%r15</code>）由被调用函数负责恢复，调用者可以假设它们跨调用不变。这样约定后，双方都能少保存寄存器，兼顾性能与正确性。</p>
+<p><strong>Q：为什么函数入口处 <code>%rsp</code> 不是 16 字节对齐？什么时候会因此崩？</strong>
+A：ABI 要求 <code>call</code> 前 <code>%rsp</code> 是 16 的倍数，<code>call</code> 压入 8 字节返回地址，所以入口时 <code>%rsp</code> 除以 16 余 8。序言里 <code>push %rbp</code> 或 <code>sub $8, %rsp</code> 是为了恢复对齐。若手写汇编/跳板函数在调用 <code>printf</code> 前没对齐，<code>printf</code> 内部的 <code>movaps</code> 访问非对齐栈地址会触发 GP 异常，表现为莫名其妙的 <code>SIGSEGV</code>。</p>
+<p><strong>Q：<code>leaq</code> 和 <code>movq</code> 有什么区别？为什么编译器爱用 <code>leaq</code> 做算术？</strong>
+A：<code>movq 8(%rdi), %rax</code> 会真的读内存；<code>leaq 8(%rdi), %rax</code> 只计算地址 <code>%rdi + 8</code> 并写入寄存器，不访存、不改条件码。它能在一个周期内完成“基址 + 变址 × {1,2,4,8} + 常数”的线性组合，所以编译器用 <code>leaq (%rdi,%rdi,2), %rax</code> 算 <code>3*x</code>，用 <code>leaq</code> 做数组寻址和带偏置的加法。</p>
+<p><strong>Q：<code>cmp</code> 之后 <code>jl</code> 和 <code>jb</code> 有什么区别？为什么有符号比较要判 <code>SF ^ OF</code>？</strong>
+A：<code>jl</code> 用于有符号小于，条件是 <code>SF ^ OF</code>；<code>jb</code> 用于无符号小于，条件是 <code>CF</code>。有符号减法可能溢出并翻转符号位，异或 <code>OF</code> 正好抵消这次翻转；无符号减法只看借位。搞混两者会导致比较结果在负数或大于 2^63 时出错。</p>
+<p><strong>Q：<code>cmov</code> 不是能消除分支吗？为什么不能无脑用？</strong>
+A：<code>cmov</code> 要同时算两条路径，两条路径的输入/计算都必须安全、无副作用；若一条路径会解引用空指针、越界、除零或非常昂贵，编译器会退回条件跳转。<code>cmov</code> 也有固定代价，分支高度可预测时反而更慢。是否使用要看失误率与分支代价（参见第 4 章）。</p>
+<p><strong>Q：结构体为什么会有填充？怎么优化？<code>packed</code> 有什么风险？</strong>
+A：成员要满足各自对齐，结构体总大小还要是最大对齐值的倍数（保证数组步长），所以编译器插入内部填充和尾部填充。把成员按对齐值从大到小排列通常能消除填充；<code>packed</code> 取消填充会带来非对齐访问，可能触发 SIMD/原子指令异常或在 ARM 上变慢，只适合协议/硬件寄存器等必须逐字节布局的场景。</p>
+<p><strong>Q：栈溢出是怎么发生的？Canary、NX、ASLR 各防什么？</strong>
+A：局部数组向高地址写越界，覆盖保存的 <code>%rbp</code> 和返回地址，<code>ret</code> 时控制流被劫持。Canary 在返回前校验守护值，防连续写覆盖返回地址；NX 让栈不可执行，防直接执行 Shellcode；ASLR 随机化栈/库基址，防硬编码跳转。它们各自都能被信息泄露、ROP、直接跳写等绕过，所以需要组合使用，再加上 PIE、RELRO、FORTIFY。</p>
+<p><strong>Q：为什么 release 版本崩溃难查？怎么保留可排查性？</strong>
+A：<code>-O2</code> 会内联、重排、省略帧指针，变量和行号可能对不上；strip 掉符号后 <code>bt</code> 只有地址。发布构建保留 <code>-g</code> 的符号文件（单独归档）、开启 <code>-fno-omit-frame-pointer</code> 便于栈回溯、打开 core dump；崩溃后用对应符号文件 + <code>gdb ./prog core</code> 还原。不要用 <code>-O0</code> 发布，也不要为了体积把符号全部丢掉且不留备份。</p>
+<p><strong>Q：<code>%eax</code> 写 32 位会清零高 32 位，写 <code>%al</code> 呢？为什么编译器清零用 <code>xorl %eax, %eax</code>？</strong>
+A：写 32 位子寄存器会把高 32 位清零；写 8/16 位只改低位，保留其余位。32 位清零指令编码更短，且 <code>xor</code> 对寄存器自身做异或会打破对旧值的依赖，有利于乱序执行和寄存器重命名，所以编译器常用 <code>xorl %eax, %eax</code> 清 64 位寄存器。</p>
+<p><strong>一句话记住</strong>：</p>
+<ul>
+<li>前 6 个整型参数进寄存器、第 7 个起进栈；入口 <code>%rsp</code> 余 8，序言 <code>push %rbp</code> 或 <code>sub $8</code> 补对齐。</li>
+<li>读汇编先找 <code>call</code>/<code>ret</code>、<code>push</code>/<code>sub $N, %rsp</code>、<code>(%rbp)</code>/<code>(%rsp)</code>；<code>leaq</code> 可能只是算术。</li>
+<li>结构体按最大对齐值收尾，按对齐值降序排成员；序列化别直接 <code>fwrite</code> 整个结构体。</li>
+<li>栈溢出靠 Canary + NX + ASLR + PIE/RELRO 组合防；<code>packed</code> 是协议特例，不是常规优化。</li>
+<li>崩溃排查：调试构建 <code>-g -fno-omit-frame-pointer</code>，保留符号，开 core dump，用 <code>bt</code>、<code>info registers</code>、<code>x/</code> 看栈。</li>
+</ul>
 <h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -602,7 +725,7 @@ objdump -d abi_demo | awk <span class="hljs-string">&#x27;/&lt;absdiff_cmov&gt;:
 <tbody><tr>
 <td>手写内联汇编或跳板函数内调 <code>printf</code> 莫名其妙 <code>SIGSEGV</code></td>
 <td>进入目标函数前未满足 <strong>16 字节栈对齐</strong>，<code>movaps</code> 访问非对齐栈地址触发 GP 异常</td>
-<td>在 <code>call</code> 之前确保 <code>%rsp % 16 == 0</code>（入口处 <code>%rsp % 16 == 8</code>）</td>
+<td>在 <code>call</code> 之前确保 <code>%rsp</code> 是 16 的倍数（入口处 <code>%rsp</code> 余 8）</td>
 </tr>
 <tr>
 <td>64 位寄存器写高字节或 8 位子寄存器后残留脏数据</td>
@@ -624,9 +747,165 @@ objdump -d abi_demo | awk <span class="hljs-string">&#x27;/&lt;absdiff_cmov&gt;:
 <td>当 <code>strlen(src) &gt;= n</code> 时，<code>strncpy</code> <strong>不会自动追加末尾空字符</strong></td>
 <td>改用 <code>snprintf(dst, n, &quot;%s&quot;, src)</code> 或显式补 <code>dst[n - 1] = '\0'</code></td>
 </tr>
+<tr>
+<td>release 版崩溃但 <code>bt</code> 全是 <code>??</code>，线上无法复现</td>
+<td>编译时未保留符号/帧指针，或 core dump 被关闭</td>
+<td>发布构建保留 <code>-g</code> 符号文件，加 <code>-fno-omit-frame-pointer</code>，确认 <code>ulimit -c</code> 与 core 保存路径；用 <code>addr2line</code> 还原地址</td>
+</tr>
+<tr>
+<td>gdb 里变量显示 <code>&lt;optimized out&gt;</code>，单步跳来跳去</td>
+<td><code>-O2</code> 内联、重排和寄存器分配改变了变量生命周期</td>
+<td>调试用 <code>-Og -g</code>（或 <code>-O0 -g</code>），必要时对目标函数加 <code>__attribute__((noinline))</code>；不要用 <code>-O0</code> 的结果推断性能</td>
+</tr>
+<tr>
+<td>结构体直接 <code>memcmp</code> 比较两个对象偶尔不相等</td>
+<td>填充字节未初始化，内容不确定</td>
+<td>逐字段比较；或先用 <code>memset(&amp;obj, 0, sizeof obj)</code> 并明确填充语义，但跨平台仍不可靠</td>
+</tr>
+<tr>
+<td>递归/大局部数组导致 <code>SIGSEGV</code>，栈很小</td>
+<td>栈大小受限（<code>ulimit -s</code>，默认常见 8 MB），深递归或大数组耗尽栈</td>
+<td>改迭代/显式栈结构，或把大数组放堆/静态区；检查 <code>ulimit -s</code> 与 <code>pthread_attr_setstacksize</code></td>
+</tr>
+<tr>
+<td>调用可变参数函数（如 <code>printf</code>）时浮点参数错乱</td>
+<td>调用者未按 ABI 设置 <code>%al</code> 表示用了多少 XMM 寄存器，或缺少函数原型</td>
+<td>包含正确头文件、开启 <code>-Wstrict-prototypes</code>；不要自己声明 <code>printf</code> 的错原型，也不要省略 <code>#include</code></td>
+</tr>
+<tr>
+<td>栈保护没生效，明明开了 <code>-fstack-protector-strong</code></td>
+<td>函数没有局部数组/缓冲区，或编译选项被覆盖；也可能被 <code>-fno-stack-protector</code> 关掉</td>
+<td>用 <code>readelf -s ./prog | grep stack_chk</code> 与 <code>objdump</code> 看是否插入 <code>%fs:0x28</code> 校验；确认最终编译命令</td>
+</tr>
+<tr>
+<td>在 <code>-O2</code> 下用 <code>volatile</code> 看递归栈地址发现地址重复</td>
+<td>编译器复用栈帧/尾调用优化，或变量被优化</td>
+<td>调试时加 <code>-O0 -fno-omit-frame-pointer</code>，或对函数加 <code>noinline</code>；研究栈帧不要用 <code>-O2</code></td>
+</tr>
 </tbody></table></div>
+<h3 id="排错命令与定位步骤"><a class="heading-anchor" href="#排错命令与定位步骤" aria-hidden="true">#</a>排错命令与定位步骤</h3>
+<p>崩溃、栈帧、结构体和安全问题，建议按“可调试构建 → gdb/core → 安全属性 → ASan”的顺序处理：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># 1) 调试构建：保留符号与帧指针，打开栈保护（abi_demo.c 来自本章完整示例）</span>
+gcc -std=c11 -Og -g -fno-omit-frame-pointer -fstack-protector-strong abi_demo.c -o abi_demo_dbg
+
+<span class="hljs-comment"># 2) 用 gdb 看调用栈与栈帧（断在 trace_fact 入口，尚未执行序言）</span>
+gdb -q ./abi_demo_dbg
+<span class="hljs-comment"># (gdb) break trace_fact</span>
+<span class="hljs-comment"># (gdb) run</span>
+<span class="hljs-comment"># (gdb) bt                 # 看调用栈</span>
+<span class="hljs-comment"># (gdb) info registers rsp rbp rdi</span>
+<span class="hljs-comment"># (gdb) x/16gx $rsp        # 看栈内容（返回地址、保存的 rbp/rbx、局部变量）</span>
+<span class="hljs-comment"># (gdb) disassemble /m     # 源码与汇编对照</span>
+
+<span class="hljs-comment"># 3) 若程序崩溃：确认 core 已打开，复现后把 core 交给 gdb（把 ./your_prog 换成实际程序）</span>
+<span class="hljs-built_in">ulimit</span> -c unlimited
+./your_prog                <span class="hljs-comment"># 触发崩溃，core 路径见 /proc/sys/kernel/core_pattern</span>
+gdb -q ./your_prog core
+<span class="hljs-comment"># (gdb) bt                 # 看调用栈</span>
+<span class="hljs-comment"># (gdb) frame 2            # 切到崩溃帧</span>
+<span class="hljs-comment"># (gdb) info locals        # 局部变量</span>
+<span class="hljs-comment"># (gdb) info registers rsp rbp rip</span>
+<span class="hljs-comment"># (gdb) x/16gx $rsp        # 看栈内容（返回地址、保存的 rbp、参数）</span></code></pre></div>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># 4) 检查安全属性与结构体布局：Canary、NX、PIE、ASLR</span>
+gcc -O0 -g -fstack-protector-strong stack_demo.c -o stack_demo_dbg
+readelf -s ./stack_demo_dbg | grep stack_chk       <span class="hljs-comment"># 应看到 __stack_chk_fail 引用</span>
+readelf -lW ./stack_demo_dbg | grep GNU_STACK      <span class="hljs-comment"># 标志为 RW（无 E）表示 NX；RWE 表示可执行栈</span>
+readelf -h ./stack_demo_dbg | grep Type            <span class="hljs-comment"># ET_DYN（PIE）还是 ET_EXEC</span>
+<span class="hljs-built_in">cat</span> /proc/sys/kernel/randomize_va_space            <span class="hljs-comment"># 2 表示 ASLR 开启</span>
+checksec --file=./stack_demo_dbg 2&gt;/dev/null || <span class="hljs-literal">true</span> <span class="hljs-comment"># 需要 pwntools</span>
+
+<span class="hljs-comment"># 结构体布局：pahole 需要 dwarves，且程序带 -g；也可以自己写 offsetof 程序</span>
+gcc -O0 -g abi_demo.c -o abi_demo_dbg
+pahole -C Bad ./abi_demo_dbg 2&gt;/dev/null || <span class="hljs-literal">true</span></code></pre></div>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># 5) 栈/堆越界优先用 ASan；注意它会改变栈布局，不要用它研究真实栈帧</span>
+gcc -std=c11 -g -O1 -fsanitize=address -fno-omit-frame-pointer stack_demo.c -o stack_demo_asan
+./stack_demo_asan AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA   <span class="hljs-comment"># 应报 stack-buffer-overflow</span></code></pre></div>
+<p>定位时看四个信号：<code>bt</code> 里返回地址是否落在预期函数；栈上是否出现被覆盖的返回地址/Canary；<code>objdump</code> 里 <code>call</code> 前 <code>%rsp</code> 是否对齐、循环是否异常；安全属性里 Canary/NX/PIE/RELRO 是否缺失。若 <code>gdb</code> 报无法打开 core，先确认 core 生成路径（<code>/proc/sys/kernel/core_pattern</code>）和 <code>ulimit -c</code>；容器里可能被限制，需要改宿主配置。</p>
+<h3 id="工程实践建议"><a class="heading-anchor" href="#工程实践建议" aria-hidden="true">#</a>工程实践建议</h3>
+<ul>
+<li><strong>跨 ABI 只传明确类型</strong>：用 <code>int32_t</code>/<code>uint64_t</code>/<code>size_t</code> 等固定宽度类型，避免 <code>long</code> 在 Windows/Linux 宽度不同；跨语言接口显式声明调用约定，别依赖“碰巧能跑”。</li>
+<li><strong>序列化不要直接写结构体</strong>：逐字段编码（或使用 Protobuf/FlatBuffers 等格式），并固定字节序与对齐；结构体内存布局是 ABI/编译器相关的，不是协议。</li>
+<li><strong>接口设计减少栈风险</strong>：不返回局部指针、不把大数组放栈上、优先值返回结构体；拷贝接口明确长度与截断语义，用 <code>snprintf</code>/<code>memcpy</code> 显式处理 <code>'\0'</code>。</li>
+<li><strong>调试与发布构建分离</strong>：调试用 <code>-Og -g</code>；发布保留符号文件、开 <code>-fno-omit-frame-pointer</code>、配置 core dump 与符号服务器；不要用 <code>-O0</code> 发布。</li>
+<li><strong>安全基线</strong>：启用 <code>-fstack-protector-strong</code>、<code>-D_FORTIFY_SOURCE=2</code>、<code>-fPIE -pie</code>、<code>-Wl,-z,relro,-z,now</code>；禁用 <code>gets</code>、<code>strcpy</code>、无宽度 <code>scanf(&quot;%s&quot;)</code>；高危路径加 ASan/UBSan 回归。</li>
+<li><strong>性能优化先看布局</strong>：结构体按对齐降序排、关注热点对象是否跨缓存行；谨慎使用 <code>packed</code>，先测量非对齐访问的代价。</li>
+<li><strong>可观测性</strong>：崩溃日志记录构建版本、符号文件映射、寄存器与栈快照；线上能拿到 core 或至少 <code>bt</code> + 模块基址，别只打一句“segfault”。</li>
+</ul>
+<h2 id="实战小任务"><a class="heading-anchor" href="#实战小任务" aria-hidden="true">#</a>实战小任务</h2>
+<p><strong>目标（约 25 分钟）</strong>：用 <code>objdump</code> 和 <code>gdb</code> 亲手验证一次 8 参数函数调用，确认“前 6 个整型参数走寄存器、第 7/8 个走栈”，并找到返回地址与保存的帧指针。</p>
+<p><strong>步骤 1：写调用程序</strong>。保存为 <code>call_demo.c</code>：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* call_demo.c：8 个 long 参数，验证 System V 参数传递与栈帧 */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+
+__attribute__((noinline))
+<span class="hljs-type">long</span> <span class="hljs-title function_">sum8</span><span class="hljs-params">(<span class="hljs-type">long</span> a, <span class="hljs-type">long</span> b, <span class="hljs-type">long</span> c, <span class="hljs-type">long</span> d, <span class="hljs-type">long</span> e, <span class="hljs-type">long</span> f, <span class="hljs-type">long</span> g, <span class="hljs-type">long</span> h)</span> {
+    <span class="hljs-keyword">return</span> a + b + c + d + e + f + g + h;
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> {
+    <span class="hljs-type">long</span> r = sum8(<span class="hljs-number">1</span>, <span class="hljs-number">2</span>, <span class="hljs-number">3</span>, <span class="hljs-number">4</span>, <span class="hljs-number">5</span>, <span class="hljs-number">6</span>, <span class="hljs-number">7</span>, <span class="hljs-number">8</span>);
+    <span class="hljs-built_in">printf</span>(<span class="hljs-string">&quot;sum8 = %ld\n&quot;</span>, r);
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}</code></pre></div>
+<p><strong>步骤 2：编译并运行</strong>。用 <code>-O0 -g -fno-omit-frame-pointer -no-pie</code> 让帧结构最直观、地址固定：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">gcc -std=c11 -O0 -g -fno-omit-frame-pointer -no-pie call_demo.c -o call_demo
+./call_demo</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">sum8 = 36</code></pre></div>
+<p><strong>步骤 3：看反汇编</strong>。观察前 6 个参数如何写入局部变量、第 7/8 个参数如何从 <code>0x10(%rbp)</code>、<code>0x18(%rbp)</code> 读出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">objdump -d --no-show-raw-insn call_demo | sed -n <span class="hljs-string">&#x27;/&lt;sum8&gt;:/,/^$/p&#x27;</span></code></pre></div>
+<p>典型输出（GCC 版本不同，指令顺序可能略有差异，但偏移关系一致）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">0000000000401126 &lt;sum8&gt;:
+  401126: push   %rbp
+  401127: mov    %rsp,%rbp
+  40112a: mov    %rdi,-0x8(%rbp)     # a
+  40112e: mov    %rsi,-0x10(%rbp)    # b
+  401132: mov    %rdx,-0x18(%rbp)    # c
+  401136: mov    %rcx,-0x20(%rbp)    # d
+  40113a: mov    %r8,-0x28(%rbp)     # e
+  40113e: mov    %r9,-0x30(%rbp)     # f
+  ...
+  401152: mov    0x10(%rbp),%rax     # g：第 7 个参数
+  ...
+  40115b: mov    0x18(%rbp),%rax     # h：第 8 个参数</code></pre></div>
+<p><strong>步骤 4：用 gdb 在函数入口看寄存器和栈</strong>：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">gdb -q ./call_demo
+<span class="hljs-comment"># (gdb) break *sum8        # 停在第一条指令，尚未执行序言</span>
+<span class="hljs-comment"># (gdb) run</span>
+<span class="hljs-comment"># (gdb) info registers rdi rsi rdx rcx r8 r9</span>
+<span class="hljs-comment"># (gdb) x/4gx $rsp</span>
+<span class="hljs-comment"># (gdb) continue</span></code></pre></div>
+<p>预期输出（地址因机器/环境不同而不同）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">(gdb) info registers rdi rsi rdx rcx r8 r9
+rdi            0x1                 1
+rsi            0x2                 2
+rdx            0x3                 3
+rcx            0x4                 4
+r8             0x5                 5
+r9             0x6                 6
+(gdb) x/4gx $rsp
+0x7fffffffe3a8: 0x00000000004011c9      0x0000000000000007
+0x7fffffffe3b8: 0x0000000000000008      0x0000000000000000
+(gdb) continue
+sum8 = 36</code></pre></div>
+<p>解释：<code>$rsp</code> 指向返回地址（<code>0x4011c9</code>，<code>main</code> 中 <code>call</code> 的下一条指令）；<code>$rsp+8</code> 是第 7 个参数 <code>g=7</code>，<code>$rsp+16</code> 是第 8 个参数 <code>h=8</code>。若在函数序言执行后看，保存的 <code>%rbp</code> 也压栈，<code>g</code> 就在 <code>0x10(%rbp)</code>、<code>h</code> 在 <code>0x18(%rbp)</code>。</p>
+<p><strong>验收标准</strong>：</p>
+<ul>
+<li>能在 <code>sum8</code> 的反汇编里指出 6 个寄存器参数与 2 个栈参数，并解释为什么栈参数偏移是 <code>0x10</code>/<code>0x18(%rbp)</code>。</li>
+<li>gdb 中 <code>info registers</code> 显示 <code>rdi..r9</code> 分别为 1..6；<code>x/4gx $rsp</code> 第一项是返回地址，第二、三项是 7 和 8。</li>
+<li>能解释 <code>push %rbp; mov %rsp, %rbp</code> 后栈帧的形状，以及 <code>call</code> 压入返回地址如何影响入口 <code>%rsp</code> 对齐。</li>
+<li>能说出至少一个“第 7/8 个参数在栈上”引发的真实坑（如手写跳板、FFI 参数错位、可变参数）。</li>
+</ul>
+<p><strong>可选扩展</strong>：再加一个 <code>double</code> 参数函数，验证浮点参数走 <code>%xmm0</code>～<code>%xmm7</code>；或用 <code>gcc -O2</code> 重新编译，观察帧指针被省略、局部变量不再落栈，以及 <code>gdb bt</code> 的表现差异。</p>
 <h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
-<p>这一章我们把 C 程序的静态抽象翻译成了 x86-64 处理器上实实在在的字节与控制流：16 个通用寄存器按 System V ABI 各司其职，<code>%rdi..%r9</code> 与 <code>%xmm0..%xmm7</code> 负责高速传参，callee-saved 与 caller-saved 划分了跨函数保存责任；比例变址寻址公式 <code>Imm(rb, ri, s)</code> 让 <code>leaq</code> 成为高效算术工具；条件码 <code>CF/ZF/SF/OF</code> 将无符号与有符号比较统一为布尔组合，而 <code>cmov</code> 则以数据依赖消除分支惩罚；递归栈帧与结构体对齐揭示了字节排布与性能/安全之间的深刻联系，Canary、NX 与 ASLR 则共同构筑了现代进程栈安全底座。</p>
+<ul>
+<li><strong>ABI 是编译器与硬件的契约</strong>：前 6 个整型参数进 <code>%rdi..%r9</code>，前 8 个浮点参数进 <code>%xmm0..%xmm7</code>，其余走栈；caller-saved 与 callee-saved 划清保存责任。</li>
+<li><strong>读汇编抓主线</strong>：<code>call</code>/<code>ret</code>、<code>push</code>/<code>sub $N, %rsp</code>、<code>(%rbp)</code>/<code>(%rsp)</code>、<code>leaq</code>、<code>cmp</code> + <code>j*</code>/<code>cmov*</code>；看懂这些就能还原栈帧和参数。</li>
+<li><strong>栈对齐与红区</strong>：<code>call</code> 前 <code>%rsp</code> 是 16 的倍数，入口余 8；序言补对齐；叶子函数可用 128 字节红区，但调用了其他函数就不能用。</li>
+<li><strong>结构体对齐</strong>：成员按各自对齐值放置，总大小向上取整到最大对齐值的倍数；按对齐值降序排成员可消除填充，<code>packed</code> 只在协议/寄存器场景使用。</li>
+<li><strong>安全防线</strong>：栈溢出靠 Canary（检测返回地址前的守护值）、NX（栈不可执行）、ASLR+PIE（随机基址）、RELRO（保护 GOT）组合防御；单靠一项都能被绕过。</li>
+<li><strong>查哪里</strong>：崩溃先找“常见坑”表，用 <code>gdb bt</code>/<code>info registers</code>/<code>x/</code> 看现场，用 <code>objdump -d</code> 看调用与序言，用 <code>readelf</code>/<code>checksec</code> 看安全属性；调试构建用 <code>-Og -g -fno-omit-frame-pointer</code>。</li>
+</ul>
 <p>然而，单个 <code>.c</code> 文件编译出来的机器码里，遇到 <code>printf</code> 这样的外部函数调用时，它还不知道目标地址在哪。下一章我们将深入 <strong>编译流水线、ELF 文件双视角结构、强弱符号解析、重定位手算以及动态链接的 GOT/PLT 延迟绑定全流程</strong>！</p>
 <h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
 <p><strong>练习 1</strong>：已知某段 x86-64 寄存器状态为 <code>%rax = 0x100</code>，<code>%rcx = 0x04</code>，<code>%rdx = 0x2000</code>。请计算下列指令执行后目标寄存器的值（或访问的内存地址）：</p>
@@ -659,31 +938,30 @@ objdump -d abi_demo | awk <span class="hljs-string">&#x27;/&lt;absdiff_cmov&gt;:
 <li><code>x</code>（1B，对齐 1）：偏移 <code>32</code></li>
 <li>尾部填充 <strong>7B</strong>（偏移 <code>33</code>～<code>39</code>），使总大小对齐到 8 的倍数</li>
 </ul>
-<p>因此原结构 <code>sizeof(struct Mix) = 40</code>（内部填充 1B + 尾填充 7B = 8B）。
-<strong>重排优化</strong>：将两个 <code>char</code>（<code>c</code>, <code>x</code>）移到 <code>short s</code> 附近：
+<p>因此原结构 <code>sizeof(struct Mix) = 40</code>（内部填充 1B + 尾填充 7B = 8B）。</p>
+<p><strong>重排优化</strong>：将两个 <code>char</code>（<code>c</code>, <code>x</code>）移到 <code>short s</code> 附近：
 <code>void *p;</code> (0..7) → <code>int arr[5];</code> (8..27) → <code>short s;</code> (28..29) → <code>char c;</code> (30) → <code>char x;</code> (31)。
-有效数据 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8</mn><mo>+</mo><mn>20</mn><mo>+</mo><mn>2</mn><mo>+</mo><mn>1</mn><mo>+</mo><mn>1</mn><mo>=</mo><mn>32</mn></mrow><annotation encoding="application/x-tex">8 + 20 + 2 + 1 + 1 = 32</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">32</span></span></span></span></span> 字节，正好是 8 的倍数，<strong>重排后 <code>sizeof = 32</code>（零填充）！</strong></p>
+有效数据 <code>8 + 20 + 2 + 1 + 1 = 32</code> 字节，正好是 8 的倍数，<strong>重排后 <code>sizeof = 32</code>（零填充）！</strong></p>
 </div></details>
 <p><strong>练习 3</strong>：某函数执行 <code>cmpq %rsi, %rdi</code>（计算 <code>%rdi - %rsi</code>），得到条件码 <code>CF=1, ZF=0, SF=0, OF=1</code>。请判断：</p>
 <ol>
 <li>若把 <code>%rdi</code> 与 <code>%rsi</code> 当作<strong>无符号数</strong>，哪个更大？</li>
-<li>若把它们当作<strong>有符号补码数</strong>，哪个更大？
-并举出一组具体的 8 位整数例子说明这种情况确实存在。</li>
+<li>若把它们当作<strong>有符号补码数</strong>，哪个更大？</li>
+<li>这样的条件码组合在单次减法中可能出现吗？请给出推理。</li>
 </ol>
 <details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
 <li>无符号比较看 <code>CF</code>：<code>CF = 1</code> 表示产生借位，即无符号 <strong><code>%rdi &lt; %rsi</code></strong>（<code>jb</code> 成立）。</li>
 <li>有符号比较看 <code>SF ^ OF</code>：<code>0 ^ 1 = 1</code>，即有符号 <strong><code>%rdi &lt; %rsi</code></strong>（<code>jl</code> 成立）。</li>
-<li>8 位具体例子：取 <code>a = -128 (0x80)</code>，<code>b = 127 (0x7F)</code>，尝试 <code>a - b</code>：无符号角度 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>128</mn><mo>≥</mo><mn>127</mn></mrow><annotation encoding="application/x-tex">128 \ge 127</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7804em;vertical-align:-0.136em;"></span><span class="mord">128</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">127</span></span></span></span></span> 所以 <code>CF=0</code>，不符合本例 <code>CF=1</code>。我们需要 <code>a &lt; b</code> 同时无符号和有符号都成立且产生有符号溢出！取 <strong><code>a = 0x80 (-128 / 128)</code></strong>？不，需要 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi></mrow><annotation encoding="application/x-tex">a</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">a</span></span></span></span></span>（负数，高位 1）<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>&lt;</mo><mi>b</mi></mrow><annotation encoding="application/x-tex">&lt; b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">b</span></span></span></span></span>（正数，高位 0）在有符号下成立，同时在无符号下 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>&lt;</mo><mi>b</mi></mrow><annotation encoding="application/x-tex">a &lt; b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="mord mathnormal">a</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">b</span></span></span></span></span> 不可能因为高位 1 大于高位 0！
-<strong>关键检验</strong>：如果 <code>a</code> 是负数且 <code>b</code> 是正数，那么无符号 <code>a &gt;= 2^{w-1} &gt; b</code>，所以 <code>CF</code> 必为 0；反之若 <code>a</code> 是正数且 <code>b</code> 是负数，那么无符号 <code>a &lt; b</code>（<code>CF = 1</code>），此时 <code>a - b</code> 发生<strong>正溢出</strong>得负数（<code>SF = 1, OF = 1</code>）！
-因此 <strong>在 x86-64 的单次 <code>cmp</code> 减法中，<code>CF=1, ZF=0, SF=0, OF=1</code> 在数学上根本不可能同时出现！</strong> 验证了有符号溢出 <code>OF=1</code> 时，<code>a</code> 和 <code>b</code> 必异号：若 <code>a&gt;=0, b&lt;0</code>，减法结果必为负（<code>SF=1</code>）；若 <code>a&lt;0, b&gt;=0</code>，无符号无借位（<code>CF=0</code>）。这是一道检验是否真正理解补码与标志位硬件逻辑的绝佳陷阱题！</li>
+<li><strong><code>CF=1, ZF=0, SF=0, OF=1</code> 在单次 <code>cmp</code> 减法中不可能同时出现！</strong> 推理：有符号溢出 <code>OF=1</code> 意味着两个操作数异号。若 <code>a &gt;= 0, b &lt; 0</code>，则无符号下 <code>a &lt; b</code>、<code>CF=1</code>，但 <code>a - b</code> 是正溢出，结果应为负数（<code>SF=1</code>）；若 <code>a &lt; 0, b &gt;= 0</code>，则无符号下 <code>a &gt;= b</code>、<code>CF=0</code>，且结果为负（<code>SF=1</code>）。两种情形都得不到 <code>SF=0</code>。因此不存在同时满足 <code>CF=1, SF=0, OF=1</code> 的减法。这是一道检验是否真正理解补码与标志位硬件逻辑的陷阱题；顺便说明：无符号与有符号比较结果不同是可能的（例如 <code>a</code> 为负数、<code>b</code> 为正数时），只是具体的标志组合要受硬件逻辑约束。</li>
 </ol>
 </div></details>
 <p><strong>练习 4</strong>：假设一个程序开启了 <strong>Stack Canary</strong> 和 <strong>NX</strong>，但<strong>关闭了 ASLR</strong>。为什么攻击者即便无法向栈注入并执行 Shellcode，依然可能通过一次信息泄露或漏洞达成控制流劫持？请简述核心思路。</p>
 <details><summary>参考答案与解题思路</summary><div class="details-body"><p>关闭 ASLR 意味着 <code>libc.so</code> 和主可执行文件的基地址每次启动完全固定：</p>
 <ol>
 <li><strong>针对 NX</strong>：攻击者不再把代码写在栈上，而是采用 <strong>ROP（Return-Oriented Programming）</strong> 或 <strong><code>ret2libc</code></strong>——在已知固定地址的 <code>.text</code> 段与 <code>libc</code> 里寻找以 <code>ret</code> 结尾的短指令序列（Gadgets），把这些地址连同参数按顺序拼接成伪造调用链覆盖到栈上，每执行完一个 <code>ret</code> 就自动弹出下一个 gadget 地址，完全不需要栈具备可执行权限。</li>
-<li><strong>针对 Canary</strong>：单纯栈溢出覆盖返回地址一定会先破坏 Canary，但若存在<strong>格式化字符串漏洞</strong>（如 <code>printf(user_input)</code> 用 <code>%p</code> 打印栈内容）或<strong>任意相对地址写漏洞</strong>（直接跳过 Canary 修改返回地址），攻击者就可以原样写回 Canary 或彻底绕开它。因此现代加固必须把 Canary、NX、ASLR/PIE 和 RELRO 组合启用，缺一不可。</li>
+<li><strong>针对 Canary</strong>：单纯栈溢出覆盖返回地址一定会先破坏 Canary，但若存在<strong>格式化字符串漏洞</strong>（如 <code>printf(user_input)</code> 用 <code>%p</code> 打印栈内容）或<strong>任意相对地址写漏洞</strong>（直接跳过 Canary 修改返回地址），攻击者就可以原样写回 Canary 或彻底绕开它。</li>
 </ol>
+<p>因此现代加固必须把 Canary、NX、ASLR/PIE 和 RELRO 组合启用，缺一不可；同时要消除信息泄露（格式化字符串、越界读、未初始化内存）这类“先手”漏洞。</p>
 </div></details>
 
       </div>
@@ -698,6 +976,7 @@ objdump -d abi_demo | awk <span class="hljs-string">&#x27;/&lt;absdiff_cmov&gt;:
   <div class="toc-title">本页目录</div>
   <ul class="toc-list">
     <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#程序员视角这章用在哪">程序员视角：这章用在哪</a></li>
     <li class="toc-h2"><a href="#16-个通用寄存器与-system-v-abi-契约">16 个通用寄存器与 System V ABI 契约</a></li>
     <li class="toc-h2"><a href="#寻址模式与-leaq-的双重身份">寻址模式与 leaq 的双重身份</a></li>
     <li class="toc-h2"><a href="#条件码跳转指令与-cmov-无分支化">条件码、跳转指令与 cmov 无分支化</a></li>
@@ -706,7 +985,11 @@ objdump -d abi_demo | awk <span class="hljs-string">&#x27;/&lt;absdiff_cmov&gt;:
     <li class="toc-h2"><a href="#结构体内存对齐与填充字节计算">结构体内存对齐与填充字节计算</a></li>
     <li class="toc-h2"><a href="#栈缓冲区溢出原理与现代三大缓解机制">栈缓冲区溢出原理与现代三大缓解机制</a></li>
     <li class="toc-h2"><a href="#完整可运行-c-示例与预期输出">完整可运行 C 示例与预期输出</a></li>
+    <li class="toc-h2"><a href="#面试高频与速查">面试高频与速查</a></li>
     <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h3"><a href="#排错命令与定位步骤">排错命令与定位步骤</a></li>
+    <li class="toc-h3"><a href="#工程实践建议">工程实践建议</a></li>
+    <li class="toc-h2"><a href="#实战小任务">实战小任务</a></li>
     <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
     <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
   </ul>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="从预处理、编译、汇编到链接追踪源码之旅，厘清翻译单元、声明与定义、ODR 与 inline/static 规则，动手复现重定义/未定义引用链接错误并介绍 C++20 Modules。">
+<meta name="description" content="跟着 g++ 四步流水线，用程序员视角拆解翻译单元、ODR 与头文件写法；复现重定义与未定义引用链接错误，附 nm 排错、面试速查和实战任务。">
 <title>C++ 01 · 翻译单元、ODR 与编译链接模型 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -76,29 +76,41 @@
       <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/cpp/">C++</a><span class="sep">/</span><span>第 01 章</span></div>
       <header class="post-header">
         <h1 class="post-title">C++ 01 · 翻译单元、ODR 与编译链接模型</h1>
-        <p class="post-summary">从预处理、编译、汇编到链接追踪源码之旅，厘清翻译单元、声明与定义、ODR 与 inline/static 规则，动手复现重定义/未定义引用链接错误并介绍 C++20 Modules。</p>
+        <p class="post-summary">跟着 g++ 四步流水线，用程序员视角拆解翻译单元、ODR 与头文件写法；复现重定义与未定义引用链接错误，附 nm 排错、面试速查和实战任务。</p>
         <div class="post-meta">
           <time datetime="2026-12-23">2026-12-23</time>
           <span>·</span>
-          <span>6,645 字</span>
+          <span>9,986 字</span>
           <span>·</span>
-          <span>约 29 min</span>
+          <span>约 42 min</span>
           <a href="/categories/dev-ai/" class="cat">系统开发与人工智能</a>
           <a href="/tags/C%2B%2B/" class="tag">C++</a><a href="/tags/%E7%8E%B0%E4%BB%A3C%2B%2B/" class="tag">现代C++</a><a href="/tags/%E7%B3%BB%E7%BB%9F%E7%BC%96%E7%A8%8B/" class="tag">系统编程</a>
         </div>
       </header>
+      <div class="reading-hint">程序员读法：先看「程序员视角：这章用在哪」，正文以结论、代码和排错为主；标有「数学推导（可选看）」的折叠块第一遍可以跳过；文末有面试速查、实战小任务与练习。</div>
       <div class="post-content">
 <h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
-<p>编译器并非直接翻译整个程序，而是把源码切进互不可见的<strong>翻译单元（Translation Unit，TU）</strong>，各自编译成带符号表与重定位信息的目标文件，再由链接器拼装。<code>multiple definition</code>、<code>undefined reference</code> 与头文件宏漂移，根源都在这条流水线上。</p>
+<p>你写完代码，CI 上一条 <code>undefined reference</code> 或 <code>multiple definition</code> 就把构建拦下来；本地能跑，换台机器、换个优化级别或换一个编译选项就行为诡异。这些多半不是“玄学”，而是翻译单元、链接属性和 ODR 在背后起作用。本章不按标准条文逐条念，而是跟着编译器从预处理到链接走一遍：看到报错，能判断它发生在哪一步、该改哪个文件、怎么验证。</p>
 <p>读完本章你应当能够：</p>
 <ul>
-<li>说清预处理、编译、汇编、链接四个阶段分别产出什么文件，并用 <code>g++ -E/-S/-c</code>、<code>nm</code>、<code>objdump</code> 等工具定位问题所处的阶段。</li>
-<li>解释翻译单元的概念，区分声明与定义、外部链接与内部链接，判断一个实体能否跨 TU 可见。</li>
-<li>完整复述 ODR 对函数、变量、类与模板的约束，说明违反 ODR 为什么可能“不报错却出错”。</li>
-<li>正确设计头文件：合理使用 include guard、<code>#pragma once</code>、<code>inline</code> 函数、C++17 <code>inline</code> 变量、<code>static</code> 与匿名命名空间。</li>
-<li>亲手复现并解读重定义、未定义引用、模板实例化缺失与跨 TU 单例问题，并了解 C++20 Modules 的动机与构建方式。</li>
+<li>用 <code>g++ -E/-S/-c</code>、<code>nm -C</code>、<code>objdump -dr</code> 把构建问题定位到预处理、编译、汇编还是链接阶段。</li>
+<li>拆分 <code>.hpp</code>/<code>.cpp</code> 时，判断一个实体该写声明、<code>inline</code>、<code>static</code>、<code>extern</code> 还是匿名命名空间。</li>
+<li>亲手复现并修复 <code>multiple definition</code>、<code>undefined reference</code>、模板实例化缺失与跨 TU 静态状态不共享。</li>
+<li>写头文件时避开 ODR 雷区：宏改布局、条件编译不一致、静态单例各一份。</li>
+<li>面试时讲清 <code>inline</code> 的真实语义、<code>const</code> 为什么默认内部链接、C++20 Modules 的收益与落地成本。</li>
 </ul>
 <p><strong>前置知识</strong>：能熟练编写多函数 C++ 程序，知道编译命令大致由“源文件列表”和“可执行文件名”组成。建议准备 GCC 12+、Clang 15+ 或 MSVC 19.3x，并熟悉一个终端。</p>
+<h2 id="程序员视角这章用在哪"><a class="heading-anchor" href="#程序员视角这章用在哪" aria-hidden="true">#</a>程序员视角：这章用在哪</h2>
+<p><strong>最日常的场景：看到链接错误不慌。</strong> 后端服务、客户端 SDK、嵌入式固件，只要工程超过几个源文件，就一定会遇到链接问题。改完代码一编译，CI 报 <code>undefined reference to Foo::bar()</code> 或 <code>multiple definition of g_config</code>——前者可能是漏编译、库顺序不对、模板定义不可见，后者多半是头文件里写了普通定义。会看 <code>nm</code> 里的 <code>U</code>/<code>T</code>/<code>W</code>，会核对链接命令，比在几万行代码里盲搜快得多。大型仓库里，链接错误还可能来自“旧 <code>.o</code> 没被重编”或“两个第三方库都带了同名符号”。</p>
+<p><strong>第二个场景：编译时间与头文件治理。</strong> 上百个 <code>.cpp</code> 各自包含一份几千行的公共头，预处理器每轮要重复展开几十万到上百万行；改一行头文件，等十分钟重编。前向声明、收窄 include、预编译头（PCH），乃至 C++20 Modules，都是围绕这个成本做文章。理解 TU 是“一个 <code>.cpp</code> 加上它递归包含的所有头文件”，你才知道为什么“只改了一个注释”也会触发全量重编。</p>
+<p><strong>第三个场景：线上诡异 bug 的根因。</strong> 同样的代码 Debug 正常、Release 崩溃，或者模块 A 改了配置模块 B 不生效。常见根因是 ODR 违规（不同 TU 看到的类布局或内联函数不一致，链接器只留一份）或跨 TU 状态被 <code>static</code> 复制成了多份。这类问题单看某一行代码永远找不到，必须从翻译单元和链接模型去推。</p>
+<ul>
+<li><strong>后端/基础架构</strong>：静态库与动态库拆分、符号可见性、插件加载；<code>-fvisibility=hidden</code> 和导出宏通常跟本章的链接规则一起出现。</li>
+<li><strong>客户端/嵌入式</strong>：交叉编译、不同第三方库的 ABI 与编译选项混用；头文件里的 <code>static</code> 数组和单例会造成 ROM/RAM 多处副本。</li>
+<li><strong>图形/音视频/数据</strong>：大量 header-only 模板库（Eigen、fmt、nlohmann/json 这类用法）靠 <code>inline</code> 与模板定义在头文件里跨 TU 合并；模板膨胀与编译时间直接相关。</li>
+<li><strong>面试</strong>：<code>inline</code> 与内联的区别、<code>const</code> 的链接属性、模板为什么放头文件、<code>undefined reference</code> 怎么排，是 C++ 岗高频题。</li>
+<li><strong>可以先跳过</strong>：C++20 Modules 的具体编译命令（Clang/GCC/MSVC 各不相同，且生态仍在演进）和模板显式实例化的高阶技巧；先把四阶段、链接属性、头文件写法吃透，再回来看模块会轻松很多。</li>
+</ul>
 <h2 id="四阶段流水线每一阶段到底产出了什么"><a class="heading-anchor" href="#四阶段流水线每一阶段到底产出了什么" aria-hidden="true">#</a>四阶段流水线：每一阶段到底产出了什么</h2>
 <p>编译驱动（如 <code>g++</code>）看起来只执行了一条命令，内部却串联了四个独立程序。以 <code>main.cpp</code> 为例，加上 <code>-v</code> 可以看到它依次调用预处理器、编译器前端、汇编器与链接器：</p>
 <div class="table-wrap"><table>
@@ -144,6 +156,7 @@
 <p><strong>编译把 TU 变成汇编，同时完成所有语言级检查。</strong> 模板实例化、重载决议、类型检查、常量求值都在此阶段；目标平台的 <code>int</code> 宽度、指针大小、调用约定也在此时确定。有语法错误或类型不匹配，编译器直接失败，不会走到链接。</p>
 <p><strong>汇编器把符号的“地址”留成空洞。</strong> 汇编代码里，函数调用和全局变量访问往往写成“相对某个尚未确定位置的符号”。汇编器把指令编码成机器码，放进 <code>.text</code>（代码）、<code>.data</code>（已初始化数据）、<code>.bss</code>（零初始化数据）、<code>.rodata</code>（只读数据）等节，并在符号表里登记每个<strong>已定义</strong>符号的节内偏移，以及每个<strong>未解析</strong>符号的重定位条目。此时 <code>main.o</code> 里对 <code>add</code> 的调用只是一个占位符。</p>
 <p><strong>链接器完成最后一公里。</strong> 它合并同类型节、建立统一地址空间，再做符号解析：每个未定义符号 <code>U</code> 必须找到一个定义 <code>T</code>（强符号）或弱符号 <code>W</code>，然后按重定位条目把调用指令里的占位符改写为最终地址。找不到就报 <code>undefined reference</code>；同一强符号出现两份定义就报 <code>multiple definition</code>。静态库只在当前有未解析符号时才会被拉入成员对象，因此链接顺序有讲究。</p>
+<p><strong>排错时先分阶段。</strong> 带文件名和行号的 <code>error:</code> 来自编译器，问题在某个 TU 内部；<code>undefined reference</code>、<code>multiple definition</code> 来自链接器，问题在“符号能不能配上”，此时各 <code>.cpp</code> 往往已经单独编译成功。把这两类错误混在一起查，是最常见的时间浪费。</p>
 <p>在 Linux 上，<code>g++ -E</code>、<code>g++ -S</code>、<code>g++ -c</code> 分别让流程停在预处理、编译、汇编阶段，<code>nm -C</code> 查看符号，<code>objdump -dr</code> 查看反汇编与重定位；Windows 对应 <code>cl /P</code>、<code>/Fa</code>、<code>/c</code> 与 <code>dumpbin /symbols</code>。命令名不同，四阶段职责一致。</p>
 <figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
   <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
@@ -365,15 +378,14 @@
 <li>在 <code>.cpp</code> 中写 <code>inline</code> 不会让函数“只能在本文件可见”；它在语言层面仍是外部链接，只是多了跨 TU 合并的许可。</li>
 <li>取 <code>inline</code> 函数地址时，标准要求不同 TU 取得同一实体、地址一致；实现上通常依赖弱符号或 COMDAT 合并。</li>
 </ul>
-<h3 id="一个代入计数的算例"><a class="heading-anchor" href="#一个代入计数的算例" aria-hidden="true">#</a>一个代入计数的算例</h3>
-<p>假设一个项目有 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>N</mi><mtext>TU</mtext></msub><mo>=</mo><mn>120</mn></mrow><annotation encoding="application/x-tex">N_{\text{TU}} = 120</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">TU</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">120</span></span></span></span></span> 个 <code>.cpp</code>，每个都包含一个 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>L</mi><mtext>header</mtext></msub><mo>=</mo><mn>8,000</mn></mrow><annotation encoding="application/x-tex">L_{\text{header}} = 8{,}000</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">header</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">8</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">000</span></span></span></span></span> 行的公共头文件。忽略条件编译与宏展开的膨胀，预处理器每轮要处理的文本量为：</p>
-<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>L</mi><mtext>preprocess</mtext></msub><mo>=</mo><msub><mi>N</mi><mtext>TU</mtext></msub><mo>×</mo><msub><mi>L</mi><mtext>header</mtext></msub><mo>=</mo><mn>120</mn><mo>×</mo><mn>8,000</mn><mo>=</mo><mn>960,000</mn><mtext>  </mtext><mtext>行</mtext></mrow><annotation encoding="application/x-tex">L_{\text{preprocess}} = N_{\text{TU}} \times L_{\text{header}} = 120 \times 8{,}000 = 960{,}000 \;\text{行}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">preprocess</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">TU</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">header</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">120</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">8</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">000</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord">960</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">000</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord text"><span class="mord cjk_fallback">行</span></span></span></span></span></span></div>
-<p>include guard 只能防止同一头文件在<strong>同一个 TU 内</strong>重复展开，无法阻止 120 个 TU 各自展开一次；若这些 TU 还因宏不同而产生不同展开结果，问题就从“编译慢”升级为 ODR 风险。C++20 Modules 把接口只编译一次成 BMI，正针对这两点；但普通头文件在生态兼容上仍有优势，模块并非无代价的银弹。</p>
+<blockquote>
+<p><strong>落地说法</strong>：把 <code>inline</code> 当成“头文件里可以安全放定义的许可证”，而不是性能开关。面试被追问“加了 <code>inline</code> 就一定内联吗”，答案应当是否定的；是否内联要看优化器、<code>-O2</code>、函数大小与是否跨 TU。</p>
+</blockquote>
 <h2 id="链接属性与头文件设计"><a class="heading-anchor" href="#链接属性与头文件设计" aria-hidden="true">#</a>链接属性与头文件设计</h2>
 <p>头文件设计的核心原则可以浓缩为一句话：<strong>头文件只放“声明”和“允许重复出现的定义”，绝不放“只能出现一次的强定义”</strong>。</p>
 <h3 id="include-guard-与-pragma-once"><a class="heading-anchor" href="#include-guard-与-pragma-once" aria-hidden="true">#</a>include guard 与 <code>#pragma once</code></h3>
 <p>头文件可能被直接包含、被其他头文件间接包含，甚至在同一 TU 内被包含两次（例如两个头文件都包含同一个依赖）。没有保护时，类定义会被重复展开，产生 <code>redefinition of class</code>。标准做法是 include guard：在文件开头写 <code>#ifndef MYPROJECT_MATH_HPP</code> 与 <code>#define MYPROJECT_MATH_HPP</code>，结尾写 <code>#endif</code>。</p>
-<p><code>#pragma once</code> 是事实标准扩展，语义是“该文件在同一个 TU 中只展开一次”。它与 include guard 的区别在于：guard 依赖宏名字，宏命名冲突或忘记 <code>#define</code> 会失效；<code>#pragma once</code> 由文件身份判断，能正确处理同一文件的多个路径别名，但并非 ISO C++ 标准，极少数老旧/特殊文件系统需退回 guard。两者可以同时使用，多数工程偏好 <code>#pragma once</code>。</p>
+<p><code>#pragma once</code> 是事实标准扩展，语义是“该文件在同一个 TU 中只展开一次”。它与 include guard 的区别在于：guard 依赖宏名字，宏命名冲突或忘记 <code>#define</code> 会失效；<code>#pragma once</code> 通常按文件身份识别，同一文件经不同路径别名被包含时不易重复展开，但它并非 ISO C++ 标准，极少数老旧/特殊文件系统需退回 guard。两者可以同时使用，多数工程偏好 <code>#pragma once</code>。</p>
 <h3 id="头文件里到底能放什么"><a class="heading-anchor" href="#头文件里到底能放什么" aria-hidden="true">#</a>头文件里到底能放什么</h3>
 <div class="table-wrap"><table>
 <thead>
@@ -446,6 +458,11 @@
 <li><strong>避免在头文件里写 <code>using namespace std;</code></strong>，避免宏污染。</li>
 <li><strong>模板与头文件</strong>：模板定义必须在实例化点可见，通常全部放头文件；若坚持把定义放 <code>.cpp</code>，必须在同一 <code>.cpp</code> 中为用到的类型提供<strong>显式实例化</strong>，否则其他 TU 会得到 <code>undefined reference</code>。</li>
 </ul>
+<p>这份成本有多夸张？一个上百个 TU 的项目，每个 TU 都包含几千行公共头，预处理器每轮都要重复吞下几十万到上百万行文本；include guard 只能防住同一个 TU 内的重复包含，挡不住每个 TU 各展开一次。更危险的是，如果各个 TU 的宏不一致，同一份头文件会展开出不同语义，从“编译慢”升级为 ODR 隐患。C++20 Modules 让接口只编译一次成 BMI，正是针对这两点。</p>
+<details><summary>数学推导（可选看）：120 个 TU 重复预处理公共头，文本量有多大</summary><div class="details-body"><p>假设项目有 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>N</mi><mtext>TU</mtext></msub><mo>=</mo><mn>120</mn></mrow><annotation encoding="application/x-tex">N_{\text{TU}} = 120</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">TU</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">120</span></span></span></span></span> 个 <code>.cpp</code>，每个都包含一份 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>L</mi><mtext>header</mtext></msub><mo>=</mo><mn>8,000</mn></mrow><annotation encoding="application/x-tex">L_{\text{header}} = 8{,}000</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">header</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">8</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">000</span></span></span></span></span> 行的公共头文件。忽略条件编译与宏展开的膨胀，预处理器每轮要处理的文本量为：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>L</mi><mtext>preprocess</mtext></msub><mo>=</mo><msub><mi>N</mi><mtext>TU</mtext></msub><mo>×</mo><msub><mi>L</mi><mtext>header</mtext></msub><mo>=</mo><mn>120</mn><mo>×</mo><mn>8,000</mn><mo>=</mo><mn>960,000</mn><mtext>  </mtext><mtext>行</mtext></mrow><annotation encoding="application/x-tex">L_{\text{preprocess}} = N_{\text{TU}} \times L_{\text{header}} = 120 \times 8{,}000 = 960{,}000 \;\text{行}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">preprocess</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">TU</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">header</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">120</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">8</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">000</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord">960</span><span class="mord"><span class="mpunct">,</span></span><span class="mord">000</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord text"><span class="mord cjk_fallback">行</span></span></span></span></span></span></div>
+<p>include guard 只能防止同一头文件在<strong>同一个 TU 内</strong>重复展开，无法阻止 120 个 TU 各自展开一次；若这些 TU 还因宏不同而产生不同展开结果，问题就从“编译慢”升级为 ODR 风险。C++20 Modules 把接口只编译一次成 BMI，正针对这两点；但普通头文件在生态兼容上仍有优势，模块并非无代价的银弹。这也解释了为什么“用宏改变类布局”会同时踩中编译成本和 ODR 两颗雷。</p>
+</div></details>
 <h2 id="链接错误实战重定义未定义引用与模板"><a class="heading-anchor" href="#链接错误实战重定义未定义引用与模板" aria-hidden="true">#</a>链接错误实战：重定义、未定义引用与模板</h2>
 <p>下面的多文件示例把 <code>inline</code> 函数、<code>inline</code> 变量、普通函数声明与跨 TU 单例放在一起。三个文件编写如下。</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-comment">// math.hpp</span>
@@ -620,6 +637,33 @@ $ ./app
 5</code></pre></div>
 <p>注意 <code>main.cpp</code> 仍用 <code>#include &lt;iostream&gt;</code>：标准库模块 <code>import std;</code> 直到 C++23 才标准化，且各工具链成熟度不同。C++20 Modules 中若要在接口单元使用标准库头文件，应把 <code>#include</code> 放在 <code>module;</code> 之后的<strong>全局模块片段</strong>，再写 <code>export module math;</code>；该片段里的宏与头文件只在这里出现，不会像传统头文件那样自动泄漏给导入方。</p>
 <p><strong>什么时候值得上 Modules？</strong> 大型工程、编译时间敏感、需要强隔离的库接口，收益明显；但需要构建系统（CMake 3.28+ 对 C++20 modules 有专门支持、Ninja/Make 配合）与团队工具链同步升级，第三方库也未必提供模块接口。学习阶段先把 TU、ODR、链接属性吃透，再用模块作为“更严格的物理接口边界”，会更稳妥。</p>
+<h2 id="面试高频与速查"><a class="heading-anchor" href="#面试高频与速查" aria-hidden="true">#</a>面试高频与速查</h2>
+<p><strong>Q：<code>inline</code> 是让编译器把函数内联展开吗？</strong></p>
+<p>A：不是。<code>inline</code> 的语言语义是“允许多个 TU 出现等价定义，最终合并成一个实体”，同时让函数/变量具有外部链接。是否真的内联展开是优化器的独立决定，和写不写 <code>inline</code> 没有必然关系。类内定义的成员函数、<code>constexpr</code> 函数隐式 inline；C++17 起还有 <code>inline</code> 变量。标准还要求取 inline 函数地址时，不同 TU 得到同一地址。</p>
+<p><strong>Q：头文件里写 <code>int g = 0;</code>、<code>static int g = 0;</code>、<code>const int g = 0;</code>、<code>inline int g = 0;</code>，都被多个 <code>.cpp</code> 包含时分别怎样？</strong></p>
+<p>A：<code>int g = 0;</code> 在每个 TU 产生强定义，链接报 <code>multiple definition</code>；<code>static int g = 0;</code> 每个 TU 一份内部链接副本，链接成功但状态不共享；<code>const int g = 0;</code> 在命名空间作用域默认内部链接，同样是各 TU 一份；C++17 的 <code>inline int g = 0;</code> 合法且全程序共享一份。面试常追问：想共享常量又要能取地址，用 <code>inline constexpr</code>，或头文件 <code>extern const</code> + 唯一 <code>.cpp</code> 定义。</p>
+<p><strong>Q：为什么模板定义通常要放在头文件？放 <code>.cpp</code> 后 <code>undefined reference</code> 怎么修？</strong></p>
+<p>A：模板实例化发生在使用点，编译器必须看到定义才能生成对应类型的代码。放 <code>.cpp</code> 时，若该 <code>.cpp</code> 没有为用到的类型显式实例化，其他 TU 就只留一个未解析引用。修复：把定义搬回头文件；或在 <code>.cpp</code> 里写 <code>template int twice&lt;int&gt;(int);</code> 显式实例化（对应 <code>template &lt;typename T&gt; T twice(T)</code>），并在头文件用 <code>extern template</code> 抑制其他 TU 重复实例化；或用 C++20 Modules 导出模板。代价是显式实例化必须预先枚举类型，因此泛型库多走 header-only。</p>
+<p><strong>Q：什么是翻译单元？声明和定义怎么区分？</strong></p>
+<p>A：TU 是预处理后的完整文本：一个源文件加上它递归包含的头文件，再经宏展开与条件编译裁剪。声明引入名字与类型，定义提供实体内容：函数体、变量存储、类的成员表、模板体等。<code>extern int g;</code> 是声明，<code>int g;</code> 是定义；<code>int add(int, int);</code> 是声明，带 <code>{}</code> 才是定义。C++ 没有 C 的 tentative definition。</p>
+<p><strong>Q：什么情况下违反 ODR 却不报错？怎么排查？</strong></p>
+<p>A：<code>inline</code> 函数/变量、类、枚举、模板在多个 TU 中的定义不一致时，标准规定为 IFNDR，编译器可以不诊断。典型触发：用宏改变类布局或 inline 函数体、不同 TU 的编译选项/ABI 不一致（如 <code>-fno-exceptions</code>、<code>_GLIBCXX_USE_CXX11_ABI</code>）、Debug 与 Release 目标文件混链。排查：统一构建配置和宏、清理重建；GCC 可配合 LTO 加 <code>-flto -Wodr</code> 检查跨 TU 类型不一致；根本办法是别让宏影响共享类型的定义，必要时用模块隔离。</p>
+<p><strong>Q：链接报 <code>undefined reference</code>，你的排查顺序是什么？</strong></p>
+<p>A：先确认是链接错误而不是编译错误；再确认定义所在的 <code>.cpp</code> 在编译/链接命令里；用 <code>nm -C</code> 对比两个目标的符号，<code>U</code> 找不到 <code>T</code> 就是缺定义；模板问题查定义可见性与显式实例化；静态库查顺序（依赖别人的库放前面，被依赖的库放后面）；再核对命名空间、重载签名和 <code>extern &quot;C&quot;</code> 是否一致；最后检查动态库搜索路径与 <code>ldd</code>。不要一上来就改代码，先让符号表说话。</p>
+<p><strong>Q：<code>include guard</code> 和 <code>#pragma once</code> 怎么选？</strong></p>
+<p>A：常规项目用 <code>#pragma once</code>，干净且能处理同一文件的路径别名；需要严格可移植或面对特殊文件系统时用标准 include guard，也可以两者同用。guard 依赖宏名唯一，写错宏名或与别处宏冲突会失效。二者都只防“同一 TU 内重复包含”，防不了“多个 TU 各自定义一份”。</p>
+<p><strong>Q：头文件里的单例怎么写才能全局唯一？函数局部静态为什么线程安全？</strong></p>
+<p>A：写 <code>inline Logger&amp; logger() { static Logger instance; return instance; }</code>。C++11 起，函数局部静态的初始化由实现保证线程安全，且 inline 函数实体跨 TU 合并，因此整个程序只有一份对象。<code>static</code> 函数版本每个 TU 各一份；全局变量版本要么重复定义，要么遇到跨 TU 静态初始化顺序问题。还要注意程序退出时的析构顺序：如果单例析构依赖其他全局对象，可能需要延长生命周期或显式管理。</p>
+<p><strong>Q：C++20 Modules 解决了什么？为什么还没全面替代头文件？</strong></p>
+<p>A：模块接口只编译一次成 BMI，导入方不再做文本复制，宏默认不泄漏，依赖关系更清晰，编译更快。但编译器、构建系统与生态仍在演进：BMI 路径和编译顺序需要 CMake/Ninja 等显式支持，第三方便携库与 C 库多数还是头文件，团队工具链升级成本不低；<code>import std;</code> 到 C++23 才标准化。它适合大型工程与强接口边界，不是零成本银弹。</p>
+<h3 id="一句话记住"><a class="heading-anchor" href="#一句话记住" aria-hidden="true">#</a>一句话记住</h3>
+<ul>
+<li>编译错看行号，链接错看符号：<code>U</code> 找 <code>T</code>，重复强定义就是 <code>multiple definition</code>。</li>
+<li><code>inline</code> 是跨 TU 合并的许可证，不是“一定内联”的命令。</li>
+<li>头文件只放声明、<code>inline</code> 函数/变量和模板定义；要共享状态用 <code>inline</code>，要私有副本才用 <code>static</code> 或匿名命名空间。</li>
+<li>跨 TU 的定义必须逐记号一致；宏改布局加上编译选项不一致，就是最难查的 ODR 事故。</li>
+<li>模板定义必须在实例化点可见，否则显式实例化，或者上模块。</li>
+</ul>
 <h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -664,14 +708,116 @@ $ ./app
 <td>非标准扩展依赖文件身份识别</td>
 <td>退回复合 include guard；统一构建环境的路径规范化</td>
 </tr>
+<tr>
+<td>编译报 <code>redefinition of 'struct X'</code> / <code>class</code></td>
+<td>头文件缺少 include guard，或被两条路径重复包含</td>
+<td>加 <code>#pragma once</code> 或复合 include guard；检查间接包含链</td>
+</tr>
+<tr>
+<td>只改了头文件里一个宏/字段，却出现新旧布局混链</td>
+<td>手写 Makefile 没跟踪头文件依赖，部分 <code>.o</code> 没重编</td>
+<td>用 <code>-MMD -MP</code> 自动生成依赖，或让 CMake 管理；怀疑时先彻底清理重建</td>
+</tr>
+<tr>
+<td>头文件里 <code>using namespace std;</code> 导致别人编译冲突</td>
+<td>头文件把命名空间污染带给所有包含者</td>
+<td>删除，改为显式 <code>std::</code>；只在自己的 <code>.cpp</code> 里 using</td>
+</tr>
 </tbody></table></div>
+<h3 id="排错命令与定位步骤"><a class="heading-anchor" href="#排错命令与定位步骤" aria-hidden="true">#</a>排错命令与定位步骤</h3>
+<ol>
+<li><strong>先判断错误阶段</strong>：带 <code>error:</code> 与文件行号的是编译错误；<code>undefined reference</code>、<code>multiple definition</code>、<code>first defined here</code> 是链接错误。链接错误不必回头改语法，直接查符号。</li>
+<li><strong>分开编译，只看对象文件</strong>：<code>g++ -std=c++17 -Wall -Wextra -c main.cpp -o main.o</code> 能单独编译成功，说明 TU 自身没问题；再把 <code>-c</code> 换成链接命令，观察链接器缺什么。</li>
+<li><strong>用 <code>nm -C</code> 对符号表</strong>：<code>U</code> 表示当前目标引用但没定义，<code>T</code> 是代码段强定义，<code>W</code>/<code>u</code> 是弱符号或唯一符号（随实现不同），<code>B</code>/<code>D</code> 是数据段定义。把 <code>U</code> 与另一个 <code>.o</code> 的 <code>T</code> 一一对上，问题就定位了。</li>
+<li><strong>用 <code>c++filt</code> 还原被修饰的符号名</strong>：<code>g++ ... 2&gt;&amp;1 | c++filt</code>，或 <code>nm -C</code>。确认是命名空间不对、参数列表不对，还是 <code>const</code> 修饰/<code>noexcept</code> 让签名对不上。</li>
+<li><strong>怀疑 ODR 时，让编译器跨 TU 检查</strong>：GCC 可用 <code>-flto -Wodr</code> 构建并观察警告；同时核对两边是否用了不同的 <code>-D</code>、<code>-O</code> 级别或 ABI 宏，并清理所有 <code>.o</code> 后重建。</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># 典型排查流程（Linux/macOS）</span>
+g++ -std=c++17 -Wall -Wextra -c main.cpp -o main.o   <span class="hljs-comment"># 1. 单 TU 编译是否通过</span>
+g++ -std=c++17 -Wall -Wextra -c math.cpp -o math.o
+nm -C main.o | grep -E <span class="hljs-string">&#x27; (U|T|W) &#x27;</span>                    <span class="hljs-comment"># 2. 本目标缺哪些符号</span>
+nm -C math.o | grep -E <span class="hljs-string">&#x27; (U|T|W) &#x27;</span>                    <span class="hljs-comment"># 3. 定义方到底提供了什么</span>
+g++ -std=c++17 main.o math.o -o app 2&gt;&amp;1 | c++filt    <span class="hljs-comment"># 4. 链接并还原符号名</span>
+objdump -dr main.o | less                             <span class="hljs-comment"># 5. 看重定位/反汇编辅助判断</span></code></pre></div>
+<h3 id="工程实践建议"><a class="heading-anchor" href="#工程实践建议" aria-hidden="true">#</a>工程实践建议</h3>
+<ul>
+<li><strong>让每个头文件“自包含”</strong>：给公共头配一个只包含它的 <code>.cpp</code>（或测试文件）并纳入 CI 编译检查，能最快发现缺 include 与 guard 问题。如果工程允许，再考虑用 <code>include-what-you-use</code> 一类工具检查多余依赖，但先用最小可运行检查兜底。</li>
+<li><strong>依赖最小化</strong>：头文件里能前向声明就前向声明，完整定义只出现在 <code>.cpp</code>；避免公共头包含重型第三方头或 <code>using namespace</code>。</li>
+<li><strong>共享状态集中管理</strong>：跨模块共享用 <code>inline</code> 变量或函数局部静态；不要用头文件 <code>static</code> 变量；单例尽量用函数局部静态而非全局对象，规避静态初始化顺序问题。</li>
+<li><strong>编译选项统一</strong>：把 <code>-D</code>、ABI 宏、异常/RTTI 开关当成 ABI 的一部分，通过构建系统统一传播，不要让不同库带着不同选项链接到一起。</li>
+<li><strong>构建系统跟踪头文件依赖</strong>：GCC/Clang 用 <code>-MMD -MP</code> 生成 <code>.d</code> 文件，CMake 默认托管；手写 Makefile 时把依赖生成写进去，别靠“改完 header 手动全量重编”。</li>
+<li><strong>谨慎引入 Modules</strong>：先量化编译时间与 PCH 收益，确认团队工具链（CMake/Ninja、Clang/GCC/MSVC 版本）和第三方库都跟得上，再选择新模块或新接口边界试点。</li>
+</ul>
+<h2 id="实战小任务"><a class="heading-anchor" href="#实战小任务" aria-hidden="true">#</a>实战小任务</h2>
+<p><strong>目标</strong>：用 20 分钟在一个 3 文件小工程里亲手制造并修复 <code>multiple definition</code> 与 <code>undefined reference</code>，学会用 <code>nm -C</code> 判断“谁缺定义、谁重复定义”，最后解释 <code>inline</code> 变量与普通全局变量的区别。</p>
+<p><strong>步骤 1：建目录与文件</strong>（Linux/macOS/WSL）</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-built_in">mkdir</span> -p cpp01-lab &amp;&amp; <span class="hljs-built_in">cd</span> cpp01-lab</code></pre></div>
+<p><code>config.hpp</code>（故意在头文件里放一个普通全局定义）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">pragma</span> once</span>
+
+<span class="hljs-keyword">inline</span> <span class="hljs-type">int</span> call_count = <span class="hljs-number">0</span>;   <span class="hljs-comment">// 共享计数：inline 变量，全程序一份</span>
+<span class="hljs-type">int</span> g_counter = <span class="hljs-number">0</span>;           <span class="hljs-comment">// 故意的雷：普通全局定义，被多个 TU 包含</span>
+
+<span class="hljs-function"><span class="hljs-keyword">inline</span> <span class="hljs-type">int</span> <span class="hljs-title">square</span><span class="hljs-params">(<span class="hljs-type">int</span> x)</span> </span>{ ++call_count; <span class="hljs-keyword">return</span> x * x; }
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">add</span><span class="hljs-params">(<span class="hljs-type">int</span> a, <span class="hljs-type">int</span> b)</span></span>;       <span class="hljs-comment">// 只有声明，定义在 math.cpp</span>
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">get_count</span><span class="hljs-params">()</span></span>;</code></pre></div>
+<p><code>math.cpp</code>：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;config.hpp&quot;</span></span>
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">add</span><span class="hljs-params">(<span class="hljs-type">int</span> a, <span class="hljs-type">int</span> b)</span> </span>{
+    ++call_count;
+    ++g_counter;
+    <span class="hljs-keyword">return</span> a + b;
+}
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">get_count</span><span class="hljs-params">()</span> </span>{ <span class="hljs-keyword">return</span> call_count; }</code></pre></div>
+<p><code>main.cpp</code>：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&quot;config.hpp&quot;</span></span>
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    <span class="hljs-type">int</span> sum = <span class="hljs-built_in">add</span>(<span class="hljs-number">2</span>, <span class="hljs-number">3</span>);
+    <span class="hljs-type">int</span> sq = <span class="hljs-built_in">square</span>(<span class="hljs-number">4</span>);
+    std::cout &lt;&lt; sum &lt;&lt; <span class="hljs-string">&#x27; &#x27;</span> &lt;&lt; sq &lt;&lt; <span class="hljs-string">&#x27; &#x27;</span>
+              &lt;&lt; <span class="hljs-built_in">get_count</span>() &lt;&lt; <span class="hljs-string">&#x27; &#x27;</span> &lt;&lt; g_counter &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}</code></pre></div>
+<p><strong>步骤 2：先编译对象、看符号，再链接</strong></p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">g++ -std=c++17 -Wall -Wextra -c main.cpp -o main.o
+g++ -std=c++17 -Wall -Wextra -c math.cpp -o math.o
+nm -C main.o | grep -E <span class="hljs-string">&#x27;add|g_counter|call_count&#x27;</span>
+nm -C math.o | grep -E <span class="hljs-string">&#x27;add|g_counter|call_count&#x27;</span>
+g++ -std=c++17 main.o math.o -o app</code></pre></div>
+<p><strong>预期输出（大致）</strong>：两个 <code>.o</code> 都编译成功；<code>nm -C main.o</code> 里能看到 <code>U add(int, int)</code>、<code>U get_count()</code> 和 <code>g_counter</code> 的强定义。<code>call_count</code> 的 <code>nm</code> 字符随目标格式变化：ELF 上常见 <code>u</code>（GNU unique）或 <code>V</code>/<code>W</code>，MinGW/COFF 下可能仍显示 <code>D</code>，但它位于可合并的 COMDAT 节，链接器会合并；判断是否冲突以 <code>g_counter</code> 的链接结果为准。链接阶段报错：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">/usr/bin/ld: math.o:(.bss+0x0): multiple definition of `g_counter';
+main.o:(.bss+0x0): first defined here
+collect2: error: ld returned 1 exit status</code></pre></div>
+<p><strong>步骤 3：修复并验证</strong></p>
+<p>把 <code>config.hpp</code> 里的 <code>int g_counter = 0;</code> 改成 <code>inline int g_counter = 0;</code>，重新构建（头文件变了，两个 <code>.cpp</code> 都要重编）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">g++ -std=c++17 -Wall -Wextra main.cpp math.cpp -o app &amp;&amp; ./app</code></pre></div>
+<p><strong>预期输出</strong>：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">5 16 2 1</code></pre></div>
+<p>解释：<code>add</code> 把 <code>call_count</code> 和 <code>g_counter</code> 各加 1，<code>square</code> 再把 <code>call_count</code> 加 1；<code>get_count()</code> 看到 2，<code>main</code> 里的 <code>g_counter</code> 看到共享的 1。修复后 <code>nm -C main.o</code> 里的 <code>g_counter</code> 不再是对外强定义，链接器把两个 TU 的引用合并到同一对象上。</p>
+<p><strong>验收标准</strong>：</p>
+<ul>
+<li>能不看答案说出修复前链接失败的原因，并指出是哪一行头文件导致的。</li>
+<li><code>nm -C</code> 的结果能区分 <code>U</code>（本目标缺定义）与强定义；能解释为什么 <code>call_count</code> 没报冲突。</li>
+<li>修复后运行输出为 <code>5 16 2 1</code>，且删除 <code>app</code>、从头编译仍能通过。</li>
+<li>能口述 <code>undefined reference</code> 的排查顺序：先看编译命令，再看 <code>nm</code>，再看模板与库顺序。</li>
+</ul>
+<p><strong>可选扩展</strong>：</p>
+<ol>
+<li>故意不编译 <code>math.cpp</code>，只链接 <code>main.o</code>：观察 <code>undefined reference to add(int, int)</code> 与 <code>get_count()</code>，并想清楚该补哪个源文件。</li>
+<li>把 <code>inline int g_counter</code> 改成 <code>static int g_counter</code> 重新构建：运行输出会变成 <code>5 16 2 0</code>，而 <code>nm</code> 中两个 <code>.o</code> 各自出现本地符号；体会“内部链接 = 每 TU 一份副本”。</li>
+<li>给 <code>config.hpp</code> 加一个 <code>inline int call_count</code> 的取地址函数，在 <code>main.cpp</code> 与 <code>math.cpp</code> 各打印一次地址，验证跨 TU 是同一对象。</li>
+</ol>
 <h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
 <ul>
-<li>编译由预处理、编译、汇编、链接四阶段组成：预处理做文本展开，编译做语言检查与优化，汇编生成带符号表和重定位的目标文件，链接完成符号解析与地址重定位。</li>
-<li>翻译单元是“一个 <code>.cpp</code> + 它递归包含的头文件 + 宏展开结果”；编译器一次只看一个 TU，跨 TU 的实体通过声明可见、通过符号在链接期绑定。</li>
+<li>编译分预处理、编译、汇编、链接四步：预处理做文本展开，编译做语言检查与优化，汇编产出带符号表和重定位的目标文件，链接完成符号解析与地址重定位。报错先分阶段，编译错看行号，链接错看符号。</li>
+<li>翻译单元是“一个 <code>.cpp</code> + 它递归包含的头文件 + 宏展开结果”；编译器一次只看一个 TU，跨 TU 的实体靠声明可见、靠符号在链接期绑定。</li>
 <li>ODR 约束 TU 内唯一定义、程序级强符号唯一，以及可多 TU 定义的实体必须逐记号等价；<code>inline</code> 的核心语义是允许跨 TU 合并，而不是强制内联。</li>
-<li>头文件放声明与 <code>inline</code>/模板定义；共享变量用 C++17 <code>inline</code> 变量；需要 TU 私有状态才用 <code>static</code> 或匿名命名空间。<code>const</code>/<code>constexpr</code> 命名空间变量默认内部链接。</li>
-<li>链接错误主要分为未定义引用与重复定义；模板定义不可见、漏编译源文件、静态库顺序、头文件强定义是最常见根因。C++20 Modules 用 BMI 替代文本复制，提升隔离性与编译速度，但需要工具链与构建系统配合。</li>
+<li>头文件放声明、<code>inline</code> 函数/变量与模板定义；共享变量用 C++17 <code>inline</code> 变量；需要 TU 私有状态才用 <code>static</code> 或匿名命名空间，<code>const</code>/<code>constexpr</code> 命名空间变量默认内部链接。</li>
+<li>链接错误主要是未定义引用与重复定义，根因集中在漏编译源文件、头文件强定义、模板定义不可见、静态库顺序；<code>nm -C</code> 是定位这些问题的第一把工具。</li>
+<li>C++20 Modules 用 BMI 替代文本复制，提升隔离性与编译速度，但需要工具链与构建系统配合；先把 TU、ODR、链接属性吃透，再评估是否上模块。</li>
 </ul>
 <h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
 <p><strong>练习 1（判断链接结果）</strong>：项目由 <code>a.cpp</code>、<code>b.cpp</code> 和公共头文件 <code>config.hpp</code> 组成，两个 <code>.cpp</code> 都 <code>#include &quot;config.hpp&quot;</code>。请分别判断以下四种头文件写法的链接结果，并说明每个 TU 是否共享同一对象：</p>
@@ -747,6 +893,7 @@ clang++ -std=c++20 main.o math.o -o app</code></pre></div>
   <div class="toc-title">本页目录</div>
   <ul class="toc-list">
     <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#程序员视角这章用在哪">程序员视角：这章用在哪</a></li>
     <li class="toc-h2"><a href="#四阶段流水线每一阶段到底产出了什么">四阶段流水线：每一阶段到底产出了什么</a></li>
     <li class="toc-h2"><a href="#翻译单元编译器眼中的最小独立世界">翻译单元：编译器眼中的最小独立世界</a></li>
     <li class="toc-h3"><a href="#声明与定义的边界">声明与定义的边界</a></li>
@@ -754,7 +901,6 @@ clang++ -std=c++20 main.o math.o -o app</code></pre></div>
     <li class="toc-h3"><a href="#跨-tu-的可见究竟传递了什么">跨 TU 的“可见”究竟传递了什么</a></li>
     <li class="toc-h2"><a href="#声明定义与-odr-的三条边界">声明、定义与 ODR 的三条边界</a></li>
     <li class="toc-h3"><a href="#为什么-inline-不是强制内联">为什么 inline 不是“强制内联”</a></li>
-    <li class="toc-h3"><a href="#一个代入计数的算例">一个代入计数的算例</a></li>
     <li class="toc-h2"><a href="#链接属性与头文件设计">链接属性与头文件设计</a></li>
     <li class="toc-h3"><a href="#include-guard-与-pragma-once">include guard 与 #pragma once</a></li>
     <li class="toc-h3"><a href="#头文件里到底能放什么">头文件里到底能放什么</a></li>
@@ -767,7 +913,12 @@ clang++ -std=c++20 main.o math.o -o app</code></pre></div>
     <li class="toc-h2"><a href="#跨-tu-单例与-c20-modules">跨 TU 单例与 C++20 Modules</a></li>
     <li class="toc-h3"><a href="#跨-tu-单例的三种写法对比">跨 TU 单例的三种写法对比</a></li>
     <li class="toc-h3"><a href="#c20-modules把文本复制变成语义导入">C++20 Modules：把“文本复制”变成“语义导入”</a></li>
+    <li class="toc-h2"><a href="#面试高频与速查">面试高频与速查</a></li>
+    <li class="toc-h3"><a href="#一句话记住">一句话记住</a></li>
     <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h3"><a href="#排错命令与定位步骤">排错命令与定位步骤</a></li>
+    <li class="toc-h3"><a href="#工程实践建议">工程实践建议</a></li>
+    <li class="toc-h2"><a href="#实战小任务">实战小任务</a></li>
     <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
     <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
   </ul>

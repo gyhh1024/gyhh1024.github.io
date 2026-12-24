@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="结合 xv6 与真实 32 位 x86 内核实现思路，讲透保护模式启动、上下文切换汇编、中断系统调用、CFS 调度、同步锁与内存序、多级页表、ext4 日志文件系统与容器隔离。">
+<meta name="description" content="进程/线程、调度、锁、虚拟内存、文件系统与容器：结合可运行内核实验与 ps/top/strace 排错命令，理解系统调用背后的真实行为。">
 <title>操作系统 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -32,116 +32,117 @@
       <div class="course-badge" style="--course-color:#0284c7;width:52px;height:52px;font-size:1rem">OS</div>
       <h1>操作系统</h1>
     </div>
-    <p class="desc">结合 xv6 与真实 32 位 x86 内核实现思路，讲透保护模式启动、上下文切换汇编、中断系统调用、CFS 调度、同步锁与内存序、多级页表、ext4 日志文件系统与容器隔离。</p>
+    <p class="desc">进程/线程、调度、锁、虚拟内存、文件系统与容器：结合可运行内核实验与 ps/top/strace 排错命令，理解系统调用背后的真实行为。</p>
     <div class="syllabus-meta">
       <span class="pill">基础 → 硬核</span>
       <span>前置知识：C 语言、计组基础</span>
       <span>·</span>
       <span>9 章</span>
       <span>·</span>
-      <span>3.5 万字</span>
+      <span>7.7 万字</span>
       <span>·</span>
-      <span>约 197 分钟</span>
+      <span>约 370 分钟</span>
     </div>
     <a class="btn-primary" href="/posts/operating-systems-01-boot-protected-mode/">从第 01 章开始学习 →</a>
   </section>
+  <p class="reading-hint">每章固定结构：程序员视角（用在哪）→ 正文与代码（数学推导折叠可选）→ 面试高频与速查 → 常见坑与排错 → 实战小任务 → 小结与练习。</p>
   <div class="chapter-list"><a class="chapter-item" href="/posts/operating-systems-01-boot-protected-mode/" data-slug="operating-systems-01-boot-protected-mode">
   <div class="chapter-num">01</div>
   <div class="chapter-body">
     <h3>操作系统 01 · 开机启动、Multiboot 契约与保护模式 GDT</h3>
-    <p>拆解 x86 从上电复位、BIOS/UEFI、GRUB Multiboot 契约到 ELF 1 MB 加载与保护模式 GDT 描述符切换的全链路，并给出可运行的最小内核。</p>
+    <p>从按下电源到第一个 C 函数跑起来：手写最小内核、读懂 GDT 与保护模式；遇到镜像识别失败、黑屏或三重故障时，能用静态检查、QEMU 日志与 GDB 一步步定位。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,877 字</span>
-    <span>约 25 min</span>
+    <span>7,611 字</span>
+    <span>约 41 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/operating-systems-02-process-threads/" data-slug="operating-systems-02-process-threads">
   <div class="chapter-num">02</div>
   <div class="chapter-body">
     <h3>操作系统 02 · 进程、线程、PCB 与上下文切换汇编</h3>
-    <p>解剖进程虚拟地址空间、双栈架构与 PCB 五态模型，逐行分析 ctx_switch 与 xv6 swtch.S 上下文切换汇编，并讲透 fork/exec/wait 与写时复制。</p>
+    <p>从进程、线程到协程：手写 PCB 与五态模型，读懂上下文切换汇编、fork 返回两次与写时复制；用 ps、strace、perf 排查僵尸进程、线程暴涨与切换异常。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,964 字</span>
-    <span>约 22 min</span>
+    <span>8,108 字</span>
+    <span>约 38 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/operating-systems-03-interrupt-syscall/" data-slug="operating-systems-03-interrupt-syscall">
   <div class="chapter-num">03</div>
   <div class="chapter-body">
     <h3>操作系统 03 · 中断、异常、IDT 与系统调用机制</h3>
-    <p>剖析 x86 特权级三件套、IDT 门描述符与 trapframe 压栈现场，配置 8259A/PIT 时钟中断并对比 int 0x80 与 x86-64 快速 syscall/sysret 机制。</p>
+    <p>看懂中断、异常与系统调用如何穿过特权级：亲手配好中断门、时钟与系统调用分派表；线上用 strace、perf、/proc/interrupts 排查中断风暴、EOI 死锁与调用变慢。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,876 字</span>
-    <span>约 23 min</span>
+    <span>8,665 字</span>
+    <span>约 42 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/operating-systems-04-cpu-scheduling/" data-slug="operating-systems-04-cpu-scheduling">
   <div class="chapter-num">04</div>
   <div class="chapter-body">
     <h3>操作系统 04 · CPU 调度算法、MLFQ 与 Linux CFS</h3>
-    <p>用统一作业集手算对比 FCFS/SJF/SRTF/RR 的周转与响应指标，拆解 MLFQ 五条规则与 Linux CFS vruntime 红黑树公式，并附完整 Python 模拟器。</p>
+    <p>手算四种经典调度算法，理解多级反馈队列与 Linux 公平调度的虚拟时间红黑树；用 nice、taskset、perf sched 排查 CPU 争抢、延迟毛刺与容器限流。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,859 字</span>
-    <span>约 21 min</span>
+    <span>8,776 字</span>
+    <span>约 42 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/operating-systems-05-concurrency-locks/" data-slug="operating-systems-05-concurrency-locks">
   <div class="chapter-num">05</div>
   <div class="chapter-body">
     <h3>操作系统 05 · 并发同步、原子指令、锁与死锁</h3>
-    <p>从竞态条件与原子指令 xchg/CAS/Ticket Lock 出发，讲透自旋锁缓存代价、Mutex/futex、条件变量与哲学家就餐、银行家算法手算及优先级反转。</p>
+    <p>从 counter++ 的三条指令讲到自旋锁、futex、条件变量与死锁：手写 Ticket Lock、生产者-消费者与银行家算法；用 TSan、perf、lockdep 排查竞态、伪共享与死锁。</p>
   </div>
   <div class="chapter-stats">
-    <span>4,006 字</span>
-    <span>约 21 min</span>
+    <span>10,765 字</span>
+    <span>约 46 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/operating-systems-06-paging-vm/" data-slug="operating-systems-06-paging-vm">
   <div class="chapter-num">06</div>
   <div class="chapter-body">
     <h3>操作系统 06 · 物理内存管理、多级页表与 TLB</h3>
-    <p>拆解物理页帧 free-list、Buddy 伙伴系统与 Slab/Slub 分配器，精确推导 x86 两级与 x86-64 四级页表切分、PTE 标志位、TLB/PCID 与缺页异常全流程。</p>
+    <p>讲清 Buddy/Slab 如何管物理页、页表与 TLB 如何翻译地址；手把手教你读懂线上内存占用、定位段错误，附地址切分脚本、/proc 与 perf 排错和面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,834 字</span>
-    <span>约 22 min</span>
+    <span>8,140 字</span>
+    <span>约 38 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/operating-systems-07-page-replacement-mmap/" data-slug="operating-systems-07-page-replacement-mmap">
   <div class="chapter-num">07</div>
   <div class="chapter-body">
     <h3>操作系统 07 · 页面置换、工作集、mmap 与 OOM</h3>
-    <p>用逐步演示表剖析 OPT/FIFO/LRU/Clock 与 Belady 异常，讲透工作集抖动、Linux 双链表 LRU、mmap 按需分页与 OOM Killer 打分逻辑，附 Python 对比实验。</p>
+    <p>用 Python 实验跑通四种页面置换算法与 Belady 异常，讲透工作集抖动、Linux 双链表 LRU、mmap 与 OOM 的排查；教你用系统工具定位抖动与缺页，附脚本和面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,945 字</span>
-    <span>约 21 min</span>
+    <span>8,179 字</span>
+    <span>约 37 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/operating-systems-08-filesystem-io/" data-slug="operating-systems-08-filesystem-io">
   <div class="chapter-num">08</div>
   <div class="chapter-body">
     <h3>操作系统 08 · 文件系统、inode、日志崩溃一致性与块 I/O</h3>
-    <p>从机械盘寻道延迟与 ATA PIO/DMA 出发，拆解 ext2/ext4 分区布局、inode 多级间接块容量推导、VFS 四大对象、Journaling 崩溃一致性与零拷贝 sendfile。</p>
+    <p>从 inode、目录项与页缓存讲清文件怎样真正落盘、断电时日志怎样保证一致；附 df -i、lsof +L1、strace、iostat 排错命令、手写一个迷你 inode 文件系统和原子替换实战。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,906 字</span>
-    <span>约 22 min</span>
+    <span>8,536 字</span>
+    <span>约 40 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/operating-systems-09-containers-mini-os/" data-slug="operating-systems-09-containers-mini-os">
   <div class="chapter-num">09</div>
   <div class="chapter-body">
     <h3>操作系统 09 · 现代 OS 隔离与全景串联：Namespace/Cgroup 与迷你内核实验</h3>
-    <p>拆解 Linux Namespace、cgroup v2 与 OverlayFS 如何无虚拟机开销构建容器，串联从敲下 ls 到像素上屏全链路，并用 Python 集成迷你 OS 实验。</p>
+    <p>拆解 Namespace、cgroup v2 与 OverlayFS 如何用共享内核拼出容器，串起 ls 到像素上屏的全链路；附容器排错命令、全链路面试题，以及可运行的 miniOS 与容器实验项目。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,785 字</span>
-    <span>约 20 min</span>
+    <span>8,560 字</span>
+    <span>约 46 min</span>
   </div>
 </a></div>
 </main>

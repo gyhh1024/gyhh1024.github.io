@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="穿透 Cortex-M 架构、向量表、启动文件与链接脚本，跟踪从上电复位到 main 的每一步，读懂 .map 文件与 Flash/SRAM 段布局。">
+<meta name="description" content="从复位取向量到进入 main，讲清启动文件、链接脚本和 .map 各管什么。附可编译最小工程、OpenOCD/GDB 排错命令与 HardFault 定位，学完能查启动失败、段溢出和中断不进。">
 <title>嵌入式 01 · ARM Cortex-M 启动文件、链接脚本与内存布局 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -76,30 +76,42 @@
       <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/embedded/">嵌入式</a><span class="sep">/</span><span>第 01 章</span></div>
       <header class="post-header">
         <h1 class="post-title">嵌入式 01 · ARM Cortex-M 启动文件、链接脚本与内存布局</h1>
-        <p class="post-summary">穿透 Cortex-M 架构、向量表、启动文件与链接脚本，跟踪从上电复位到 main 的每一步，读懂 .map 文件与 Flash/SRAM 段布局。</p>
+        <p class="post-summary">从复位取向量到进入 main，讲清启动文件、链接脚本和 .map 各管什么。附可编译最小工程、OpenOCD/GDB 排错命令与 HardFault 定位，学完能查启动失败、段溢出和中断不进。</p>
         <div class="post-meta">
           <time datetime="2026-12-23">2026-12-23</time>
           <span>·</span>
-          <span>5,415 字</span>
+          <span>8,337 字</span>
           <span>·</span>
-          <span>约 30 min</span>
+          <span>约 41 min</span>
           <a href="/categories/dev-ai/" class="cat">系统开发与人工智能</a>
           <a href="/tags/%E5%B5%8C%E5%85%A5%E5%BC%8F/" class="tag">嵌入式</a><a href="/tags/STM32/" class="tag">STM32</a><a href="/tags/FreeRTOS/" class="tag">FreeRTOS</a>
         </div>
       </header>
+      <div class="reading-hint">程序员读法：先看「程序员视角：这章用在哪」，正文以结论、代码和排错为主；标有「数学推导（可选看）」的折叠块第一遍可以跳过；文末有面试速查、实战小任务与练习。</div>
       <div class="post-content">
 <h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
 <p>按下复位键的瞬间，CPU 并不知道 C 语言的 <code>main</code> 在哪里，也不知道全局变量应该放在 SRAM 的哪个地址。它只做两件极其机械的事：从地址 <code>0x00000000</code> 取出一个字装入栈指针 MSP，再从 <code>0x00000004</code> 取出一个字装入程序计数器 PC。此后的一切——时钟、内存段、C 运行时环境——都要靠启动文件、链接脚本与少量汇编代码亲手搭起来。本章沿着这条最短、也最容易被忽略的路径，从上电一路追踪到 <code>main</code>。</p>
-<p>阅读并完成本章练习后，你应当能够：</p>
+<p>这不是背给别人听的“面试八股”，而是 bring-up 现场最值钱的一张地图：新板子不亮、程序进不了 <code>main</code>、全局变量初值莫名变 0、栈踩进 <code>.bss</code>，排查的第一步都落在本章。读完后你未必要能手写全部汇编，但必须能看懂、能改、能定位。</p>
+<p>学完本章，你应当能：</p>
 <ul>
-<li>画出 Cortex-M 的寄存器组、Thumb-2 指令状态与 4 GB 存储器映射，解释 Flash、SRAM、外设与内核私有外设的地址边界。</li>
-<li>逐项拆解向量表，说清硬件复位时如何装载 MSP 与 PC，以及 <code>BOOT0/BOOT1</code> 如何决定 <code>0x00000000</code> 的映射目标。</li>
-<li>读懂并独立编写启动文件与 GNU ld 链接脚本，准确控制 <code>.isr_vector</code>、<code>.text</code>、<code>.data</code>、<code>.bss</code>、堆与栈的位置。</li>
-<li>跟踪 <code>Reset_Handler</code> 到 <code>main</code> 的控制流，解释 <code>_sidata</code>、<code>_sdata</code>、<code>_edata</code>、<code>_sbss</code>、<code>_ebss</code>、<code>_estack</code> 各自承担的搬运职责。</li>
-<li>使用 <code>arm-none-eabi-size</code>、<code>.map</code>、<code>objdump</code> 与 OpenOCD 计算 Flash/SRAM 占用，定位段溢出、栈越界与启动失败。</li>
-<li>独立完成一个寄存器级点灯工程，并能用 SWD 调试器验证 <code>.data</code>、<code>.bss</code> 与 <code>.map</code> 的实际布局。</li>
+<li><strong>能写</strong>：独立编写或修改 <code>startup_*.s</code> 与 <code>*.ld</code>，把向量表、<code>.text</code>、<code>.data</code>、<code>.bss</code>、堆和栈放到正确位置。</li>
+<li><strong>能算</strong>：用 <code>arm-none-eabi-size</code> 与 <code>.map</code> 核算 Flash/SRAM 占用，判断段溢出、<code>.data</code> 加载地址错位、栈预留不足等风险。</li>
+<li><strong>能查</strong>：用 OpenOCD/GDB 读取 MSP、PC、向量表前两个字与 <code>.map</code>，定位“上电即死”、HardFault、<code>Default_Handler</code> 死循环和旧固件未擦除。</li>
+<li><strong>能答</strong>：在面试里讲清“从上电到 <code>main</code> 的启动流程”“向量表为什么放最前”“<code>.data</code> 为什么有两份地址”“栈顶为什么在 SRAM 末尾”。</li>
+<li><strong>能迁移</strong>：换到 STM32F4 或别的 Cortex-M 型号时，知道该换启动文件、链接脚本、向量表长度和 Flash 等待周期中的哪些东西。</li>
 </ul>
 <p><strong>前置知识</strong>：C 语言的指针、结构体、位运算与 <code>volatile</code>；能读懂基础的 ARM 汇编指令（<code>ldr</code>、<code>str</code>、<code>bl</code>、<code>b</code>、<code>cmp</code>）；熟悉十六进制与二进制换算；了解交叉编译、链接与 Flash 烧录的基本概念。示例基于 STM32F103C8T6（Cortex-M3，64 KB Flash / 20 KB SRAM）与 STM32F407（Cortex-M4，1 MB Flash / 192 KB SRAM），工具链为 <code>arm-none-eabi-gcc</code>。</p>
+<h2 id="程序员视角这章用在哪"><a class="heading-anchor" href="#程序员视角这章用在哪" aria-hidden="true">#</a>程序员视角：这章用在哪</h2>
+<p><strong>工作场景一：新板子 bring-up。</strong> 硬件同事把样板焊好、电源和 SWD 都接了，你烧进第一个程序，灯不亮、串口没输出、调试器也说“连上了但停不下来”。这时候 90% 的问题出在启动链路：<code>BOOT0</code> 接错、向量表没放对、<code>_estack</code> 不合法、链接脚本把 <code>.data</code> 加载地址搞错、<code>SystemInit</code> 死等晶振。会看 MSP/PC 和 <code>.map</code> 的人，十分钟能定位；不会的人只能反复“重新生成工程”。</p>
+<p><strong>工作场景二：移植、Bootloader 与 OTA。</strong> 产品要支持串口/无线升级，通常做法是写一个 Bootloader 放在 <code>0x08000000</code>，应用放到 <code>0x08004000</code> 或更高，启动时把 <code>SCB-&gt;VTOR</code> 指到应用向量表再跳过去。应用里的中断能不能正常响应、<code>_estack</code> 与 <code>_sidata</code> 要不要改、链接脚本的 <code>ORIGIN</code> 要不要挪，全都靠本章知识。第 8 章的 A/B 分区与 OTA 会直接复用这里。</p>
+<p><strong>工作场景三：内存紧张时的排查。</strong> 加了几个缓冲区和 <code>printf</code> 之后，程序跑几分钟就“随机死”。原因往往不是玄学，而是栈深超过链接脚本的预留、踩进了 <code>.bss</code> 或堆。<code>.map</code>、<code>size</code>、<code>-fstack-usage</code>、栈哨兵填充就是这类问题的常规武器，也是代码评审里最容易被忽略的交付物。工具链与开源参考：<code>arm-none-eabi-gcc</code> 与 binutils（<code>size</code>、<code>nm</code>、<code>objdump</code>）、OpenOCD + ST-Link、GDB、CMSIS、ST 的 HAL/LL 与 CubeMX 生成工程；想读真实工程可以看 libopencm3、Zephyr、RT-Thread 的启动文件与链接脚本，它们比任何教程都接近量产写法。</p>
+<ul>
+<li><strong>面试关联</strong>：嵌入式岗几乎必问“从上电到 main”“启动文件做了什么”“BOOT0 怎么用”“<code>.data</code> 为什么两份地址”“栈放哪里”，本章每个小节都是答案来源。</li>
+<li><strong>工具链</strong>：<code>arm-none-eabi-gcc</code>、OpenOCD、GDB；会看 <code>.map</code> 与反汇编，比会调 HAL 更能区分候选人的水平。</li>
+<li><strong>开源/量产品鉴</strong>：Zephyr 的 linker script、libopencm3 的启动文件、ST 的 startup 模板，都是可对照的范本。</li>
+<li><strong>可以后置的细节</strong>：位带别名、MPU、FSMC、Thumb-2 具体编码、<code>.ARM.attributes</code> 的含义；先把“取向量 → 搬数据 → 进 main”主线跑通。</li>
+<li><strong>本章交付物</strong>：一个能编译、能烧录、能在 GDB 里核对 <code>_estack</code>/<code>_sidata</code>/<code>.map</code> 的最小工程，以及一份“启动失败排查清单”。</li>
+</ul>
 <h2 id="cortex-m-架构与-4-gb-存储器映射"><a class="heading-anchor" href="#cortex-m-架构与-4-gb-存储器映射" aria-hidden="true">#</a>Cortex-M 架构与 4 GB 存储器映射</h2>
 <h3 id="寄存器执行状态与-thumb-2"><a class="heading-anchor" href="#寄存器执行状态与-thumb-2" aria-hidden="true">#</a>寄存器、执行状态与 Thumb-2</h3>
 <p>Cortex-M 系列采用典型的“加载—存储”架构：运算只能在通用寄存器之间进行，外设与内存通过总线访问。程序员可见的寄存器包括 <code>R0</code>–<code>R12</code>、<code>R13</code>（栈指针 SP）、<code>R14</code>（链接寄存器 LR）和 <code>R15</code>（程序计数器 PC），外加程序状态寄存器 <code>xPSR</code> 以及 <code>PRIMASK</code>、<code>BASEPRI</code>、<code>FAULTMASK</code>、<code>CONTROL</code> 等特殊寄存器。</p>
@@ -153,7 +165,7 @@
 <td>内核私有外设，不可被普通总线外设占用</td>
 </tr>
 </tbody></table></div>
-<p>F103 的 Flash 从 <code>0x08000000</code> 开始，但复位时硬件固定从 <code>0x00000000</code> 取前两个字。芯片内部有一块“启动别名区”，由 <code>BOOT0/BOOT1</code> 引脚决定它映到哪块存储：<code>BOOT0=0</code> 映到主 Flash，这是运行用户程序的标准设置；<code>BOOT0=1, BOOT1=0</code> 映到系统存储器中的出厂 Bootloader，用于串口或 USB 下载；<code>BOOT0=1, BOOT1=1</code> 映到 SRAM，适合调试极小的引导代码。F4 的启动逻辑类似，但系统 Bootloader 更丰富，可通过 USB DFU、USART 等升级。</p>
+<p>F103 的 Flash 从 <code>0x08000000</code> 开始，但复位时硬件固定从 <code>0x00000000</code> 取前两个字。芯片内部有一块“启动别名区”，由 <code>BOOT0/BOOT1</code> 引脚决定它映到哪块存储：<code>BOOT0=0</code> 映到主 Flash，这是运行用户程序的标准设置；<code>BOOT0=1, BOOT1=0</code> 映到系统存储器中的出厂 Bootloader，用于串口或 USB 下载；<code>BOOT0=1, BOOT1=1</code> 映到 SRAM，适合调试极小的引导代码。F4 的启动逻辑类似，但系统 Bootloader 更丰富，可通过 USB DFU、USART 等升级。量产板通常把 <code>BOOT0</code> 经 10 kΩ 下拉、引出测试点，既保证默认从 Flash 启动，又保留串口救砖的后路。</p>
 <figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
   <defs>
     <marker id="ch1-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -218,7 +230,7 @@
   <text x="570" y="330" text-anchor="middle" font-size="10" fill="var(--svg-muted)">向量表对齐与重定位需参考具体器件的 VTOR 约束</text>
 </svg><figcaption>图 1-1：STM32F103 的 4 GB 存储器映射与 Flash 起始处的向量表</figcaption></figure>
 <h3 id="内核外设与中断入口"><a class="heading-anchor" href="#内核外设与中断入口" aria-hidden="true">#</a>内核外设与中断入口</h3>
-<p><code>0xE0000000</code> 区域不属于 STM32 的任何 APB/AHB 外设，而是 Cortex-M 内核自带的 NVIC、SCB、SysTick 等。NVIC 的寄存器从 <code>0xE000E100</code> 开始：<code>ISER</code> 使能中断，<code>ICER</code> 关闭中断，<code>IPR</code> 设置优先级，<code>ISPR/ICPR</code> 手动挂起/清除。F1 与 F4 都实现了 4 位优先级，共 16 级；具体分组与响应过程留到第 3 章。这里先建立空间感：当向量表第 <code>0x40 + 4n</code> 项被写入一个函数地址，且 <code>NVIC</code> 中对应 IRQn 被使能、优先级允许时，硬件就能在该中断到来时自动保存现场、查表并跳转，无需软件轮询。</p>
+<p><code>0xE0000000</code> 区域不属于 STM32 的任何 APB/AHB 外设，而是 Cortex-M 内核自带的 NVIC、SCB、SysTick 等。NVIC 的寄存器从 <code>0xE000E100</code> 开始：<code>ISER</code> 使能中断，<code>ICER</code> 关闭中断，<code>IPR</code> 设置优先级，<code>ISPR/ICPR</code> 手动挂起/清除。F1 与 F4 都实现了 4 位优先级，共 16 级；具体分组与响应过程留到第 3 章。这里先建立空间感：当向量表第 <code>0x40 + 4n</code> 项被写入一个函数地址，且 NVIC 中对应 IRQn 被使能、优先级允许时，硬件就能在该中断到来时自动保存现场、查表并跳转，无需软件轮询。</p>
 <h2 id="向量表启动文件与复位接力"><a class="heading-anchor" href="#向量表启动文件与复位接力" aria-hidden="true">#</a>向量表、启动文件与复位接力</h2>
 <h3 id="向量表的前-16-项由架构固定"><a class="heading-anchor" href="#向量表的前-16-项由架构固定" aria-hidden="true">#</a>向量表的前 16 项由架构固定</h3>
 <p>Cortex-M 的向量表不是普通数组，而是硬件启动协议的一部分。前 16 项顺序固定，从 <code>0x00</code> 的初始 MSP 到 <code>0x3C</code> 的 SysTick，随后才是芯片厂商定义的外设中断：</p>
@@ -286,7 +298,18 @@
 <td>WWDG、PVD、EXTI0、DMA1_Channel1、USART1 等，顺序由具体型号决定</td>
 </tr>
 </tbody></table></div>
-<p>F103C8 有 43 个外设中断，因此向量表长度为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>16</mn><mo>+</mo><mn>43</mn><mo stretchy="false">)</mo><mo>×</mo><mn>4</mn><mo>=</mo><mn>236</mn></mrow><annotation encoding="application/x-tex">(16+43)\times 4 = 236</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">16</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">43</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">236</span></span></span></span></span> 字节，即 <code>0xEC</code>。F407 有 82 个外设中断，向量表长度为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>16</mn><mo>+</mo><mn>82</mn><mo stretchy="false">)</mo><mo>×</mo><mn>4</mn><mo>=</mo><mn>392</mn></mrow><annotation encoding="application/x-tex">(16+82)\times 4 = 392</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">16</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">82</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">392</span></span></span></span></span> 字节。这个字节数会直接进入链接脚本的布局：若把向量表放在 Flash 最开始，后面的 <code>.text</code> 就只能从 <code>0x080000EC</code>（F103）或 <code>0x08000188</code>（F407）开始。若中途改了向量表长度却没有同步链接脚本，链接器会自动按实际段大小顺延，通常不会报错；但若有代码硬编码了向量表之后的地址，就会出错。</p>
+<p>F103C8 有 43 个外设中断，F407 有 82 个，向量表分别长 236 字节（<code>0xEC</code>）和 392 字节（<code>0x188</code>）。这个字节数会直接进入链接脚本的布局：若把向量表放在 Flash 最开始，后面的 <code>.text</code> 就只能从 <code>0x080000EC</code>（F103）或 <code>0x08000188</code>（F407）开始。若中途改了向量表长度却没有同步链接脚本，链接器会自动按实际段大小顺延，通常不会报错；但若有代码硬编码了向量表之后的地址，或者从别的芯片抄了启动文件，就会出错。手算过程见下面的折叠块。</p>
+<details><summary>数学推导（可选看）：向量表长度、0xEC 与 .text 起始地址怎么算</summary><div class="details-body"><h4 id="向量表项数与字节数"><a class="heading-anchor" href="#向量表项数与字节数" aria-hidden="true">#</a>向量表项数与字节数</h4>
+<p>F103C8：16 个内核异常 + 43 个外设中断 = 59 项，每项 4 B：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>L</mi><mtext>F103</mtext></msub><mo>=</mo><mo stretchy="false">(</mo><mn>16</mn><mo>+</mo><mn>43</mn><mo stretchy="false">)</mo><mo>×</mo><mn>4</mn><mo>=</mo><mn>236</mn><mtext> B</mtext><mo>=</mo><mtext>0xEC</mtext></mrow><annotation encoding="application/x-tex">L_{\text{F103}} = (16 + 43) \times 4 = 236\ \text{B} = \text{0xEC}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">F103</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">16</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">43</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">236</span><span class="mspace"> </span><span class="mord text"><span class="mord">B</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">0xEC</span></span></span></span></span></span></div>
+<p>F407：82 个外设中断：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>L</mi><mtext>F407</mtext></msub><mo>=</mo><mo stretchy="false">(</mo><mn>16</mn><mo>+</mo><mn>82</mn><mo stretchy="false">)</mo><mo>×</mo><mn>4</mn><mo>=</mo><mn>392</mn><mtext> B</mtext><mo>=</mo><mtext>0x188</mtext></mrow><annotation encoding="application/x-tex">L_{\text{F407}} = (16 + 82) \times 4 = 392\ \text{B} = \text{0x188}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">F407</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">16</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">82</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">392</span><span class="mspace"> </span><span class="mord text"><span class="mord">B</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord text"><span class="mord">0x188</span></span></span></span></span></span></div>
+<h4 id="对-text-起始地址的影响"><a class="heading-anchor" href="#对-text-起始地址的影响" aria-hidden="true">#</a>对 .text 起始地址的影响</h4>
+<p>向量表紧贴 Flash 起始（<code>0x08000000</code>）时：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mtext>.text</mtext><mtext>F103</mtext></msub><mo>=</mo><mtext>0x08000000</mtext><mo>+</mo><mtext>0xEC</mtext><mo>=</mo><mtext>0x080000EC</mtext></mrow><annotation encoding="application/x-tex">\text{.text}_{\text{F103}} = \text{0x08000000} + \text{0xEC} = \text{0x080000EC}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7651em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord text"><span class="mord">.text</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">F103</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">0x08000000</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">0xEC</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">0x080000EC</span></span></span></span></span></span></div>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mtext>.text</mtext><mtext>F407</mtext></msub><mo>=</mo><mtext>0x08000000</mtext><mo>+</mo><mtext>0x188</mtext><mo>=</mo><mtext>0x08000188</mtext></mrow><annotation encoding="application/x-tex">\text{.text}_{\text{F407}} = \text{0x08000000} + \text{0x188} = \text{0x08000188}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7651em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord text"><span class="mord">.text</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">F407</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">0x08000000</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord text"><span class="mord">0x188</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord text"><span class="mord">0x08000188</span></span></span></span></span></span></div>
+<p><code>0xEC</code> 是 4 的倍数，<code>0x188</code> 是 8 的倍数，都满足常见对齐要求。换芯片时必须同时更换启动文件与链接脚本中的向量表长度；具体外设中断数应以所选型号的启动文件或参考手册为准。</p>
+</div></details>
 <h3 id="启动文件做了什么"><a class="heading-anchor" href="#启动文件做了什么" aria-hidden="true">#</a>启动文件做了什么</h3>
 <p>启动文件（<code>startup_stm32f103c8.s</code> 或 CubeMX 生成的 <code>.s</code>）通常承担五件事：</p>
 <ol>
@@ -639,7 +662,7 @@ SECTIONS
         rough_delay(<span class="hljs-number">3000000u</span>);
     }
 }</code></pre></div>
-<p>预期现象：开发板的 PC13 LED 以约 1–2 Hz 闪烁。调试器停在 <code>main</code> 后，在 Watch 窗口观察 <code>g_data</code> 应为 <code>0x12345678</code>，<code>g_bss[0]</code> 应为 <code>0</code>；查看 <code>_sidata</code>、<code>_sdata</code>、<code>_ebss</code> 与 <code>_estack</code> 的值，应与 <code>.map</code> 中的地址 Remarks 一致。若 <code>g_data</code> 变成 <code>0</code> 或 <code>g_bss</code> 出现随机值，优先怀疑复位入口没有执行搬运，而不是 LED 电路。</p>
+<p>预期现象：开发板的 PC13 LED 以约 1–2 Hz 闪烁。调试器停在 <code>main</code> 后，在 Watch 窗口观察 <code>g_data</code> 应为 <code>0x12345678</code>，<code>g_bss[0]</code> 应为 <code>0</code>；查看 <code>_sidata</code>、<code>_sdata</code>、<code>_ebss</code> 与 <code>_estack</code> 的值，应与 <code>.map</code> 中的地址一致。若 <code>g_data</code> 变成 <code>0</code> 或 <code>g_bss</code> 出现随机值，优先怀疑复位入口没有执行搬运，而不是 LED 电路。</p>
 <h2 id="编译烧录与-map-精读"><a class="heading-anchor" href="#编译烧录与-map-精读" aria-hidden="true">#</a>编译、烧录与 <code>.map</code> 精读</h2>
 <h3 id="编译链接与镜像生成"><a class="heading-anchor" href="#编译链接与镜像生成" aria-hidden="true">#</a>编译、链接与镜像生成</h3>
 <p>把启动文件、链接脚本与 <code>main.c</code> 放在同一工程目录，<code>main.c</code> 需要包含 STM32F10x 标准外设头文件与 CMSIS。下面给出一条可直接改路径使用的编译命令（<code>startup_stm32f103c8.s</code>、<code>system_stm32f10x.c</code>、<code>main.c</code> 以及对应头文件需在工程内）：</p>
@@ -690,15 +713,47 @@ $2 = 0x080005ac
 0x20000000: 0x12345678  ...
 (gdb) p/x g_bss[0]
 $3 = 0x0</code></pre></div>
-<p>由此可以算出静态占用：</p>
+<p>由此可以算出静态占用（手算过程放在折叠块里，现场只要记住“Flash 看 text+data，RAM 看 data+bss，栈要另算”）：</p>
+<details><summary>数学推导（可选看）：Flash 与 RAM 占用比例怎么手算</summary><div class="details-body"><h4 id="静态占用"><a class="heading-anchor" href="#静态占用" aria-hidden="true">#</a>静态占用</h4>
+<p><code>size</code> 输出 <code>text=1452</code>、<code>data=28</code>、<code>bss=1792</code>，则：</p>
 <div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mtext>Flash</mtext><mtext>used</mtext></msub><mo>=</mo><mtext>text</mtext><mo>+</mo><mtext>data</mtext><mo>=</mo><mn>1452</mn><mo>+</mo><mn>28</mn><mo>=</mo><mn>1480</mn><mtext> B</mtext></mrow><annotation encoding="application/x-tex">\text{Flash}_{\text{used}} = \text{text} + \text{data} = 1452 + 28 = 1480\ \text{B}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord text"><span class="mord">Flash</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">used</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6984em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">text</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">data</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1452</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">28</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">1480</span><span class="mspace"> </span><span class="mord text"><span class="mord">B</span></span></span></span></span></span></div>
 <div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mtext>RAM</mtext><mtext>static</mtext></msub><mo>=</mo><mtext>data</mtext><mo>+</mo><mtext>bss</mtext><mo>=</mo><mn>28</mn><mo>+</mo><mn>1792</mn><mo>=</mo><mn>1820</mn><mtext> B</mtext></mrow><annotation encoding="application/x-tex">\text{RAM}_{\text{static}} = \text{data} + \text{bss} = 28 + 1792 = 1820\ \text{B}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord text"><span class="mord">RAM</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3175em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">static</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7778em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">data</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">bss</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">28</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1792</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">1820</span><span class="mspace"> </span><span class="mord text"><span class="mord">B</span></span></span></span></span></span></div>
-<p>占 F103C8 的 64 KB Flash 与 20 KB SRAM 的比例分别为：</p>
-<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mfrac><mn>1480</mn><mn>65536</mn></mfrac><mo>≈</mo><mn>2.26</mn><mi mathvariant="normal">%</mi><mo separator="true">,</mo><mspace width="2em"/><mfrac><mn>1820</mn><mn>20480</mn></mfrac><mo>≈</mo><mn>8.89</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">\frac{1480}{65536} \approx 2.26\%, \qquad
-\frac{1820}{20480} \approx 8.89\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">65536</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1480</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord">2.26%</span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">20480</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1820</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">8.89%</span></span></span></span></span></div>
-<p>这里的 1792 B <code>bss</code> 已包含 256 B 的 <code>g_bss</code>、512 B 堆预留与 1024 B 栈预留。<strong>不要把 <code>size</code> 的 <code>bss</code> 当作“纯变量占用”</strong>：若堆栈预留写在 <code>._user_heap_stack</code>，它同样计入 <code>bss</code>，这正是 lld/ld 的常见行为。判断 RAM 是否安全，需要看的是“静态变量 + 堆上限 + 实测栈高水位”是否小于 SRAM 容量；只算 <code>data + bss</code> 而不看栈深，是嵌入式项目最典型的隐形溢出。</p>
+<h4 id="占-f103c8-容量的比例"><a class="heading-anchor" href="#占-f103c8-容量的比例" aria-hidden="true">#</a>占 F103C8 容量的比例</h4>
+<p>F103C8 有 64 KB Flash 与 20 KB SRAM：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mfrac><mn>1480</mn><mn>65536</mn></mfrac><mo>≈</mo><mn>2.26</mn><mi mathvariant="normal">%</mi><mo separator="true">,</mo><mspace width="2em"/><mfrac><mn>1820</mn><mn>20480</mn></mfrac><mo>≈</mo><mn>8.89</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">\frac{1480}{65536} \approx 2.26\%, \qquad \frac{1820}{20480} \approx 8.89\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">65536</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1480</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord">2.26%</span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">20480</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1820</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">8.89%</span></span></span></span></span></div>
+<h4 id="为什么-data-要算进-flash"><a class="heading-anchor" href="#为什么-data-要算进-flash" aria-hidden="true">#</a>为什么 data 要算进 Flash</h4>
+<p><code>.data</code> 的初值必须以加载镜像的形式保存在 Flash 中，所以 Flash 占用是 <code>text + data</code> 而不是只算 <code>text</code>；运行时它又占 SRAM，所以 RAM 占用是 <code>data + bss</code>。若链接脚本把堆栈预留写进 <code>._user_heap_stack</code>，这块也会被 <code>size</code> 计入 <code>bss</code>；因此 <code>bss</code> 不等于“纯变量占用”，判断 RAM 是否安全要看“静态变量 + 堆上限 + 实测栈高水位”是否小于 SRAM 容量。</p>
+</div></details>
+<p>这里的 1792 B <code>bss</code> 已包含 256 B 的 <code>g_bss</code>、512 B 堆预留与 1024 B 栈预留。<strong>不要把 <code>size</code> 的 <code>bss</code> 当作“纯变量占用”</strong>：若堆栈预留写在 <code>._user_heap_stack</code>，它同样计入 <code>bss</code>，这正是 ld/lld 的常见行为。判断 RAM 是否安全，需要看的是“静态变量 + 堆上限 + 实测栈高水位”是否小于 SRAM 容量；只算 <code>data + bss</code> 而不看栈深，是嵌入式项目最典型的隐形溢出。</p>
 <p><code>.map</code> 中每个输入段前面会列出贡献它的目标文件，后面是加载地址。看到 <code>.data</code> 有两行地址时不必困惑：上一行是 VMA（运行地址），下一行是 LMA（加载地址），<code>AT&gt;FLASH</code> 的效果就在这里体现。用 <code>arm-none-eabi-nm -n blink.elf</code> 可以按地址排序查看符号；用 <code>arm-none-eabi-objdump -h blink.elf</code> 查看节头；用 <code>arm-none-eabi-objdump -d blink.elf</code> 对照复位入口与 <code>main</code> 的反汇编。OpenOCD 的 <code>program ... verify reset exit</code> 会在写入后逐字节校验，若 SWD 连接失败，先检查供电、NRST、SWDIO/SWCLK 与 <code>BOOT0=0</code>，再检查芯片是否启用了读保护（RDP）。</p>
 <p>SWD 调试时可以在 <code>main</code> 下断点，单步观察 <code>SystemInit</code> 返回后的 <code>SystemCoreClock</code>；也可以在 <code>Reset_Handler</code> 中设置断点并执行 <code>monitor reset halt</code>，查看 MSP、PC 与 <code>x/8xw 0x08000000</code>。如果调试器停在 <code>Default_Handler</code> 的死循环里，查看 <code>SCB-&gt;ICSR</code> 的 VECTACTIVE 字段即可知道当前异常号，再回查向量表与 NVIC 配置。</p>
+<h2 id="面试高频与速查"><a class="heading-anchor" href="#面试高频与速查" aria-hidden="true">#</a>面试高频与速查</h2>
+<p><strong>Q：从上电复位到进入 <code>main</code>，CPU 具体做了哪些事？</strong>
+A：硬件先取向量：从零地址取一个字进 MSP，再取一个字进 PC；随后 <code>Reset_Handler</code> 重新设置 SP、把 <code>.data</code> 从 Flash 搬到 SRAM、清零 <code>.bss</code>，再调用 <code>SystemInit</code> 配置时钟、调用 <code>__libc_init_array</code> 跑构造函数，最后 <code>bl main</code>。现场背成五步：<strong>取向量 → 搬数据 → 清 BSS → 配时钟/初始化 → 进 main</strong>。</p>
+<p><strong>Q：启动文件到底做了什么？为什么每个中断都要写弱符号？</strong>
+A：五件事：放向量表、给每个中断提供弱符号默认处理、写复位入口、用 <code>Default_Handler</code> 兜底、保证 <code>.isr_vector</code> 在最前面。弱符号让未实现的中断回落到死循环而不是链接失败；应用只要定义同名强符号就能覆盖，无需改启动文件。</p>
+<p><strong>Q：向量表第一个字为什么是栈顶，而不是函数地址？Thumb 的 bit 0 又是怎么回事？</strong>
+A：这是 Cortex-M 的硬件协议：复位时先装载 MSP，再装载 PC；异常入口处硬件需要合法的栈。向量表第二字起的处理函数地址 bit 0 必须为 1，表示 Thumb 状态，所以 <code>0x08000101</code> 的真实入口是 <code>0x08000100</code>；手写函数指针漏掉这一位会触发 UsageFault。</p>
+<p><strong>Q：<code>.data</code> 为什么有两份地址？<code>_sidata</code> 到底指哪一份？</strong>
+A：变量运行时必须可写，VMA 在 SRAM；掉电后 SRAM 不保存，初值只能存在 Flash，LMA 在 Flash。链接脚本用 <code>&gt;RAM AT&gt;FLASH</code> 表达，<code>_sidata = LOADADDR(.data)</code> 指向 Flash 中的那份初值，启动代码从它复制到 <code>_sdata</code> 直到 <code>_edata</code>。漏写 <code>AT&gt;FLASH</code> 会造成加载视图错位或 RAM 溢出。</p>
+<p><strong>Q：<code>BOOT0</code>、<code>BOOT1</code> 怎么决定启动？量产板怎么接？</strong>
+A：<code>BOOT0=0</code> 从主 Flash 启动；<code>BOOT0=1, BOOT1=0</code> 进系统 Bootloader（串口/USB 下载）；<code>BOOT0=1, BOOT1=1</code> 从 SRAM 启动。量产板一般把 <code>BOOT0</code> 下拉到地并留测试点，既默认跑用户程序，又能在救砖时拉高进 Bootloader。</p>
+<p><strong>Q：为什么栈顶放在 SRAM 末尾，而不是紧挨 <code>.bss</code>？怎么发现栈溢出？</strong>
+A：链接器不知道运行时栈有多深，放在 <code>.bss</code> 后没有余量；堆和栈还会相向增长。栈顶放 SRAM 末尾并 8 字节对齐、再用 <code>._user_heap_stack</code> 预留，链接器才能检查溢出。实际高水位要靠调试器读 SP、栈填充哨兵或 <code>-fstack-usage</code> 观察，不能只看预留值。</p>
+<p><strong>Q：程序停在 <code>Default_Handler</code> 或 HardFault，第一步查什么？</strong>
+A：先看 <code>SCB-&gt;ICSR</code> 的 VECTACTIVE 或 <code>IPSR</code> 确认异常号；再读 MSP 指向的压栈帧，取其中保存的 PC（HardFault 时通常是栈上第 7 个字）定位出错指令；最后回查向量表 <code>KEEP</code>、NVIC 使能位与外设标志是否清除。停在 <code>Default_Handler</code> 多半是中断处理函数没定义或向量表被 <code>--gc-sections</code> 删了。</p>
+<p><strong>Q：把 F103 工程移到 F407，要改哪些地方？</strong>
+A：启动文件的向量表（外设中断数不同）、链接脚本的 Flash/SRAM 起点与长度、系统初始化（HSE/PLL、Flash 等待周期、F4 的 FPU 与缓存）、GPIO/RCC 寄存器写法；F4 应用偏移运行时还要设置 <code>SCB-&gt;VTOR</code>。不能把 F1 的二进制直接烧到 F4 上跑。</p>
+<p><strong>Q：为什么加了 <code>-nostartfiles</code> 会报 <code>_init</code> 未定义？</strong>
+A：<code>__libc_init_array</code> 会引用 <code>_init</code>，它由 newlib 的 <code>crti.o</code> 提供；<code>-nostartfiles</code> 把这些启动对象去掉后就必须自己提供 <code>_init</code> 桩，或干脆不调用 <code>__libc_init_array</code>。普通裸机工程保留默认启动文件即可。</p>
+<p><strong>一句话记住</strong></p>
+<ul>
+<li>上电两字：先 SP、后 PC；Thumb 入口的 bit 0 是 1。</li>
+<li>向量表必须在 Flash 最前，还要 <code>KEEP</code>，否则会被 <code>--gc-sections</code> 删掉。</li>
+<li><code>.data</code> 两份地址：SRAM 里跑、Flash 里存，搬运源是 <code>_sidata</code>。</li>
+<li>栈顶固定在 SRAM 末尾并向下长；<code>bss</code> 里的栈只是预算，不是实测水位。</li>
+<li>启动顺序铁律：C 运行时环境没就绪前，不调用任何可能依赖全局变量的 C 函数；启动问题先抓 MSP/PC 与向量表前 8 字节，再翻 <code>.map</code>。</li>
+</ul>
 <h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -753,15 +808,95 @@ $3 = 0x0</code></pre></div>
 <td>Flash 未真正擦除，或 <code>verify</code> 后未复位；也可能烧录的是旧 <code>.elf</code></td>
 <td>使用 <code>program blink.elf verify reset exit</code>；确认 <code>.map</code> 与 <code>.bin</code> 的时间戳；必要时 <code>monitor reset halt</code> 后重新烧录</td>
 </tr>
+<tr>
+<td>换成自写 Bootloader 后应用中断全部跑飞</td>
+<td>应用向量表在偏移处，但 <code>SCB-&gt;VTOR</code> 仍指向 <code>0x08000000</code>；或跳转前没关中断/复位外设</td>
+<td>应用启动第一件事设置 <code>SCB-&gt;VTOR = APP_BASE</code>，链接脚本把 Flash <code>ORIGIN</code> 改为应用基址；跳转前关中断、清挂起、设 MSP</td>
+</tr>
+<tr>
+<td>调试器能连上，但下载后 PC 停在 <code>0x00000000</code> 附近</td>
+<td>向量表首字为 0（<code>.isr_vector</code> 未被链接进镜像，或 <code>_estack</code> 未定义），或启动文件没参与链接</td>
+<td>看 <code>.map</code> 中 <code>.isr_vector</code> 是否有 0xEC；确认启动文件在编译命令里；检查 <code>ENTRY(Reset_Handler)</code></td>
+</tr>
+<tr>
+<td><code>size</code> 显示 RAM 未满，但变量被踩、随机死机</td>
+<td>只算了 <code>data+bss</code>，没算实际栈深；或大局部数组、深递归、中断里 <code>printf</code></td>
+<td>用 <code>-fstack-usage</code>、栈哨兵填充实测；大数组改静态；缩短 ISR 与深调用链；必要时增大 <code>_Min_Stack_Size</code></td>
+</tr>
 </tbody></table></div>
+<h3 id="排错命令与定位步骤"><a class="heading-anchor" href="#排错命令与定位步骤" aria-hidden="true">#</a>排错命令与定位步骤</h3>
+<p><strong>步骤 1：先看占用与符号，确认镜像结构。</strong></p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># 1) 看各段大小与总占用</span>
+arm-none-eabi-size -A build/blink.elf
+
+<span class="hljs-comment"># 2) 按地址列出关键符号，核对 _estack/_sidata/_sdata/_edata/_sbss/_ebss</span>
+arm-none-eabi-nm -n build/blink.elf | grep -E <span class="hljs-string">&#x27; (_estack|_sidata|_sdata|_edata|_sbss|_ebss|Reset_Handler|main)$&#x27;</span>
+
+<span class="hljs-comment"># 3) 看向量表第一个字是否等于 _estack、第二个字是否为 Thumb 入口</span>
+arm-none-eabi-objdump -s -j .isr_vector build/blink.elf</code></pre></div>
+<p>预期：<code>_estack</code> 在 SRAM 末尾（如 <code>0x20005000</code>）；<code>.isr_vector</code> 第一行为 <code>20005000</code>，第二行形如 <code>01010008</code>（小端，即 <code>0x08000101</code>）。若第二个字是 <code>00000000</code>，说明向量表没被正确生成或链接。</p>
+<p><strong>步骤 2：用 OpenOCD 停住内核，读 MSP/PC 与向量表。</strong></p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># 不需要 GDB，直接让 OpenOCD 复位停住并打印寄存器与向量表</span>
+openocd -f interface/stlink.cfg -f target/stm32f1x.cfg \
+  -c <span class="hljs-string">&quot;init; reset halt; reg sp pc; mdw 0x08000000 8; exit&quot;</span></code></pre></div>
+<p>预期输出中 <code>sp</code> 应为 <code>0x20005000</code> 左右（SRAM 范围内），<code>pc</code> 应为 <code>0x08000xxx</code>（Flash 内），<code>mdw</code> 的前两个字分别是 <code>20005000</code> 和 <code>08000101</code>（地址加 1 的 Thumb 入口）。若 <code>pc</code> 落在 <code>0x1ffffxxx</code> 或 <code>0x00000000</code>，回到 <code>BOOT0</code> 与向量表检查。</p>
+<p><strong>步骤 3：GDB 在复位入口单步，验证 <code>.data</code> 循环。</strong></p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">(gdb) monitor reset halt
+(gdb) x/8xw 0x08000000          # 向量表前 8 个字
+(gdb) b Reset_Handler
+(gdb) c
+(gdb) p/x $sp                   # 应为 0x20005000
+(gdb) p/x _sidata               # .data 的 Flash 加载地址
+(gdb) p/x &amp;g_data               # 应落在 .data 区间内
+(gdb) si 12                     # 单步过复制循环，或 b *(_sdata+...) 观察
+(gdb) x/4xw &amp;g_data             # 应能看到 0x12345678</code></pre></div>
+<p><strong>步骤 4：卡在 HardFault/<code>Default_Handler</code> 时，读异常号与压栈现场。</strong></p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">(gdb) p/x $sp
+(gdb) x/8xw $sp                 # 异常压栈帧：R0-R3、R12、LR、PC、xPSR
+(gdb) p/x *(unsigned int*)0xE000ED04   # SCB-&gt;ICSR：低 9 位为 VECTACTIVE
+(gdb) p/x *(unsigned int*)0xE000ED28   # SCB-&gt;CFSR：看是总线/用法/存储器哪类错误
+(gdb) info registers</code></pre></div>
+<p>异常栈帧中第 7 个字（<code>$sp + 0x18</code>）是出错时保存的 PC，拿它对照反汇编即可找到触发指令；F4 使用 FPU 时栈帧可能扩展，需结合 <code>EXC_RETURN</code> 判断偏移。若 VECTACTIVE 是外设 IRQ 号而函数停在 <code>Default_Handler</code>，说明该中断没有实现；若是 3（HardFault），结合 CFSR 判断是取指、非对齐还是非法状态。</p>
+<p><strong>步骤 5：串口不可用时的“点灯法”粗定位。</strong></p>
+<p>在 <code>Reset_Handler</code> 的 <code>main</code> 调用前、<code>SystemInit</code> 前后分别插入翻转 PC13 的代码（或写一个 <code>early_blink()</code>），用示波器/肉眼判断执行到哪一步。适合没有 SWO、串口还没初始化的 bring-up 早期。</p>
+<h3 id="工程实践建议"><a class="heading-anchor" href="#工程实践建议" aria-hidden="true">#</a>工程实践建议</h3>
+<ul>
+<li><strong>启动文件与链接脚本进版本库</strong>，不要每次都靠 CubeMX 覆盖生成；升级工具链后先看一次 <code>.map</code> 差异。</li>
+<li><strong>给 <code>Reset_Handler</code> 里每个阶段留可观测点</strong>：调试阶段可以在 <code>SystemInit</code> 前后翻转测试引脚，或保留一个 <code>.noinit</code> 阶段的“启动阶段码”，死机后读它最快定位。</li>
+<li><strong>把 <code>-Wl,--print-memory-usage</code> 加进构建</strong>，CI 里保存 <code>.map</code> 与 <code>size</code> 输出，Flash/RAM 超阈值即告警。</li>
+<li><strong>Bootloader 跳转前做三件事</strong>：关全局中断、清 NVIC 挂起与 SysTick、设置 MSP 与 <code>SCB-&gt;VTOR</code>；应用链接脚本的 <code>ORIGIN</code> 与 Bootloader 的跳转地址必须一致。</li>
+<li><strong>量产固件保留救砖路径</strong>：<code>BOOT0</code> 测试点、串口/USB DFU 入口或 SWD 焊盘；同时用读保护防止固件被读出，但要确认 RDP 等级不会锁死调试口。</li>
+<li><strong>不要用“能跑”判断栈安全</strong>：每次大改后检查栈高水位；中断里禁止 <code>printf</code>、<code>malloc</code> 与深递归。</li>
+</ul>
+<h2 id="实战小任务"><a class="heading-anchor" href="#实战小任务" aria-hidden="true">#</a>实战小任务</h2>
+<p><strong>任务：给最小工程“做体检”，用 15–30 分钟核对启动链的每个契约。</strong></p>
+<p>目标：在 F103C8（Blue Pill 或最小系统板）上编译并烧录第 1 章的 <code>main.c</code>，用 <code>size</code>、<code>.map</code>、OpenOCD/GDB 核对向量表、<code>.data</code> 搬运与栈顶，并故意制造一次启动失败再定位它。</p>
+<p>步骤：</p>
+<ol>
+<li>建目录并放入 <code>startup_stm32f103c8.s</code>、<code>STM32F103C8Tx_FLASH.ld</code>、<code>main.c</code>、CMSIS 与标准外设头文件；按“编译、烧录与 <code>.map</code> 精读”的命令生成 <code>blink.elf</code>、<code>blink.map</code>、<code>blink.bin</code>。</li>
+<li>记录 <code>arm-none-eabi-size blink.elf</code> 的四列数值，并在 <code>blink.map</code> 中找到 <code>.isr_vector</code>、<code>.text</code>、<code>.data</code> 的 VMA/LMA、<code>.bss</code> 与 <code>._user_heap_stack</code>，填一张自己的“内存体检表”。</li>
+<li>执行 <code>openocd -f interface/stlink.cfg -f target/stm32f1x.cfg -c &quot;init; reset halt; reg sp pc; mdw 0x08000000 4; exit&quot;</code>，记录 <code>sp</code>、<code>pc</code> 与向量表前两个字。</li>
+<li>用 GDB 在 <code>main</code> 停住，执行 <code>p/x _estack</code>、<code>p/x _sidata</code>、<code>x/4xw &amp;g_data</code>、<code>p/x g_bss[0]</code>。</li>
+<li><strong>故意破坏一次</strong>：把链接脚本里的 <code>&gt;RAM AT&gt;FLASH</code> 改成 <code>&gt;RAM</code> 重新编译，观察链接报错或 <code>size</code> 异常；再改回。随后把 <code>_estack</code> 改为 <code>ORIGIN(RAM) + 0x100</code>（落在 <code>.bss</code> 中间）重新烧录，观察是否立即 HardFault，并用步骤 4 的现场信息解释原因。</li>
+<li>恢复正确版本，确认 LED 以约 1 Hz 闪烁、<code>g_data</code> 为 <code>0x12345678</code>。</li>
+</ol>
+<p>预期输出：<code>size</code> 的 <code>text</code> 约 1.4–1.6 KB、<code>data</code> 几十字节、<code>bss</code> 约 1.7 KB（含堆栈预留）；OpenOCD 打印 <code>sp = 0x20005000</code>、<code>pc</code> 在 Flash 内，<code>mdw 0x08000000</code> 前两字为 <code>20005000</code> 与 <code>08000101</code> 左右；GDB 中 <code>g_data</code> 为 <code>0x12345678</code>、<code>g_bss[0]</code> 为 0。</p>
+<p>验收标准：</p>
+<ul>
+<li>能在 <code>.map</code> 中指认 <code>.isr_vector</code>、<code>.data</code> 的 VMA 与 LMA，并说出 <code>_sidata</code> 对应哪一行。</li>
+<li>能解释 <code>0x08000101</code> 中最低位 1 的含义，以及 <code>sp</code> 为什么等于 <code>_estack</code>。</li>
+<li>故意改坏 <code>AT&gt;FLASH</code> 或 <code>_estack</code> 后，能说出症状与根因，并成功恢复。</li>
+<li>团队里换一块板子时，你能按这套流程在 30 分钟内判断“是启动链问题还是硬件问题”。</li>
+</ul>
+<p>可选扩展：给工程加一个 HardFault 处理函数，把压栈 PC 写入一个全局变量，并在重启后用 GDB 读出；或做一个偏移 <code>0x08004000</code> 的最小 Bootloader，跳转前设置 <code>SCB-&gt;VTOR</code>，验证应用中断仍能工作。</p>
 <h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
 <ul>
-<li>Cortex-M 上电时由硬件从 <code>0x00000000</code> 取 MSP、从 <code>0x00000004</code> 取 PC；<code>BOOT0/BOOT1</code> 决定零地址别名指向主 Flash、系统 Bootloader 还是 SRAM。</li>
-<li>向量表前 16 项由架构固定，后接芯片外设中断；F103C8 共 59 项 236 B，F407 共 98 项 392 B。Thumb 函数地址的 bit 0 为 1。</li>
-<li>启动文件负责放置向量表、提供弱符号默认处理函数、搬运 <code>.data</code>、清零 <code>.bss</code>、调用 <code>SystemInit</code> 与 <code>__libc_init_array</code>，最后进入 <code>main</code>。</li>
-<li>链接脚本用 <code>MEMORY</code> 描述物理存储，用 <code>SECTIONS</code> 定义输出段；<code>.data</code> 通过 <code>&gt;RAM AT&gt;FLASH</code> 实现 VMA/LMA 分离，<code>_sidata = LOADADDR(.data)</code> 是复制源。</li>
-<li><code>_estack</code> 取 SRAM 末尾并向下增长；<code>._user_heap_stack</code> 显式预留堆栈，链接器据此检查 RAM 是否溢出。</li>
-<li><code>size</code> 的 <code>text + data</code> 是 Flash 占用，<code>data + bss</code> 是静态 RAM 占用；栈深必须实测，<code>.map</code> 中的 VMA/LMA 与输入段归属是排查启动问题的第一手证据。</li>
+<li>上电时硬件只做两件事：从零地址取 MSP、从 <code>0x04</code> 取 PC；<code>BOOT0/BOOT1</code> 决定零地址别名指向主 Flash、系统 Bootloader 还是 SRAM。Thumb 入口地址的 bit 0 必须为 1。</li>
+<li>向量表前 16 项由架构固定，后面是外设中断；F103C8 共 236 B，F407 共 392 B。<code>.isr_vector</code> 必须放 Flash 最前并用 <code>KEEP</code> 保住。</li>
+<li>启动文件负责放向量表、提供弱符号默认处理、搬运 <code>.data</code>、清零 <code>.bss</code>、调用 <code>SystemInit</code> 与 <code>__libc_init_array</code>，最后进入 <code>main</code>；顺序铁律是“C 运行时环境就绪后再调用 C 函数”。</li>
+<li>链接脚本用 <code>MEMORY</code> 描述物理存储，用 <code>SECTIONS</code> 决定段位置；<code>.data</code> 用 <code>&gt;RAM AT&gt;FLASH</code> 实现 VMA/LMA 分离，<code>_sidata = LOADADDR(.data)</code> 是复制源；<code>_estack</code> 固定在 SRAM 末尾并向下增长。</li>
+<li>算容量时 Flash 看 <code>text + data</code>，RAM 看 <code>data + bss</code>，但 <code>bss</code> 可能已含堆栈预留；栈深必须实测，不能只信预留值。</li>
+<li>排查启动问题按“向量表前两字 → MSP/PC → <code>.map</code> → 异常号与压栈帧 → 反汇编”的顺序走，比盲改代码快得多。</li>
 </ul>
 <h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
 <ol>
@@ -806,6 +941,7 @@ $3 = 0x0</code></pre></div>
   <div class="toc-title">本页目录</div>
   <ul class="toc-list">
     <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#程序员视角这章用在哪">程序员视角：这章用在哪</a></li>
     <li class="toc-h2"><a href="#cortex-m-架构与-4-gb-存储器映射">Cortex-M 架构与 4 GB 存储器映射</a></li>
     <li class="toc-h3"><a href="#寄存器执行状态与-thumb-2">寄存器、执行状态与 Thumb-2</a></li>
     <li class="toc-h3"><a href="#存储器映射四个必须记住的窗口">存储器映射：四个必须记住的窗口</a></li>
@@ -822,7 +958,11 @@ $3 = 0x0</code></pre></div>
     <li class="toc-h2"><a href="#编译烧录与-map-精读">编译、烧录与 .map 精读</a></li>
     <li class="toc-h3"><a href="#编译链接与镜像生成">编译、链接与镜像生成</a></li>
     <li class="toc-h3"><a href="#map-与-size-的读法">.map 与 size 的读法</a></li>
+    <li class="toc-h2"><a href="#面试高频与速查">面试高频与速查</a></li>
     <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h3"><a href="#排错命令与定位步骤">排错命令与定位步骤</a></li>
+    <li class="toc-h3"><a href="#工程实践建议">工程实践建议</a></li>
+    <li class="toc-h2"><a href="#实战小任务">实战小任务</a></li>
     <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
     <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
   </ul>

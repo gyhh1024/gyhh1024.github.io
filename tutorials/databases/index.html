@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="不止于 SQL 语法：深入 InnoDB 数据页结构、B+ 树分裂与代价估算、CBO 查询优化器与 JOIN 算法、Undo/Redo WAL 崩溃恢复、MVCC ReadView、临键锁与分布式 Raft。">
+<meta name="description" content="不止 SQL：以 EXPLAIN 与慢查询排查为主线，讲透索引、事务、MVCC、锁与分布式 Raft，给你能直接上生产的排查清单。">
 <title>数据库 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -32,105 +32,106 @@
       <div class="course-badge" style="--course-color:#059669;width:52px;height:52px;font-size:1rem">DB</div>
       <h1>数据库</h1>
     </div>
-    <p class="desc">不止于 SQL 语法：深入 InnoDB 数据页结构、B+ 树分裂与代价估算、CBO 查询优化器与 JOIN 算法、Undo/Redo WAL 崩溃恢复、MVCC ReadView、临键锁与分布式 Raft。</p>
+    <p class="desc">不止 SQL：以 EXPLAIN 与慢查询排查为主线，讲透索引、事务、MVCC、锁与分布式 Raft，给你能直接上生产的排查清单。</p>
     <div class="syllabus-meta">
       <span class="pill">基础 → 进阶</span>
       <span>前置知识：SQL 入门</span>
       <span>·</span>
       <span>8 章</span>
       <span>·</span>
-      <span>3.2 万字</span>
+      <span>7.4 万字</span>
       <span>·</span>
-      <span>约 172 分钟</span>
+      <span>约 346 分钟</span>
     </div>
     <a class="btn-primary" href="/posts/databases-01-relational-sql/">从第 01 章开始学习 →</a>
   </section>
+  <p class="reading-hint">每章固定结构：程序员视角（用在哪）→ 正文与代码（数学推导折叠可选）→ 面试高频与速查 → 常见坑与排错 → 实战小任务 → 小结与练习。</p>
   <div class="chapter-list"><a class="chapter-item" href="/posts/databases-01-relational-sql/" data-slug="databases-01-relational-sql">
   <div class="chapter-num">01</div>
   <div class="chapter-body">
     <h3>数据库 01 · 关系代数、范式设计与 SQL 执行全解析</h3>
-    <p>从集合论严格定义关系模型与关系代数（含除运算），推导函数依赖与 BCNF 无损分解，拆解 SQL 逻辑执行顺序、NULL 三值逻辑、递归 CTE 与窗口函数。</p>
+    <p>学完你能把业务需求落成正确的 SQL，读懂执行顺序与 NULL 陷阱，判断表该怎么拆，并写出递归 CTE、窗口统计与可运行的排错脚本；附 SQLite 验证与面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>4,964 字</span>
-    <span>约 28 min</span>
+    <span>8,429 字</span>
+    <span>约 41 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/databases-02-storage-bufferpool/" data-slug="databases-02-storage-bufferpool">
   <div class="chapter-num">02</div>
   <div class="chapter-body">
     <h3>数据库 02 · 存储引擎内部：页布局与 Buffer Pool</h3>
-    <p>剖析行存与列存的硬件局部性权衡，逐字节拆解 InnoDB 16KB 数据页七区结构、Compact/Dynamic 行格式、行溢出指针，以及 Buffer Pool 改进型 LRU 与双写缓冲机制。</p>
+    <p>学完你能说清 InnoDB 为什么用 16KB 页、一行记录怎么算字节、Buffer Pool 为何不会被全表扫描冲垮，并能用命令查命中率、脏页、行格式和双写状态，排查缓存污染与磁盘暴涨。</p>
   </div>
   <div class="chapter-stats">
-    <span>4,580 字</span>
-    <span>约 24 min</span>
+    <span>7,374 字</span>
+    <span>约 36 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/databases-03-bplustree-index/" data-slug="databases-03-bplustree-index">
   <div class="chapter-num">03</div>
   <div class="chapter-body">
     <h3>数据库 03 · B+ 树索引原理、分裂合并与代价计算</h3>
-    <p>从磁盘 I/O 定量模型出发对比 B 树、B+ 树与 LSM-Tree，精确计算 16KB 页 3 层 B+ 树千万级容量，剖析页分裂、聚簇/覆盖索引、最左前缀、ICP/MRR 与十大失效场景。</p>
+    <p>学完你能为慢 SQL 设计联合索引、判断覆盖索引与回表，手算 3 层 B+ 树能装多少行，用 EXPLAIN 和 key_len 验证索引是否生效，并避开 UUID 主键、深分页与十大索引失效坑。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,739 字</span>
-    <span>约 21 min</span>
+    <span>7,456 字</span>
+    <span>约 35 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/databases-04-optimizer-explain/" data-slug="databases-04-optimizer-explain">
   <div class="chapter-num">04</div>
   <div class="chapter-body">
     <h3>数据库 04 · 查询优化器 CBO、JOIN 算法与 EXPLAIN 精读</h3>
-    <p>拆解逻辑优化与基于代价的优化器 CBO，推导选择率与全表/回表临界公式，定量对比 NLJ、BNL、Hash Join 与 Sort-Merge Join，逐列精读 EXPLAIN 与 EXPLAIN ANALYZE 闭环调优。</p>
+    <p>学完你能读懂 EXPLAIN 每一列、用 EXPLAIN ANALYZE 核对估算与实际行数、判断优化器为什么弃用索引，能手算 JOIN 代价并把一条慢查询从 1.8 秒改到毫秒级。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,660 字</span>
-    <span>约 20 min</span>
+    <span>7,480 字</span>
+    <span>约 36 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/databases-05-transactions-wal/" data-slug="databases-05-transactions-wal">
   <div class="chapter-num">05</div>
   <div class="chapter-body">
     <h3>数据库 05 · 事务 ACID、WAL 日志与崩溃恢复</h3>
-    <p>从 ACID 工程本质出发，拆解 Undo Log 回滚段、Redo Log 环形缓冲与 WAL 刷盘三档参数、Steal/No-Force 矩阵、ARIES 三阶段恢复、组提交与 MySQL 两阶段提交 2PC。</p>
+    <p>从一次 COMMIT 到掉电重启：跑通 ARIES 三阶段恢复，算清 Redo 环形缓冲与「双 1」刷盘配置，判断哪些参数会丢数据、主从为何分叉；附崩溃恢复与长事务排查命令和面试速答。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,897 字</span>
-    <span>约 19 min</span>
+    <span>9,452 字</span>
+    <span>约 41 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/databases-06-mvcc-isolation/" data-slug="databases-06-mvcc-isolation">
   <div class="chapter-num">06</div>
   <div class="chapter-body">
     <h3>数据库 06 · MVCC 多版本并发控制与隔离级别</h3>
-    <p>用交错时间线图解剖脏读、不可重复读、幻读与写偏斜，推导 InnoDB 隐藏列版本链与 ReadView 四字段可见性算法，辨析 RC/RR 时机差异并对比 PostgreSQL VACUUM。</p>
+    <p>把 ReadView 四字段判定、RC/RR 差异和写偏斜写成可跑代码：用时间线复现脏读、不可重复读、幻读，给出隔离级别选型、长事务排查命令与面试速答。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,617 字</span>
-    <span>约 19 min</span>
+    <span>9,550 字</span>
+    <span>约 44 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/databases-07-locks-concurrency/" data-slug="databases-07-locks-concurrency">
   <div class="chapter-num">07</div>
   <div class="chapter-body">
     <h3>数据库 07 · 锁机制、间隙锁、临键锁与死锁检测</h3>
-    <p>拆解共享/排他/意向锁兼容矩阵，手推唯一与非唯一索引上 Record/Gap/Next-Key 精确加锁范围，解析插入意向锁、Wait-For Graph 死锁检测与死锁日志逐行阅读实战。</p>
+    <p>把 InnoDB 行锁讲成能上手排查的手艺：用 performance_schema 看真实加锁范围，用 Python 写死锁检测器，附死锁日志逐行读法、锁等待排查命令与面试速答。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,773 字</span>
-    <span>约 20 min</span>
+    <span>10,349 字</span>
+    <span>约 47 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/databases-08-distributed-raft/" data-slug="databases-08-distributed-raft">
   <div class="chapter-num">08</div>
   <div class="chapter-body">
     <h3>数据库 08 · 分布式数据库、复制、分片与 Raft 共识</h3>
-    <p>全景拆解主从复制与半同步、分库分表与一致性哈希虚拟节点、Snowflake ID 位域、CAP/PACELC 定理、分布式事务方案，以及 Raft 选举/日志复制/脑裂防御原理与实验。</p>
+    <p>从主从延迟、分片迁移率到 Raft 选主与日志复制：搭建 mini-distributed-lab，跑通一致性哈希、Snowflake 回拨保护与 5 节点分区恢复；附排查命令与面试速答。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,894 字</span>
-    <span>约 21 min</span>
+    <span>13,543 字</span>
+    <span>约 66 min</span>
   </div>
 </a></div>
 </main>

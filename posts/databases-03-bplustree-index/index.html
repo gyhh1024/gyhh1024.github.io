@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="从磁盘 I/O 定量模型出发对比 B 树、B+ 树与 LSM-Tree，精确计算 16KB 页 3 层 B+ 树千万级容量，剖析页分裂、聚簇/覆盖索引、最左前缀、ICP/MRR 与十大失效场景。">
+<meta name="description" content="学完你能为慢 SQL 设计联合索引、判断覆盖索引与回表，手算 3 层 B+ 树能装多少行，用 EXPLAIN 和 key_len 验证索引是否生效，并避开 UUID 主键、深分页与十大索引失效坑。">
 <title>数据库 03 · B+ 树索引原理、分裂合并与代价计算 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -76,31 +76,45 @@
       <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/databases/">数据库</a><span class="sep">/</span><span>第 03 章</span></div>
       <header class="post-header">
         <h1 class="post-title">数据库 03 · B+ 树索引原理、分裂合并与代价计算</h1>
-        <p class="post-summary">从磁盘 I/O 定量模型出发对比 B 树、B+ 树与 LSM-Tree，精确计算 16KB 页 3 层 B+ 树千万级容量，剖析页分裂、聚簇/覆盖索引、最左前缀、ICP/MRR 与十大失效场景。</p>
+        <p class="post-summary">学完你能为慢 SQL 设计联合索引、判断覆盖索引与回表，手算 3 层 B+ 树能装多少行，用 EXPLAIN 和 key_len 验证索引是否生效，并避开 UUID 主键、深分页与十大索引失效坑。</p>
         <div class="post-meta">
           <time datetime="2026-12-23">2026-12-23</time>
           <span>·</span>
-          <span>3,739 字</span>
+          <span>7,456 字</span>
           <span>·</span>
-          <span>约 21 min</span>
+          <span>约 35 min</span>
           <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
           <a href="/tags/%E6%95%B0%E6%8D%AE%E5%BA%93/" class="tag">数据库</a><a href="/tags/B%2B%E6%A0%91/" class="tag">B+树</a><a href="/tags/%E7%B4%A2%E5%BC%95/" class="tag">索引</a><a href="/tags/LSM-Tree/" class="tag">LSM-Tree</a>
         </div>
       </header>
+      <div class="reading-hint">程序员读法：先看「程序员视角：这章用在哪」，正文以结论、代码和排错为主；标有「数学推导（可选看）」的折叠块第一遍可以跳过；文末有面试速查、实战小任务与练习。</div>
       <div class="post-content">
 <h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
+<p>第 2 章把数据落到了 16KB 页和 Buffer Pool 上；这一章回答下一个问题：几千万行数据散落在成千上万个页里，数据库凭什么用 3 次以内的页 I/O 找到目标行？更重要的是，作为程序员，你怎样利用这个机制设计索引、读懂 <code>EXPLAIN</code>、把一条慢 SQL 改快？B+ 树的分裂、填充率、代价算账会保留，但推导默认折叠；主流程聚焦索引怎么选、SQL 怎么写、计划怎么读、坑怎么排。</p>
 <p>完成本章学习后，你应该能够：</p>
 <ul>
-<li>用磁盘寻道、旋转延迟与传输时间模型，定量解释为何数据库偏爱矮胖的 B+ 树而非红黑树；</li>
-<li>对比 B 树、B+ 树与 LSM-Tree 在读放大、写放大与空间放大上的工程权衡；</li>
-<li>精确计算 InnoDB 16KB 页非叶子扇出与叶子行容量，推导 2/3/4 层 B+ 树能容纳的数据量级；</li>
-<li>绘出聚簇索引、二级索引、回表与覆盖索引的查询路径，说明联合索引 <code>(a, b, c)</code> 的最左前缀原则及范围截断边界；</li>
-<li>解释索引下推（ICP）与多范围读（MRR）的优化本质，并快速识别与改写十大索引失效 SQL。</li>
+<li>对比 B 树、B+ 树与 LSM-Tree 的读放大、写放大、空间放大，能解释 OLTP 为什么偏爱矮胖的 B+ 树；</li>
+<li>用 16KB 页容量估算 2/3/4 层 B+ 树能容纳多少行，判断一张表索引的体积与内存占用；</li>
+<li>为一条高频查询设计联合索引，按“等值列 → 范围/排序列 → 覆盖列”的顺序解释每一列；</li>
+<li>用 <code>EXPLAIN</code>、<code>EXPLAIN ANALYZE</code>、<code>key_len</code>、<code>Extra</code> 判断索引是否真的生效、有没有回表、有没有 <code>filesort</code>；</li>
+<li>识别并改写十大索引失效场景，处理深分页、UUID 主键、索引冗余与索引过多；</li>
+<li>面试时能讲清 B+ 树、聚簇/二级索引、覆盖索引、最左前缀、ICP、MRR，并手推容量与分裂过程。</li>
 </ul>
-<p>前置知识：已掌握《数据库 02》的 InnoDB 16KB 数据页七区结构（可用空间约 16256 B）与行格式开销。</p>
+<p>前置知识：已掌握第 2 章的 InnoDB 16KB 数据页结构（可用空间约 16256B）与行格式开销。</p>
+<h2 id="程序员视角这章用在哪"><a class="heading-anchor" href="#程序员视角这章用在哪" aria-hidden="true">#</a>程序员视角：这章用在哪</h2>
+<p><strong>最直接的场景是接口慢查询。</strong> 一个订单列表接口可能长这样：按商户、状态、创建时间过滤，按时间倒序分页。SQL 写出来只有几行，但如果索引是 <code>(status, created_at)</code>，而查询先按 <code>merchant_id</code> 过滤，就可能扫几百万行；如果索引是 <code>(merchant_id, status, created_at)</code>，再补上 <code>amount</code> 做覆盖索引，可能从秒级降到毫秒级。这类优化不需要改业务逻辑，只要会读 <code>EXPLAIN</code>、会设计列顺序。</p>
+<p><strong>第二类场景是表设计与容量规划。</strong> 主键选自增 <code>BIGINT</code> 还是 UUID？二级索引会不会膨胀到比数据还大？一张 1000 万行的表，3 层 B+ 树为什么能放进内存？为什么深分页 <code>LIMIT 1000000, 10</code> 会慢？这些问题在面试和线上容量评估里反复出现。理解了“主键会复制到每个二级索引叶子页”“页分裂会让索引碎片化”，你就能在建模阶段避免后面几年的技术债。</p>
+<p><strong>第三类场景是选型与排错。</strong> MySQL/PostgreSQL 用 B+ 树，RocksDB/LevelDB 用 LSM-Tree，ClickHouse 的 MergeTree 又不同。写密集型的日志、时序、KV 场景为什么可能选 LSM？文本搜索为什么用倒排索引而不是 B+ 树？线上为什么“加了索引反而更慢”？这些都需要你能区分读放大、写放大、空间放大，而不是背一句“B+ 树快”。</p>
+<p><strong>可以先跳过什么？</strong> 第一次读可以先跳过手写 B+ 树分裂代码、<code>ln 2</code> 填充率推导、LSM 的 Compaction 细节；等准备面试、做存储选型或排查索引碎片时再回来。下面这些点建议先掌握：</p>
+<ul>
+<li>联合索引设计：等值列在前、范围列靠后、覆盖查询列；</li>
+<li>计划阅读：<code>type</code>、<code>key</code>、<code>key_len</code>、<code>rows</code>、<code>Extra</code> 里的 <code>Using index</code>/<code>Using index condition</code>/<code>Using filesort</code>；</li>
+<li>失效改写：函数、隐式转换、前导 <code>%</code>、<code>OR</code>、跳列、范围截断；</li>
+<li>主键选择：自增/趋势递增主键、UUIDv4 的写放大、主键长度对二级索引的影响；</li>
+<li>深分页：游标分页（keyset pagination）与延迟关联。</li>
+</ul>
 <h2 id="磁盘-io-定量模型与索引结构演进"><a class="heading-anchor" href="#磁盘-io-定量模型与索引结构演进" aria-hidden="true">#</a>磁盘 I/O 定量模型与索引结构演进</h2>
-<p>在内存中遍历 1000 万个节点只需要微秒级别，但在持久化存储上，一次读写的耗时完全由 <strong>I/O 次数与访问模式</strong>决定。一次完整磁盘页读取延迟可建模为：</p>
-<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>T</mi><mtext>io</mtext></msub><mo>=</mo><msub><mi>T</mi><mtext>seek</mtext></msub><mo>+</mo><msub><mi>T</mi><mtext>rot</mtext></msub><mo>+</mo><mfrac><mi>P</mi><msub><mi>B</mi><mtext>seq</mtext></msub></mfrac></mrow><annotation encoding="application/x-tex">T_{\text{io}} = T_{\text{seek}} + T_{\text{rot}} + \frac{P}{B_{\text{seq}}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3175em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">io</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">seek</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">rot</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.3324em;vertical-align:-0.9721em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0502em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">seq</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">P</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.9721em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+<p>在内存里遍历 1000 万个节点只是微秒级；在持久化存储上，一次读写的耗时主要由 <strong>I/O 次数与访问模式</strong>决定。机械硬盘一次随机 16KB 读大约十几毫秒，企业级 NVMe 约 0.08 毫秒；即使在全闪存时代，<strong>减少随机页 I/O 次数</strong>依然是索引设计的头等大事。</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -113,28 +127,75 @@
 </thead>
 <tbody><tr>
 <td align="left">7200 RPM HDD</td>
-<td align="left"><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>9</mn><mtext> ms</mtext><mo>+</mo><mn>4.17</mn><mtext> ms</mtext></mrow><annotation encoding="application/x-tex">9\text{ ms} + 4.17\text{ ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">9</span><span class="mord text"><span class="mord"> ms</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4.17</span><span class="mord text"><span class="mord"> ms</span></span></span></span></span></span></td>
-<td align="left"><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.1</mn><mtext> ms</mtext></mrow><annotation encoding="application/x-tex">0.1\text{ ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.1</span><span class="mord text"><span class="mord"> ms</span></span></span></span></span></span></td>
-<td align="left"><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>13.3</mn><mtext> ms</mtext></mrow><annotation encoding="application/x-tex">\approx 13.3\text{ ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4831em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">13.3</span><span class="mord text"><span class="mord"> ms</span></span></span></span></span></span></td>
-<td align="left"><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>160</mn><mtext> MB/s</mtext></mrow><annotation encoding="application/x-tex">\approx 160\text{ MB/s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4831em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">160</span><span class="mord text"><span class="mord"> MB/s</span></span></span></span></span></span></td>
+<td align="left">约 13.2 ms</td>
+<td align="left">约 0.1 ms</td>
+<td align="left">约 13.3 ms</td>
+<td align="left">约 160 MB/s</td>
 </tr>
 <tr>
 <td align="left">企业级 NVMe SSD</td>
-<td align="left"><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn></mrow><annotation encoding="application/x-tex">0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span></span></td>
-<td align="left"><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>0.005</mn><mtext> ms</mtext></mrow><annotation encoding="application/x-tex">\approx 0.005\text{ ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4831em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.005</span><span class="mord text"><span class="mord"> ms</span></span></span></span></span></span></td>
-<td align="left"><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>0.08</mn><mtext> ms</mtext></mrow><annotation encoding="application/x-tex">\approx 0.08\text{ ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4831em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.08</span><span class="mord text"><span class="mord"> ms</span></span></span></span></span></span></td>
-<td align="left"><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>3</mn><mtext> GB/s</mtext></mrow><annotation encoding="application/x-tex">\approx 3\text{ GB/s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4831em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">3</span><span class="mord text"><span class="mord"> GB/s</span></span></span></span></span></span></td>
+<td align="left">0</td>
+<td align="left">约 0.005 ms</td>
+<td align="left">约 0.08 ms</td>
+<td align="left">约 3 GB/s</td>
 </tr>
 </tbody></table></div>
-<p>这解释了为什么即便在全闪存时代，降低随机页 I/O 次数依然是索引设计的头等大事。对比五种经典数据结构（设数据规模 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>=</mo><msup><mn>10</mn><mn>7</mn></msup></mrow><annotation encoding="application/x-tex">N = 10^7</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">7</span></span></span></span></span></span></span></span></span></span></span></span>）：</p>
-<ol>
-<li><strong>有序数组</strong>：二分查找只需 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><msub><mrow><mi>log</mi><mo>⁡</mo></mrow><mn>2</mn></msub><mi>N</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(\log_2 N)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mop"><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.207em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mclose">)</span></span></span></span></span>，但中间插入需要搬移 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>N</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(N)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mclose">)</span></span></span></span></span> 数据，完全无法承受在线写入。</li>
-<li><strong>哈希表（Hash Index）</strong>：等值点查 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span>，但哈希打散了键的偏序关系，<strong>不支持范围查询（<code>BETWEEN</code>/<code>&lt;</code>/<code>&gt;</code>）、排序（<code>ORDER BY</code>）与前缀匹配</strong>（InnoDB 仅在内部对热点页自动建立 Adaptive Hash Index）。</li>
-<li><strong>AVL / 红黑树（二叉平衡树）</strong>：树高 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>≈</mo><msub><mrow><mi>log</mi><mo>⁡</mo></mrow><mn>2</mn></msub><mo stretchy="false">(</mo><msup><mn>10</mn><mn>7</mn></msup><mo stretchy="false">)</mo><mo>≈</mo><mn>24</mn></mrow><annotation encoding="application/x-tex">h \approx \log_2(10^7) \approx 24</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mop"><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.207em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">7</span></span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">24</span></span></span></span></span> 层，最坏触发 24 次随机磁盘 I/O；HDD 上单次查询耗时长达 <code>24 × 13 ms ≈ 312 ms</code>。</li>
-<li><strong>B 树 vs B+ 树</strong>：B 树把整行数据（payload）塞进<strong>每一个内部节点和叶子节点</strong>，导致内部节点扇出骤降、树高变高，且范围查询必须做昂贵的中序递归回溯；<strong>B+ 树</strong>规定非叶子节点<strong>只存索引键 + 子页指针</strong>，全部真实数据仅存在叶子节点，并用双向链表串联所有叶子页。于是扇出飙升至近千，范围查询只需定位起点后沿叶子链表顺序扫读。</li>
-<li><strong>LSM-Tree（Log-Structured Merge Tree）</strong>：RocksDB、LevelDB、Cassandra、ClickHouse 的核心结构。它将所有随机写入转为内存 <code>MemTable</code> + 磁盘顺序追加 <code>WAL</code>，攒满后刷为不可变 <code>SSTable</code> 文件，后台异步分层归并（Compaction），并借助布隆过滤器（Bloom Filter）减少无效文件读。</li>
-</ol>
-<p>三者的<strong>放大系数</strong>（RUM 猜想：读、写、空间三者难以同时最小）对比鲜明：</p>
+<p>五种经典结构在 1000 万行规模下的取舍：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="left">结构</th>
+<th align="left">点查</th>
+<th align="left">范围查询/排序</th>
+<th align="left">写入</th>
+<th align="left">典型用途</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">有序数组</td>
+<td align="left">O(log N) 二分</td>
+<td align="left">极好</td>
+<td align="left">中间插入要搬移 O(N)，不可用</td>
+<td align="left">静态数据、离线索引</td>
+</tr>
+<tr>
+<td align="left">哈希表</td>
+<td align="left">平均 O(1)</td>
+<td align="left">不支持范围、排序、前缀匹配</td>
+<td align="left">好</td>
+<td align="left">内存 KV、InnoDB 自适应哈希</td>
+</tr>
+<tr>
+<td align="left">AVL / 红黑树</td>
+<td align="left">O(log N)</td>
+<td align="left">支持</td>
+<td align="left">平衡旋转</td>
+<td align="left">内存有序集合，磁盘树高太大</td>
+</tr>
+<tr>
+<td align="left">B 树</td>
+<td align="left">O(log N)</td>
+<td align="left">支持</td>
+<td align="left">复杂</td>
+<td align="left">文件系统、部分内存索引</td>
+</tr>
+<tr>
+<td align="left">B+ 树</td>
+<td align="left">O(log N)，I/O 稳定</td>
+<td align="left">叶子链表顺序扫</td>
+<td align="left">页分裂、合并</td>
+<td align="left">InnoDB、PostgreSQL、SQLite</td>
+</tr>
+<tr>
+<td align="left">LSM-Tree</td>
+<td align="left">写入快，读需合并多文件</td>
+<td align="left">支持但受层数影响</td>
+<td align="left">顺序写，后台 Compaction</td>
+<td align="left">RocksDB、LevelDB、Cassandra</td>
+</tr>
+</tbody></table></div>
+<p>B 树把整行数据塞进每个内部节点和叶子节点，内部节点扇出骤降、树高变大；范围查询还要做中序遍历和回溯。B+ 树规定非叶子节点只存“索引键 + 子页指针”，全部真实数据只在叶子节点，并用双向链表串联叶子页：扇出可以做到近千，范围查询定位起点后沿链表顺序扫即可。</p>
+<p>LSM-Tree 走另一条路：写入先进内存 <code>MemTable</code> 和顺序追加的 WAL，攒满后刷成不可变 <code>SSTable</code>，后台异步分层归并（Compaction），查询时用布隆过滤器减少无效文件读。它把随机写变成顺序写，适合写密集型场景；代价是读放大、空间放大和 Compaction 时的后台 I/O。Leveled Compaction 的写放大常见在 10~30 倍量级，但落盘多为顺序写，对随机写敏感的存储更友好。</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -144,45 +205,48 @@
 </tr>
 </thead>
 <tbody><tr>
-<td align="left">读放大（Read Amp）</td>
-<td align="left">极低（精确 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi></mrow><annotation encoding="application/x-tex">h</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span></span></span></span></span> 次页读，点查稳定）</td>
-<td align="left">较高（需检查 MemTable 与多层 SSTable，靠 Bloom Filter 缓解）</td>
+<td align="left">读放大</td>
+<td align="left">低，点查稳定为树高次页读</td>
+<td align="left">较高，需检查 MemTable 与多层 SSTable，靠 Bloom Filter 缓解</td>
 </tr>
 <tr>
-<td align="left">写放大（Write Amp）</td>
-<td align="left">较高（改 1 行需刷写整张 16KB 页，加 Doublewrite 与 Redo）</td>
-<td align="left">较低至中等（Leveled Compaction 约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>10</mn><mo>∼</mo><mn>30</mn><mo>×</mo></mrow><annotation encoding="application/x-tex">10\sim 30\times</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">10</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∼</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">30</span><span class="mord">×</span></span></span></span></span>，但全为<strong>顺序写</strong>）</td>
+<td align="left">写放大</td>
+<td align="left">较高，改一行可能刷整页，加 Doublewrite 与 Redo</td>
+<td align="left">较低至中等，但多为顺序写</td>
 </tr>
 <tr>
-<td align="left">空间放大（Space Amp）</td>
-<td align="left">中等（页分裂造成约 30% 内部空洞）</td>
-<td align="left">较高（多层并存旧版本与 Tombstone 删除标记）</td>
+<td align="left">空间放大</td>
+<td align="left">中等，页分裂会有内部空洞</td>
+<td align="left">较高，旧版本与 Tombstone 并存</td>
 </tr>
 <tr>
-<td align="left">最优场景</td>
+<td align="left">适合场景</td>
 <td align="left">读多写少、强点查尾延迟敏感的 OLTP</td>
-<td align="left">写密集型时序、日志、KV 存储</td>
+<td align="left">写密集的时序、日志、KV</td>
 </tr>
 </tbody></table></div>
+<details><summary>数学推导（可选看）：随机 I/O 延迟模型与树高对比</summary><div class="details-body"><p>一次磁盘页读取延迟可建模为：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>T</mi><mtext>io</mtext></msub><mo>=</mo><msub><mi>T</mi><mtext>seek</mtext></msub><mo>+</mo><msub><mi>T</mi><mtext>rot</mtext></msub><mo>+</mo><mfrac><mi>P</mi><msub><mi>B</mi><mtext>seq</mtext></msub></mfrac></mrow><annotation encoding="application/x-tex">T_{\text{io}} = T_{\text{seek}} + T_{\text{rot}} + \frac{P}{B_{\text{seq}}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3175em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">io</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">seek</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">rot</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.3324em;vertical-align:-0.9721em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0502em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">seq</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">P</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.9721em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+<p>7200 RPM 硬盘平均寻道约 9ms、旋转延迟约 4.17ms、16KB 传输约 0.1ms，合计约 13.3ms；企业级 NVMe 随机 16KB 读约 0.08ms。</p>
+<p>若用平衡二叉查找树（AVL/红黑树）存 10^7 个键，树高 h 约 log2(10^7) ≈ 24，最坏触发 24 次随机页读；在 HDD 上约 24 × 13ms ≈ 312ms。B+ 树把内部节点扇出 F 提升到近千，树高 h 满足 N ≤ F^(h-1) · L；取 F ≈ 956、叶容量 L ≈ 14 时，3 层就能放下约 1280 万行，热库中非叶页常驻内存，点查只需 1 次叶子页 I/O。</p>
+<p>哈希表虽然点查 O(1)，但哈希打散了键的偏序关系，无法支持 <code>BETWEEN</code>、<code>&lt;</code>、<code>&gt;</code>、<code>ORDER BY</code> 和前缀匹配；InnoDB 只在内部对热点页自动建立 Adaptive Hash Index，不提供用户可见的哈希索引。LSM-Tree 的 RUM 猜想指出读、更新、空间三者难以同时最小，B+ 树与 LSM 的差异本质上是这三个放大的取舍。</p>
+</div></details>
 <h2 id="16kb-页容量与-3-层-b-树千万级行数精确算账"><a class="heading-anchor" href="#16kb-页容量与-3-层-b-树千万级行数精确算账" aria-hidden="true">#</a>16KB 页容量与 3 层 B+ 树千万级行数精确算账</h2>
-<p>让我们抛弃“大约两千万”的模糊口号，用《数据库 02》的字节账本亲手算一遍 <strong>InnoDB 16KB 页</strong>的 B+ 树容量。</p>
-<p>扣除 File Header（38B）、Page Header（56B）、Infimum/Supremum（26B）、File Trailer（8B），单个页可用于记录与目录的空间为：</p>
-<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>S</mi><mtext>usable</mtext></msub><mo>=</mo><mn>16384</mn><mo>−</mo><mn>38</mn><mo>−</mo><mn>56</mn><mo>−</mo><mn>26</mn><mo>−</mo><mn>8</mn><mo>=</mo><mn>16256</mn><mtext> B</mtext></mrow><annotation encoding="application/x-tex">S_{\text{usable}} = 16384 - 38 - 56 - 26 - 8 = 16256\text{ B}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">usable</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">16384</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">38</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">56</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">26</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">16256</span><span class="mord text"><span class="mord"> B</span></span></span></span></span></span></div>
-<p><strong>1. 非叶子节点（目录页）扇出 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>F</mi></mrow><annotation encoding="application/x-tex">F</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">F</span></span></span></span></span></strong>：假设主键为 <code>BIGINT</code>（8 字节），子页号指针 <code>FIL_PAGE_INDEX</code> 为 4 字节，加上 5 字节记录头，每条目录项严格占 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8</mn><mo>+</mo><mn>4</mn><mo>+</mo><mn>5</mn><mo>=</mo><mn>17</mn></mrow><annotation encoding="application/x-tex">8 + 4 + 5 = 17</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">5</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">17</span></span></span></span></span> 字节（若计入每 6 条记录约 2B 的槽位均摊，约 <code>17.33 B</code>）。</p>
+<p>先用结论：在 InnoDB 默认 16KB 页、主键 <code>BIGINT</code>、单行约 1KB 的情况下，<strong>3 层 B+ 树大约能装 1000 万~1300 万行</strong>；如果每行只有 200B，则能装到数千万行。这个量级不是背出来的，而是页扇出和叶子容量乘出来的。</p>
+<p>非叶子节点只存键、子页指针和记录头。假设主键 <code>BIGINT</code>（8B）、子页指针 4B、记录头 5B，每条目录项约 17B，则最大扇出约为：</p>
 <div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>F</mi><mi>max</mi><mo>⁡</mo></msub><mo>=</mo><mrow><mo fence="true">⌊</mo><mfrac><mn>16256</mn><mn>17</mn></mfrac><mo fence="true">⌋</mo></mrow><mo>=</mo><mn>956</mn></mrow><annotation encoding="application/x-tex">F_{\max} = \left\lfloor \frac{16256}{17} \right\rfloor = 956</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mop mtight"><span class="mtight">m</span><span class="mtight">a</span><span class="mtight">x</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">⌊</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">17</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">16256</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">⌋</span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">956</span></span></span></span></span></div>
-<p>（很多教材按 <code>8B 键 + 6B 指针 = 14B</code> 估算得出 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>F</mi><mo>≈</mo><mn>1161</mn></mrow><annotation encoding="application/x-tex">F \approx 1161</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">F</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1161</span></span></span></span></span>；采用含 5B 记录头的真实值则约为 <strong>956</strong>，按实际常见填充率 70% 折算约为 <strong>669</strong>。）</p>
-<p><strong>2. 叶子节点行容量 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi></mrow><annotation encoding="application/x-tex">L</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">L</span></span></span></span></span></strong>：假设单条聚簇索引行（含 5B 头 + 13B 隐藏列 + 用户列）为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi></mrow><annotation encoding="application/x-tex">R</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span></span></span></span></span> 字节，填充率 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>α</mi></mrow><annotation encoding="application/x-tex">\alpha</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span></span> 取 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.9</mn></mrow><annotation encoding="application/x-tex">0.9</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.9</span></span></span></span></span>（顺序自增插入）或 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.7</mn></mrow><annotation encoding="application/x-tex">0.7</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.7</span></span></span></span></span>（随机插入）：</p>
+<p>叶子节点存完整行。设单行大小为 R、填充率为 α，单叶容量为：</p>
 <div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>L</mi><mo>=</mo><mrow><mo fence="true">⌊</mo><mfrac><mrow><mn>16256</mn><mo>⋅</mo><mi>α</mi></mrow><mi>R</mi></mfrac><mo fence="true">⌋</mo></mrow></mrow><annotation encoding="application/x-tex">L = \left\lfloor \frac{16256 \cdot \alpha}{R} \right\rfloor</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">L</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">⌊</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">16256</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">⌋</span></span></span></span></span></span></span></div>
-<p>代入计算不同树高（设总行数 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>=</mo><msup><mi>F</mi><mrow><mi>h</mi><mo>−</mo><mn>1</mn></mrow></msup><mo>⋅</mo><mi>L</mi></mrow><annotation encoding="application/x-tex">N = F^{h-1} \cdot L</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8491em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">F</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8491em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">h</span><span class="mbin mtight">−</span><span class="mord mtight">1</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">L</span></span></span></span></span>）：</p>
+<p>高度为 h 的树总行数约为扇出的 h-1 次方乘以单叶容量。代入上面的扇出与单叶容量，得到下表（总行数按“内部节点扇出 × 单叶容量”估算，实际还受根节点和填充率影响）：</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
-<th align="left">树高 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi></mrow><annotation encoding="application/x-tex">h</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span></span></span></span></span></th>
-<th align="left">单行 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi></mrow><annotation encoding="application/x-tex">R</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0077em;">R</span></span></span></span></span></th>
-<th align="left">填充率 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>α</mi></mrow><annotation encoding="application/x-tex">\alpha</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span></span></th>
-<th align="left">内部扇出 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>F</mi></mrow><annotation encoding="application/x-tex">F</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.1389em;">F</span></span></span></span></span></th>
-<th align="left">单叶行数 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi></mrow><annotation encoding="application/x-tex">L</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">L</span></span></span></span></span></th>
-<th align="left">总容纳行数 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span></span></span></th>
+<th align="left">树高</th>
+<th align="left">单行 R</th>
+<th align="left">填充率 α</th>
+<th align="left">内部扇出 F</th>
+<th align="left">单叶行数 L</th>
+<th align="left">总容纳行数 N</th>
 </tr>
 </thead>
 <tbody><tr>
@@ -191,7 +255,7 @@
 <td align="left">90%</td>
 <td align="left">956</td>
 <td align="left">14</td>
-<td align="left"><strong>13,384 行</strong></td>
+<td align="left">13,384 行</td>
 </tr>
 <tr>
 <td align="left">3 层</td>
@@ -199,7 +263,7 @@
 <td align="left">90%</td>
 <td align="left">956</td>
 <td align="left">14</td>
-<td align="left"><strong>12,795,104 行（约 1280 万）</strong></td>
+<td align="left">12,795,104 行（约 1280 万）</td>
 </tr>
 <tr>
 <td align="left">3 层</td>
@@ -207,7 +271,7 @@
 <td align="left">70%</td>
 <td align="left">669</td>
 <td align="left">11</td>
-<td align="left"><strong>4,923,171 行（约 492 万）</strong></td>
+<td align="left">4,923,171 行（约 492 万）</td>
 </tr>
 <tr>
 <td align="left">3 层</td>
@@ -215,7 +279,7 @@
 <td align="left">90%</td>
 <td align="left">956</td>
 <td align="left">73</td>
-<td align="left"><strong>66,717,328 行（约 6672 万）</strong></td>
+<td align="left">66,717,328 行（约 6672 万）</td>
 </tr>
 <tr>
 <td align="left">3 层</td>
@@ -223,7 +287,7 @@
 <td align="left">70%</td>
 <td align="left">669</td>
 <td align="left">56</td>
-<td align="left"><strong>25,063,416 行（约 2506 万）</strong></td>
+<td align="left">25,063,416 行（约 2506 万）</td>
 </tr>
 <tr>
 <td align="left">4 层</td>
@@ -231,26 +295,48 @@
 <td align="left">70%</td>
 <td align="left">669</td>
 <td align="left">11</td>
-<td align="left"><strong>32.9 亿行</strong></td>
+<td align="left">约 32.9 亿行</td>
 </tr>
 </tbody></table></div>
-<aside class="callout callout-tip"><div class="callout-title">技巧</div><p>顺便算出总空间消耗：即便是一张 1000 万行、每行 1KB 的大表（体积 ~10GB），它的<strong>所有非叶子目录页</strong>只有 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>+</mo><mn>956</mn><mo>=</mo><mn>957</mn></mrow><annotation encoding="application/x-tex">1 + 956 = 957</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">956</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">957</span></span></span></span></span> 页，仅占 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>957</mn><mo>×</mo><mn>16</mn><mtext> KB</mtext><mo>≈</mo><mrow><mn mathvariant="bold">15</mn><mtext> MB</mtext></mrow></mrow><annotation encoding="application/x-tex">957 \times 16\text{ KB} \approx \mathbf{15\text{ MB}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">957</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">16</span><span class="mord text"><span class="mord"> KB</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathbf">15</span><span class="mord text"><span class="mord"> MB</span></span></span></span></span></span></span>！它们常年稳居 Buffer Pool 内存之中，因此 3 层 B+ 树查询在热库上通常<strong>只需 1 次叶子页磁盘 I/O</strong>（冷库最多 3 次）。而二级索引叶子页只存 <code>8B 索引键 + 8B 主键 + 5B 头 = 21 B</code>，单页能塞下 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">⌊</mo><mn>16256</mn><mo>×</mo><mn>0.9</mn><mi mathvariant="normal">/</mi><mn>21</mn><mo stretchy="false">⌋</mo><mo>=</mo><mn mathvariant="bold">696</mn></mrow><annotation encoding="application/x-tex">\lfloor 16256 \times 0.9 / 21 \rfloor = \mathbf{696}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">⌊</span><span class="mord">16256</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">0.9/21</span><span class="mclose">⌋</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord"><span class="mord mathbf">696</span></span></span></span></span></span> 条记录，极其紧凑！</p>
-</aside>
+<blockquote>
+<p><strong>提示</strong>：一张 1000 万行、每行 1KB 的大表约 10GB，但所有非叶子目录页只有 1 + 956 = 957 页，约 15MB，常年稳居 Buffer Pool。热库上 3 层 B+ 树查询通常只需要 1 次叶子页磁盘 I/O；冷库最多 3 次。二级索引叶子页只存索引键 + 主键 + 记录头，比如 <code>BIGINT</code> 主键的索引项约 21B，单页可放约 696 条，非常紧凑。</p>
+</blockquote>
+<details><summary>数学推导（可选看）：页扇出、叶子容量与树高容纳行数</summary><div class="details-body"><p>单页扣除 File Header 38B、Page Header 56B、Infimum/Supremum 26B、File Trailer 8B：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>S</mi><mtext>usable</mtext></msub><mo>=</mo><mn>16384</mn><mo>−</mo><mn>38</mn><mo>−</mo><mn>56</mn><mo>−</mo><mn>26</mn><mo>−</mo><mn>8</mn><mo>=</mo><mn>16256</mn><mtext> B</mtext></mrow><annotation encoding="application/x-tex">S_{\text{usable}} = 16384 - 38 - 56 - 26 - 8 = 16256\text{ B}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">usable</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">16384</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">38</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">56</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">26</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">16256</span><span class="mord text"><span class="mord"> B</span></span></span></span></span></span></div>
+<h4 id="非叶子节点扇出"><a class="heading-anchor" href="#非叶子节点扇出" aria-hidden="true">#</a>非叶子节点扇出</h4>
+<p>主键 <code>BIGINT</code> 8B、子页指针 4B、记录头 5B，每条目录项 17B。若再计入每 6 条记录约 2B 的槽位均摊，约 17.33B：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>F</mi><mi>max</mi><mo>⁡</mo></msub><mo>=</mo><mrow><mo fence="true">⌊</mo><mfrac><mn>16256</mn><mn>17</mn></mfrac><mo fence="true">⌋</mo></mrow><mo>=</mo><mn>956</mn></mrow><annotation encoding="application/x-tex">F_{\max} = \left\lfloor \frac{16256}{17} \right\rfloor = 956</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mop mtight"><span class="mtight">m</span><span class="mtight">a</span><span class="mtight">x</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">⌊</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">17</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">16256</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">⌋</span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">956</span></span></span></span></span></div>
+<p>很多教材按 8B 键 + 6B 指针 = 14B 估算，得到约 1161；这里采用含 5B 记录头的真实值，约 956。按实际常见 70% 填充率折算，F 约为 669。</p>
+<h4 id="叶子节点容量与总行数"><a class="heading-anchor" href="#叶子节点容量与总行数" aria-hidden="true">#</a>叶子节点容量与总行数</h4>
+<p>设单条聚簇索引行（含 5B 头、13B 隐藏列、用户列）为 R 字节，填充率 α 取 0.9（顺序自增插入）或 0.7（随机插入）：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>L</mi><mo>=</mo><mrow><mo fence="true">⌊</mo><mfrac><mrow><mn>16256</mn><mo>⋅</mo><mi>α</mi></mrow><mi>R</mi></mfrac><mo fence="true">⌋</mo></mrow></mrow><annotation encoding="application/x-tex">L = \left\lfloor \frac{16256 \cdot \alpha}{R} \right\rfloor</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">L</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">⌊</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">16256</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">⌋</span></span></span></span></span></span></span></div>
+<p>高度为 h 的树总行数约为：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>N</mi><mo>=</mo><msup><mi>F</mi><mrow><mi>h</mi><mo>−</mo><mn>1</mn></mrow></msup><mo>⋅</mo><mi>L</mi></mrow><annotation encoding="application/x-tex">N = F^{h-1} \cdot L</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8991em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">F</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8991em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">h</span><span class="mbin mtight">−</span><span class="mord mtight">1</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">L</span></span></span></span></span></div>
+<p>代入 R = 1000B、α = 0.9：L = ⌊14630 / 1000⌋ = 14；N = 956 × 956 × 14 = 12,795,104。R = 1000B、α = 0.7：L = ⌊11379 / 1000⌋ = 11，F = 669，N = 669 × 669 × 11 = 4,923,171。R = 200B、α = 0.9：L = ⌊14630 / 200⌋ = 73，N = 956 × 956 × 73 = 66,717,328。4 层、F = 669、L = 11 时为 669³ × 11 ≈ 32.9 亿。</p>
+<h4 id="目录页与二级索引体积"><a class="heading-anchor" href="#目录页与二级索引体积" aria-hidden="true">#</a>目录页与二级索引体积</h4>
+<p>1000 万行、每行 1KB 的表：所有非叶页为 1 + 956 = 957 页，957 × 16KB ≈ 15MB。二级索引每条记录 5B 头 + 8B 键 + 8B 主键 = 21B，单叶 ⌊16256 × 0.9 / 21⌋ = 696 条。</p>
+</div></details>
 <h2 id="节点分裂页填充率与自增主键-vs-uuid"><a class="heading-anchor" href="#节点分裂页填充率与自增主键-vs-uuid" aria-hidden="true">#</a>节点分裂、页填充率与自增主键 vs UUID</h2>
-<p>当向已满的叶子页插入一条新记录时，B+ 树必须执行<strong>页分裂（Page Split）</strong>；反之，当删除导致相邻页使用率过低（InnoDB 默认低于 50% 阈值 <code>MERGE_THRESHOLD</code>）时触发<strong>页合并（Merge）</strong>。</p>
-<p>这里隐藏着一个极易被教科书误导的工程细节：</p>
+<p>向已满的叶子页插入新记录时，B+ 树必须<strong>页分裂</strong>；删除导致相邻页使用率过低（InnoDB 默认低于 50% 阈值 <code>MERGE_THRESHOLD</code>）时触发<strong>页合并</strong>。这里有一个教科书常忽略的工程细节：</p>
 <ul>
-<li><strong>朴素教科书 50/50 分裂</strong>：不论新键落在何处，只要页满就从正中间切开，一半留在原页、一半搬进新页。如果主键是<strong>单调递增</strong>（1, 2, 3, ...），原页永远只保留前 50% 且<strong>再也不会有小于切分点的新键插进来</strong>，导致所有左侧旧页的填充率永久锁定在 <strong>50% 左右</strong>，浪费一半磁盘和 Buffer Pool！</li>
-<li><strong>InnoDB 顺序插入优化</strong>：InnoDB 在 <code>Page Header</code> 中记录了 <code>PAGE_LAST_INSERT</code> 与 <code>PAGE_DIRECTION</code>（<code>PAGE_RIGHT</code> / <code>PAGE_LEFT</code>）以及连续同向计数。检测到连续向右递增插入时，<strong>直接把新记录放入全新空页（不搬动旧页！）</strong>，让旧页填充率保持在 <strong>93%~100%</strong>（仅预留 1/16 空间给可能的原地更新）。</li>
-<li><strong>UUIDv4 / 随机主键灾难</strong>：完全无序的主键必然让新记录随机砸向任意中间页，触发高频 <strong>50/50 分裂</strong>（理论平均填充率仅 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ln</mi><mo>⁡</mo><mn>2</mn><mo>≈</mo><mn>69.3</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">\ln 2 \approx 69.3\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mop">ln</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">69.3%</span></span></span></span></span>），同时随机写打散 Buffer Pool 命中率，造成严重的空间碎片与写放大。若业务必须用分布式全局唯一 ID，应改用<strong>趋势递增</strong>的 Snowflake ID（第 8 章）或 UUIDv7。</li>
+<li><strong>朴素 50/50 分裂</strong>：页满就从正中间切开，一半留原页、一半进新页。如果主键单调递增，原页永远只保留前一半，且不会再有更小的新键插进来，左侧旧页的填充率就被永久锁定在 50% 左右，浪费磁盘和 Buffer Pool。</li>
+<li><strong>InnoDB 顺序插入优化</strong>：Page Header 记录 <code>PAGE_LAST_INSERT</code>、<code>PAGE_DIRECTION</code>（<code>PAGE_RIGHT</code> / <code>PAGE_LEFT</code>）和连续同向计数。检测到连续向右递增插入时，直接把新记录放进全新空页（不搬旧页），旧页填充率可保持 93%~100%，只预留约 1/16 空间给原地更新。</li>
+<li><strong>UUIDv4 / 随机主键灾难</strong>：随机主键让新记录砸向任意中间页，触发高频 50/50 分裂，随机写打散 Buffer Pool 命中率，空间碎片与写放大都更严重。若必须用分布式全局唯一 ID，优先趋势递增的 Snowflake ID 或 UUIDv7；需要存 UUID 时 MySQL 8.0 可用 <code>UUID_TO_BIN(UUID(), 1)</code> 做时间序交换。</li>
 </ul>
-<h2 id="聚簇索引二级索引回表与覆盖索引"><a class="heading-anchor" href="#聚簇索引二级索引回表与覆盖索引" aria-hidden="true">#</a>聚簇索引、二级索引、回表与覆盖索引</h2>
-<p>InnoDB 中数据本身就是索引，两者合二为一：</p>
+<details><summary>数学推导（可选看）：50/50 分裂下顺序与随机插入的填充率</summary><div class="details-body"><p>在“页满即按 50/50 均分、不做右侧优先分裂”的简化模型下：</p>
 <ul>
-<li><strong>聚簇索引（Clustered Index）</strong>：每张表<strong>有且仅有 1 棵</strong>。叶子节点直接存储<strong>完整行记录</strong>。主键选定规则：显式 <code>PRIMARY KEY</code> → 第一个所有列均 <code>NOT NULL</code> 的 <code>UNIQUE INDEX</code> → InnoDB 自动生成的隐藏 6B 自增 <code>DB_ROW_ID</code>。</li>
-<li><strong>二级索引（Secondary Index / 非聚簇索引）</strong>：叶子节点只存储 <strong><code>(索引列值, 聚簇索引主键值)</code></strong>，不存整行数据。（为何不存物理磁盘地址指针？因为页分裂会改变记录所在页号，存主键值让二级索引免于随分裂全量重写！）</li>
-<li><strong>回表（Bookmark Lookup）</strong>：通过二级索引命中目标主键值后，再拿着主键值去聚簇索引从根到叶二次检索完整行数据。</li>
-<li><strong>覆盖索引（Covering Index）</strong>：如果 <code>SELECT</code> 所需的全部列都已经包含在该二级索引的键值对与附加主键中，InnoDB <strong>直接返回叶子页数据，省去回表 I/O</strong>（<code>EXPLAIN</code> 的 <code>Extra</code> 列出现 <code>Using index</code>）。</li>
+<li><strong>顺序插入</strong>：每个叶子页装到上限 K 后拆成 K/2 和 K/2。左页从此不会再收到新键，填充率固定为 50%；新键总落在最右页，最右页反复分裂。实测 8 阶、K = 7 时，插入 1..100 需要 28 次分裂、25 个叶子页，平均填充率 100 / (25 × 7) = 57.14%。</li>
+<li><strong>随机插入</strong>：新键均匀落在所有页的键区间内，左右两半之后都有机会继续被填满。在无限随机插入、页满均分的理想模型下，平均填充率约为 ln 2 ≈ 69.3%；实测 8 阶、100 个随机键得到 22 个叶子页、平均填充率 64.94%，与理论量级一致。</li>
+</ul>
+<p>这也解释了 InnoDB 为什么额外维护 <code>PAGE_DIRECTION</code> 做“右侧开新页”：顺序主键场景下，如果不做该优化，填充率反而比随机插入更低，空间浪费接近一半。</p>
+</div></details>
+<h2 id="聚簇索引二级索引回表与覆盖索引"><a class="heading-anchor" href="#聚簇索引二级索引回表与覆盖索引" aria-hidden="true">#</a>聚簇索引、二级索引、回表与覆盖索引</h2>
+<p>InnoDB 中“数据本身就是索引”，两者合二为一：</p>
+<ul>
+<li><strong>聚簇索引（Clustered Index）</strong>：每张表有且仅有 1 棵，叶子节点直接存完整行记录。主键选定规则：显式 <code>PRIMARY KEY</code> → 第一个所有列都 <code>NOT NULL</code> 的 <code>UNIQUE INDEX</code> → InnoDB 自动生成的隐藏 6B 自增 <code>DB_ROW_ID</code>。</li>
+<li><strong>二级索引（Secondary Index）</strong>：叶子节点只存 <code>(索引列值, 聚簇索引主键值)</code>，不存整行。为什么不存物理磁盘地址？因为页分裂会改变记录所在页号，存主键可以让二级索引不必随分裂全量重写。</li>
+<li><strong>回表（Bookmark Lookup）</strong>：二级索引命中主键值后，再拿主键去聚簇索引从根到叶查一次完整行。回表是随机 I/O，行数多了就贵。</li>
+<li><strong>覆盖索引（Covering Index）</strong>：如果 <code>SELECT</code> 需要的全部列都包含在该二级索引的键和附带的聚簇主键中，InnoDB 直接返回叶子页数据，省去回表；<code>EXPLAIN</code> 的 <code>Extra</code> 会出现 <code>Using index</code>。</li>
 </ul>
 <figure class="diagram"><svg viewBox="0 0 760 325" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
   <defs>
@@ -329,8 +415,18 @@
   <rect x="24" y="274" width="712" height="34" rx="6" fill="var(--svg-surface)" stroke="var(--svg-border)"/>
   <text x="380" y="295" text-anchor="middle" font-size="11.5" fill="var(--svg-ink)">SELECT phone FROM user WHERE email='g@..' 需走左树 + 右树（回表产生随机 I/O）；SELECT id, email ... 只需左树（覆盖索引 Using index）</text>
 </svg><figcaption>图 3-1：聚簇索引、二级索引回表路径与覆盖索引零回表对比</figcaption></figure>
+<div class="code-block"><div class="code-header"><span class="code-lang">sql</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-sql"><span class="hljs-comment">-- MySQL 8.0 示例：假设 user(id BIGINT PK, email VARCHAR(64), phone VARCHAR(20))</span>
+<span class="hljs-keyword">CREATE</span> INDEX idx_email <span class="hljs-keyword">ON</span> <span class="hljs-keyword">user</span>(email);
+
+<span class="hljs-comment">-- 覆盖索引：id 是主键，默认附在二级索引叶子页，Extra 预期为 Using index</span>
+EXPLAIN <span class="hljs-keyword">SELECT</span> id, email <span class="hljs-keyword">FROM</span> <span class="hljs-keyword">user</span> <span class="hljs-keyword">WHERE</span> email <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;g@example.com&#x27;</span>;
+
+<span class="hljs-comment">-- 回表：phone 不在 idx_email 中，需要拿 id 回聚簇索引取整行</span>
+EXPLAIN <span class="hljs-keyword">SELECT</span> phone <span class="hljs-keyword">FROM</span> <span class="hljs-keyword">user</span> <span class="hljs-keyword">WHERE</span> email <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;g@example.com&#x27;</span>;</code></pre></div>
+<p>判断回表值不值，要看“命中多少行”。命中 100 行回表 100 次还可以接受；命中 100 万行、每次回表都是随机页读，优化器可能宁愿全表扫描（第 4 章会算临界点）。覆盖索引把“随机回表”变成“顺序读索引叶”，在报表、列表接口里收益非常直接；但它也意味着索引更宽、写入更慢，不要盲目把 <code>SELECT *</code> 的所有列都塞进索引。</p>
+<p>主键长度还会被复制到每个二级索引。主键是 8B <code>BIGINT</code> 时，二级索引每条记录只多 8B；主键若是 36B 的 <code>CHAR(36)</code> UUID，五个二级索引就可能多吃掉几百 MB 到 GB 级的 Buffer Pool。业务编码不要拿来当聚簇主键，另建唯一二级索引即可。</p>
 <h2 id="联合索引最左前缀icp-与-mrr"><a class="heading-anchor" href="#联合索引最左前缀icp-与-mrr" aria-hidden="true">#</a>联合索引最左前缀、ICP 与 MRR</h2>
-<p>给表建立联合索引 <code>idx_abc(a, b, c)</code> 时，InnoDB <strong>不会建三棵树</strong>，而是建一棵按 <code>(a, b, c)</code> <strong>字典序</strong>排列的 B+ 树：先比 <code>a</code>；<code>a</code> 相等再比 <code>b</code>；<code>a</code>、<code>b</code> 都相等再比 <code>c</code>。这直接决定了<strong>最左前缀原则（Leftmost Prefix Rule）</strong>与<strong>范围截断规则</strong>。</p>
+<p>给表建立联合索引 <code>idx_abc(a, b, c)</code> 时，InnoDB 不会建三棵树，而是建一棵按 <code>(a, b, c)</code> <strong>字典序</strong>排列的 B+ 树：先比 a；a 相等再比 b；a、b 都相等再比 c。这直接决定了<strong>最左前缀原则</strong>和<strong>范围截断规则</strong>。</p>
 <figure class="diagram"><svg viewBox="0 0 760 230" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
   <rect x="0" y="0" width="760" height="230" rx="10" fill="var(--svg-bg)"/>
   <text x="380" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">联合索引 idx_abc (a, b, c) 叶子节点按键字典序全局排列</text>
@@ -387,12 +483,46 @@
   <text x="617" y="182" text-anchor="middle" font-size="10.5" font-family="monospace" fill="var(--svg-ink)">b=2 AND c=3</text>
   <text x="617" y="200" text-anchor="middle" font-size="10" fill="var(--svg-muted)">缺失 a，无法使用普通 B+ 树区间定位</text>
 </svg><figcaption>图 3-2：联合索引 (a, b, c) 叶子页有序性及等值/范围截断示意</figcaption></figure>
-<p>如图 3-2 所示，MySQL 5.6+ 引入了两项大幅削减回表随机 I/O 的杀手锏：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th align="left">查询条件</th>
+<th align="left">能用于 B+ 树区间定位的列</th>
+<th align="left">说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left"><code>a = 2 AND b = 2 AND c &gt; 5</code></td>
+<td align="left"><code>a, b, c</code></td>
+<td align="left">等值列全命中，范围列 <code>c</code> 仍可用于区间定位</td>
+</tr>
+<tr>
+<td align="left"><code>a = 2 AND b &gt; 1 AND c = 3</code></td>
+<td align="left"><code>a, b</code></td>
+<td align="left"><code>b</code> 是范围条件，后续 <code>c</code> 不能继续缩小区间；<code>c</code> 靠 ICP 在索引内过滤</td>
+</tr>
+<tr>
+<td align="left"><code>a = 2 AND c = 3</code></td>
+<td align="left"><code>a</code></td>
+<td align="left">跳过 <code>b</code>，<code>c</code> 无法用于区间定位</td>
+</tr>
+<tr>
+<td align="left"><code>b = 2 AND c = 3</code></td>
+<td align="left">无（或优化器 skip-scan）</td>
+<td align="left">缺少前导 <code>a</code>，普通 B+ 树无法直接定位</td>
+</tr>
+<tr>
+<td align="left"><code>a = 2 ORDER BY b, c</code></td>
+<td align="left"><code>a, b, c</code> 可用于定位/排序</td>
+<td align="left">等值 <code>a</code> 后，顺序刚好匹配联合索引顺序</td>
+</tr>
+</tbody></table></div>
+<p>MySQL 5.6+ 提供了两项削减回表随机 I/O 的优化：</p>
 <ul>
-<li><strong>ICP（Index Condition Pushdown，索引下推）</strong>：针对 <code>WHERE a = 2 AND b &gt; 1 AND c = 3</code>，虽然 <code>c = 3</code> 不能用于 B+ 树二分定位，但在没有 ICP 时，存储引擎必须把 <code>(2,2,3), (2,2,8), (2,3,3), (2,3,7)</code> 全部回表查出整行交给 Server 层过滤；开启 ICP 后，存储引擎<strong>直接在二级索引叶子节点内判定 <code>c = 3</code></strong>，当场丢弃 <code>(2,2,8)</code> 和 <code>(2,3,7)</code>，回表 I/O 立刻砍半！（<code>Extra</code> 显示 <code>Using index condition</code>。）</li>
-<li><strong>MRR（Multi-Range Read，多范围读）</strong>：二级索引按 <code>(email)</code> 排序，查出的主键 <code>id</code> 往往高度乱序（如 <code>105, 17, 88, 42</code>），逐个回表会引发大量随机磁盘 I/O。MRR 先把这批主键收集进 <code>read_rnd_buffer</code> <strong>按主键排序为 <code>17, 42, 88, 105</code></strong>，再顺序批量回表，将随机 I/O 转化为近似顺序 I/O 并显著提高 Buffer Pool 局部命中率。</li>
+<li><strong>ICP（Index Condition Pushdown，索引下推）</strong>：对 <code>WHERE a = 2 AND b &gt; 1 AND c = 3</code>，没有 ICP 时，存储引擎会把 <code>(2,2,3), (2,2,8), (2,3,3), (2,3,7)</code> 全部回表再交给 Server 层过滤；开启 ICP 后，存储引擎直接<strong>在二级索引叶子节点内判定 <code>c = 3</code></strong>，当场丢掉 <code>(2,2,8)</code> 和 <code>(2,3,7)</code>，回表量减半。<code>Extra</code> 显示 <code>Using index condition</code>。</li>
+<li><strong>MRR（Multi-Range Read，多范围读）</strong>：二级索引按 <code>email</code> 排序，取出的主键 <code>id</code> 往往乱序（如 105, 17, 88, 42），逐个回表是随机 I/O。MRR 先把主键收集进 <code>read_rnd_buffer</code>，按主键排序后再批量回表，把随机 I/O 变成近似顺序 I/O。是否启用受 <code>optimizer_switch</code> 中 <code>mrr</code> 相关开关与代价估算影响，可用 <code>EXPLAIN</code>/optimizer trace 观察；<code>read_rnd_buffer_size</code> 是会话级参数。</li>
 </ul>
-<p>（补充：MySQL 8.0.13+ 还支持针对极低基数前导列的 <strong>Index Skip Scan</strong>，当 <code>a</code> 只有男/女两个值时优化器自动拆成 <code>a='M' AND b=2</code> 与 <code>a='F' AND b=2</code> 两段查索引，但不可依赖其替代合理的索引列顺序。）</p>
+<p>补充：MySQL 8.0.13+ 支持 <strong>Index Skip Scan</strong>，当联合索引前导列基数很低时，优化器可以把 <code>WHERE b = 2 AND c = 3</code> 拆成多个前导值分别查索引。但这是优化器的补救，不应替代合理的索引列顺序；前导列基数高时 skip-scan 可能退化成大量随机读。SQLite 在较新版本上也可能出现 <code>ANY(列)</code> 的 skip-scan 计划（第 4 章任务会实测），读计划时不要误以为索引“完全没用上”。</p>
 <h2 id="索引失效十大场景与-sql-改写"><a class="heading-anchor" href="#索引失效十大场景与-sql-改写" aria-hidden="true">#</a>索引失效十大场景与 SQL 改写</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -419,19 +549,19 @@
 <td align="left">3</td>
 <td align="left">隐式类型转换（字符串列传数字）</td>
 <td align="left"><code>WHERE phone = 13800138000</code></td>
-<td align="left">等价于 <code>CAST(phone AS DOUBLE)</code>！加引号：<code>WHERE phone = '13800138000'</code></td>
+<td align="left">等价于对列做类型转换；加引号：<code>WHERE phone = '13800138000'</code>，并在 <code>SHOW WARNINGS</code> 确认</td>
 </tr>
 <tr>
 <td align="left">4</td>
 <td align="left">前导通配符模糊匹配</td>
 <td align="left"><code>WHERE name LIKE '%澈'</code></td>
-<td align="left">仅右通配符 <code>'澈%'</code> 可走索引；全文检索改用 Elasticsearch / 全文索引</td>
+<td align="left">仅右通配符 <code>'澈%'</code> 可走索引；全文检索改用 Elasticsearch 或全文索引</td>
 </tr>
 <tr>
 <td align="left">5</td>
 <td align="left">违反最左前缀原则</td>
 <td align="left">索引 <code>(a,b,c)</code> 仅查 <code>WHERE b=2</code></td>
-<td align="left">调整联合索引顺序（高选择性/等值列在前）或补建对应索引</td>
+<td align="left">调整联合索引顺序（高选择性/等值列在前），或补建对应索引</td>
 </tr>
 <tr>
 <td align="left">6</td>
@@ -449,23 +579,24 @@
 <td align="left">8</td>
 <td align="left">负向查询 <code>!=</code> / <code>NOT IN</code> / <code>IS NOT NULL</code></td>
 <td align="left"><code>WHERE status != 0</code></td>
-<td align="left">若命中比例过高，优化器主动弃用；枚举较少时改写为 <code>IN (1, 2)</code></td>
+<td align="left">若命中比例过高，优化器主动弃用；枚举少时改写为 <code>IN (1, 2)</code></td>
 </tr>
 <tr>
 <td align="left">9</td>
 <td align="left">低选择性导致回表更贵</td>
 <td align="left">90% 行都是 <code>status = 1</code></td>
-<td align="left">优化器估算回表成本高于全表扫描（见第 4 章临界点），可联合高区分度列</td>
+<td align="left">优化器估算回表成本高于全表扫描（第 4 章临界点），可联合高区分度列或做覆盖索引</td>
 </tr>
 <tr>
 <td align="left">10</td>
 <td align="left">范围条件截断后续索引列</td>
 <td align="left"><code>WHERE a=1 AND b&gt;5 AND c=3</code></td>
-<td align="left">把等值列放范围列前面，建索引 <code>(a, c, b)</code>（注意 <code>&gt;=</code>/<code>&lt;=</code> 在 MySQL 里同样往往截断后续列，但有时 <code>IN</code> 或 ICP 可缓解）</td>
+<td align="left">把等值列放范围列前面，建索引 <code>(a, c, b)</code>（注意 <code>&gt;=</code>/<code>&lt;=</code> 同样常截断后续列，<code>IN</code> 或 ICP 可缓解）</td>
 </tr>
 </tbody></table></div>
+<p>读表时不要死记“某条 SQL 一定失效”。是否走索引还取决于：命中行数、过滤后的选择率、统计信息是否准确、回表成本、Buffer Pool 命中率、以及优化器版本。上面的改写方向适用于绝大多数 OLTP 场景；最终以 <code>EXPLAIN</code>/<code>EXPLAIN ANALYZE</code> 为准。</p>
 <h2 id="完整可运行代码手写-b-树对比顺序-vs-随机插入填充率"><a class="heading-anchor" href="#完整可运行代码手写-b-树对比顺序-vs-随机插入填充率" aria-hidden="true">#</a>完整可运行代码：手写 B+ 树对比顺序 vs 随机插入填充率</h2>
-<p>下面的纯 Python 实现构建了一棵 8 阶 B+ 树（每个节点最多容纳 7 个键），采用教科书标准 <strong>50/50 分裂</strong>并串联叶子链表，分别灌入顺序键 <code>1..100</code> 与固定种子的伪随机排列 <code>1..100</code>（使用无溢出 LCG <code>48271 % 2147483647</code> 保证跨环境 100% 确定复现），直观打印两者树高、叶子页数、分裂次数与填充率——让你亲眼看到<strong>为什么 InnoDB 必须为顺序自增插入单独实现“右侧开新页”优化</strong>！</p>
+<p>下面的纯 Python 实现构建一棵 8 阶 B+ 树（每个节点最多 7 个键），采用教科书标准 50/50 分裂并串联叶子链表，分别灌入顺序键 1..100 与固定种子的伪随机排列 1..100（用无溢出 LCG <code>48271 % 2147483647</code> 保证跨环境复现），打印树高、叶子页数、分裂次数与填充率——让你亲眼看到“为什么 InnoDB 必须为顺序自增插入单独做右侧开新页优化”。</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-keyword">from</span> dataclasses <span class="hljs-keyword">import</span> dataclass, field
 <span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> <span class="hljs-type">List</span>, <span class="hljs-type">Optional</span>, <span class="hljs-type">Tuple</span>
 
@@ -601,7 +732,32 @@
 随机插入 (前10键): [41, 17, 52, 54, 39, 25, 34, 81, 45, 100]
 随机插入 (1..100): {'height': 3, 'leaves': 22, 'keys': 100, 'splits': 24, 'fill': '64.94%'}
 范围查询 [20, 24]: [(20, 'row_20'), (21, 'row_21'), (22, 'row_22'), (23, 'row_23'), (24, 'row_24')]</code></pre></div>
-<p>注意这个极具启发性的反差：使用朴素 50/50 均分分裂时，顺序插入的填充率反而只有 <strong>57.14%</strong>（25 张叶子页，每满 8 个键就拆成 4+4，左页再无机会写入新键），而随机插入还有机会继续填充左右两侧从而达到 <strong>64.94%</strong>！这正是 InnoDB 内部引入 <code>PAGE_DIRECTION</code> 追踪顺序写并直接开新右页（不均分搬移旧页）的根本动机。</p>
+<p>注意这个反差：使用朴素 50/50 分裂时，顺序插入的填充率反而只有 57.14%（25 张叶子页，每满 8 个键拆成 4+4，左页再无机会写入新键），而随机插入还有机会继续填充左右两侧，达到 64.94%。这正是 InnoDB 引入 <code>PAGE_DIRECTION</code> 追踪顺序写、直接开新右页的根本动机。</p>
+<h2 id="面试高频与速查"><a class="heading-anchor" href="#面试高频与速查" aria-hidden="true">#</a>面试高频与速查</h2>
+<p><strong>Q：为什么数据库用 B+ 树而不是 B 树或红黑树？</strong></p>
+<p>A：B 树把整行数据放进内部节点，扇出低、树高更大，范围查询要中序遍历回溯；红黑树每个节点只存一个键，1000 万行树高约 24 层，磁盘上就是 24 次随机 I/O。B+ 树内部只存键和指针，扇出近千、3 层可放千万行，叶子链表让范围扫描顺序读，点查 I/O 次数稳定。</p>
+<p><strong>Q：聚簇索引和二级索引的区别？回表和覆盖索引是什么？</strong></p>
+<p>A：聚簇索引叶子存完整行，每表只有一棵；二级索引叶子只存索引列 + 主键，通过主键再查聚簇索引叫回表。若查询所需列都在二级索引中，就直接返回、不回表，即覆盖索引，<code>Extra</code> 显示 <code>Using index</code>。回表是随机 I/O，命中行数多时成本高。</p>
+<p><strong>Q：联合索引 <code>(a,b,c)</code> 的最左前缀和范围截断怎么理解？</strong></p>
+<p>A：B+ 树按 <code>(a,b,c)</code> 字典序排。查询必须从最左列连续命中；遇到范围条件（如 <code>b &gt; 1</code>）后，后续列不能继续用于缩小区间。等值列放前面、范围/排序列放后面；<code>a=2 AND b&gt;1 AND c=3</code> 只有 <code>a,b</code> 用于定位，<code>c</code> 可被 ICP 过滤。</p>
+<p><strong>Q：ICP 和 MRR 分别解决什么问题？</strong></p>
+<p>A：ICP 把 <code>WHERE</code> 中无法用于区间定位的索引列条件下推到存储引擎，在二级索引叶子页内先过滤，减少回表；<code>Extra</code> 显示 <code>Using index condition</code>。MRR 把回表主键先排序再批量回表，把随机 I/O 变成近似顺序 I/O；两者经常一起出现。</p>
+<p><strong>Q：为什么自增主键比 UUID 好？</strong></p>
+<p>A：自增主键让插入总在最右页，InnoDB 可以开新页而不均分旧页，填充率高、页分裂少、随机写少；UUIDv4 随机落点导致高频 50/50 分裂、随机 I/O、空间碎片，而且 36B 主键会被复制到每个二级索引，索引体积显著膨胀。需要分布式 ID 时用 Snowflake、UUIDv7 或 <code>UUID_TO_BIN(UUID(), 1)</code>。</p>
+<p><strong>Q：为什么加了索引反而变慢？什么情况下优化器不用索引？</strong></p>
+<p>A：索引太多会增加写入和页分裂成本、占用 Buffer Pool；高选择率查询（命中 10%~25% 以上）回表代价超过顺序全表扫描，优化器会放弃索引；统计信息过期、隐式类型转换、函数包列、前导 <code>%</code>、范围截断也会让索引失效。用 <code>EXPLAIN ANALYZE</code> 看真实行数与扫描方式，别只看“有没有索引”。</p>
+<p><strong>Q：深分页 <code>LIMIT 1000000, 10</code> 为什么慢？怎么优化？</strong></p>
+<p>A：引擎要先扫出并丢弃前 100 万行，还要逐行回表。优化方案：游标分页 <code>WHERE id &gt; last_id ORDER BY id LIMIT 10</code>；或用延迟关联，先在覆盖索引上取 10 个主键，再回表取完整行；或按业务限制最大页数。</p>
+<p><strong>Q：3 层 B+ 树能存多少行？怎么算？</strong></p>
+<p>A：总行数约为扇出的 (h-1) 次方乘以单叶容量。16KB 页、17B 目录项时扇出约 956；若单行 1KB、填充率 90%，单叶 14 行，3 层约 956 × 956 × 14 ≈ 1280 万行。行宽 200B 时，3 层可达数千万行。具体数受填充率、行格式、页大小影响。</p>
+<h3 id="一句话记住"><a class="heading-anchor" href="#一句话记住" aria-hidden="true">#</a>一句话记住</h3>
+<ul>
+<li>索引设计先看查询：等值列在前，范围/排序列靠后，覆盖列放最后；索引不是越多越好，每个索引都在为读加速的同时拖慢写、占内存。</li>
+<li>回表是随机 I/O；能覆盖就覆盖，覆盖不了就控制命中行数。</li>
+<li><code>key_len</code> 比 <code>key</code> 更诚实，能告诉你联合索引到底用到了第几列。</li>
+<li>主键要短、要趋势递增；UUIDv4 是写入和索引膨胀的隐形税。</li>
+<li>深分页不是 <code>LIMIT</code> 的错，是“先扫后丢”的错；用游标分页。</li>
+</ul>
 <h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -612,48 +768,185 @@
 </tr>
 </thead>
 <tbody><tr>
-<td align="left">表里用 UUIDv4 做主键，写入 QPS 随表增大断崖下跌且 <code>.ibd</code> 虚胖</td>
-<td align="left">随机主键破坏顺序插入优化，高频触发 50/50 页分裂、随机 I/O 与二级索引膨胀</td>
-<td align="left">改用自增 <code>BIGINT UNSIGNED</code>、<code>Snowflake ID</code> 或 MySQL 8.0 <code>UUID_TO_BIN(UUID(), 1)</code> 时间序交换</td>
+<td align="left">表用 UUIDv4 做主键，写入 QPS 随表增大断崖下跌且 <code>.ibd</code> 虚胖</td>
+<td align="left">随机主键破坏顺序插入优化，高频 50/50 页分裂、随机 I/O、二级索引膨胀</td>
+<td align="left">改用自增 <code>BIGINT UNSIGNED</code>、Snowflake 或 MySQL 8.0 <code>UUID_TO_BIN(UUID(), 1)</code> 时间序交换</td>
 </tr>
 <tr>
-<td align="left">主键改成 64 字节业务编码字符串，所有二级索引体积翻倍</td>
-<td align="left">二级索引每条记录尾部都附带完整聚簇索引主键值</td>
+<td align="left">主键改成 64B 业务编码字符串，所有二级索引体积翻倍</td>
+<td align="left">二级索引叶子每条都附带完整聚簇索引主键</td>
 <td align="left">主键尽量短小定长（4B/8B 整型），业务编码建独立 <code>UNIQUE</code> 二级索引</td>
 </tr>
 <tr>
 <td align="left"><code>SELECT * FROM orders WHERE phone = 13800138000</code> 扫了全表</td>
-<td align="left"><code>phone</code> 为 <code>VARCHAR</code> 但传入整数，触发隐式类型转换使索引失效</td>
-<td align="left">参数严格绑定为字符串类型；在 <code>EXPLAIN</code> 后紧接 <code>SHOW WARNINGS</code> 查看重写后的 <code>CAST</code></td>
+<td align="left"><code>phone</code> 是 <code>VARCHAR</code> 但传入整数，触发隐式类型转换使索引失效</td>
+<td align="left">参数严格绑定为字符串类型；<code>EXPLAIN</code> 后执行 <code>SHOW WARNINGS</code> 查看重写后的转换</td>
 </tr>
 <tr>
-<td align="left">给每个单列都建了独立索引，但多条件 <code>AND</code> 查询依然慢</td>
-<td align="left">MySQL 通常只选一棵最有利索引（极少数情况用 <code>index_merge</code>），其余条件靠回表后过滤</td>
-<td align="left">针对高频多条件组合设计联合索引，遵循等值在前、高选择性在前、覆盖查询列</td>
+<td align="left">给每个单列都建了独立索引，多条件 <code>AND</code> 查询依然慢</td>
+<td align="left">MySQL 通常只选一棵最有利索引（极少数用 <code>index_merge</code>），其余条件回表后过滤</td>
+<td align="left">针对高频多条件组合设计联合索引，等值在前、高选择性在前、覆盖查询列</td>
 </tr>
 <tr>
 <td align="left">深分页 <code>LIMIT 1000000, 10</code> 耗时数秒</td>
-<td align="left">引擎必须先扫描并回表 1,000,010 行再丢弃前 100 万行</td>
-<td align="left">改用游标分页 <code>WHERE id &gt; last_id ORDER BY id LIMIT 10</code>，或延迟关联先在覆盖索引上取 10 个 <code>id</code> 再回表</td>
+<td align="left">引擎先扫描并回表 1,000,010 行再丢弃前 100 万行</td>
+<td align="left">游标分页 <code>WHERE id &gt; last_id ORDER BY id LIMIT 10</code>；或延迟关联先在覆盖索引取主键</td>
+</tr>
+<tr>
+<td align="left">明明建了联合索引，<code>EXPLAIN</code> 也只显示 <code>key</code> 命中，但依然慢</td>
+<td align="left">只看 <code>key</code> 没看 <code>key_len</code>，实际只用了最左 1 列，或范围条件截断了后续列</td>
+<td align="left">手算 <code>key_len</code>（第 4 章），调整列顺序；用 <code>EXPLAIN ANALYZE</code> 看真实扫描行数</td>
+</tr>
+<tr>
+<td align="left">覆盖索引没生效，<code>Extra</code> 没有 <code>Using index</code></td>
+<td align="left"><code>SELECT *</code> 或查询列不在索引中，仍要回表；也可能索引列顺序导致无法覆盖</td>
+<td align="left">只查必要列；把高频查询的过滤/排序/返回列纳入联合索引；用 <code>EXPLAIN</code> 确认</td>
+</tr>
+<tr>
+<td align="left">索引越加越多，写入变慢、Buffer Pool 命中率下降</td>
+<td align="left">每个二级索引都要维护 B+ 树、占页缓存，写放大和锁竞争增加</td>
+<td align="left">用 <code>sys.schema_unused_indexes</code>/<code>schema_redundant_indexes</code> 清理；一个高频查询尽量用一棵联合索引</td>
+</tr>
+<tr>
+<td align="left">新增索引时业务抖动或锁表</td>
+<td align="left">DDL 重建/加索引需要时间，旧版本可能锁表；大表在线 DDL 也有 IO 和复制延迟</td>
+<td align="left">低峰执行，确认版本支持 <code>ALGORITHM=INPLACE, LOCK=NONE</code>；用 pt-online-schema-change/gh-ost 等工具前先评估</td>
 </tr>
 </tbody></table></div>
+<h3 id="排错命令与定位步骤"><a class="heading-anchor" href="#排错命令与定位步骤" aria-hidden="true">#</a>排错命令与定位步骤</h3>
+<ol>
+<li><strong>先看表上到底有哪些索引、列顺序是什么</strong>。<code>SHOW INDEX FROM orders;</code> 关注 <code>Key_name</code>、<code>Seq_in_index</code>、<code>Column_name</code>、<code>Cardinality</code>、<code>Null</code>；<code>SHOW CREATE TABLE orders;</code> 看完整定义。<code>Cardinality</code> 是估算值，统计信息过期时不准。</li>
+<li><strong>用 <code>EXPLAIN</code> 看候选索引与实际选择</strong>。重点看 <code>type</code>、<code>key</code>、<code>key_len</code>、<code>rows</code>、<code>filtered</code>、<code>Extra</code>；<code>possible_keys</code> 有但 <code>key</code> 为空，说明优化器算过但放弃了。随后执行 <code>SHOW WARNINGS;</code>，检查是否有隐式类型转换、字符集/排序规则转换或函数改写。</li>
+<li><strong>用 <code>EXPLAIN ANALYZE</code> 核对估算与实际</strong>（MySQL 8.0.18+）。重点对比 <code>rows</code> 与 <code>actual rows</code>、<code>loops</code>、<code>actual time</code>；注意它<strong>会真正执行 SQL</strong>，只在从库/测试库或加超时保护后使用。</li>
+<li><strong>看全表扫描/索引扫描的真实量级</strong>。<code>SHOW GLOBAL STATUS LIKE 'Handler_read%';</code>：<code>Handler_read_key</code> 是索引点查，<code>Handler_read_next</code> 是索引范围扫描，<code>Handler_read_rnd_next</code> 偏高通常意味着全表扫描；用 <code>performance_schema</code> 按 SQL 摘要定位来源。</li>
+<li><strong>清理无用/冗余索引</strong>。MySQL 8.0 的 <code>sys.schema_unused_indexes</code> 基于索引使用统计；<code>sys.schema_redundant_indexes</code> 找被其他索引前缀覆盖的索引。清理前确认统计周期与业务窗口。</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">sql</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-sql"><span class="hljs-comment">-- 1) 看索引列顺序与基数</span>
+<span class="hljs-keyword">SHOW</span> INDEX <span class="hljs-keyword">FROM</span> orders;
+<span class="hljs-keyword">SHOW</span> <span class="hljs-keyword">CREATE TABLE</span> orders;
+
+<span class="hljs-comment">-- 2) 看候选索引、实际索引与使用长度（key_len）</span>
+EXPLAIN <span class="hljs-keyword">SELECT</span> id, amount
+<span class="hljs-keyword">FROM</span> orders
+<span class="hljs-keyword">WHERE</span> user_id <span class="hljs-operator">=</span> <span class="hljs-number">7</span> <span class="hljs-keyword">AND</span> status <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;PAID&#x27;</span>
+  <span class="hljs-keyword">AND</span> created_at <span class="hljs-operator">&gt;=</span> <span class="hljs-string">&#x27;2026-06-01&#x27;</span>
+<span class="hljs-keyword">ORDER</span> <span class="hljs-keyword">BY</span> created_at <span class="hljs-keyword">DESC</span> LIMIT <span class="hljs-number">20</span>;
+
+<span class="hljs-comment">-- 3) 核对估算与实际行数（MySQL 8.0.18+，建议在从库执行）</span>
+EXPLAIN ANALYZE <span class="hljs-keyword">SELECT</span> id, amount
+<span class="hljs-keyword">FROM</span> orders
+<span class="hljs-keyword">WHERE</span> user_id <span class="hljs-operator">=</span> <span class="hljs-number">7</span> <span class="hljs-keyword">AND</span> status <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;PAID&#x27;</span>
+  <span class="hljs-keyword">AND</span> created_at <span class="hljs-operator">&gt;=</span> <span class="hljs-string">&#x27;2026-06-01&#x27;</span>;
+
+<span class="hljs-comment">-- 4) 看是否有隐式转换/改写</span>
+<span class="hljs-keyword">SHOW</span> WARNINGS;
+
+<span class="hljs-comment">-- 5) 全表扫描 vs 索引扫描的会话/全局计数</span>
+<span class="hljs-keyword">SHOW</span> <span class="hljs-keyword">GLOBAL</span> STATUS <span class="hljs-keyword">LIKE</span> <span class="hljs-string">&#x27;Handler_read%&#x27;</span>;
+
+<span class="hljs-comment">-- 6) 清理候选：无用索引与冗余索引（sys schema）</span>
+<span class="hljs-keyword">SELECT</span> object_schema, object_name, index_name
+<span class="hljs-keyword">FROM</span> sys.schema_unused_indexes
+<span class="hljs-keyword">WHERE</span> object_schema <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;app&#x27;</span>;
+
+<span class="hljs-keyword">SELECT</span> table_schema, table_name, redundant_index_name, dominant_index_name
+<span class="hljs-keyword">FROM</span> sys.schema_redundant_indexes
+<span class="hljs-keyword">WHERE</span> table_schema <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;app&#x27;</span>;</code></pre></div>
+<p>注意：<code>sys.schema_unused_indexes</code> 依赖 <code>performance_schema</code> 的索引使用统计，通常需要观察一个完整业务周期（如一周）再删；主键、唯一索引、外键需要的索引不要误删。<code>Handler_read%</code> 是全局/会话累计值，要结合 QPS 与时间窗口看。</p>
+<h3 id="工程实践建议"><a class="heading-anchor" href="#工程实践建议" aria-hidden="true">#</a>工程实践建议</h3>
+<ul>
+<li><strong>索引从查询清单出发</strong>：把 Top N 慢 SQL 和核心接口列出来，按“等值 → 范围/排序 → 覆盖”设计联合索引，而不是给每个 <code>WHERE</code> 列都建单列索引。</li>
+<li><strong>控制索引数量</strong>：一张 OLTP 表通常几个到十几个索引；每多一个索引，写入就多维护一棵树。上线前用压测确认写入延迟和空间。</li>
+<li><strong>主键设计</strong>：优先自增 <code>BIGINT UNSIGNED</code>；分布式场景用趋势递增 ID；避免长字符串主键和随机 UUID 直接做聚簇索引。</li>
+<li><strong>分页与导出</strong>：限制最大页数；深分页走游标或延迟关联；导出用从库、分批拉取，避免长事务。</li>
+<li><strong>统计信息与版本</strong>：大表批量导入/删除后执行 <code>ANALYZE TABLE</code>；升级 MySQL 8.0 时注意 Index Skip Scan、Hash Join、直方图等变化。</li>
+<li><strong>上线验证</strong>：加索引后不只看“快了多少”，还要看写入 QPS、主从延迟、磁盘空间与 Buffer Pool 命中率；用 <code>EXPLAIN ANALYZE</code> 在从库做回归。</li>
+</ul>
+<h2 id="实战小任务"><a class="heading-anchor" href="#实战小任务" aria-hidden="true">#</a>实战小任务</h2>
+<p><strong>目标（约 20–30 分钟）</strong>：用 Python 标准库 <code>sqlite3</code> 在 5 万行订单表上复现三件事：联合索引命中、跳过前导列的计划变化、覆盖索引与深分页；学会读 <code>EXPLAIN QUERY PLAN</code>。</p>
+<p><strong>步骤</strong>：</p>
+<ol>
+<li>新建 <code>index_lab.py</code>，创建 <code>orders</code> 表并插入 5 万行可复现数据；</li>
+<li>建立联合索引 <code>idx_user_status_created(user_id, status, created_at)</code> 并执行 <code>ANALYZE</code>；</li>
+<li>依次运行 5 条查询，打印 <code>EXPLAIN QUERY PLAN</code> 的最后一项（计划描述）；</li>
+<li>对照输出解释：哪条用了完整前缀、哪条触发 <code>ANY(user_id)</code> 的 skip-scan、哪条是覆盖索引、深分页为什么是全表扫描；</li>
+<li>把 <code>ORDER BY id LIMIT 20 OFFSET 40000</code> 改成游标分页，比较计划。</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-keyword">import</span> sqlite3
+
+conn = sqlite3.connect(<span class="hljs-string">&quot;:memory:&quot;</span>)
+conn.execute(<span class="hljs-string">&quot;&quot;&quot;
+CREATE TABLE orders(
+    id         INTEGER PRIMARY KEY,
+    user_id    INTEGER NOT NULL,
+    status     TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    amount     INTEGER NOT NULL
+)&quot;&quot;&quot;</span>)
+
+rows = []
+<span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">1</span>, <span class="hljs-number">50001</span>):
+    rows.append((
+        i,
+        i % <span class="hljs-number">200</span>,                                        <span class="hljs-comment"># 200 个用户，模拟中等基数</span>
+        <span class="hljs-string">&quot;PAID&quot;</span> <span class="hljs-keyword">if</span> i % <span class="hljs-number">10</span> &lt; <span class="hljs-number">8</span> <span class="hljs-keyword">else</span> <span class="hljs-string">&quot;NEW&quot;</span>,                <span class="hljs-comment"># 80% 已支付</span>
+        <span class="hljs-string">f&quot;2026-<span class="hljs-subst">{(i % <span class="hljs-number">12</span>) + <span class="hljs-number">1</span>:02d}</span>-<span class="hljs-subst">{(i % <span class="hljs-number">28</span>) + <span class="hljs-number">1</span>:02d}</span>&quot;</span>,  <span class="hljs-comment"># 日期文本，sorted 即时间序</span>
+        (i * <span class="hljs-number">37</span>) % <span class="hljs-number">1000</span>,
+    ))
+conn.executemany(<span class="hljs-string">&quot;INSERT INTO orders VALUES (?, ?, ?, ?, ?)&quot;</span>, rows)
+conn.execute(<span class="hljs-string">&quot;CREATE INDEX idx_user_status_created ON orders(user_id, status, created_at)&quot;</span>)
+conn.execute(<span class="hljs-string">&quot;ANALYZE&quot;</span>)
+
+queries = {
+    <span class="hljs-string">&quot;完整前缀&quot;</span>: <span class="hljs-string">&quot;SELECT id, amount FROM orders WHERE user_id = 7 AND status = &#x27;PAID&#x27; AND created_at &gt;= &#x27;2026-06-01&#x27;&quot;</span>,
+    <span class="hljs-string">&quot;跳过前导列&quot;</span>: <span class="hljs-string">&quot;SELECT id, amount FROM orders WHERE status = &#x27;PAID&#x27; AND created_at &gt;= &#x27;2026-06-01&#x27;&quot;</span>,
+    <span class="hljs-string">&quot;覆盖索引&quot;</span>: <span class="hljs-string">&quot;SELECT user_id, status FROM orders WHERE user_id = 7&quot;</span>,
+    <span class="hljs-string">&quot;深分页&quot;</span>: <span class="hljs-string">&quot;SELECT * FROM orders ORDER BY id LIMIT 20 OFFSET 40000&quot;</span>,
+    <span class="hljs-string">&quot;游标分页&quot;</span>: <span class="hljs-string">&quot;SELECT * FROM orders WHERE id &gt; 40000 ORDER BY id LIMIT 20&quot;</span>,
+}
+
+<span class="hljs-keyword">for</span> name, sql <span class="hljs-keyword">in</span> queries.items():
+    plan = [row[-<span class="hljs-number">1</span>] <span class="hljs-keyword">for</span> row <span class="hljs-keyword">in</span> conn.execute(<span class="hljs-string">&quot;EXPLAIN QUERY PLAN &quot;</span> + sql)]
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;[<span class="hljs-subst">{name}</span>] <span class="hljs-subst">{plan[<span class="hljs-number">0</span>]}</span>&quot;</span>)</code></pre></div>
+<p><strong>预期输出</strong>（SQLite 3.53 实测；不同 SQLite 版本的措辞与是否 skip-scan 会有差异）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">[完整前缀] SEARCH orders USING INDEX idx_user_status_created (user_id=? AND status=? AND created_at&gt;?)
+[跳过前导列] SEARCH orders USING INDEX idx_user_status_created (ANY(user_id) AND status=? AND created_at&gt;?)
+[覆盖索引] SEARCH orders USING COVERING INDEX idx_user_status_created (user_id=?)
+[深分页] SCAN orders
+[游标分页] SEARCH orders USING INTEGER PRIMARY KEY (rowid&gt;?)</code></pre></div>
+<p><strong>验收标准</strong>：</p>
+<ul>
+<li>能解释 <code>SEARCH ... USING INDEX</code> 与 <code>SCAN</code> 的区别；</li>
+<li>能说明“跳过前导列”为什么没有退化成全表扫描：SQLite 走了 <code>ANY(user_id)</code> 的 skip-scan，即枚举前导列的不同值再查索引；如果 <code>user_id</code> 基数极高（例如每行一个值），skip-scan 的随机探测开销会很大，不能当成“万能补救”；</li>
+<li>能指出 <code>覆盖索引</code> 的 <code>USING COVERING INDEX</code> 意味着不回表，而深分页 <code>SCAN orders</code> 说明要先扫过大量行再丢弃；</li>
+<li>能写出游标分页的 SQL，并说明它要求排序键稳定且唯一（本例 <code>id</code> 是主键）。</li>
+</ul>
+<p><strong>可选扩展</strong>：在脚本里执行 <code>DROP INDEX idx_user_status_created;</code> 后重跑覆盖索引与完整前缀查询，观察计划是否变成 <code>SCAN</code>；再为 <code>status</code> 加单列索引，对比“单列索引 + 回表”与“联合覆盖索引”的计划差异。</p>
 <h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
-<p>B+ 树凭借“非叶子只存键与指针 + 叶子全数据双向链表”的设计，在 16KB 页上取得了近千扇出，使 3 层树就能从容承载千万级记录并将热库查询压到 1 次叶子页 I/O。与 LSM-Tree 相比，它牺牲了部分写放大换取了极低的读尾延迟与可预测的范围扫描性能。掌握聚簇索引、回表、覆盖索引、联合索引最左前缀、ICP 与 MRR，你就拿到了 80% 索引设计与 SQL 调优的底层钥匙。</p>
-<p>不过，即使一张表上建了十棵索引，<strong>数据库怎么决定该选哪一棵？如果一张表只有 500 行，或者条件命中了 30% 的数据，为什么优化器反而故意“无视”索引直接全表扫描？</strong> 下一章我们拆开查询优化器 CBO 的黑盒，剖析代价公式、四大 JOIN 算法与 <code>EXPLAIN</code> 逐列精读。</p>
+<ul>
+<li>B+ 树用“非叶子只存键和指针 + 叶子全数据双向链表”换取高扇出和顺序范围扫描；LSM-Tree 用顺序写换写性能，但读放大和空间放大更高。</li>
+<li>16KB 页下，非叶目录项约 17B、扇出约 956；3 层树能装约 1280 万行（单行 1KB、90% 填充），目录页仅约 15MB，可常驻内存。索引行宽、填充率和主键长度决定实际容量。</li>
+<li>聚簇索引叶子存整行，二级索引叶子存“索引列 + 主键”；回表是随机 I/O，覆盖索引用 <code>Using index</code> 省掉回表。主键会被复制到所有二级索引，越短越好。</li>
+<li>联合索引按字典序排列：等值列在前、范围/排序列其次、覆盖列最后；范围条件会截断后续列，ICP 可在索引内继续过滤，MRR 可把回表主键排序后批量读。</li>
+<li>主键优先自增/趋势递增；UUIDv4 会带来页分裂、随机写和索引膨胀。深分页用游标或延迟关联。</li>
+<li>判断索引是否真生效，不只看“有没有建”，要看 <code>EXPLAIN</code> 的 <code>type</code>、<code>key</code>、<code>key_len</code>、<code>rows</code>、<code>Extra</code>，并在从库用 <code>EXPLAIN ANALYZE</code> 核对实际行数。</li>
+</ul>
 <h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
 <ol>
 <li><strong>二级索引扇出与页数计算</strong>：某订单表有 1,000 万行，主键 <code>id</code> 为 <code>BIGINT</code>（8B），列 <code>user_id</code> 为 <code>INT</code>（4B）。请计算二级索引 <code>idx_user(user_id)</code> 在叶子填充率 85% 时的叶子页总数及占用的磁盘空间大小（仅计叶子层，忽略槽位均摊）。如果把主键换成 36 字节的 <code>CHAR(36)</code> UUID，占用空间会膨胀多少倍？</li>
 </ol>
 <details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
-<li><strong><code>BIGINT</code> 主键</strong>：二级索引每条记录包含 <code>5B 记录头 + 4B user_id + 8B id = 17 B</code>。可用页空间 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>16256</mn><mo>×</mo><mn>0.85</mn><mo>≈</mo><mn>13817</mn><mtext> B</mtext></mrow><annotation encoding="application/x-tex">16256 \times 0.85 \approx 13817\text{ B}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">16256</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.85</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">13817</span><span class="mord text"><span class="mord"> B</span></span></span></span></span></span>。单叶容纳 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">⌊</mo><mn>13817</mn><mi mathvariant="normal">/</mi><mn>17</mn><mo stretchy="false">⌋</mo><mo>=</mo><mn>812</mn></mrow><annotation encoding="application/x-tex">\lfloor 13817 / 17 \rfloor = 812</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">⌊</span><span class="mord">13817/17</span><span class="mclose">⌋</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">812</span></span></span></span></span> 条记录。<ul>
-<li>叶子页数：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">⌈</mo><msup><mn>10</mn><mn>7</mn></msup><mi mathvariant="normal">/</mi><mn>812</mn><mo stretchy="false">⌉</mo><mo>=</mo><mn>12316</mn></mrow><annotation encoding="application/x-tex">\lceil 10^7 / 812 \rceil = 12316</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mopen">⌈</span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">7</span></span></span></span></span></span></span></span><span class="mord">/812</span><span class="mclose">⌉</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">12316</span></span></span></span></span> 页。</li>
-<li>磁盘空间：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>12316</mn><mo>×</mo><mn>16</mn><mtext> KB</mtext><mo>≈</mo><mn>192.4</mn><mtext> MB</mtext></mrow><annotation encoding="application/x-tex">12316 \times 16\text{ KB} \approx 192.4\text{ MB}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">12316</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">16</span><span class="mord text"><span class="mord"> KB</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">192.4</span><span class="mord text"><span class="mord"> MB</span></span></span></span></span></span>。</li>
+<li><p><strong><code>BIGINT</code> 主键</strong>：二级索引每条记录包含 5B 记录头 + 4B user_id + 8B id = 17B。可用页空间 16256 × 0.85 ≈ 13817B。单叶容纳 ⌊13817 / 17⌋ = 812 条记录。</p>
+<ul>
+<li>叶子页数：⌈10^7 / 812⌉ = 12316 页。</li>
+<li>磁盘空间：12316 × 16KB ≈ 192.4MB。</li>
 </ul>
 </li>
-<li><strong><code>CHAR(36)</code> 主键</strong>：每条记录变为 <code>5 + 4 + 36 = 45 B</code>。单叶仅容纳 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">⌊</mo><mn>13817</mn><mi mathvariant="normal">/</mi><mn>45</mn><mo stretchy="false">⌋</mo><mo>=</mo><mn>307</mn></mrow><annotation encoding="application/x-tex">\lfloor 13817 / 45 \rfloor = 307</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">⌊</span><span class="mord">13817/45</span><span class="mclose">⌋</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">307</span></span></span></span></span> 条记录。<ul>
-<li>叶子页数：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">⌈</mo><msup><mn>10</mn><mn>7</mn></msup><mi mathvariant="normal">/</mi><mn>307</mn><mo stretchy="false">⌉</mo><mo>=</mo><mn>32574</mn></mrow><annotation encoding="application/x-tex">\lceil 10^7 / 307 \rceil = 32574</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mopen">⌈</span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">7</span></span></span></span></span></span></span></span><span class="mord">/307</span><span class="mclose">⌉</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">32574</span></span></span></span></span> 页。</li>
-<li>磁盘空间：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>32574</mn><mo>×</mo><mn>16</mn><mtext> KB</mtext><mo>≈</mo><mn>509.0</mn><mtext> MB</mtext></mrow><annotation encoding="application/x-tex">32574 \times 16\text{ KB} \approx 509.0\text{ MB}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">32574</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">16</span><span class="mord text"><span class="mord"> KB</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">509.0</span><span class="mord text"><span class="mord"> MB</span></span></span></span></span></span>。</li>
-<li><strong>膨胀倍数</strong>：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>509.0</mn><mi mathvariant="normal">/</mi><mn>192.4</mn><mo>≈</mo><mrow><mn mathvariant="bold">2.65</mn><mtext> 倍</mtext></mrow></mrow><annotation encoding="application/x-tex">509.0 / 192.4 \approx \mathbf{2.65\text{ 倍}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">509.0/192.4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathbf">2.65</span><span class="mord text"><span class="mord"> </span><span class="mord cjk_fallback">倍</span></span></span></span></span></span></span>！如果该表有 5 个二级索引，仅索引部分就白白多吃掉 <code>1.58 GB</code> 宝贵的 Buffer Pool 内存。</li>
+<li><p><strong><code>CHAR(36)</code> 主键</strong>：每条记录变为 5 + 4 + 36 = 45B。单叶仅容纳 ⌊13817 / 45⌋ = 307 条记录。</p>
+<ul>
+<li>叶子页数：⌈10^7 / 307⌉ = 32574 页。</li>
+<li>磁盘空间：32574 × 16KB ≈ 509.0MB。</li>
+<li><strong>膨胀倍数</strong>：509.0 / 192.4 ≈ <strong>2.65 倍</strong>。如果该表有 5 个二级索引，仅索引部分就白白多吃掉约 1.58GB 的 Buffer Pool 空间。</li>
 </ul>
 </li>
 </ol>
@@ -668,14 +961,15 @@
 <p>逐列理由：</p>
 <ol>
 <li><code>merchant_id, status</code> 均为<strong>等值条件</strong>，放最前面可直接把目标范围锁定在两个值完全相同的连续叶子子段内；</li>
-<li><code>created_at</code> 既是<strong>范围条件</strong>又是 <code>ORDER BY</code> 排序列，放在等值列之后，既能按 <code>created_at</code> 范围截断，又能直接沿叶子双向链表<strong>逆序读取前 20 条</strong>，彻底消除 <code>Using filesort</code>；</li>
-<li><code>amount</code> 放在最后，而 <code>order_id</code> 假设为主键已经默认附在二级索引叶子页中，因此查询所需的全部列均在索引内完成，达成 <strong>Covering Index（<code>Using index</code>）零回表</strong>。</li>
+<li><code>created_at</code> 既是<strong>范围条件</strong>又是 <code>ORDER BY</code> 排序列，放在等值列之后，既能按 <code>created_at</code> 范围截断，又能直接沿叶子双向链表<strong>逆序读取前 20 条</strong>，消除 <code>Using filesort</code>；</li>
+<li><code>amount</code> 放在最后，而 <code>order_id</code> 假设为主键已经默认附在二级索引叶子页中，因此查询所需的全部列均在索引内完成，达成 Covering Index（<code>Using index</code>）零回表。</li>
 </ol>
+<p>注意：如果查询还要求 <code>ORDER BY</code> 的列有多个、或范围条件列与排序列不一致，就需要重新权衡，不能机械照搬“等值-范围-覆盖”顺序。</p>
 </div></details>
 <ol start="3">
 <li><strong>B+ 树分裂逻辑辨析</strong>：对比本章 Python 代码中叶子节点分裂与非叶子节点分裂的两段代码，为什么叶子分裂是“<strong>拷贝</strong> <code>right.keys[0]</code> 上升”（保留在右叶子），而非叶子分裂是“<strong>上提</strong> <code>node.keys[mid]</code>”（从原非叶子移除）？</li>
 </ol>
-<details><summary>参考答案与解题思路</summary><div class="details-body"><p>因为 B+ 树的不变量规定：<strong>所有实际数据记录（含键与值）必须完整出现在叶子层</strong>，且叶子层链表按序包含全量键集合；非叶子节点只起“路标导航”作用。因此叶子分裂时如果把 <code>right.keys[0]</code> 从叶子移走，这行真实数据就会彻底丢失！而非叶子节点里的 <code>up_key</code> 仅仅是分隔左右子树的路标，它对应的数据早已保存在右子树的某个叶子节点里，上提到父节点后本层无需重复保留，从而节省空间提高扇出。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>因为 B+ 树的不变量规定：<strong>所有实际数据记录（含键与值）必须完整出现在叶子层</strong>，叶子层链表按序包含全量键集合；非叶子节点只起“路标导航”作用。因此叶子分裂时如果把 <code>right.keys[0]</code> 从叶子移走，这行真实数据就会彻底丢失；而非叶子节点里的 <code>up_key</code> 只是分隔左右子树的路标，它对应的数据早已保存在右子树的某个叶子节点里，上提到父节点后本层无需重复保留，从而节省空间、提高扇出。</p>
 </div></details>
 
       </div>
@@ -690,6 +984,7 @@
   <div class="toc-title">本页目录</div>
   <ul class="toc-list">
     <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#程序员视角这章用在哪">程序员视角：这章用在哪</a></li>
     <li class="toc-h2"><a href="#磁盘-io-定量模型与索引结构演进">磁盘 I/O 定量模型与索引结构演进</a></li>
     <li class="toc-h2"><a href="#16kb-页容量与-3-层-b-树千万级行数精确算账">16KB 页容量与 3 层 B+ 树千万级行数精确算账</a></li>
     <li class="toc-h2"><a href="#节点分裂页填充率与自增主键-vs-uuid">节点分裂、页填充率与自增主键 vs UUID</a></li>
@@ -697,7 +992,12 @@
     <li class="toc-h2"><a href="#联合索引最左前缀icp-与-mrr">联合索引最左前缀、ICP 与 MRR</a></li>
     <li class="toc-h2"><a href="#索引失效十大场景与-sql-改写">索引失效十大场景与 SQL 改写</a></li>
     <li class="toc-h2"><a href="#完整可运行代码手写-b-树对比顺序-vs-随机插入填充率">完整可运行代码：手写 B+ 树对比顺序 vs 随机插入填充率</a></li>
+    <li class="toc-h2"><a href="#面试高频与速查">面试高频与速查</a></li>
+    <li class="toc-h3"><a href="#一句话记住">一句话记住</a></li>
     <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h3"><a href="#排错命令与定位步骤">排错命令与定位步骤</a></li>
+    <li class="toc-h3"><a href="#工程实践建议">工程实践建议</a></li>
+    <li class="toc-h2"><a href="#实战小任务">实战小任务</a></li>
     <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
     <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
   </ul>

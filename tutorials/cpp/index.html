@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="现代 C++20/23 深度剖析：翻译单元与 ODR、RAII 与智能指针控制块、值类别与引用折叠、vtable 内存布局、模板元编程与 Concepts、STL 内部结构、原子内存序与工程化 Sanitizer。">
+<meta name="description" content="现代 C++ 工程化：ODR、RAII、移动语义、vtable、模板/Concepts、STL 内部、并发内存模型与 Sanitizer，按面试与真实工程双线组织。">
 <title>C++ — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -32,105 +32,106 @@
       <div class="course-badge" style="--course-color:#0891b2;width:52px;height:52px;font-size:1rem">C++</div>
       <h1>C++</h1>
     </div>
-    <p class="desc">现代 C++20/23 深度剖析：翻译单元与 ODR、RAII 与智能指针控制块、值类别与引用折叠、vtable 内存布局、模板元编程与 Concepts、STL 内部结构、原子内存序与工程化 Sanitizer。</p>
+    <p class="desc">现代 C++ 工程化：ODR、RAII、移动语义、vtable、模板/Concepts、STL 内部、并发内存模型与 Sanitizer，按面试与真实工程双线组织。</p>
     <div class="syllabus-meta">
       <span class="pill">0 → 硬核</span>
       <span>前置知识：任意编程语言基础</span>
       <span>·</span>
       <span>8 章</span>
       <span>·</span>
-      <span>4.5 万字</span>
+      <span>8.5 万字</span>
       <span>·</span>
-      <span>约 235 分钟</span>
+      <span>约 399 分钟</span>
     </div>
     <a class="btn-primary" href="/posts/cpp-01-translation-unit-odr/">从第 01 章开始学习 →</a>
   </section>
+  <p class="reading-hint">每章固定结构：程序员视角（用在哪）→ 正文与代码（数学推导折叠可选）→ 面试高频与速查 → 常见坑与排错 → 实战小任务 → 小结与练习。</p>
   <div class="chapter-list"><a class="chapter-item" href="/posts/cpp-01-translation-unit-odr/" data-slug="cpp-01-translation-unit-odr">
   <div class="chapter-num">01</div>
   <div class="chapter-body">
     <h3>C++ 01 · 翻译单元、ODR 与编译链接模型</h3>
-    <p>从预处理、编译、汇编到链接追踪源码之旅，厘清翻译单元、声明与定义、ODR 与 inline/static 规则，动手复现重定义/未定义引用链接错误并介绍 C++20 Modules。</p>
+    <p>跟着 g++ 四步流水线，用程序员视角拆解翻译单元、ODR 与头文件写法；复现重定义与未定义引用链接错误，附 nm 排错、面试速查和实战任务。</p>
   </div>
   <div class="chapter-stats">
-    <span>6,645 字</span>
-    <span>约 29 min</span>
+    <span>9,986 字</span>
+    <span>约 42 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/cpp-02-raii-smart-pointers/" data-slug="cpp-02-raii-smart-pointers">
   <div class="chapter-num">02</div>
   <div class="chapter-body">
     <h3>C++ 02 · RAII 与智能指针：控制块内存布局</h3>
-    <p>从异常安全与资源泄漏出发建立 RAII 心智模型，拆解 unique_ptr/shared_ptr/weak_ptr 的所有权语义、控制块内存布局与引用计数开销，并手写一个简易 shared_ptr。</p>
+    <p>从线上内存泄漏、句柄耗尽与重复释放出发，用程序员视角讲透 RAII、智能指针控制块、引用计数与 weak_ptr 破环；含手写 shared_ptr、ASan 排错、面试速查和实战。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,814 字</span>
-    <span>约 30 min</span>
+    <span>9,844 字</span>
+    <span>约 45 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/cpp-03-value-categories-move/" data-slug="cpp-03-value-categories-move">
   <div class="chapter-num">03</div>
   <div class="chapter-body">
     <h3>C++ 03 · 值类别、移动语义与完美转发</h3>
-    <p>辨析左值/xvalue/prvalue 与 glvalue/rvalue，揭示 std::move 只是类型转换，查清移动构造、RVO 与 noexcept 的配合，并推导引用折叠与万能转发。</p>
+    <p>把 std::move 还原成一次 static_cast，从值类别、noexcept、返回值优化讲到引用折叠与完美转发；附构造计数、性能实测、排错命令、面试速查和二十分钟实战。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,324 字</span>
-    <span>约 26 min</span>
+    <span>9,978 字</span>
+    <span>约 44 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/cpp-04-classes-vtable-oop/" data-slug="cpp-04-classes-vtable-oop">
   <div class="chapter-num">04</div>
   <div class="chapter-body">
     <h3>C++ 04 · 对象布局、vtable 与面向对象底层</h3>
-    <p>透视对象内存布局、对齐与空基类优化，解析 vtable/vptr 虚调用机制、多重继承与虚继承布局，讲清对象切片、RTTI 与 CRTP 静态多态。</p>
+    <p>用程序员视角拆解对象布局、vptr 与 vtable、多重继承的 this 调整、切片、运行时类型信息与静态多态；附对象布局实测、排错命令、面试速查和实战。</p>
   </div>
   <div class="chapter-stats">
-    <span>6,118 字</span>
-    <span>约 30 min</span>
+    <span>11,724 字</span>
+    <span>约 52 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/cpp-05-templates-concepts/" data-slug="cpp-05-templates-concepts">
   <div class="chapter-num">05</div>
   <div class="chapter-body">
     <h3>C++ 05 · 模板元编程、SFINAE 与 Concepts</h3>
-    <p>从模板实例化与推导规则讲到特化、SFINAE 与 type_traits，掌握可变参数模板与折叠表达式，并用 C++20 Concepts 写出可读的约束与编译期计算。</p>
+    <p>从程序员视角重讲模板：实例化、特化、SFINAE、折叠表达式与 C++20 Concepts。重点是怎样读懂报错、怎么写约束、面试怎么答，附可运行示例、编译排错命令与一个小型序列化器实战。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,451 字</span>
-    <span>约 30 min</span>
+    <span>10,632 字</span>
+    <span>约 51 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/cpp-06-stl-internals/" data-slug="cpp-06-stl-internals">
   <div class="chapter-num">06</div>
   <div class="chapter-body">
     <h3>C++ 06 · STL 容器内部结构与性能</h3>
-    <p>拆开 STL 容器的内存布局：vector 增长与迭代器失效、deque 分段映射、红黑树与哈希桶、string SSO，建立容器选型与复杂度分析能力。</p>
+    <p>拆开 STL 容器的内存布局：vector 扩容、迭代器失效、deque 分段、红黑树与哈希桶、string 短串内联；讲清怎么选、怎么测、怎么排错，附 LRU 缓存实战与面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,495 字</span>
-    <span>约 30 min</span>
+    <span>10,905 字</span>
+    <span>约 50 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/cpp-07-concurrency-memory-model/" data-slug="cpp-07-concurrency-memory-model">
   <div class="chapter-num">07</div>
   <div class="chapter-body">
     <h3>C++ 07 · 并发编程与原子内存模型</h3>
-    <p>系统掌握 std::thread 生命周期、锁与条件变量，深入 atomic 内存序与 happens-before，手写无锁栈并用 TSan 捕捉数据竞争。</p>
+    <p>多线程不是加个锁就完事：从 thread/jthread 生命周期、锁与条件变量，到 atomic 内存序，再到无锁栈与 TSan 排错。附有界队列实战、面试速查与排错命令。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,449 字</span>
-    <span>约 29 min</span>
+    <span>11,215 字</span>
+    <span>约 51 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/cpp-08-toolchain-sanitizers/" data-slug="cpp-08-toolchain-sanitizers">
   <div class="chapter-num">08</div>
   <div class="chapter-body">
     <h3>C++ 08 · 工程化工具链与 Sanitizer 实战</h3>
-    <p>以 CMake 组织多目录工程，结合 ASan/UBSan/TSan、Valgrind、GoogleTest、benchmark 与 clang-tidy/perf 建立完整的现代 C++ 质量与性能工程闭环。</p>
+    <p>用 CMake、警告、clang-tidy、Sanitizer、基准与 perf 搭起质量闭环；附线程池项目实战，带测试、CI 与验收标准，学完能独立搭工程、排查常见内存与并发问题、做性能回归。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,106 字</span>
-    <span>约 31 min</span>
+    <span>10,880 字</span>
+    <span>约 64 min</span>
   </div>
 </a></div>
 </main>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="数学原理 + API 契约 + 静默坑预警：从图像内存布局、HSV/Otsu 推导、仿射与单应性变换、卷积/高斯/双边滤波、Taylor 边缘差分与 Canny、霍夫投票与标定，到扫描仪与车牌综合项目。">
+<meta name="description" content="OpenCV 实战：图像内存、颜色与阈值、几何变换、滤波、Canny、轮廓/特征、标定与综合项目，附 API 坑、调试方法与面试题。">
 <title>OpenCV — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -32,105 +32,106 @@
       <div class="course-badge" style="--course-color:#ea580c;width:52px;height:52px;font-size:1rem">CV</div>
       <h1>OpenCV</h1>
     </div>
-    <p class="desc">数学原理 + API 契约 + 静默坑预警：从图像内存布局、HSV/Otsu 推导、仿射与单应性变换、卷积/高斯/双边滤波、Taylor 边缘差分与 Canny、霍夫投票与标定，到扫描仪与车牌综合项目。</p>
+    <p class="desc">OpenCV 实战：图像内存、颜色与阈值、几何变换、滤波、Canny、轮廓/特征、标定与综合项目，附 API 坑、调试方法与面试题。</p>
     <div class="syllabus-meta">
       <span class="pill">基础 → 实战</span>
       <span>前置知识：Python、NumPy</span>
       <span>·</span>
       <span>8 章</span>
       <span>·</span>
-      <span>3.6 万字</span>
+      <span>7.7 万字</span>
       <span>·</span>
-      <span>约 218 分钟</span>
+      <span>约 377 分钟</span>
     </div>
     <a class="btn-primary" href="/posts/opencv-01-image-memory-model/">从第 01 章开始学习 →</a>
   </section>
+  <p class="reading-hint">每章固定结构：程序员视角（用在哪）→ 正文与代码（数学推导折叠可选）→ 面试高频与速查 → 常见坑与排错 → 实战小任务 → 小结与练习。</p>
   <div class="chapter-list"><a class="chapter-item" href="/posts/opencv-01-image-memory-model/" data-slug="opencv-01-image-memory-model">
   <div class="chapter-num">01</div>
   <div class="chapter-body">
     <h3>OpenCV 01 · 图像数学模型、内存布局与 API 契约</h3>
-    <p>从连续光场采样量化出发，彻底讲透 BGR 顺序、BT.601 灰度公式、uint8 饱和/回绕、ndarray strides 视图共享、中文路径安全读写与绘图抗锯齿契约。</p>
+    <p>程序员视角吃透 OpenCV 图像：读懂 shape/dtype/strides 与切片视图，写对中文路径读写和饱和算术，避开 imread 返回 None、绘图覆盖画布等坑，附排错命令与面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,813 字</span>
-    <span>约 22 min</span>
+    <span>7,532 字</span>
+    <span>约 38 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/opencv-02-color-threshold/" data-slug="opencv-02-color-threshold">
   <div class="chapter-num">02</div>
   <div class="chapter-body">
     <h3>OpenCV 02 · 颜色空间解耦与阈值分割</h3>
-    <p>完整推导 RGB→HSV 分段公式、H/2 量化与红色双区间，剖析直方图均衡化 CDF、Otsu 类间方差最大化及 1D 手算表，并对比局部自适应阈值抗阴影机制。</p>
+    <p>用程序员视角做颜色与阈值分割：摸清 HSV 区间和红色双区间，写对 inRange 掩膜，用 Otsu 与自适应阈值处理文档和质检图，附调参脚本、排错命令与面试速答。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,288 字</span>
-    <span>约 21 min</span>
+    <span>9,011 字</span>
+    <span>约 42 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/opencv-03-geometry-homography/" data-slug="opencv-03-geometry-homography">
   <div class="chapter-num">03</div>
   <div class="chapter-body">
     <h3>OpenCV 03 · 几何变换、单应性与图像重采样</h3>
-    <p>拆解坐标映射与重采样两步框架，推导旋转扩画布公式、6 自由度仿射与 8 自由度 DLT 单应性矩阵，剖析反向映射避坑及双线性插值二维手算。</p>
+    <p>用程序员视角做几何变换与透视校正：分清 shape/dsize/坐标，写对旋转扩画布和四点单应性，选对插值并排查矩阵方向与黑边，附扶正脚本、排错命令与面试速答。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,680 字</span>
-    <span>约 23 min</span>
+    <span>9,106 字</span>
+    <span>约 43 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/opencv-04-filtering-frequency/" data-slug="opencv-04-filtering-frequency">
   <div class="chapter-num">04</div>
   <div class="chapter-body">
     <h3>OpenCV 04 · 空间滤波、卷积可分离与双边保边</h3>
-    <p>辨析相关与卷积、边界填充模式，推导高斯核可分离 O(k²)→O(2k) 加速与中值抗椒盐原理，手算双边滤波空间×值域权重并建立二维 DFT 频谱直觉。</p>
+    <p>用程序员视角选滤波器：分清相关与卷积、默认边界，写对高斯/中值/双边调用，理解可分离加速与 PSNR，附选型脚本、排错命令与面试速答。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,620 字</span>
-    <span>约 21 min</span>
+    <span>9,789 字</span>
+    <span>约 44 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/opencv-05-edges-morphology/" data-slug="opencv-05-edges-morphology">
   <div class="chapter-num">05</div>
   <div class="chapter-body">
     <h3>OpenCV 05 · 梯度边缘、Canny 四步与数学形态学</h3>
-    <p>从 Taylor 展开推演 Sobel/Scharr 差分核与 CV_16S 溢出坑，图解 Canny 四步流水线，系统梳理腐蚀、膨胀、开闭运算与顶帽黑帽的集合定义与结构元选择。</p>
+    <p>用 Canny 与形态学把图变干净：先高斯再 Canny、选对 ddepth 与阈值，再用腐蚀膨胀开闭修掩膜；附可运行脚本、调参经验、溢出与噪点排错，面试能答清四步流程和开闭区别。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,464 字</span>
-    <span>约 29 min</span>
+    <span>10,329 字</span>
+    <span>约 49 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/opencv-06-contours-hough-features/" data-slug="opencv-06-contours-hough-features">
   <div class="chapter-num">06</div>
   <div class="chapter-body">
     <h3>OpenCV 06 · 轮廓特征、霍夫投票与角点/特征匹配</h3>
-    <p>解析 Suzuki-Abe 轮廓层级树、格林公式面积与 Hu 矩、Douglas-Peucker 逼近，推导霍夫直线极坐标投票、Harris 结构张量响应与 ORB/RANSAC 特征匹配。</p>
+    <p>从二值图里找轮廓、按层级取外框/孔/字符，用面积、矩与 Hu 矩做形状筛选，再学模板匹配、霍夫找直线/圆、ORB 特征与 RANSAC 求单应；附可运行脚本、NMS 去重、排错命令与面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,487 字</span>
-    <span>约 32 min</span>
+    <span>9,969 字</span>
+    <span>约 48 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/opencv-07-calibration-stereo/" data-slug="opencv-07-calibration-stereo">
   <div class="chapter-num">07</div>
   <div class="chapter-body">
     <h3>OpenCV 07 · 相机标定、对极几何与双目深度</h3>
-    <p>由针孔模型推导 K[R|t] 与径向切向畸变多项式，讲透张正友棋盘格标定、本质/基础矩阵与极线约束，并用视差公式 Z=fB/d 做误差分析。</p>
+    <p>把像素变成可测量的三维几何：用棋盘格标定求 K 与畸变、用对极几何和 RANSAC 求位姿、用 SGBM 视差算深度；附完整数值脚本、误差表、排错命令与面试速查，重点讲清怎么调、怎么验收。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,462 字</span>
-    <span>约 35 min</span>
+    <span>10,599 字</span>
+    <span>约 55 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/opencv-08-capstone-projects/" data-slug="opencv-08-capstone-projects">
   <div class="chapter-num">08</div>
   <div class="chapter-body">
     <h3>OpenCV 08 · 综合实战：文档扫描仪、车牌定位与视频 DNN 推理</h3>
-    <p>串联角点排序、单应性矫正与自适应二值化完成文档扫描仪；用颜色/形态学/Otsu 多先验做车牌字符分割；最后实现光流追踪与 cv2.dnn 加载 ONNX 的 NMS 后处理。</p>
+    <p>用三个可运行项目收束 OpenCV：文档扫描仪（找边→四角→单应→自适应阈值）、车牌定位与字符分割、光流加 ONNX 检测与按类 NMS；附项目结构、运行命令、验收标准、性能优化与排错清单。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,497 字</span>
-    <span>约 35 min</span>
+    <span>10,935 字</span>
+    <span>约 58 min</span>
   </div>
 </a></div>
 </main>

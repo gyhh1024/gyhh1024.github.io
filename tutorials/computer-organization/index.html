@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="从二进制补码、IEEE 754 与逻辑门出发，亲手拆解 RISC-V/x86 指令集、五段流水线冒险转发、超标量乱序与 Cache 层次结构，末尾用 Python 搭出流水线模拟器。">
+<meta name="description" content="从补码、IEEE 754 到流水线、Cache 与性能账本：用可运行代码和面试高频讲透「程序怎么在硬件上跑」，重点练会估算性能与定位瓶颈。">
 <title>计算机组成原理 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -32,105 +32,106 @@
       <div class="course-badge" style="--course-color:#4f46e5;width:52px;height:52px;font-size:1rem">CO</div>
       <h1>计算机组成原理</h1>
     </div>
-    <p class="desc">从二进制补码、IEEE 754 与逻辑门出发，亲手拆解 RISC-V/x86 指令集、五段流水线冒险转发、超标量乱序与 Cache 层次结构，末尾用 Python 搭出流水线模拟器。</p>
+    <p class="desc">从补码、IEEE 754 到流水线、Cache 与性能账本：用可运行代码和面试高频讲透「程序怎么在硬件上跑」，重点练会估算性能与定位瓶颈。</p>
     <div class="syllabus-meta">
       <span class="pill">基础 → 进阶</span>
       <span>前置知识：C 语言基础</span>
       <span>·</span>
       <span>8 章</span>
       <span>·</span>
-      <span>3.1 万字</span>
+      <span>7.7 万字</span>
       <span>·</span>
-      <span>约 190 分钟</span>
+      <span>约 367 分钟</span>
     </div>
     <a class="btn-primary" href="/posts/computer-organization-01-data-logic/">从第 01 章开始学习 →</a>
   </section>
+  <p class="reading-hint">每章固定结构：程序员视角（用在哪）→ 正文与代码（数学推导折叠可选）→ 面试高频与速查 → 常见坑与排错 → 实战小任务 → 小结与练习。</p>
   <div class="chapter-list"><a class="chapter-item" href="/posts/computer-organization-01-data-logic/" data-slug="computer-organization-01-data-logic">
   <div class="chapter-num">01</div>
   <div class="chapter-body">
     <h3>计算机组成原理 01 · 信息表示、补码、IEEE 754 与逻辑门</h3>
-    <p>从模运算环出发证明补码与溢出判定，手算拆解 IEEE 754 浮点编码与舍入误差，并深入 CMOS 逻辑门与超前进位加法器延迟推导。</p>
+    <p>用程序员视角讲透补码、IEEE 754 与逻辑门/加法器：手算位串、写 C/Python 验证、用 UBSan 与位域检查定位溢出和精度问题，附面试高频与 30 分钟实战任务。</p>
   </div>
   <div class="chapter-stats">
-    <span>4,663 字</span>
-    <span>约 27 min</span>
+    <span>10,179 字</span>
+    <span>约 48 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-organization-02-circuits-alu/" data-slug="computer-organization-02-circuits-alu">
   <div class="chapter-num">02</div>
   <div class="chapter-body">
     <h3>计算机组成原理 02 · 组合电路、时序电路、ALU 与寄存器堆</h3>
-    <p>从多路选择器与锁存器过渡到边沿触发 D 触发器，严格推导建立/保持时间与最高主频，并完成 32 位 ALU、寄存器堆与三段式 FSM 的 Verilog 实现。</p>
+    <p>用 Verilog 与时序预算表讲透 MUX、触发器、建立/保持时间、FSM 与 32 位 ALU：附 iverilog 自检、时序违规排查和面试高频，学完能读能改 RTL。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,840 字</span>
-    <span>约 24 min</span>
+    <span>9,414 字</span>
+    <span>约 44 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-organization-03-isa-assembly/" data-slug="computer-organization-03-isa-assembly">
   <div class="chapter-num">03</div>
   <div class="chapter-body">
     <h3>计算机组成原理 03 · 指令集架构：RISC-V 与 x86-64 深度剖析</h3>
-    <p>对比 CISC 与 RISC 设计哲学，用位域图拆解 RV32I 六种指令格式与立即数重排的硬件动机，详解 ABI 栈帧约定并逐条手算递归函数机器码。</p>
+    <p>从程序员视角拆解 RISC-V 与 x86-64：看懂指令位域、ABI 栈帧与机器码，能手写编码器/反汇编器，定位调用约定与对齐问题，附面试高频与实战反汇编任务。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,777 字</span>
-    <span>约 23 min</span>
+    <span>9,078 字</span>
+    <span>约 45 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-organization-04-single-multi-cycle/" data-slug="computer-organization-04-single-multi-cycle">
   <div class="chapter-num">04</div>
   <div class="chapter-body">
     <h3>计算机组成原理 04 · 单周期与多周期处理器设计</h3>
-    <p>从零搭建完整的 RISC-V 单周期数据通路与两级控制真值表，算清关键路径木桶效应，再拆解多周期共享架构、微程序控制与 CPI 定量账本。</p>
+    <p>从零搭 RISC-V 单周期/多周期处理器：画数据通路、写控制真值表、算关键路径与 CPI 账本，附微程序 C 仿真、perf 实测 CPI 与面试高频。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,643 字</span>
-    <span>约 23 min</span>
+    <span>10,083 字</span>
+    <span>约 49 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-organization-05-pipeline-hazards/" data-slug="computer-organization-05-pipeline-hazards">
   <div class="chapter-num">05</div>
   <div class="chapter-body">
     <h3>计算机组成原理 05 · 五段流水线、冒险转发与分支预测</h3>
-    <p>拆解经典五段 RISC 流水线与段间寄存器，推导 EX/MEM 前递布尔方程与 Load-Use 停顿检测，详解两位饱和计数器、BTB 与分支冲刷 CPI 账本。</p>
+    <p>把五段流水线落到能跑、能查、能答题：看懂段间寄存器与转发旁路，算清 Load-Use 气泡与分支误预测账本，用 C 仿真预测器、用 perf 定位瓶颈，面试能讲清 CPI 与取舍。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,722 字</span>
-    <span>约 23 min</span>
+    <span>9,385 字</span>
+    <span>约 44 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-organization-06-superscalar-ooo-simd/" data-slug="computer-organization-06-superscalar-ooo-simd">
   <div class="chapter-num">06</div>
   <div class="chapter-body">
     <h3>计算机组成原理 06 · 超标量、乱序执行与 SIMD 向量化</h3>
-    <p>剖析 ILP 瓶颈与假依赖，详解寄存器重命名、Tomasulo 保留站/CDB 与 ROB 精确异常机制，并揭示功耗墙与 AVX2 SIMD 向量加速原理。</p>
+    <p>从程序员视角拆开超标量、乱序执行与 SIMD：计算功耗墙与内存墙，用 AVX2 验证 8 倍算力为何只换来不到 2 倍加速，面试能讲清重命名、ROB、精确异常与内存序。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,687 字</span>
-    <span>约 21 min</span>
+    <span>9,874 字</span>
+    <span>约 43 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-organization-07-memory-cache/" data-slug="computer-organization-07-memory-cache">
   <div class="chapter-num">07</div>
   <div class="chapter-body">
     <h3>计算机组成原理 07 · 存储器层次、DRAM 与 Cache 底层机制</h3>
-    <p>对比 SRAM/DRAM 物理结构与行列复用，拆解组相联 Cache 地址映射、PLRU 替换、写回与 AMAT 计算，并用状态机透视 MESI 缓存一致性与伪共享。</p>
+    <p>从程序员视角吃透 Cache：会拆地址三段、会算 AMAT，能用 C 模拟器复现行/列访问差异，用 perf 定位缓存缺失与伪共享，面试能讲清 3C、写回策略与 MESI。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,629 字</span>
-    <span>约 22 min</span>
+    <span>9,444 字</span>
+    <span>约 43 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-organization-08-bus-io-simulator/" data-slug="computer-organization-08-bus-io-simulator">
   <div class="chapter-num">08</div>
   <div class="chapter-body">
     <h3>计算机组成原理 08 · 总线、中断、DMA 与综合实战：手写五段流水线模拟器</h3>
-    <p>拆解同步/异步总线、PCIe 编码与带宽计算、MMIO/中断/DMA 零拷贝流程，并以完整可运行的 Python 五段流水线模拟器完成全系列毕业实战。</p>
+    <p>从程序员视角看总线、中断与 DMA 到毕业项目：会算 PCIe 带宽、会写 volatile 与屏障、能排查 IO 瓶颈，并完成带前递、Load-Use 与分支冲刷的流水线模拟器及自动验收。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,683 字</span>
-    <span>约 27 min</span>
+    <span>9,549 字</span>
+    <span>约 51 min</span>
   </div>
 </a></div>
 </main>

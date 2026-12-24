@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="对标现代 OpenGL Core Profile：拆解 GPU 状态机、VAO/VBO/EBO 内存布局、GLSL 着色器、sRGB 线性工作流、LookAt 推导、FBO HDR Bloom、PCF 阴影映射与 PBR 着色器实战。">
+<meta name="description" content="现代 OpenGL 实战：管线与状态机、VAO/VBO、GLSL、纹理与 sRGB、相机、光照、FBO/HDR/阴影与 PBR，附黑屏与驱动排错清单。">
 <title>OpenGL — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -32,105 +32,106 @@
       <div class="course-badge" style="--course-color:#e11d48;width:52px;height:52px;font-size:1rem">GL</div>
       <h1>OpenGL</h1>
     </div>
-    <p class="desc">对标现代 OpenGL Core Profile：拆解 GPU 状态机、VAO/VBO/EBO 内存布局、GLSL 着色器、sRGB 线性工作流、LookAt 推导、FBO HDR Bloom、PCF 阴影映射与 PBR 着色器实战。</p>
+    <p class="desc">现代 OpenGL 实战：管线与状态机、VAO/VBO、GLSL、纹理与 sRGB、相机、光照、FBO/HDR/阴影与 PBR，附黑屏与驱动排错清单。</p>
     <div class="syllabus-meta">
       <span class="pill">基础 → 进阶</span>
       <span>前置知识：C++、线性代数基础</span>
       <span>·</span>
       <span>8 章</span>
       <span>·</span>
-      <span>3.8 万字</span>
+      <span>7.5 万字</span>
       <span>·</span>
-      <span>约 230 分钟</span>
+      <span>约 382 分钟</span>
     </div>
     <a class="btn-primary" href="/posts/opengl-01-pipeline-window/">从第 01 章开始学习 →</a>
   </section>
+  <p class="reading-hint">每章固定结构：程序员视角（用在哪）→ 正文与代码（数学推导折叠可选）→ 面试高频与速查 → 常见坑与排错 → 实战小任务 → 小结与练习。</p>
   <div class="chapter-list"><a class="chapter-item" href="/posts/opengl-01-pipeline-window/" data-slug="opengl-01-pipeline-window">
   <div class="chapter-num">01</div>
   <div class="chapter-body">
     <h3>OpenGL 01 · 现代图形管线、状态机与 Core Profile 环境</h3>
-    <p>拆解固定管线向可编程 6 阶段管线的演进，剖析 OpenGL 全局状态机与函数指针加载机制，用 CMake 搭建 GLFW+GLAD+调试回调的完整现代窗口程序。</p>
+    <p>学完能搭起 3D 预览窗口与 GL 上下文，看懂 6 阶段管线/双缓冲，用 glGetError、KHR_debug、RenderDoc 定位黑屏；附 C++ 与面试速答。</p>
   </div>
   <div class="chapter-stats">
-    <span>4,931 字</span>
-    <span>约 28 min</span>
+    <span>9,320 字</span>
+    <span>约 45 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/opengl-02-vao-vbo-triangle/" data-slug="opengl-02-vao-vbo-triangle">
   <div class="chapter-num">02</div>
   <div class="chapter-body">
     <h3>OpenGL 02 · GPU 缓冲内存布局：VAO/VBO/EBO 与首个三角形</h3>
-    <p>追踪顶点数据经 PCIe 上传显存的全路径，图解 VAO/VBO/EBO 绑定陷阱，手算交错数组 stride/offset 与视口变换，并用 EBO 绘制索引复用矩形。</p>
+    <p>学完能把模型/UI 顶点按 stride/offset 上传 GPU，画出索引复用矩形；看懂 VAO/VBO/EBO 绑定，会用 RenderDoc 查顶点与索引，附黑屏排查与面试速答。</p>
   </div>
   <div class="chapter-stats">
-    <span>4,109 字</span>
-    <span>约 26 min</span>
+    <span>8,550 字</span>
+    <span>约 43 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/opengl-03-glsl-shaders/" data-slug="opengl-03-glsl-shaders">
   <div class="chapter-num">03</div>
   <div class="chapter-body">
     <h3>OpenGL 03 · GLSL 着色器语言、数据传递与热重载</h3>
-    <p>剖析 GLSL 编译链接与透视校正重心插值推导，图解 UBO std140 字节对齐规则与 SSBO 对比，封装支持文件变更热重载的 RAII Shader C++ 类。</p>
+    <p>学完能编译链接 GLSL，写对插值与 std140 UBO，封装热重载 Shader 类；适用于材质/滤镜/可视化效果，附 RenderDoc 排错与面试速答。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,742 字</span>
-    <span>约 25 min</span>
+    <span>8,505 字</span>
+    <span>约 45 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/opengl-04-textures-gamma/" data-slug="opengl-04-textures-gamma">
   <div class="chapter-num">04</div>
   <div class="chapter-body">
     <h3>OpenGL 04 · 纹理系统、Mipmap 与 sRGB 线性工作流</h3>
-    <p>手算双线性插值与 Mipmap 显存开销，拆解纹理单元槽位绑定机制，用数值证明 Gamma 2.2 失真根源并构建 sRGB 线性渲染管线与多纹理示例。</p>
+    <p>学完能正确加载游戏/视频纹理、配好 Mipmap/各向异性，避开黑图与倒置；搞懂 sRGB/Gamma 为何让画面发灰或死黑，可用 RenderDoc 查纹理与帧缓冲，附排错与面试速答。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,692 字</span>
-    <span>约 22 min</span>
+    <span>8,844 字</span>
+    <span>约 43 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/opengl-05-camera-coords/" data-slug="opengl-05-camera-coords">
   <div class="chapter-num">05</div>
   <div class="chapter-body">
     <h3>OpenGL 05 · 3D 坐标系、MVP 变换与自由摄像机</h3>
-    <p>打通局部→世界→观察→裁剪→NDC→屏幕六空间变换，由 Right/Up/Forward 推导 LookAt 矩阵，实现帧率无关的自由 Camera 类并解决 pitch/yaw 万向锁问题。</p>
+    <p>以程序员视角打通 MVP 与自由相机：学完能写出可运行的 Camera 类，会按时间差调移动、能排查 Z-Fighting 与万向锁，附 C++/GLSL 代码、调试命令与面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,360 字</span>
-    <span>约 35 min</span>
+    <span>8,907 字</span>
+    <span>约 49 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/opengl-06-lighting-materials/" data-slug="opengl-06-lighting-materials">
   <div class="chapter-num">06</div>
   <div class="chapter-body">
     <h3>OpenGL 06 · 光照模型、法线矩阵与多光源架构</h3>
-    <p>对比 Phong 与 Blinn-Phong 半程向量高光，严格推导法线逆转置矩阵，构建材质结构体、平行光/点光源二次衰减/聚光灯平滑圆锥与 GLSL 多光源架构。</p>
+    <p>从 Lambert 到 Blinn-Phong，再到多光源前向架构：能手写材质与三类光源上传，按固定顺序排查全黑、高光错位与空间不一致，附完整 GLSL/C++、排错命令和面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,480 字</span>
-    <span>约 32 min</span>
+    <span>8,977 字</span>
+    <span>约 46 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/opengl-07-fbo-hdr-shadows/" data-slug="opengl-07-fbo-hdr-shadows">
   <div class="chapter-num">07</div>
   <div class="chapter-body">
     <h3>OpenGL 07 · 帧缓冲 FBO、HDR Bloom 与阴影映射</h3>
-    <p>拆解离屏 FBO 附件与后处理链，推导 Reinhard/ACES 色调映射与高斯模糊乒乓 Bloom，深入阴影映射两遍渲染、Shadow Acne/Peter Panning 成因及 PCF 软阴影实现。</p>
+    <p>用程序员视角拆解离屏 FBO、HDR 色调映射、乒乓 Bloom 与阴影映射：能搭后处理链、会调曝光与阴影偏置、能按症状排错，附完整 C++/GLSL、调试命令与面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,491 字</span>
-    <span>约 30 min</span>
+    <span>9,840 字</span>
+    <span>约 46 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/opengl-08-instancing-normal-pbr/" data-slug="opengl-08-instancing-normal-pbr">
   <div class="chapter-num">08</div>
   <div class="chapter-body">
     <h3>OpenGL 08 · 实例化渲染、切线空间法线贴图与 PBR 实战</h3>
-    <p>剖析 DrawCall 瓶颈与实例化渲染 API，推导 TBN 切线空间与法线贴图朝向，给出金属度-粗糙度 PBR Cook-Torrance 完整 GLSL 核心代码与 IBL 集成路线。</p>
+    <p>以可运行项目收尾：用实例化渲染 512 个 PBR 球体，接入切线空间法线贴图、方向光阴影与 ACES 合成；附项目结构、关键代码、运行验收、排错命令与面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,486 字</span>
-    <span>约 32 min</span>
+    <span>12,312 字</span>
+    <span>约 65 min</span>
   </div>
 </a></div>
 </main>

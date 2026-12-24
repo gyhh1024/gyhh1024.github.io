@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="全景拆解主从复制与半同步、分库分表与一致性哈希虚拟节点、Snowflake ID 位域、CAP/PACELC 定理、分布式事务方案，以及 Raft 选举/日志复制/脑裂防御原理与实验。">
+<meta name="description" content="从主从延迟、分片迁移率到 Raft 选主与日志复制：搭建 mini-distributed-lab，跑通一致性哈希、Snowflake 回拨保护与 5 节点分区恢复；附排查命令与面试速答。">
 <title>数据库 08 · 分布式数据库、复制、分片与 Raft 共识 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -76,28 +76,41 @@
       <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/databases/">数据库</a><span class="sep">/</span><span>第 08 章</span></div>
       <header class="post-header">
         <h1 class="post-title">数据库 08 · 分布式数据库、复制、分片与 Raft 共识</h1>
-        <p class="post-summary">全景拆解主从复制与半同步、分库分表与一致性哈希虚拟节点、Snowflake ID 位域、CAP/PACELC 定理、分布式事务方案，以及 Raft 选举/日志复制/脑裂防御原理与实验。</p>
+        <p class="post-summary">从主从延迟、分片迁移率到 Raft 选主与日志复制：搭建 mini-distributed-lab，跑通一致性哈希、Snowflake 回拨保护与 5 节点分区恢复；附排查命令与面试速答。</p>
         <div class="post-meta">
           <time datetime="2026-12-23">2026-12-23</time>
           <span>·</span>
-          <span>3,894 字</span>
+          <span>13,543 字</span>
           <span>·</span>
-          <span>约 21 min</span>
+          <span>约 66 min</span>
           <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
           <a href="/tags/%E6%95%B0%E6%8D%AE%E5%BA%93/" class="tag">数据库</a><a href="/tags/%E5%88%86%E5%B8%83%E5%BC%8F/" class="tag">分布式</a><a href="/tags/%E4%B8%80%E8%87%B4%E6%80%A7%E5%93%88%E5%B8%8C/" class="tag">一致性哈希</a><a href="/tags/Raft/" class="tag">Raft</a><a href="/tags/CAP/" class="tag">CAP</a>
         </div>
       </header>
+      <div class="reading-hint">程序员读法：先看「程序员视角：这章用在哪」，正文以结论、代码和排错为主；标有「数学推导（可选看）」的折叠块第一遍可以跳过；文末有面试速查、实战小任务与练习。</div>
       <div class="post-content">
 <h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
-<p>完成本章学习后，你应该能够：</p>
+<p>读完并动手做完项目后，你应当能够：</p>
 <ul>
-<li>对比异步、全同步与半同步（<code>AFTER_SYNC</code> vs <code>AFTER_COMMIT</code>）主从复制，给出主从延迟下读写分离的三种一致性工程策略；</li>
-<li>推导出普通取模分片与一致性哈希扩容时的键迁移率公式，解释虚拟节点如何消除数据倾斜；</li>
-<li>默画出 64 位 Snowflake 雪花算法精确位域，算出可用年限、并发上限与时钟回拨应对方法；</li>
-<li>用 CAP 与 PACELC 定理精准分析 CP / AP 系统在分区期与正常期的取舍，横向对比 2PC / 3PC / TCC / SAGA / 本地消息表五种分布式事务；</li>
-<li>讲清 Raft 三角色状态转换、随机超时选举、日志新旧比较规则及<strong>脑裂防御机制</strong>，并复现一致性哈希与 Raft 心跳选主仿真。</li>
+<li>对比异步、全同步、半同步（<code>AFTER_SYNC</code> vs <code>AFTER_COMMIT</code>）主从复制，判断主库宕机时会不会丢已返回成功的事务；面对主从延迟，能给出读己之写、强制主库读、并行回放等工程策略。</li>
+<li>算清普通取模分片与一致性哈希的扩容迁移率，解释虚拟节点如何缓解数据倾斜，并能用 10,000 个键的实验验证结论。</li>
+<li>画出 64 位 Snowflake 的精确位域，按业务 QPS 与节点数反推位宽、可用年限，处理时钟回拨与 <code>worker_id</code> 冲突。</li>
+<li>用 CAP / PACELC 分析 CP、AP 系统在分区期与正常期的取舍，横向对比 2PC / 3PC / TCC / SAGA / 本地消息表，能写出 outbox + 去重表的最终一致闭环。</li>
+<li>讲清 Raft 的选举、日志复制、日志新旧比较、current-term 提交与脑裂防御，能读、能改、能验收一个 5 节点 Raft 仿真。</li>
+<li>独立完成 <code>mini-distributed-lab</code> 项目：一致性哈希迁移率、Snowflake 唯一性、Raft 分区恢复与日志一致性三组断言全部通过；面试被问到复制、分片、分布式事务、Raft 时能画图作答。</li>
 </ul>
-<p>前置知识：已掌握《数据库 05》MySQL Redo/Binlog 内部二阶段提交与日志持久性概念。</p>
+<p><strong>前置知识</strong>：已掌握《数据库 05》MySQL Redo/Binlog 内部二阶段提交与日志持久性概念；写过基础 Python，能用命令行运行脚本；对「主从」「分片」「共识」有日常使用经验即可，不要求读过 Raft 论文。</p>
+<h2 id="程序员视角这章用在哪"><a class="heading-anchor" href="#程序员视角这章用在哪" aria-hidden="true">#</a>程序员视角：这章用在哪</h2>
+<p>单机数据库再强，也扛不住三件事：机器挂了、写不进去了、磁盘满了。你只要在互联网公司待过，就一定遇到过这些场景：用户在列表页刚下完单，刷新却查不到（读请求落到了有延迟的从库）；运营要按用户维度查订单，DBA 说单表已经 8 亿行、必须分库分表；订单号要全局唯一且趋势递增，不能用 UUID 把 B+ 树写散；下单要同时扣库存、发优惠券、记积分，三个服务三个库，究竟用 XA 还是消息表；注册中心、配置中心、调度系统为什么都在讲「Leader」「任期」「多数派」。这些就是本章的全部内容。</p>
+<p>技术选型上，这一章决定的是架构骨架：主从复制选 <code>ROW + GTID + 半同步 AFTER_SYNC</code> 还是异步；分片用取模、范围还是一致性哈希，选 <code>ShardingSphere</code>、<code>Vitess</code> 还是业务层路由；全局 ID 用数据库自增、号段模式、Snowflake 还是 UUIDv7；跨服务一致性用 2PC/XA、TCC、SAGA、本地消息表还是事务消息；共识组件选 etcd、Consul 还是 ZooKeeper。再往上，Kafka 的 KRaft、TiKV/TiDB、CockroachDB、OceanBase、Nacos 的持久化数据，心脏都是 Raft 或类似共识算法。面试里「主从延迟怎么解决」「为什么不用 <code>% n</code> 分片」「Snowflake 时钟回拨怎么办」「CAP 怎么选」「Raft 怎么选主/日志怎么复制/脑裂怎么防」几乎是分布式方向必考题。</p>
+<p>学习建议：先抓住四条主线——<strong>复制与延迟、分片与全局 ID、分布式事务选型、Raft 共识</strong>。Raft 论文里的完整安全性证明、Percolator 2PC 的细节、Multi-Raft 的调度与负载均衡、LeaseRead 的严格时钟模型可以先跳过；等你能把本章的项目跑通、能对着输出讲清「为什么 x=4 被覆盖而 x=1,2,3,5 没丢」，再回头读论文会顺很多。</p>
+<ul>
+<li><strong>真实场景</strong>：读写分离与主从延迟、分库分表与在线扩容、订单号/消息 ID 发号、跨服务扣库存发券、配置中心/注册中心/元数据存储的高可用。</li>
+<li><strong>常用技术栈</strong>：MySQL 主从（半同步、GTID、并行复制）、ShardingSphere / Vitess / MyCat、Snowflake/号段模式、etcd / Consul / TiKV / CockroachDB、Kafka KRaft、Seata（AT/TCC/SAGA）、本地消息表/事务消息。</li>
+<li><strong>面试关联</strong>：半同步复制、主从延迟、分库分表与一致性哈希、Snowflake、CAP/PACELC、2PC/TCC/SAGA/本地消息表、Raft 选举、日志复制、脑裂、ReadIndex/LeaseRead。</li>
+<li><strong>可以先跳过</strong>：Raft 论文完整证明、Percolator 细节、LeaseRead 的时钟漂移模型、Multi-Raft 调度、Paxos 变种、一致性哈希的方差分析；先把选主/复制/提交/退位的主流程跑通。</li>
+<li><strong>动手产出</strong>：<code>mini-distributed-lab</code> 项目（分片迁移率对比、Snowflake 回拨保护、5 节点 Raft 分区恢复与日志一致性验收）+ 一套复制/共识/outbox 排查命令。</li>
+</ul>
 <h2 id="主从复制与延迟读写分离"><a class="heading-anchor" href="#主从复制与延迟读写分离" aria-hidden="true">#</a>主从复制与延迟读写分离</h2>
 <p>单机数据库面临三道物理天花板：<strong>单点故障</strong>、<strong>读吞吐瓶颈</strong>与<strong>磁盘容量上限</strong>。第一道解法是<strong>主从复制（Replication）</strong>：主库将修改写入 Binlog（推荐 <strong><code>ROW</code> 格式</strong>记录精确行前后镜像，规避 <code>NOW()</code>/<code>UUID()</code> 非确定性函数导致的从库漂移，配合 <strong>GTID</strong> 全局事务 ID 简化故障切换），从库 IO 线程拉取写入 Relay Log，SQL 线程异步重放。</p>
 <div class="table-wrap"><table>
@@ -134,22 +147,49 @@
 <ol>
 <li><strong>读自己写（Read-Your-Writes）</strong>：用户下单后 3 秒内，将该用户的关键查询路由至主库（或在 Cookie/Redis 记录写入时间戳/GTID，从库尚未追上 <code>gtid_executed</code> 就回退主库）。</li>
 <li><strong>强制主库读</strong>：余额、扣款确认、状态机流转等强一致读直接走主库（或加提示 <code>/* force_master */</code>）。</li>
-<li><strong>并行回放</strong>：开启 MySQL 8.0 <code>replica_parallel_type = LOGICAL_CLOCK</code>（基于 <code>WRITESET</code> 依赖跟踪并行回放），将从库延迟压至毫秒级。</li>
+<li><strong>并行回放</strong>：开启 MySQL 8.0 的并行回放（<code>LOGICAL_CLOCK</code> 模式，基于 <code>WRITESET</code> 依赖跟踪；不同版本参数名可能是 <code>replica_parallel_type</code> 或 <code>slave_parallel_type</code>），将从库延迟压至毫秒级。</li>
 </ol>
 <p><strong>Binlog 三种格式与 GTID 的工程演进</strong>：</p>
 <ul>
 <li><strong><code>STATEMENT</code></strong>：记录原始 SQL 文本，日志极小，但遇到 <code>NOW()</code>、<code>RAND()</code>、<code>LIMIT</code> 无 <code>ORDER BY</code> 等非确定性语句极易导致主从数据静默漂移；</li>
 <li><strong><code>ROW</code>（生产强制推荐）</strong>：记录每一行修改前后的精确列镜像，彻底杜绝非确定性漂移并天然支持基于 <code>WRITESET</code> 的细粒度并行回放与数据误删闪回（<code>binlog2sql</code>），代价是批量 <code>UPDATE 10万行</code> 时日志体积骤增；</li>
 <li><strong><code>MIXED</code></strong>：折中模式，常规用 <code>STATEMENT</code>，遇不确定函数切 <code>ROW</code>（但仍不利于精确闪回）。</li>
-<li><strong>GTID（Global Transaction Identifier）</strong>：格式为 <code>server_uuid:transaction_id</code>（例如 <code>3e11fa47-71ca-11e1:1-42</code>）。主库故障宕机后，运维无需再人工肉眼核对旧主库 <code>mysql-bin.000018</code> 文件偏移量 <code>pos=45891</code>，从库直接凭 <code>gtid_executed</code> 自动向新主库拉取缺失的事务集合。</li>
+<li><strong>GTID（Global Transaction Identifier）</strong>：格式为 <code>server_uuid:transaction_id</code>（例如 <code>3e11fa47-71ca-11e1-9e33-c80aa9429562:1-42</code>）。主库故障宕机后，运维无需再人工肉眼核对旧主库 <code>mysql-bin.000018</code> 文件偏移量 <code>pos=45891</code>，从库直接凭 <code>gtid_executed</code> 自动向新主库拉取缺失的事务集合。</li>
 </ul>
+<p>工程判断上还要补一句：<strong>半同步不是「强一致」的银弹</strong>。第一，它只保证「至少一个从库收到日志」，不是全部副本；第二，超时后可以降级为异步（<code>rpl_semi_sync_master_timeout</code> 可配），降级期间主库宕机照样可能丢数据；第三，<code>AFTER_SYNC</code> 保证主库不先暴露未同步事务，但故障切换时仍要选对「数据最新的从库」。需要更强一致时，应考虑组复制（MGR）或基于共识的存储（第 8 章后半的 Raft、Multi-Raft 数据库）。</p>
 <h2 id="分库分表一致性哈希与-snowflake-id"><a class="heading-anchor" href="#分库分表一致性哈希与-snowflake-id" aria-hidden="true">#</a>分库分表、一致性哈希与 Snowflake ID</h2>
-<p>当单表超过千万~数亿行或单机写入打满 CPU/IO 时，需要<strong>水平分片（Sharding）</strong>把数据拆到 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span></span> 个节点。</p>
+<p>当单表超过千万~数亿行或单机写入打满 CPU/IO 时，需要<strong>水平分片（Sharding）</strong>把数据拆到 n 个节点。</p>
 <ul>
-<li><strong>Range 范围分片</strong>（如按月份或 ID 段）：区间查询友好，但极易产生<strong>写入热点</strong>（所有新订单都砸向最新一个月分片）。</li>
-<li><strong>普通取模分片</strong> <code>hash(key) % n</code>：负载均匀，但扩容致命！当从 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span></span> 台增至 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">n + 1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span> 台时，同一整数同时满足 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mtext> </mtext><mo lspace="0.22em" rspace="0.22em"><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">d</mi></mrow></mo><mtext> </mtext><mi>n</mi><mo>=</mo><mi>x</mi><mtext> </mtext><mo lspace="0.22em" rspace="0.22em"><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">d</mi></mrow></mo><mtext> </mtext><mo stretchy="false">(</mo><mi>n</mi><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">x \bmod n = x \bmod (n + 1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">x</span><span class="mspace" style="margin-right:0.0556em;"></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin"><span class="mord"><span class="mord mathrm">mod</span></span></span><span class="mspace" style="margin-right:0.0556em;"></span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">x</span><span class="mspace" style="margin-right:0.0556em;"></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin"><span class="mord"><span class="mord mathrm">mod</span></span></span><span class="mspace" style="margin-right:0.0556em;"></span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span> 的概率仅 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mn>1</mn><mrow><mi>n</mi><mo stretchy="false">(</mo><mi>n</mi><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo></mrow></mfrac></mrow><annotation encoding="application/x-tex">\frac{1}{n(n+1)}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.3651em;vertical-align:-0.52em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">n</span><span class="mopen mtight">(</span><span class="mord mathnormal mtight">n</span><span class="mbin mtight">+</span><span class="mord mtight">1</span><span class="mclose mtight">)</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.52em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span>（忽略极小锚点，约 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mi>n</mi></mrow><annotation encoding="application/x-tex">1/n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mord mathnormal">n</span></span></span></span></span>），<strong>需要迁移的数据比例高达 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mfrac><mi>n</mi><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></mfrac></mrow><annotation encoding="application/x-tex">\approx \frac{n}{n+1}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4831em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.0987em;vertical-align:-0.4033em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.6954em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">n</span><span class="mbin mtight">+</span><span class="mord mtight">1</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">n</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.4033em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></strong>！（例如 3 台扩到 4 台，<strong>75%</strong> 的数据全部搬迁，集群瞬间被复制风暴打瘫！）</li>
-<li><strong>一致性哈希（Consistent Hashing）</strong>：将哈希值空间首尾相连成 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">[</mo><mn>0</mn><mo separator="true">,</mo><msup><mn>2</mn><mn>32</mn></msup><mo>−</mo><mn>1</mn><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">[0, 2^{32}-1]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">32</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">]</span></span></span></span></span> 的<strong>哈希环</strong>，节点与数据键均映射到环上，<strong>每个键顺时针落到遇到的第一个节点</strong>。新增 1 台节点时，只需迁移环上落在它与逆时针前驱之间那一段数据，平均迁移率骤降至 <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mn>1</mn><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></mfrac></mrow><annotation encoding="application/x-tex">\frac{1}{n+1}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.2484em;vertical-align:-0.4033em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">n</span><span class="mbin mtight">+</span><span class="mord mtight">1</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.4033em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></strong>（3 台扩到 4 台理论上仅搬迁 <strong>25%</strong>）！</li>
+<li><strong>Range 范围分片</strong>（如按月份或 ID 段）：区间查询友好，但极易产生<strong>写入热点</strong>（所有新订单都砸向最新一个月分片）；在线扩容时通常按区间迁移，运维较直接。</li>
+<li><strong>普通取模分片</strong> <code>hash(key) % n</code>：负载均匀，但扩容致命！当从 n 台增至 n + 1 台时，<strong>绝大多数键的归属都会改变</strong>；以 3 台扩 4 台为例，<strong>约 75%</strong> 的数据需要搬迁，集群瞬间可能被复制风暴打瘫。原因是取模分母一变，不仅「1/4 要搬给新节点」，老节点之间也在互相洗牌。</li>
+<li><strong>一致性哈希（Consistent Hashing）</strong>：将哈希值空间首尾相连成 <code>[0, 2^32 - 1]</code> 的<strong>哈希环</strong>，节点与数据键均映射到环上，<strong>每个键顺时针落到遇到的第一个节点</strong>。新增 1 台节点时，只需迁移环上落在它与逆时针前驱之间那一段数据，平均迁移率骤降至 <strong>1/(n+1)</strong>（3 台扩 4 台理论约 <strong>25%</strong>）。但若只放 3 个物理节点直接上环，哈希位置可能严重聚团，导致某台扛 60% 流量（<strong>数据倾斜</strong>），所以生产必须加<strong>虚拟节点</strong>：每个物理节点挂 K = 100~200 个虚拟节点，把环切碎并交错分布，用大数定律把负载摊平。</li>
 </ul>
+<p>两条迁移率的对比结论最重要，先记住：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msubsup><mi>P</mi><mtext>migrate</mtext><mtext>mod</mtext></msubsup><mo>≈</mo><mfrac><mi>n</mi><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></mfrac><mo separator="true">,</mo><mspace width="2em"/><msubsup><mi>P</mi><mtext>migrate</mtext><mtext>ch</mtext></msubsup><mo>≈</mo><mfrac><mn>1</mn><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></mfrac></mrow><annotation encoding="application/x-tex">P_{\text{migrate}}^{\text{mod}} \approx \frac{n}{n+1}, \qquad P_{\text{migrate}}^{\text{ch}} \approx \frac{1}{n+1}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.2822em;vertical-align:-0.3831em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8991em;"><span style="top:-2.453em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">migrate</span></span></span></span></span><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">mod</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3831em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.8769em;vertical-align:-0.7693em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.1076em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">1</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal">n</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.7693em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8991em;"><span style="top:-2.453em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">migrate</span></span></span></span></span><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">ch</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3831em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0908em;vertical-align:-0.7693em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">1</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.7693em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+<p>为什么取模是 <code>n/(n+1)</code>、一致性哈希却是 <code>1/(n+1)</code>，以及虚拟节点为什么能把负载方差压下来，推导放在折叠块里；面试能讲清「不是只搬 1/4 给新机器，而是老节点之间也在洗牌」这句话，基本就过关了。</p>
+<details><summary>数学推导（可选看）：取模扩容为什么迁移 n/(n+1)、一致性哈希为何只搬 1/(n+1)</summary><div class="details-body"><p><strong>1. 普通取模：哪些键能留在原地</strong></p>
+<p>从 n 台扩到 n+1 台，键 x 的归属从 <code>x mod n</code> 变为 <code>x mod (n+1)</code>。它能留在原节点，当且仅当：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>x</mi><mtext> </mtext><mo lspace="0.22em" rspace="0.22em"><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">d</mi></mrow></mo><mtext> </mtext><mi>n</mi><mtext>  </mtext><mo>=</mo><mtext>  </mtext><mi>x</mi><mtext> </mtext><mo lspace="0.22em" rspace="0.22em"><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">d</mi></mrow></mo><mtext> </mtext><mo stretchy="false">(</mo><mi>n</mi><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">x \bmod n \;=\; x \bmod (n+1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">x</span><span class="mspace" style="margin-right:0.0556em;"></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin"><span class="mord"><span class="mord mathrm">mod</span></span></span><span class="mspace" style="margin-right:0.0556em;"></span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">x</span><span class="mspace" style="margin-right:0.0556em;"></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin"><span class="mord"><span class="mord mathrm">mod</span></span></span><span class="mspace" style="margin-right:0.0556em;"></span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span></div>
+<p>设这个共同余数为 <code>y</code>（<code>0 ≤ y &lt; n</code>），则 <code>x = a·n + y</code> 且 <code>x = b·(n+1) + y</code>，于是 <code>a·n = b·(n+1)</code>。因为 <code>gcd(n, n+1) = 1</code>，所以 <code>n+1</code> 必整除 <code>a</code>，即 <code>a = m·(n+1)</code>，代回得：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>x</mi><mo>=</mo><mi>m</mi><mo>⋅</mo><mi>n</mi><mo stretchy="false">(</mo><mi>n</mi><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo><mo>+</mo><mi>y</mi></mrow><annotation encoding="application/x-tex">x = m \cdot n(n+1) + y</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">x</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.4445em;"></span><span class="mord mathnormal">m</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">n</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.0359em;">y</span></span></span></span></span></div>
+<p>也就是说，在一个长度 <code>n(n+1)</code> 的周期里，只有 <code>y ∈ {0, 1, ..., n-1}</code> 这 n 个余数对应的键能留在原地，其余 <code>n(n+1) - n = n²</code> 个位置都要迁移。留原地的概率 = <code>n / [n(n+1)] = 1/(n+1)</code>，迁移概率 = <code>1 - 1/(n+1) = n/(n+1)</code>。</p>
+<ul>
+<li>3 台扩 4 台：迁移 <code>3/4 = 75%</code>；具体看 <code>x mod 12</code>，只有余数 <code>0,1,2</code> 原地不动（占 <code>3/12 = 25%</code>），其余 75% 全部换节点。</li>
+<li>10 台扩 11 台：仍要迁 <code>10/11 ≈ 90.9%</code>——节点越多，取模扩容越像「整库重排」。</li>
+</ul>
+<p><strong>2. 一致性哈希：为什么只迁一段弧</strong></p>
+<p>把节点和键都哈希到同一个环 <code>[0, 2^32 - 1]</code>，键顺时针找第一个节点。新增节点后，只有「新节点与其逆时针前驱之间」这段弧上的键，顺时针遇到的第一个节点从旧节点变成了新节点；其余弧段上的键，顺时针遇到的第一个节点没变。假设 n 个节点在环上均匀分布，每段弧期望占环的 <code>1/(n+1)</code>，新增节点的期望弧长就是 <code>1/(n+1)</code>，因此期望迁移率是 <code>1/(n+1)</code>（不是精确值，取决于哈希分布与键分布）。</p>
+<ul>
+<li>3 台扩 4 台：期望迁移约 <code>1/4 = 25%</code>，比取模的 75% 小 3 倍。</li>
+<li>有时新增节点恰好落在两节点中间、或者落在很短的弧上，迁移率会偏离 25%；这正是「期望值」的含义，下面用实验观察一次抽样。</li>
+</ul>
+<p><strong>3. 虚拟节点为什么能治倾斜</strong></p>
+<p>如果只有 n 个物理节点直接上环，第 i 台分到的弧长是随机变量，n 较小时方差很大（可能一台占 60%）。给每台机器挂 K 个虚拟节点后，每台机器的总负载是 K 段弧长之和；在「各虚拟节点位置近似独立均匀」的简化模型下，每段弧长期望为 <code>1/(nK)</code>，总期望仍为 <code>1/n</code>，而标准差约按 <code>1/√K</code> 下降。K 从 1 提到 100，负载波动约缩小一个数量级。代价是环上元数据变多、节点上下线要迁移的虚拟节点更多，所以 K 通常在 100~200 之间，并按机器规格加权（高配机器多挂虚拟节点）。</p>
+<p><strong>4. 实验验证</strong></p>
+<p>本章代码用 <code>md5</code> 哈希、每节点 100 个虚拟节点、10,000 个键：3 节点分布为 <code>{'db-1': 3408, 'db-2': 2929, 'db-3': 3663}</code>（偏离 3333 约 ±10%）；3→4 迁移 2065 个键（20.65%，理论期望 25%，单次抽样波动）；普通取模迁移 7498 个键（74.98%，与理论 75% 吻合）。</p>
+<p><strong>5. 工程提醒</strong></p>
+<p>迁移率是「期望」，不是保证；真实系统还要考虑：键分布是否均匀、哈希函数是否足够散、虚拟节点权重、迁移过程限速（避免从库/网络被打满）、扩容期间双写或读旧写新。<strong>「一致性哈希一定只搬 1/(n+1)」是面试简化说法，答出「期望 + 虚拟节点 + 迁移限速」才算完整。</strong></p>
+</div></details>
 <figure class="diagram"><svg viewBox="0 0 760 280" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
   <defs>
     <marker id="arr-8-1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
@@ -216,14 +256,44 @@
  63  62                                       22 21        12 11           0</code></pre></div>
 <ul>
 <li><strong>1 bit 符号位</strong>：恒为 <code>0</code>，确保生成 ID 始终为正整数；</li>
-<li><strong>41 bit 时间戳差值</strong>：<code>current_ms - epoch</code>，可用时长 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>41</mn></msup><mtext> ms</mtext><mo>≈</mo><mn>2.199</mn><mo>×</mo><msup><mn>10</mn><mn>12</mn></msup><mtext> ms</mtext><mo>≈</mo><mrow><mn mathvariant="bold">69.68</mn><mtext> 年</mtext></mrow></mrow><annotation encoding="application/x-tex">2^{41}\text{ ms} \approx 2.199 \times 10^{12}\text{ ms} \approx \mathbf{69.68\text{ 年}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">41</span></span></span></span></span></span></span></span></span><span class="mord text"><span class="mord"> ms</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2.199</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">12</span></span></span></span></span></span></span></span></span><span class="mord text"><span class="mord"> ms</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathbf">69.68</span><span class="mord text"><span class="mord"> </span><span class="mord cjk_fallback">年</span></span></span></span></span></span></span>（按每年 365.25 天计）；</li>
-<li><strong>10 bit 工作节点 ID</strong>：支持 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>10</mn></msup><mo>=</mo><mn mathvariant="bold">1024</mn></mrow><annotation encoding="application/x-tex">2^{10} = \mathbf{1024}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">10</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord"><span class="mord mathbf">1024</span></span></span></span></span></span> 台节点（常拆为 <code>5 bit 机房 + 5 bit 机器</code>）；</li>
-<li><strong>12 bit 同毫秒序列号</strong>：单节点每毫秒可产 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>12</mn></msup><mo>=</mo><mn mathvariant="bold">4096</mn></mrow><annotation encoding="application/x-tex">2^{12} = \mathbf{4096}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">12</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord"><span class="mord mathbf">4096</span></span></span></span></span></span> 个 ID（理论单机 <strong>409.6 万 ID/s</strong>）。</li>
-<li><strong>致命坑：时钟回拨（NTP 校时倒退）</strong>！回拨 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>&lt;</mo><mn>5</mn><mtext> ms</mtext></mrow><annotation encoding="application/x-tex">&lt; 5\text{ ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">5</span><span class="mord text"><span class="mord"> ms</span></span></span></span></span></span> 时可自旋等待追平；回拨较大时应抛错拒绝发号并告警，或预留备用 <code>worker_id</code> 切换。</li>
+<li><strong>41 bit 时间戳差值</strong>：<code>current_ms - epoch</code>，可用时长约 <code>69.7 年</code>（按每年 365.25 天计）；</li>
+<li><strong>10 bit 工作节点 ID</strong>：支持 <code>1024</code> 台节点（常拆为 <code>5 bit 机房 + 5 bit 机器</code>）；</li>
+<li><strong>12 bit 同毫秒序列号</strong>：单节点每毫秒可产 <code>4096</code> 个 ID（理论单机约 <code>409.6 万 ID/s</code>）。</li>
+<li><strong>致命坑：时钟回拨（NTP 校时倒退）</strong>！回拨小于 <code>5 ms</code> 时可自旋等待追平或沿用上次时间戳继续发号；回拨较大时应抛错拒绝发号并告警，或预留备用 <code>worker_id</code> 切换。</li>
 </ul>
+<p>Snowflake 的位宽分配是典型的「时间 vs 节点数 vs 并发」三方交易：时间位多几年、机器位少几台、序列位多几千 QPS，没有标准答案，只有按业务算账。完整的容量换算与改造公式放在折叠块里，练习第 1 题会让你亲手改一次位域。</p>
+<details><summary>数学推导（可选看）：Snowflake 位宽与可用年限、并发上限的换算</summary><div class="details-body"><p><strong>1. 标准位域</strong></p>
+<p>64 位有符号整数中，1 位符号位固定为 0，实际可用 63 位。标准分配为：41 位毫秒时间戳 + 10 位机器 + 12 位序列。</p>
+<p><strong>2. 三个容量</strong></p>
+<ul>
+<li>时间跨度：<code>2^41 ms</code>。一年按 <code>365.25 × 24 × 3600 × 1000 = 31,557,600,000 ms</code> 计，则 <code>2^41 / 3.15576e10 ≈ 69.68 年</code>。注意时间戳是「相对 epoch 的差值」，epoch 选得越晚（如 2024-01-01），能用到的时间点越晚；选得太晚反而会过早耗尽。工程上常选项目立项或某个固定日期，并在注释里写清。</li>
+<li>节点数：<code>2^10 = 1024</code>；若拆成 5+5，则 32 个机房 × 每机房 32 台。<code>worker_id</code> 必须在整个集群内全局唯一，否则不同机器同一毫秒会产生重复 ID。</li>
+<li>单节点吞吐：<code>2^12 = 4096</code> 个/毫秒，即 <code>409.6 万/秒</code>。理论上全球集群（1024 节点）可达约 <code>41.9 亿/秒</code>，但实际受时钟与网络限制。</li>
+</ul>
+<p><strong>3. 反推位宽：需求 → 分配</strong></p>
+<p>设业务需要 <code>M</code> 台节点、单节点峰值 <code>Q</code> 个/秒、期望可用 <code>Y</code> 年，则：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>worker bits</mtext><mo>=</mo><mo stretchy="false">⌈</mo><msub><mrow><mi>log</mi><mo>⁡</mo></mrow><mn>2</mn></msub><mi>M</mi><mo stretchy="false">⌉</mo><mo separator="true">,</mo><mspace width="1em"/><mtext>seq bits</mtext><mo>=</mo><mrow><mo fence="true">⌈</mo><msub><mrow><mi>log</mi><mo>⁡</mo></mrow><mn>2</mn></msub><mfrac><mi>Q</mi><mn>1000</mn></mfrac><mo fence="true">⌉</mo></mrow><mo separator="true">,</mo><mspace width="1em"/><mtext>time bits</mtext><mo>=</mo><mn>63</mn><mo>−</mo><mtext>worker bits</mtext><mo>−</mo><mtext>seq bits</mtext></mrow><annotation encoding="application/x-tex">\text{worker bits} = \lceil \log_2 M \rceil,\quad
+\text{seq bits} = \left\lceil \log_2 \frac{Q}{1000} \right\rceil,\quad
+\text{time bits} = 63 - \text{worker bits} - \text{seq bits}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">worker bits</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">⌈</span><span class="mop"><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.207em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">M</span><span class="mclose">⌉</span><span class="mpunct">,</span><span class="mspace" style="margin-right:1em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">seq bits</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">⌈</span></span><span class="mop"><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.207em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1000</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal">Q</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">⌉</span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mpunct">,</span><span class="mspace" style="margin-right:1em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">time bits</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">63</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7778em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">worker bits</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">seq bits</span></span></span></span></span></span></div>
+<p>可用年限为 <code>2^time_bits / 3.15576e10</code> 年。例：<code>M=64</code> → 6 位；<code>Q=800 万/秒</code> → 每毫秒 8000 个 → 13 位（8192/ms）；时间位 = <code>63 - 6 - 13 = 44</code> → <code>2^44 = 8 × 2^41</code>，约 <code>557 年</code>。</p>
+<p><strong>4. 时钟回拨的处理边界</strong></p>
+<ul>
+<li>回拨 ≤ 5 ms：可以等待时钟追平，或冻结时间戳继续用序列号发号（本实验采用后者，需保证序列未耗尽；耗尽则自旋等待）。</li>
+<li>回拨 &gt; 5 ms：必须拒绝发号并告警，不能继续发（否则可能生成与历史重复或乱序的 ID）。多实例部署时用独立 <code>worker_id</code> 兜底切换，或依赖 ZK/etcd/数据库分配唯一 worker 号。</li>
+<li>若业务要求严格递增（如数据库主键顺序），回拨期间生成的时间戳会与最近 ID 接近甚至相同，需在应用层接受「同毫秒内靠序列保证唯一」而不是严格单调。</li>
+</ul>
+<p><strong>5. 与 UUID / 数据库自增的对比</strong></p>
+<ul>
+<li>数据库自增：单库单表简单，但分库分表冲突、扩容困难、写入热点集中；号段模式（如美团 Leaf-segment）每次取一批 ID 放内存，减少数据库访问。</li>
+<li>UUIDv4：全局唯一、生成快；完全随机，作为 InnoDB 主键会导致页分裂与写放大、索引体积大（36 字符或 16 字节二进制）。</li>
+<li>Snowflake：趋势递增对 B+ 树友好、8 字节紧凑、无中心；代价是依赖时钟与 <code>worker_id</code> 管理。</li>
+<li>UUIDv7 / 时间有序 UUID：折中方案，时间前缀有序但索引体积仍比 8 字节大；按业务取舍。</li>
+</ul>
+</div></details>
 <h2 id="cappacelc-定理与分布式事务全景"><a class="heading-anchor" href="#cappacelc-定理与分布式事务全景" aria-hidden="true">#</a>CAP、PACELC 定理与分布式事务全景</h2>
 <p><strong>CAP 定理</strong>（Brewer / Gilbert &amp; Lynch 证明）：一个分布式数据系统无法同时保证 <strong>C（Consistency，强一致性/线性一致性）</strong>、<strong>A（Availability，每个非故障节点都必须给出非错误响应）</strong> 与 <strong>P（Partition Tolerance，网络分区容忍性）</strong>。在跨机房真实网络里，丢包与断链（P）必然发生，因此<strong>不是平时三选二，而是在“发生分区 P 时”只能在 CP 与 AP 之间二选一</strong>！</p>
 <p><strong>PACELC 定理</strong>把正常情况也补齐了：<strong>If Partition → choose A or C; Else → choose Latency or Consistency</strong>（即使没有网络分区，要强一致就必须跨节点同步复制付出延迟 L；要极低延迟就必须接受异步弱一致）。</p>
+<p>工程上怎么用？先问「分区时能不能接受拒绝写入/读旧值」：订单、库存、账务通常选 CP（宁可切主/短暂不可用，也不要超卖或账目错）；注册中心、配置推送、AP 缓存、推荐/Feeds 常选 AP（宁可返回略旧数据也要可用）。再问「正常时延迟 vs 一致」：同城三副本同步复制会多 1~2 ms，跨城同步可能几十毫秒；很多系统选「同城强一致 + 异地异步」的折中。CAP/PACELC 不是用来背的，是用来解释「为什么这个组件这样配」的。</p>
 <p>跨分片修改多条数据时，五种经典分布式事务方案各有适用边界：</p>
 <div class="table-wrap"><table>
 <thead>
@@ -254,7 +324,7 @@
 </tr>
 <tr>
 <td align="left"><strong>SAGA</strong></td>
-<td align="left">拆为长事务链 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mn>1</mn></msub><mo>…</mo><msub><mi>T</mi><mi>n</mi></msub></mrow><annotation encoding="application/x-tex">T_1 \dots T_n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner">…</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">n</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>，失败逆序触发补偿 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>C</mi><mi>k</mi></msub></mrow><annotation encoding="application/x-tex">C_k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0715em;">C</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span></td>
+<td align="left">拆为长事务链 <code>T1 … Tn</code>，失败逆序触发补偿 <code>Ck</code></td>
 <td align="left">天然适合跨微服务长流程</td>
 <td align="left">无隔离性（需业务防脏读）；适合机票+酒店+保险预订</td>
 </tr>
@@ -276,6 +346,38 @@
     created_at   DATETIME <span class="hljs-keyword">NOT NULL</span>
 );</code></pre></div>
 <p>后台投递器轮询 <code>status = 0</code> 的事件发送给 Kafka/RocketMQ，成功后置 <code>1</code>；下游积分服务维护一张去重表 <code>processed_event(event_id PRIMARY KEY)</code>，利用本地事务同时执行“扣积分 + 插入 <code>event_id</code>”，即便消息在网络抖动下被重复投递 10 次，最终业务效果依然严格 <strong>Exactly-Once（精确一次语义）</strong>！这就是著名的 <strong>Transactional Outbox 模式</strong>。</p>
+<p>投递与消费两端的 SQL 骨架如下（<code>processed_event</code> 去重与业务更新必须在同一本地事务里；实际代码用 <code>ROW_COUNT()</code> 做分支判断）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">sql</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-sql"><span class="hljs-comment">-- 投递器：多实例扫描待投递事件；生产建议一次只捞一小批，发送成功后置 status=1</span>
+<span class="hljs-keyword">SELECT</span> event_id, biz_type, payload, retry_count
+<span class="hljs-keyword">FROM</span> outbox_event
+<span class="hljs-keyword">WHERE</span> status <span class="hljs-operator">=</span> <span class="hljs-number">0</span>
+<span class="hljs-keyword">ORDER</span> <span class="hljs-keyword">BY</span> event_id
+LIMIT <span class="hljs-number">100</span>;
+
+<span class="hljs-comment">-- 消费端表：event_id 主键就是幂等键</span>
+<span class="hljs-keyword">CREATE TABLE</span> processed_event (event_id <span class="hljs-type">BIGINT</span> <span class="hljs-keyword">PRIMARY KEY</span>) ENGINE<span class="hljs-operator">=</span>InnoDB;
+<span class="hljs-keyword">CREATE TABLE</span> points_account (user_id <span class="hljs-type">BIGINT</span> <span class="hljs-keyword">PRIMARY KEY</span>, points <span class="hljs-type">INT</span> <span class="hljs-keyword">NOT NULL</span>) ENGINE<span class="hljs-operator">=</span>InnoDB;
+<span class="hljs-keyword">INSERT INTO</span> points_account <span class="hljs-keyword">VALUES</span> (<span class="hljs-number">100</span>, <span class="hljs-number">0</span>);
+
+<span class="hljs-comment">-- 消费逻辑（mysql 客户端执行；实际项目写在应用层本地事务里）</span>
+DELIMITER <span class="hljs-operator">/</span><span class="hljs-operator">/</span>
+<span class="hljs-keyword">CREATE</span> <span class="hljs-keyword">PROCEDURE</span> consume_points_event(<span class="hljs-keyword">IN</span> p_event <span class="hljs-type">BIGINT</span>, <span class="hljs-keyword">IN</span> p_user <span class="hljs-type">BIGINT</span>)
+<span class="hljs-keyword">BEGIN</span>
+    <span class="hljs-keyword">DECLARE</span> inserted <span class="hljs-type">INT</span> <span class="hljs-keyword">DEFAULT</span> <span class="hljs-number">0</span>;
+    <span class="hljs-keyword">START</span> TRANSACTION;
+    <span class="hljs-keyword">INSERT</span> IGNORE <span class="hljs-keyword">INTO</span> processed_event (event_id) <span class="hljs-keyword">VALUES</span> (p_event);
+    <span class="hljs-keyword">SET</span> inserted <span class="hljs-operator">=</span> ROW_COUNT();          <span class="hljs-comment">-- 1=首次处理；0=重复投递</span>
+    IF inserted <span class="hljs-operator">=</span> <span class="hljs-number">1</span> <span class="hljs-keyword">THEN</span>
+        <span class="hljs-keyword">UPDATE</span> points_account <span class="hljs-keyword">SET</span> points <span class="hljs-operator">=</span> points <span class="hljs-operator">+</span> <span class="hljs-number">10</span> <span class="hljs-keyword">WHERE</span> user_id <span class="hljs-operator">=</span> p_user;
+    <span class="hljs-keyword">END</span> IF;
+    <span class="hljs-keyword">COMMIT</span>;
+<span class="hljs-keyword">END</span><span class="hljs-operator">/</span><span class="hljs-operator">/</span>
+DELIMITER ;
+
+<span class="hljs-keyword">CALL</span> consume_points_event(<span class="hljs-number">123456789</span>, <span class="hljs-number">100</span>);  <span class="hljs-comment">-- 首次：积分 0 -&gt; 10</span>
+<span class="hljs-keyword">CALL</span> consume_points_event(<span class="hljs-number">123456789</span>, <span class="hljs-number">100</span>);  <span class="hljs-comment">-- 重复投递：ROW_COUNT=0，不再加分</span>
+<span class="hljs-keyword">SELECT</span> points <span class="hljs-keyword">FROM</span> points_account <span class="hljs-keyword">WHERE</span> user_id <span class="hljs-operator">=</span> <span class="hljs-number">100</span>;  <span class="hljs-comment">-- 预期 10</span></code></pre></div>
+<p>这套模式为什么在业务里比 XA 常见？因为它把「分布式一致性」拆成了两个可控问题：<strong>本地事务保证业务与消息同生共死</strong>，<strong>消费端幂等表保证重复投递不重复生效</strong>。代价是只承诺最终一致、存在可见延迟，且必须处理投递失败重试、死信与对账；一旦业务逻辑本身有 bug（比如先查后改），幂等表也救不了，仍然要回到第 6、7 章的原子更新与锁。</p>
 <h2 id="raft-共识算法选主复制与脑裂防御"><a class="heading-anchor" href="#raft-共识算法选主复制与脑裂防御" aria-hidden="true">#</a>Raft 共识算法：选主、复制与脑裂防御</h2>
 <p>无论是 TiKV、CockroachDB、etcd 还是 Consul，现代强一致分布式存储的心脏几乎都是 <strong>Raft</strong>（Ongaro &amp; Ousterhout, 2014），它将极难理解的 Paxos 拆解为三个正交子问题：<strong>领导选举、日志复制与安全性</strong>。</p>
 <figure class="diagram"><svg viewBox="0 0 760 250" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
@@ -333,19 +435,53 @@
 </svg><figcaption>图 8-2：Raft 三角色状态机转换与任期（Term）脑裂防御机制</figcaption></figure>
 <p>Raft 安全性（绝不丢失已提交数据、状态机绝对一致）依赖三条精密推导：</p>
 <ol>
-<li><strong>选举安全性（Election Safety）</strong>：逻辑时钟被切分为单调递增的 <strong>Term（任期）</strong>。每个节点在同一 Term 内<strong>至多投出 1 票</strong>，当选必须拿到严格多数派 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>Q</mi><mo>=</mo><mo stretchy="false">⌊</mo><mi>N</mi><mi mathvariant="normal">/</mi><mn>2</mn><mo stretchy="false">⌋</mo><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">Q = \lfloor N/2 \rfloor + 1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">Q</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">⌊</span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mord">/2</span><span class="mclose">⌋</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span> 票。由抽屉原理，任意两个多数派集合必有至少 1 个公共节点，因此<strong>每个 Term 至多诞生 1 个 Leader</strong>！为避免多个 Follower 同时超时的选票瓜分（Split Vote），选举超时在 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>150</mn><mo>∼</mo><mn>300</mn><mtext> ms</mtext></mrow><annotation encoding="application/x-tex">150\sim 300\text{ ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">150</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∼</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">300</span><span class="mord text"><span class="mord"> ms</span></span></span></span></span></span> 内随机抖动。</li>
+<li><strong>选举安全性（Election Safety）</strong>：逻辑时钟被切分为单调递增的 <strong>Term（任期）</strong>。每个节点在同一 Term 内<strong>至多投出 1 票</strong>，当选必须拿到严格多数派 <code>Q = floor(N/2) + 1</code> 票。由抽屉原理，任意两个多数派集合必有至少 1 个公共节点，因此<strong>每个 Term 至多诞生 1 个 Leader</strong>！为避免多个 Follower 同时超时的选票瓜分（Split Vote），选举超时在 150~300 ms 内随机抖动。</li>
 <li><strong>选举限制（Log Up-to-Date Restriction）</strong>：Candidate 发起 <code>RequestVote</code> 时必须携带自己最后一条日志的 <code>(lastLogTerm, lastLogIndex)</code>。投票者只投票给<strong>日志至少与自己一样新</strong>的候选人（先比 <code>lastLogTerm</code> 更大者新；同 Term 比 <code>lastLogIndex</code> 更大者新）。这确保<strong>任何新当选的 Leader 必定已经拥有全部历史已提交日志</strong>。</li>
 <li><strong>日志复制与提交铁律</strong>：Leader 用 <code>AppendEntries</code> 将日志推进到多数派节点（维护 <code>nextIndex[]</code> 与 <code>matchIndex[]</code>），一旦超过半数复制成功即可推进 <code>commitIndex</code>。<strong>极易被忽略的经典论文陷阱</strong>：新 Leader <strong>绝不能仅凭“复制给了多数派”就直接提交上一个旧 Term 遗留的日志条目</strong>，而必须先提交一条<strong>当前 Term 的日志</strong>，再由 Log Matching 性质间接锁定并提交之前所有旧 Term 日志！（否则在复杂连续宕机切换下旧条目仍可能被后续 Leader 覆写。）</li>
 </ol>
+<p>三条规则背后的交集证明、日志新旧比较的归纳论证，以及「为什么旧 Term 日志不能直接提交」的完整反例，都放在折叠块里；第一遍先记住三条规则与它们各自的职责，做项目时再对照。</p>
+<details><summary>数学推导（可选看）：多数派交集、日志新旧规则与 current-term 提交</summary><div class="details-body"><p><strong>1. 为什么两个多数派必定相交</strong></p>
+<p>N 个节点，多数派大小 <code>Q = floor(N/2) + 1</code>。反设存在两个不相交的多数派 A、B，则 <code>|A| + |B| ≤ N</code>。但 <code>|A| + |B| ≥ 2(floor(N/2)+1)</code>：当 N 为偶数 <code>2k</code> 时等于 <code>2k+2 &gt; N</code>；当 N 为奇数 <code>2k+1</code> 时等于 <code>2k+2 &gt; N</code>。矛盾，所以 <code>A ∩ B ≠ ∅</code>。5 节点时 <code>Q=3</code>，<code>3+3=6&gt;5</code>；3 节点时 <code>Q=2</code>，<code>2+2=4&gt;3</code>。这正是「多数派」能同时承担选主与提交的原因。</p>
+<p><strong>2. 一个 Term 至多一个 Leader</strong></p>
+<p>每个节点每个 Term 只投一票（<code>voted_for</code> 先到先得），当选需 Q 票。若同一 Term 两个候选人都当选，它们的选票集合都是多数派、必有交集；交集里的节点必须同时把票投给两人，矛盾。随机超时只降低「选票被瓜分导致无人当选」的概率，不参与安全性。</p>
+<p><strong>3. 日志新旧比较（Log Up-to-Date）</strong></p>
+<p>候选人携带最后一条日志的 <code>(lastLogTerm, lastLogIndex)</code>；投票者只在以下条件之一成立时投票：</p>
+<ul>
+<li>候选人 <code>lastLogTerm &gt; 投票者 lastLogTerm</code>；或</li>
+<li><code>lastLogTerm</code> 相等且候选人 <code>lastLogIndex ≥ 投票者 lastLogIndex</code>。</li>
+</ul>
+<p>直觉：Term 更大说明日志来自更晚被选出的 Leader；同 Term 则更长说明复制得更全。这条规则是「新 Leader 必须含有已提交日志」的守门人。</p>
+<p><strong>4. 为什么新 Leader 一定含有已提交日志（证明要点）</strong></p>
+<p>已提交条目 <code>e</code>（索引 <code>i</code>、Term <code>t</code>）在提交时已复制到多数派 <code>M</code>。反设存在第一个缺少 <code>e</code> 的 Leader，其任期 <code>T'</code>（取最小的反例，<code>T' &gt; t</code>）。它当选需要多数派，而 <code>M</code> 与这个多数派必有交集，所以至少有一个投票者 <code>v</code> 持有 <code>e</code>（其最后日志 Term ≥ t）。</p>
+<ul>
+<li>若候选人最后日志的 Term <strong>大于</strong> <code>t</code>：记该 Term 为 <code>T_c</code>（<code>T_c &lt; T'</code>）。按 <code>T'</code> 的最小性，任期 <code>T_c</code> 的 Leader 持有 <code>e</code>；候选人最后一条日志来自 <code>T_c</code>，由 Log Matching 性质，候选人的日志前缀与 <code>T_c</code> 的 Leader 一致，故候选人含 <code>e</code>，矛盾。</li>
+<li>若候选人最后日志的 Term <strong>等于</strong> <code>t</code>：它最后一条 Term=t 的日志与 <code>v</code> 持有的 <code>e</code> 同属任期 <code>t</code> 的唯一 Leader；由 Log Matching 性质两者在索引 <code>i</code> 处一致，候选人含 <code>e</code>，矛盾。</li>
+<li>若候选人最后日志的 Term <strong>小于</strong> <code>t</code>：它对 <code>v</code> 而言不够新，<code>v</code> 不会投票，矛盾。</li>
+</ul>
+<p>所以任何新 Leader 都包含全部已提交条目，已提交数据不会丢。完整证明还需对 Term 做归纳，但核心就是「多数的交集 + 投票时的日志新旧比较」。</p>
+<p><strong>5. 为什么不能直接提交旧 Term 的条目（current-term 规则）</strong></p>
+<p>Raft 的提交规则是：只有<strong>当前 Term</strong> 的条目，才能在「多数派已复制」时直接推进 <code>commitIndex</code>；旧 Term 条目只能随当前 Term 条目被间接提交。原因：旧 Term 条目即使此刻在多数派上，也可能是某个旧 Leader 遗留、尚未被当前 Term 的 Leader「确认归属」的条目，后续拥有更高 Term 的 Leader 仍可能把它覆盖。Raft 论文图 8 的经典反例（5 节点 S1..S5）：</p>
+<ul>
+<li>Term 2 的 Leader S1 把索引 2 的 Term-2 条目只复制到 S1、S2（未达多数派）即崩溃；</li>
+<li>Term 3 的 S5 没看到索引 2，当选后在本地写了一条 Term-3 的索引 2，随后崩溃；</li>
+<li>Term 4 的 S1 再次当选，把旧的 Term-2 索引 2 复制到 S3——此时 S1、S2、S3 三个节点都有它，看起来「达到多数派」；</li>
+<li>若 S1 此时仅凭多数派就提交 Term-2 的索引 2，随后 S1 再崩溃：S5 的最后日志 Term=3，大于 S2、S3 的最后 Term=2，它仍可能赢得 S2、S3、S4、S5 的选票当选，并用 Term-3 的索引 2 覆盖掉刚刚「已提交」的 Term-2 条目，安全性被击穿。</li>
+</ul>
+<p>反之，若 S1 必须先在当前 Term（Term 4）写入一条日志并复制到多数派，那么任何后续 Leader 的最后 Term 都 ≥ 4；由日志新旧规则，它必然包含索引 2 处的旧条目，旧日志才真正不可覆盖。<strong>一句话：旧 Term 条目要靠当前 Term 条目的提交来「背书」。</strong></p>
+<p><strong>6. LeaseRead 的租约边界</strong></p>
+<p>Leader 在租约期内可认为自己仍是唯一 Leader、直接读本地状态机，省掉一轮多数派确认。设选举超时下限为 <code>T_election_min</code>，时钟漂移上界为 <code>ε</code>，则租约时长必须满足：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>T</mi><mtext>lease</mtext></msub><mo>&lt;</mo><mfrac><msub><mi>T</mi><mtext>election_min</mtext></msub><mrow><mn>1</mn><mo>+</mo><mi>ε</mi></mrow></mfrac></mrow><annotation encoding="application/x-tex">T_{\text{lease}} &lt; \frac{T_{\text{election\_min}}}{1 + \varepsilon}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">lease</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.2097em;vertical-align:-0.7693em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.4403em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal">ε</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.757em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">election_min</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.367em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.7693em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></div>
+<p>含义：如果 Leader 的时钟比 follower 慢，那么 Leader 本地以为租约还没到期时，真实时间可能已经超过 follower 的选举超时，follower 已经选出新 Leader，旧 Leader 再读本地就会返回脏数据。所以租约必须留足时钟漂移余量，工程上还会再取 1/3~1/2 的安全系数，并依赖单调时钟与严格 NTP 漂移控制；无法保证时钟假设时，用 ReadIndex（每轮向多数派确认 Leader 身份）更稳。</p>
+</div></details>
 <h3 id="raft-如何实现高性能线性一致读readindex-leaseread"><a class="heading-anchor" href="#raft-如何实现高性能线性一致读readindex-leaseread" aria-hidden="true">#</a>Raft 如何实现高性能线性一致读（ReadIndex / LeaseRead）？</h3>
 <p>初学 Raft 常有一个困惑：<strong>如果客户发来一条只读 <code>GET</code> 请求，直接读 Leader 本地状态机行不行？</strong> 答案是<strong>不行！</strong> 在网络分区刚发生、旧 Leader 尚未意识到新 Leader 已诞生的几百毫秒窗口里，旧 Leader 返回的本地数据可能是<strong>陈旧脏读</strong>，违背线性一致性（Linearizability）。最朴素的修法是把读请求也当成空日志走一轮 Raft 共识，但磁盘写日志开销巨大；现代系统（etcd、TiKV）普遍采用两项优化：</p>
 <ul>
 <li><strong><code>ReadIndex</code></strong>：Leader 记录当前 <code>commitIndex</code> 作为 <code>readIndex</code>，向多数派广播一轮<strong>轻量级无落盘心跳</strong>确认自己仍是合法 Leader，收到多数派 ACK 后只要本地 <code>lastApplied &gt;= readIndex</code> 就立刻返回数据（零磁盘 WAL 写入！）。</li>
-<li><strong><code>LeaseRead</code>（租约读）</strong>：更进一步，依赖严格时钟漂移上界 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ϵ</mi></mrow><annotation encoding="application/x-tex">\epsilon</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">ϵ</span></span></span></span></span>，Leader 在选举租约有效期 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mtext>lease</mtext></msub><mo>&lt;</mo><msub><mi>T</mi><mtext>election_min</mtext></msub><mi mathvariant="normal">/</mi><mo stretchy="false">(</mo><mn>1</mn><mo>+</mo><mi>ϵ</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">T_{\text{lease}} &lt; T_{\text{election\_min}} / (1 + \epsilon)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">lease</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.117em;vertical-align:-0.367em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">election_min</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.367em;"><span></span></span></span></span></span></span><span class="mord">/</span><span class="mopen">(</span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">ϵ</span><span class="mclose">)</span></span></span></span></span> 内断言不会诞生其他新 Leader，从而<strong>连心跳 RTT 都省去</strong>，实现本地微秒级强一致读！</li>
+<li><strong><code>LeaseRead</code>（租约读）</strong>：更进一步，依赖严格时钟漂移上界，Leader 在选举租约有效期内断言不会诞生其他新 Leader，从而<strong>连心跳 RTT 都省去</strong>，实现本地微秒级强一致读！（租约时长与时钟漂移的边界见上文折叠块。）</li>
 </ul>
-<p>此外，实际生产系统（如 CockroachDB / TiDB / OceanBase）往往结合 <strong>Multi-Raft</strong> 架构：不是让全集群共用唯一一个 Raft 组（那会导致 Leader 单机打满），而是把全表数据按主键范围切成成千上万个 <code>64~96 MB</code> 的 <strong>Region/Range</strong>，每个 Region 独立组成一个 3~5 副本 Raft 组，将 Leader 均匀打散到所有物理节点上，同时实现了<strong>水平分片扩展 + 自动副本自愈 + 跨分片强一致事务（如 Percolator 2PC + Raft 持久协调）</strong>！</p>
+<p>此外，实际生产系统（如 CockroachDB / TiDB；OceanBase 用 Multi-Paxos，多副本分片思想类似）往往结合 <strong>Multi-Raft</strong> 架构：不是让全集群共用唯一一个 Raft 组（那会导致 Leader 单机打满），而是把全表数据按主键范围切成成千上万个 <code>64~96 MB</code> 的 <strong>Region/Range</strong>，每个 Region 独立组成一个 3~5 副本 Raft 组，将 Leader 均匀打散到所有物理节点上，同时实现了<strong>水平分片扩展 + 自动副本自愈 + 跨分片强一致事务（如 Percolator 2PC + Raft 持久协调）</strong>！</p>
 <h2 id="完整可运行代码一致性哈希验证-raft-脑裂退位仿真"><a class="heading-anchor" href="#完整可运行代码一致性哈希验证-raft-脑裂退位仿真" aria-hidden="true">#</a>完整可运行代码：一致性哈希验证 + Raft 脑裂退位仿真</h2>
-<p>下面的纯 Python 脚本包含两部分独立实验：（1）使用 <code>hashlib.md5</code> 构建带 100 个虚拟节点的一致性哈希环，对比 3 台扩 4 台时 10,000 个键的真实迁移率；（2）模拟 5 节点 Raft 集群经历正常选主 → 网络分区隔离（<code>{N1,N2}</code> vs <code>{N3,N4,N5}</code>）→ 多数派新 Leader 诞生 → 分区恢复旧 Leader 自动退位的全过程。</p>
+<p>下面的纯 Python 脚本包含两部分独立实验：（1）使用 <code>hashlib.md5</code> 构建带 100 个虚拟节点的一致性哈希环，对比 3 台扩 4 台时 10,000 个键的真实迁移率；（2）模拟 5 节点 Raft 集群经历正常选主 → 网络分区隔离（<code>{N1,N2}</code> vs <code>{N3,N4,N5}</code>）→ 多数派新 Leader 诞生 → 分区恢复旧 Leader 自动退位的全过程。这一段是「基线版」，只做选主与退位；下一节项目实战会把它扩展为真正的日志复制与安全提交。</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-keyword">import</span> bisect
 <span class="hljs-keyword">import</span> hashlib
 <span class="hljs-keyword">from</span> dataclasses <span class="hljs-keyword">import</span> dataclass
@@ -500,6 +636,36 @@ t=8: N3 赢得多数派选票 (3/5)，当选 Leader (Term=2)
 t=9: N1 (Term=1) 仅收到 2/5 响应，无法提交新日志
 t=10: [网络恢复] 全集群连通
 t=10: 旧 Leader N1 见到更高 Term=2，自动退位为 Follower</code></pre></div>
+<p>注意基线版只演示了「选举 + 退位」，还没有日志复制与 <code>commitIndex</code>：真正的 Raft 安全性在于「日志复制 + 当前任期提交」。下一节项目实战会把日志、<code>nextIndex/matchIndex</code>、<code>commitIndex</code>、冲突截断与分区恢复后的日志覆盖全部补上，并用断言验收。</p>
+<h2 id="面试高频与速查"><a class="heading-anchor" href="#面试高频与速查" aria-hidden="true">#</a>面试高频与速查</h2>
+<p><strong>Q：主从复制的异步、全同步、半同步怎么选？半同步的 <code>AFTER_SYNC</code> 和 <code>AFTER_COMMIT</code> 差在哪？</strong>
+A：异步性能最好但主库宕机可能丢已提交事务；全同步零丢失但任一从库抖动就阻塞写入；半同步折中，至少一个从库收到 Relay Log 才返回，超时可降级异步。<code>AFTER_SYNC</code> 是「Binlog 刷盘 + 至少一个从库 ACK 后，主库才提交引擎事务并向客户端返回」，保证客户端看到成功时数据至少在一个从库上；<code>AFTER_COMMIT</code> 先提交引擎事务并对客户端可见，再等从库 ACK，若主库此刻宕机，主库已返回成功的交易可能不在新主库上（幽灵提交）。生产推荐 <code>AFTER_SYNC</code> + <code>ROW</code> + GTID，并监控半同步是否降级。</p>
+<p><strong>Q：主从延迟怎么排查？读写分离下怎么保证「刚写完就能读到」？</strong>
+A：排查：<code>SHOW REPLICA STATUS\G</code> 看 <code>Replica_IO_Running</code>/<code>Replica_SQL_Running</code>、<code>Seconds_Behind_Source</code>、<code>Retrieved_Gtid_Set</code> vs <code>Executed_Gtid_Set</code>、<code>Last_SQL_Error</code>；<code>SHOW PROCESSLIST</code> 看 SQL 线程是否在回放大事务/DDL；检查是否有大事务、无主键表、长 DDL、从库资源不足、并行复制配置（<code>replica_parallel_type</code>、<code>replica_parallel_workers</code>）。业务策略：读己之写（按用户路由主库或校验 GTID 位点）、强制主库读（余额/订单状态等）、并行回放降低延迟、关键路径走主库、异步补偿（下单后延迟刷新）。不要把「主从延迟」简单归结为网络，十有八九是大事务或单线程回放。</p>
+<p><strong>Q：Binlog 的 ROW、STATEMENT、MIXED 怎么选？GTID 解决什么问题？</strong>
+A：<code>STATEMENT</code> 只记 SQL，日志小但 <code>NOW()</code>/<code>RAND()</code>/<code>LIMIT</code> 无 <code>ORDER BY</code> 等非确定性语句会导致主从漂移；<code>ROW</code> 记每行前后镜像，最安全，支持并行回放与闪回，代价是批量更新时日志膨胀；<code>MIXED</code> 折中但不利于精确恢复。生产用 <code>ROW</code>。GTID 给每个事务全局唯一 <code>server_uuid:transaction_id</code>，从库凭 <code>gtid_executed</code> 自动定位缺失事务，故障切换后不用再算 <code>binlog</code> 文件与偏移量，主从搭建、切换、修复都更简单。</p>
+<p><strong>Q：分库分表怎么选分片键？为什么普通取模扩不动？一致性哈希怎么解决？</strong>
+A：分片键要能覆盖绝大多数查询（避免跨分片广播），常用用户 ID、订单 ID、商户 ID 等；按范围分片查询友好但有写入热点，按取模均匀但扩容迁移量大，一致性哈希把迁移量降到期望 <code>1/(n+1)</code> 并可用虚拟节点摊平倾斜。取模扩容时 <code>x mod n</code> 变为 <code>x mod (n+1)</code>，只有 <code>1/(n+1)</code> 的键能留在原地，3→4 要搬约 75%；一致性哈希只搬新节点与其前驱之间那段弧的键，期望 25%。实际还会用「按范围分片 + 一致性哈希定位分片」「基因法把分片键嵌进 ID」「预留足够分片数一次规划」等方案；迁移要限速、双写、校验。</p>
+<p><strong>Q：Snowflake 的位域怎么分？时钟回拨怎么处理？和 UUID、自增 ID 怎么选？</strong>
+A：1 位符号 + 41 位毫秒时间差 + 10 位机器 + 12 位序列；约 69.7 年、1024 节点、单节点 409.6 万/秒，可按业务重分配（如机器位减、序列位加）。回拨小于 5 ms 可等待或沿用上次时间戳继续发序列，回拨大则拒绝发号并告警，或切换备用 worker；<code>worker_id</code> 必须全局唯一（ZK/etcd/StatefulSet 序号/数据库号段分配）。自增 ID 简单但分库冲突；UUID 随机写 B+ 树差；Snowflake 趋势递增、8 字节，适合订单号/消息 ID，但依赖时钟与 worker 管理。</p>
+<p><strong>Q：CAP 和 PACELC 怎么理解？举个系统选型例子。</strong>
+A：CAP 说分区时无法同时强一致和可用：P 必然存在，所以只能在 C 与 A 之间取舍，不是平时三选二。PACELC 补上正常期：无分区时要在延迟 L 与一致 C 之间取舍。订单/库存/账务等核心数据选 CP（分区时宁可拒绝写/切主，也不要超卖或错账）；注册中心、配置、Feed、缓存等选 AP（分区时仍可读，接受短时旧值）。正常期同城三副本同步复制增加少量延迟换强一致、异地异步复制换低延迟是常见折中。要点：先明确业务对「分区时不可用 vs 数据错」的容忍度，再谈选型。</p>
+<p><strong>Q：2PC、3PC、TCC、SAGA、本地消息表分别适合什么场景？</strong>
+A：2PC/XA 强一致但同步阻塞、协调者单点、锁持有时间长，适合内部少量强一致场景或数据库层 XA；3PC 降低阻塞但仍无法完全防分区不一致，工程少用；TCC 在业务层实现 Try 预留/Confirm/Cancel，性能好、不占 DB 长锁，适合金融核心（但要处理空回滚、幂等、悬挂）；SAGA 把长流程拆成带补偿的本地事务，适合跨服务长流程（机票+酒店），但无隔离性需业务防脏读；本地消息表/事务消息把业务与消息写进本地事务，异步投递 + 消费幂等，最终一致、吞吐高，是电商/订单/发券最常用的方案。大多数互联网业务优先「本地消息表/事务消息 + 幂等」，资金核心才上 TCC。</p>
+<p><strong>Q：本地消息表如何保证「不丢、不重」？</strong>
+A：不丢：业务写与 <code>outbox_event</code> 在同一个本地事务里提交，保证业务成功则消息一定落库；投递器轮询 <code>status=0</code> 发送，失败重试、带退避与告警，成功置 <code>status=1</code>；应用重启后继续扫。不重（业务效果）：消费端用 <code>event_id</code> 唯一键 + 去重表，在同一本地事务里 <code>INSERT IGNORE</code> 去重并执行扣积分/发券，<code>ROW_COUNT()=0</code> 说明重复投递直接跳过。投递至少一次 + 消费幂等 = 业务效果恰好一次。边界：幂等键设计、消费失败的死信/人工补偿、对账、事件长期积压；消息顺序不保证时要按业务键保证顺序。</p>
+<p><strong>Q：Raft 选主流程？为什么选举超时要随机？脑裂怎么防？</strong>
+A：节点启动为 Follower，超时未收心跳则 <code>term++</code>、变 Candidate、先投自己再向其他节点发 <code>RequestVote</code>（携带最后日志的 term 与 index）；获得多数派票则变 Leader，向所有节点发心跳/日志；发现更高 term 的 RPC 就退回 Follower。候选人的日志必须至少和投票者一样新才可能得到票（先比最后 term 再比 index）。随机超时避免多个 Follower 同时选举导致选票被瓜分、一直选不出来；Term 单调递增 + 每 term 一票 + 多数派交集保证每任期至多一个 Leader；分区时旧 Leader 只能拿到少数派，无法提交；网络恢复后旧 Leader 遇到更高 term 立即退位，新 Leader 用日志覆盖旧 Leader 上未提交的条目，已提交条目因「多数派交集 + 日志新旧限制 + current-term 提交」不会丢。</p>
+<p><strong>Q：Raft 日志复制与提交的流程是什么？为什么新 Leader 不能直接提交旧 Term 的日志？</strong>
+A：Leader 维护每个 follower 的 <code>nextIndex</code>（下一条要发的位置）与 <code>matchIndex</code>（已确认复制到的位置）；<code>AppendEntries</code> 携带前一条的 <code>(index, term)</code> 做一致性检查，follower 不匹配就拒绝，Leader 回退 <code>nextIndex</code> 重试；匹配则追加日志（冲突后缀截断覆盖）。Leader 统计多数派 <code>matchIndex ≥ N</code> 且 <code>log[N].term == currentTerm</code> 时，才能把 <code>commitIndex</code> 推进到 N。旧 Term 条目不能直接提交，是因为它可能是旧 Leader 遗留的「半成品」，一个更高 Term 的新 Leader 仍可能覆盖它（论文图 8 反例）；必须先提交一条当前 Term 的日志，借助日志新旧规则让后续 Leader 必然携带此前所有条目。读请求要线性一致时用 ReadIndex（向多数派确认 Leader 身份，不写盘）或 LeaseRead（依赖有界时钟漂移的租约）。另外，集群通常部署奇数节点：多数派 <code>Q = floor(N/2)+1</code>，3 节点 Q=2 容错 1 台、4 节点 Q=3 但依然只能容错 1 台、5 节点 Q=3 可容错 2 台；跨 3 个可用区/机架分布，避免同一故障域同时挂多个副本。</p>
+<p><strong>一句话记住</strong></p>
+<ul>
+<li>复制：<code>ROW + GTID + 半同步 AFTER_SYNC</code>；主从延迟优先查大事务与回放，读己之写/强制主库读兜底。</li>
+<li>分片：取模扩容要搬 <code>n/(n+1)</code>，一致性哈希期望 <code>1/(n+1)</code>；虚拟节点治倾斜，迁移要限速。</li>
+<li>发号：Snowflake 是 1+41+10+12，先按业务 QPS/节点数反推位宽；<code>worker_id</code> 全局唯一、大回拨拒绝发号。</li>
+<li>分布式事务：核心强一致才考虑 TCC/2PC，绝大多数业务用「本地消息表/事务消息 + 消费幂等」；报错不等于没提交，重试必须幂等。</li>
+<li>Raft：任期 + 每 term 一票 + 多数派交集 → 至多一个 Leader；日志新旧限制 → 新 Leader 有已提交日志；current-term 提交 → 旧日志不被覆盖；旧 Leader 见高 term 立即退位；真实系统用 Multi-Raft / ReadIndex / LeaseRead，面试别停在「选主」，能讲到日志复制与安全性才有区分度。</li>
+</ul>
 <h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -512,7 +678,7 @@ t=10: 旧 Leader N1 见到更高 Term=2，自动退位为 Follower</code></pre><
 <tbody><tr>
 <td align="left">读写分离下用户“刚下单却在列表里查不到订单”</td>
 <td align="left">主从异步复制存在毫秒~秒级延迟，读请求落在了尚未回放完的从库</td>
-<td align="left">关键写后读路由主库、使用 Redis 短时标记或校验 GTID 位点追平</td>
+<td align="left">关键写后读路由主库、使用 Redis 短时标记或校验 GTID 位点追平；排查 SQL 线程是否被大事务/DDL 卡住</td>
 </tr>
 <tr>
 <td align="left">一致性哈希节点仅 3~5 台时某库磁盘打满其余很空</td>
@@ -521,8 +687,8 @@ t=10: 旧 Leader N1 见到更高 Term=2，自动退位为 Follower</code></pre><
 </tr>
 <tr>
 <td align="left">Snowflake 发号器在容器 NTP 校时后抛出重复主键冲突</td>
-<td align="left">物理机/虚拟机时钟回拨，导致时间戳退回历史区间</td>
-<td align="left">禁止大步长跳跃式 NTP 调整（改用 <code>chrony</code> slew 慢调），代码层加回拨等待/告警</td>
+<td align="left">物理机/虚拟机时钟回拨，导致时间戳退回历史区间；或 <code>worker_id</code> 在容器重启/多副本间冲突</td>
+<td align="left">禁止大步长跳跃式 NTP 调整（改用 <code>chrony</code> slew 慢调），代码层加回拨等待/告警；<code>worker_id</code> 用 etcd/ZK/StatefulSet 序号/数据库号段全局唯一分配</td>
 </tr>
 <tr>
 <td align="left">部署了 4 节点（偶数）Raft 集群却发现容错能力跟 3 节点一样</td>
@@ -534,9 +700,631 @@ t=10: 旧 Leader N1 见到更高 Term=2，自动退位为 Follower</code></pre><
 <td align="left">中间件必须在每个分片各自捞回 <code>100010</code> 行再在内存中归并排序</td>
 <td align="left">业务设计坚持带 <code>sharding_key</code> 精准路由，或同步至 Elasticsearch/ClickHouse 承接全局分析</td>
 </tr>
+<tr>
+<td align="left">半同步模式下主库宕机切换后「已返回成功」的订单在新主库查不到</td>
+<td align="left">配了 <code>AFTER_COMMIT</code>：主库先提交并对客户端可见，再等从库 ACK；宕机时该事务尚未到从库（幽灵提交）</td>
+<td align="left">改为 <code>AFTER_SYNC</code>；确认切换规则选「GTID/位点最新」的从库；业务侧用幂等 + 对账兜底</td>
+</tr>
+<tr>
+<td align="left">Raft 集群网络抖动后旧 Leader 仍能读到旧数据（脏读）</td>
+<td align="left">旧 Leader 在分区后未及时退位，客户端直接读它本地状态机；没有 ReadIndex/LeaseRead 保护</td>
+<td align="left">Leader 读也走 ReadIndex/LeaseRead；客户端写请求带 term/leader 校验；分区恢复后旧 Leader 见高 term 必须退位</td>
+</tr>
+<tr>
+<td align="left">本地消息表投递器多实例重复发消息，积分被扣两次</td>
+<td align="left">多实例同时扫同一批 <code>status=0</code>，或发送成功后未来得及置 1 就崩溃，消息被重发；消费端没有幂等</td>
+<td align="left">投递器用 <code>FOR UPDATE SKIP LOCKED</code> 或状态机认领；消费端 <code>processed_event(event_id) + 本地事务</code>；重试带退避与死信对账</td>
+</tr>
+<tr>
+<td align="left">分库分表后跨库 JOIN / 分页 / 排序都变慢甚至报错</td>
+<td align="left">数据被拆散，跨分片查询需广播 + 归并；不支持跨库 JOIN 或代价极高</td>
+<td align="left">按分片键路由、冗余宽表/ES 承接查询、基因法把关联键放进同一分片、限制跨分片分页；明确分片事务边界</td>
+</tr>
+<tr>
+<td align="left">主从切换后从库报 <code>Got fatal error 1236</code> / <code>Could not execute Write_rows event</code></td>
+<td align="left">复制位点/GTID 不连续、旧主库还有未传完的 Binlog、从库数据被误改导致主从不一致</td>
+<td align="left">用 GTID 自动定位、<code>RESET MASTER</code>/重建从库、<code>pt-table-checksum</code> 校验；切换前确认 <code>gtid_executed</code> 覆盖；禁用直接写从库</td>
+</tr>
 </tbody></table></div>
+<h3 id="排错命令与定位步骤"><a class="heading-anchor" href="#排错命令与定位步骤" aria-hidden="true">#</a>排错命令与定位步骤</h3>
+<ol>
+<li><strong>看复制链路与延迟：先确认是 IO 线程还是 SQL 线程卡住</strong></li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">sql</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-sql"><span class="hljs-comment">-- MySQL 8.0.22+ 用 REPLICA；老版本用 SHOW SLAVE STATUS\G</span>
+<span class="hljs-keyword">SHOW</span> REPLICA STATUS\G
+<span class="hljs-comment">-- 关注：Replica_IO_Running / Replica_SQL_Running / Seconds_Behind_Source</span>
+<span class="hljs-comment">--       Retrieved_Gtid_Set / Executed_Gtid_Set / Last_IO_Error / Last_SQL_Error</span>
+<span class="hljs-comment">-- 主库侧：binlog 是否正常写入、当前位点</span>
+<span class="hljs-keyword">SHOW</span> MASTER STATUS\G
+<span class="hljs-comment">-- 复制相关配置</span>
+<span class="hljs-keyword">SHOW</span> VARIABLES <span class="hljs-keyword">LIKE</span> <span class="hljs-string">&#x27;binlog_format&#x27;</span>;
+<span class="hljs-keyword">SHOW</span> VARIABLES <span class="hljs-keyword">LIKE</span> <span class="hljs-string">&#x27;gtid_mode&#x27;</span>;
+<span class="hljs-keyword">SHOW</span> VARIABLES <span class="hljs-keyword">LIKE</span> <span class="hljs-string">&#x27;replica_parallel%&#x27;</span>;   <span class="hljs-comment">-- 8.0.26+；更早版本用 slave_parallel%</span></code></pre></div>
+<p>   预期：<code>Replica_IO_Running=Yes</code> 但 <code>Replica_SQL_Running=No</code> → SQL 线程报错（看 <code>Last_SQL_Error</code>，常见主键冲突、表结构不一致、大事务回放）；两者都 <code>Yes</code> 但 <code>Seconds_Behind_Source</code> 很大 → 大概率大事务/DDL/无主键表/从库资源不足；<code>Retrieved_Gtid_Set</code> 比 <code>Executed_Gtid_Set</code> 多出一大段 → 回放积压。<code>Seconds_Behind_Source</code> 精度有限，关键业务用 <code>pt-heartbeat</code> 或写入时间戳对比。</p>
+<ol start="2">
+<li><strong>确认半同步是否生效、是否已静默降级</strong></li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">sql</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-sql"><span class="hljs-comment">-- 变量/插件名随版本与插件（master/source）不同；8.0.26+ 常见 rpl_semi_sync_source_* 别名</span>
+<span class="hljs-keyword">SHOW</span> VARIABLES <span class="hljs-keyword">LIKE</span> <span class="hljs-string">&#x27;rpl_semi_sync%&#x27;</span>;
+<span class="hljs-keyword">SHOW</span> STATUS <span class="hljs-keyword">LIKE</span> <span class="hljs-string">&#x27;Rpl_semi_sync%&#x27;</span>;
+<span class="hljs-comment">-- 关注：rpl_semi_sync_master_enabled=ON；Rpl_semi_sync_master_status=ON</span>
+<span class="hljs-comment">--       Rpl_semi_sync_master_no_tx / Rpl_semi_sync_master_timeout 后的降级计数</span>
+<span class="hljs-comment">-- 错误日志里找超时降级告警</span>
+grep <span class="hljs-operator">-</span>iE &quot;semi-sync|semi_sync|timeout&quot; <span class="hljs-operator">/</span>var<span class="hljs-operator">/</span>log<span class="hljs-operator">/</span>mysql<span class="hljs-operator">/</span>error.log <span class="hljs-operator">|</span> tail <span class="hljs-operator">-</span>n <span class="hljs-number">20</span></code></pre></div>
+<p>   预期：<code>Rpl_semi_sync_master_status=OFF</code> 表示半同步已降级为异步（例如等待从库超时），此时主库宕机仍可能丢数据，需要查从库是否挂/网络抖动/<code>rpl_semi_sync_master_timeout</code> 是否太小；<code>no_tx</code> 增长说明有事务没等到 ACK。变量名以 <code>SHOW VARIABLES</code> 实际输出为准。</p>
+<ol start="3">
+<li><strong>Raft/etcd 集群：看 Leader、Term、Raft Index 与 Leader 变更次数</strong></li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># etcdctl v3；证书/endpoint 按实际环境替换</span>
+etcdctl --endpoints=https://127.0.0.1:2379 endpoint health
+etcdctl --endpoints=https://127.0.0.1:2379 endpoint status --write-out=table
+etcdctl --endpoints=https://127.0.0.1:2379 member list
+<span class="hljs-comment"># 关键指标（Prometheus 命名）：etcd_server_has_leader、etcd_server_leader_changes_seen_total、</span>
+<span class="hljs-comment"># etcd_disk_wal_fsync_duration_seconds、etcd_network_peer_round_trip_time_seconds</span></code></pre></div>
+<p>   预期：<code>endpoint status</code> 表里应只有一台 <code>IS LEADER=true</code>，其余 <code>RAFT TERM</code> 相同、<code>RAFT INDEX</code> 接近；若多台自认 Leader 或 term 频繁跳变，检查网络分区、时钟、数据盘 fsync 延迟与 CPU 抖动。<code>leader_changes_seen_total</code> 持续增长说明选主频繁（超时太短/磁盘慢/网络丢包）。不同版本 <code>etcdctl</code> 参数略有差异（v3.5+ 默认 API v3），以 <code>etcdctl --help</code> 为准。</p>
+<ol start="4">
+<li><strong>时钟与发号器：先看系统时钟是否被「掰弯」</strong></li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># 系统时间与 NTP/chrony 同步状态（Linux）</span>
+<span class="hljs-built_in">date</span> -Ins; timedatectl 2&gt;/dev/null | <span class="hljs-built_in">head</span> -n 15
+chronyc tracking 2&gt;/dev/null || ntpq -pn 2&gt;/dev/null
+<span class="hljs-comment"># 应用日志：搜索时钟回拨/worker_id 冲突/序列耗尽告警</span>
+grep -iE <span class="hljs-string">&quot;clock.*(back|drift|rollback)|worker.?id|sequence&quot;</span> /var/log/app/order-id.log | <span class="hljs-built_in">tail</span> -n 30</code></pre></div>
+<p>   预期：<code>chronyc tracking</code> 的 <code>System time</code> 偏移应在毫秒/微秒级、<code>Leap status</code> 为 Normal；若看到 <code>System time</code> 大幅跳变或 NTP 步进（step）记录，就是回拨来源。修复：改用 slew 慢调，发号器加大回拨保护，多副本用独立 worker 号；容器部署检查是否共享宿主时钟与是否多副本用了同一 <code>worker_id</code>。</p>
+<ol start="5">
+<li><strong>本地消息表：查积压、重试与重复消费</strong></li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">sql</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-sql"><span class="hljs-comment">-- 待投递积压与最老事件年龄</span>
+<span class="hljs-keyword">SELECT</span> status, <span class="hljs-built_in">COUNT</span>(<span class="hljs-operator">*</span>) <span class="hljs-keyword">AS</span> cnt, <span class="hljs-built_in">MIN</span>(created_at) <span class="hljs-keyword">AS</span> oldest, <span class="hljs-built_in">MAX</span>(retry_count) <span class="hljs-keyword">AS</span> max_retry
+<span class="hljs-keyword">FROM</span> outbox_event
+<span class="hljs-keyword">GROUP</span> <span class="hljs-keyword">BY</span> status;
+
+<span class="hljs-keyword">SELECT</span> event_id, biz_type, retry_count, created_at
+<span class="hljs-keyword">FROM</span> outbox_event
+<span class="hljs-keyword">WHERE</span> status <span class="hljs-operator">=</span> <span class="hljs-number">0</span>
+<span class="hljs-keyword">ORDER</span> <span class="hljs-keyword">BY</span> created_at
+LIMIT <span class="hljs-number">10</span>;
+
+<span class="hljs-comment">-- 重复投递检查：同一 event_id 在消费侧是否只生效一次；死信/高重试事件</span>
+<span class="hljs-keyword">SELECT</span> event_id, <span class="hljs-built_in">COUNT</span>(<span class="hljs-operator">*</span>) <span class="hljs-keyword">AS</span> n <span class="hljs-keyword">FROM</span> processed_event <span class="hljs-keyword">GROUP</span> <span class="hljs-keyword">BY</span> event_id <span class="hljs-keyword">HAVING</span> n <span class="hljs-operator">&gt;</span> <span class="hljs-number">1</span> LIMIT <span class="hljs-number">10</span>;
+<span class="hljs-keyword">SELECT</span> event_id, retry_count, status <span class="hljs-keyword">FROM</span> outbox_event <span class="hljs-keyword">WHERE</span> retry_count <span class="hljs-operator">&gt;</span> <span class="hljs-number">5</span> <span class="hljs-keyword">ORDER</span> <span class="hljs-keyword">BY</span> retry_count <span class="hljs-keyword">DESC</span> LIMIT <span class="hljs-number">10</span>;</code></pre></div>
+<p>   预期：<code>status=0</code> 的 <code>cnt</code> 持续增长、<code>oldest</code> 越来越早 → 投递器卡住/消费端报错/消息队列异常；<code>retry_count</code> 高的少数事件是坏消息，应进死信并人工处理；<code>processed_event</code> 出现重复 <code>event_id</code> 说明去重表主键没生效或业务绕过。处理完积压后再删/归档 <code>status=1</code> 的旧事件。</p>
+<h3 id="工程实践建议"><a class="heading-anchor" href="#工程实践建议" aria-hidden="true">#</a>工程实践建议</h3>
+<ul>
+<li><strong>复制基线</strong>：核心库 <code>ROW + GTID + 半同步 AFTER_SYNC</code>；监控 <code>Seconds_Behind_Source</code>/回放积压、半同步降级计数与主从数据校验；定期做切主演练，切换选位点最新的从库；应用侧读己之写 + 幂等 + 对账三件套。</li>
+<li><strong>分片设计</strong>：先估算 3 年数据量与增长，尽量一次规划足够分片；分片键贯穿查询与事务，避免跨分片 JOIN/分页；选一致性哈希或范围 + 路由表，迁移双写/限速/校验；全局 ID 与分片键解耦时用 Snowflake/号段。</li>
+<li><strong>Snowflake 落地</strong>：<code>worker_id</code> 唯一分配（ZK/etcd/StatefulSet 序号/数据库号段），禁止容器多副本共用；时钟用 <code>chrony</code> 慢调，发号器实现小回拨等待 + 大回拨拒绝 + 告警；关键业务可加「发号服务 + 多实例」与故障切换演练。</li>
+<li><strong>分布式事务选型</strong>：绝大多数业务用「本地消息表/事务消息 + 消费幂等 + 对账」；资金/库存等强一致选 TCC 或数据库原子更新 + 幂等，慎用 XA；SAGA 用于长流程且必须设计补偿与防悬挂；所有写接口都要有业务幂等键，处理「超时未知」。</li>
+<li><strong>Raft 运维</strong>：部署奇数节点、跨 3 个故障域；监控 Leader 变更、WAL fsync 延迟、网络 RTT、磁盘与 CPU；读走 ReadIndex/LeaseRead 并理解其一致性与时钟假设；不要在没有评估的情况下把 Raft 当通用数据库用（写放大、日志落盘频率高），大数据量用 Multi-Raft 分片。</li>
+<li><strong>演练与验收</strong>：分区、kill Leader、时钟回拨、投递器重复发送、从库延迟注入，都要在测试环境跑一遍；项目里的 <code>lab.py</code> 可作为最小回归基线，改完代码先跑 <code>unittest</code>。</li>
+</ul>
+<h2 id="项目实战mini-distributed-lab-分片发号与-raft-日志复制"><a class="heading-anchor" href="#项目实战mini-distributed-lab-分片发号与-raft-日志复制" aria-hidden="true">#</a>项目实战：mini-distributed-lab —— 分片、发号与 Raft 日志复制</h2>
+<p>前面每个知识点都是独立的实验。这一节把三块拼成一个能运行、能验收、能扩展的「迷你分布式实验室」：<strong>实验 1</strong> 验证取模与一致性哈希的迁移率差异；<strong>实验 2</strong> 实现带时钟回拨保护的 Snowflake；<strong>实验 3</strong> 在基线选举之上补全 Raft 的日志复制、<code>matchIndex/commitIndex</code>、冲突截断、current-term 提交与分区恢复后的日志一致性，并用断言验收。做完它，你就能在面试里说「我实现过一个 5 节点 Raft 的日志复制与分区恢复仿真，并验证了未提交条目会被新 Leader 覆盖、已提交条目不会丢」。</p>
+<h3 id="项目目标"><a class="heading-anchor" href="#项目目标" aria-hidden="true">#</a>项目目标</h3>
+<ul>
+<li>实验 1：3 节点扩 4 节点时，一致性哈希迁移率显著低于取模；3 节点负载分布不出现单节点独占；能解释虚拟节点与迁移期望。</li>
+<li>实验 2：同一毫秒发 1000 个 ID 不重复、位域可正确解码；<code>worker_id</code> 写入正确；小回拨继续发号、大回拨抛错。</li>
+<li>实验 3：5 节点正常选主并提交 <code>x=1,2,3</code>；分区后旧 Leader N1 把 <code>x=4</code> 复制到 N2 却无法提交；多数派一侧选出 N3 并在当前任期提交 <code>x=5</code>；网络恢复后 N1 退位、N3 把 <code>x=5</code> 覆盖到 N1/N2，未提交的 <code>x=4</code> 被覆盖，所有节点日志一致且 <code>commit=4</code>。</li>
+<li>用 <code>unittest</code> 把上述验收固定成测试；能解释每条断言在验证 Raft 的哪条安全性。</li>
+</ul>
+<h3 id="项目结构"><a class="heading-anchor" href="#项目结构" aria-hidden="true">#</a>项目结构</h3>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">mini-distributed-lab/
+├── lab.py          # 全部代码：一致性哈希、Snowflake、5 节点 Raft 仿真 + main() 跑三个实验
+├── test_lab.py     # 5 个验收测试：分片迁移率、路由确定性、Snowflake 位域/回拨、Raft 分区安全
+└── README.md       # 运行方式、预期输出、验收标准、扩展任务记录（建议自己补）</code></pre></div>
+<h3 id="运行方式"><a class="heading-anchor" href="#运行方式" aria-hidden="true">#</a>运行方式</h3>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># 1) 准备目录并保存下面两个文件（lab.py 与 test_lab.py）</span>
+<span class="hljs-built_in">mkdir</span> -p mini-distributed-lab &amp;&amp; <span class="hljs-built_in">cd</span> mini-distributed-lab
+
+<span class="hljs-comment"># 2) 运行三个实验，观察打印输出与验收摘要</span>
+python3 lab.py            <span class="hljs-comment"># Windows 用 python lab.py</span>
+
+<span class="hljs-comment"># 3) 跑验收测试，5 个用例应全部 ok</span>
+python3 -m unittest -v test_lab</code></pre></div>
+<blockquote>
+<p>不需要安装任何第三方包，Python 3.8+ 即可；<code>lab.py</code> 的 Raft 仿真是单线程、同步消息的确定性模拟，不是真实网络 RPC。Windows 与 macOS/Linux 均可运行；<code>datetime</code>/时区不参与实验，Snowflake 使用相对毫秒时间戳与可注入的 <code>clock</code>，因此结果可复现。</p>
+</blockquote>
+<h3 id="关键代码-1labpy完整可运行"><a class="heading-anchor" href="#关键代码-1labpy完整可运行" aria-hidden="true">#</a>关键代码 1：<code>lab.py</code>（完整可运行）</h3>
+<div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-string">&quot;&quot;&quot;mini-distributed-lab：一致性哈希分片 + Snowflake 发号 + 5 节点 Raft 日志复制与故障演练。&quot;&quot;&quot;</span>
+<span class="hljs-keyword">import</span> bisect
+<span class="hljs-keyword">import</span> hashlib
+<span class="hljs-keyword">import</span> time
+<span class="hljs-keyword">from</span> dataclasses <span class="hljs-keyword">import</span> dataclass, field
+<span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> <span class="hljs-type">Dict</span>, <span class="hljs-type">List</span>, <span class="hljs-type">Optional</span>, <span class="hljs-type">Set</span>, <span class="hljs-type">Tuple</span>
+
+<span class="hljs-comment"># ============================================================</span>
+<span class="hljs-comment"># 实验 1：普通取模 vs 一致性哈希（带虚拟节点）</span>
+<span class="hljs-comment"># ============================================================</span>
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">md5_u32</span>(<span class="hljs-params">text: <span class="hljs-built_in">str</span></span>) -&gt; <span class="hljs-built_in">int</span>:
+    <span class="hljs-keyword">return</span> <span class="hljs-built_in">int</span>(hashlib.md5(text.encode(<span class="hljs-string">&quot;utf-8&quot;</span>)).hexdigest()[:<span class="hljs-number">8</span>], <span class="hljs-number">16</span>)
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">ConsistentHashRing</span>:
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, nodes: <span class="hljs-type">List</span>[<span class="hljs-built_in">str</span>], vnodes: <span class="hljs-built_in">int</span> = <span class="hljs-number">100</span></span>):
+        <span class="hljs-variable language_">self</span>.vnodes = vnodes
+        <span class="hljs-variable language_">self</span>.ring: <span class="hljs-type">List</span>[<span class="hljs-type">Tuple</span>[<span class="hljs-built_in">int</span>, <span class="hljs-built_in">str</span>]] = []
+        <span class="hljs-keyword">for</span> node <span class="hljs-keyword">in</span> nodes:
+            <span class="hljs-variable language_">self</span>.add_node(node)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">add_node</span>(<span class="hljs-params">self, node: <span class="hljs-built_in">str</span></span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-variable language_">self</span>.vnodes):
+            <span class="hljs-variable language_">self</span>.ring.append((md5_u32(<span class="hljs-string">f&quot;<span class="hljs-subst">{node}</span>#<span class="hljs-subst">{i}</span>&quot;</span>), node))
+        <span class="hljs-variable language_">self</span>.ring.sort(key=<span class="hljs-keyword">lambda</span> x: (x[<span class="hljs-number">0</span>], x[<span class="hljs-number">1</span>]))
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">get_node</span>(<span class="hljs-params">self, key: <span class="hljs-built_in">str</span></span>) -&gt; <span class="hljs-built_in">str</span>:
+        h = md5_u32(key)
+        idx = bisect.bisect_left(<span class="hljs-variable language_">self</span>.ring, (h, <span class="hljs-string">&quot;&quot;</span>))
+        <span class="hljs-keyword">if</span> idx == <span class="hljs-built_in">len</span>(<span class="hljs-variable language_">self</span>.ring):
+            idx = <span class="hljs-number">0</span>
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.ring[idx][<span class="hljs-number">1</span>]
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">sharding_demo</span>() -&gt; <span class="hljs-type">Tuple</span>[<span class="hljs-type">Dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">int</span>], <span class="hljs-built_in">int</span>, <span class="hljs-built_in">int</span>]:
+    keys = [<span class="hljs-string">f&quot;user:<span class="hljs-subst">{i}</span>&quot;</span> <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">10_000</span>)]
+    ring3 = ConsistentHashRing([<span class="hljs-string">&quot;db-1&quot;</span>, <span class="hljs-string">&quot;db-2&quot;</span>, <span class="hljs-string">&quot;db-3&quot;</span>], vnodes=<span class="hljs-number">100</span>)
+    ring4 = ConsistentHashRing([<span class="hljs-string">&quot;db-1&quot;</span>, <span class="hljs-string">&quot;db-2&quot;</span>, <span class="hljs-string">&quot;db-3&quot;</span>, <span class="hljs-string">&quot;db-4&quot;</span>], vnodes=<span class="hljs-number">100</span>)
+    before = [ring3.get_node(k) <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> keys]
+    after = [ring4.get_node(k) <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> keys]
+    counts: <span class="hljs-type">Dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">int</span>] = {}
+    <span class="hljs-keyword">for</span> n <span class="hljs-keyword">in</span> before:
+        counts[n] = counts.get(n, <span class="hljs-number">0</span>) + <span class="hljs-number">1</span>
+    moved_ring = <span class="hljs-built_in">sum</span>(<span class="hljs-number">1</span> <span class="hljs-keyword">for</span> a, b <span class="hljs-keyword">in</span> <span class="hljs-built_in">zip</span>(before, after) <span class="hljs-keyword">if</span> a != b)
+    moved_mod = <span class="hljs-built_in">sum</span>(<span class="hljs-number">1</span> <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-built_in">len</span>(keys)) <span class="hljs-keyword">if</span> (i % <span class="hljs-number">3</span>) != (i % <span class="hljs-number">4</span>))
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;3 节点负载分布:&quot;</span>, counts)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;一致性哈希 3-&gt;4 迁移: <span class="hljs-subst">{moved_ring}</span> (<span class="hljs-subst">{moved_ring / <span class="hljs-built_in">len</span>(keys):<span class="hljs-number">.2</span>%}</span>)&quot;</span>)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;普通取模   3-&gt;4 迁移: <span class="hljs-subst">{moved_mod}</span> (<span class="hljs-subst">{moved_mod / <span class="hljs-built_in">len</span>(keys):<span class="hljs-number">.2</span>%}</span>)&quot;</span>)
+    <span class="hljs-keyword">return</span> counts, moved_ring, moved_mod
+
+
+<span class="hljs-comment"># ============================================================</span>
+<span class="hljs-comment"># 实验 2：Snowflake 发号器 + 时钟回拨保护</span>
+<span class="hljs-comment"># ============================================================</span>
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Snowflake</span>:
+    EPOCH_MS = <span class="hljs-number">1_704_067_200_000</span>  <span class="hljs-comment"># 2024-01-01 00:00:00 UTC</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, worker_id: <span class="hljs-built_in">int</span>, clock=time.time</span>):
+        <span class="hljs-keyword">if</span> <span class="hljs-keyword">not</span> <span class="hljs-number">0</span> &lt;= worker_id &lt; <span class="hljs-number">1024</span>:
+            <span class="hljs-keyword">raise</span> ValueError(<span class="hljs-string">&quot;worker_id 必须在 [0, 1023]&quot;</span>)
+        <span class="hljs-variable language_">self</span>.worker_id = worker_id
+        <span class="hljs-variable language_">self</span>.clock = clock
+        <span class="hljs-variable language_">self</span>.last_ms = -<span class="hljs-number">1</span>
+        <span class="hljs-variable language_">self</span>.seq = <span class="hljs-number">0</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_now_ms</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">int</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">int</span>(<span class="hljs-variable language_">self</span>.clock() * <span class="hljs-number">1000</span>)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">next_id</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">int</span>:
+        ms = <span class="hljs-variable language_">self</span>._now_ms()
+        <span class="hljs-keyword">if</span> ms &lt; <span class="hljs-variable language_">self</span>.last_ms:
+            drift = <span class="hljs-variable language_">self</span>.last_ms - ms
+            <span class="hljs-keyword">if</span> drift &gt; <span class="hljs-number">5</span>:
+                <span class="hljs-keyword">raise</span> RuntimeError(<span class="hljs-string">f&quot;时钟回拨 <span class="hljs-subst">{drift}</span> ms，拒绝发号并告警&quot;</span>)
+            ms = <span class="hljs-variable language_">self</span>.last_ms  <span class="hljs-comment"># 小回拨：沿用上次毫秒，序列继续递增（用尽后等待追平）</span>
+        <span class="hljs-keyword">if</span> ms == <span class="hljs-variable language_">self</span>.last_ms:
+            <span class="hljs-variable language_">self</span>.seq = (<span class="hljs-variable language_">self</span>.seq + <span class="hljs-number">1</span>) &amp; <span class="hljs-number">0xFFF</span>
+            <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.seq == <span class="hljs-number">0</span>:
+                <span class="hljs-keyword">while</span> ms &lt;= <span class="hljs-variable language_">self</span>.last_ms:
+                    ms = <span class="hljs-variable language_">self</span>._now_ms()
+        <span class="hljs-keyword">else</span>:
+            <span class="hljs-variable language_">self</span>.seq = <span class="hljs-number">0</span>
+        <span class="hljs-variable language_">self</span>.last_ms = ms
+        <span class="hljs-keyword">return</span> ((ms - <span class="hljs-variable language_">self</span>.EPOCH_MS) &lt;&lt; <span class="hljs-number">22</span>) | (<span class="hljs-variable language_">self</span>.worker_id &lt;&lt; <span class="hljs-number">12</span>) | <span class="hljs-variable language_">self</span>.seq
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">FakeClock</span>:
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, ms: <span class="hljs-built_in">int</span></span>):
+        <span class="hljs-variable language_">self</span>.ms = ms
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__call__</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">float</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.ms / <span class="hljs-number">1000.0</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">decode_id</span>(<span class="hljs-params">sid: <span class="hljs-built_in">int</span></span>) -&gt; <span class="hljs-type">Dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">int</span>]:
+    <span class="hljs-keyword">return</span> {
+        <span class="hljs-string">&quot;ms&quot;</span>: (sid &gt;&gt; <span class="hljs-number">22</span>) + Snowflake.EPOCH_MS,
+        <span class="hljs-string">&quot;worker&quot;</span>: (sid &gt;&gt; <span class="hljs-number">12</span>) &amp; <span class="hljs-number">0x3FF</span>,
+        <span class="hljs-string">&quot;seq&quot;</span>: sid &amp; <span class="hljs-number">0xFFF</span>,
+    }
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">snowflake_demo</span>() -&gt; <span class="hljs-built_in">int</span>:
+    clock = FakeClock(Snowflake.EPOCH_MS + <span class="hljs-number">1000</span>)
+    gen = Snowflake(worker_id=<span class="hljs-number">7</span>, clock=clock)
+    ids = [gen.next_id() <span class="hljs-keyword">for</span> _ <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">100</span>)]
+    <span class="hljs-keyword">assert</span> <span class="hljs-built_in">len</span>(<span class="hljs-built_in">set</span>(ids)) == <span class="hljs-number">100</span>
+    first, last = decode_id(ids[<span class="hljs-number">0</span>]), decode_id(ids[-<span class="hljs-number">1</span>])
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;同毫秒发 100 个 ID 均唯一；worker=<span class="hljs-subst">{first[<span class="hljs-string">&#x27;worker&#x27;</span>]}</span>，seq <span class="hljs-subst">{first[<span class="hljs-string">&#x27;seq&#x27;</span>]}</span> -&gt; <span class="hljs-subst">{last[<span class="hljs-string">&#x27;seq&#x27;</span>]}</span>&quot;</span>)
+    clock.ms -= <span class="hljs-number">3</span>  <span class="hljs-comment"># 小回拨</span>
+    sid = gen.next_id()
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;回拨 3ms（&lt;=5）继续发号，seq=<span class="hljs-subst">{decode_id(sid)[<span class="hljs-string">&#x27;seq&#x27;</span>]}</span>，未重复&quot;</span>)
+    clock.ms -= <span class="hljs-number">100</span>  <span class="hljs-comment"># 大回拨</span>
+    <span class="hljs-keyword">try</span>:
+        gen.next_id()
+        <span class="hljs-keyword">raise</span> AssertionError(<span class="hljs-string">&quot;大回拨应当抛错&quot;</span>)
+    <span class="hljs-keyword">except</span> RuntimeError <span class="hljs-keyword">as</span> exc:
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;回拨 100ms（&gt;5）拒绝发号: <span class="hljs-subst">{exc}</span>&quot;</span>)
+    <span class="hljs-keyword">return</span> decode_id(sid)[<span class="hljs-string">&quot;seq&quot;</span>]
+
+
+<span class="hljs-comment"># ============================================================</span>
+<span class="hljs-comment"># 实验 3：5 节点 Raft —— 选主、日志复制、current-term 提交、分区退位</span>
+<span class="hljs-comment"># ============================================================</span>
+
+<span class="hljs-meta">@dataclass</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Entry</span>:
+    term: <span class="hljs-built_in">int</span>
+    cmd: <span class="hljs-built_in">str</span>
+
+
+<span class="hljs-meta">@dataclass</span>
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">Node</span>:
+    <span class="hljs-built_in">id</span>: <span class="hljs-built_in">str</span>
+    timeout: <span class="hljs-built_in">int</span>
+    state: <span class="hljs-built_in">str</span> = <span class="hljs-string">&quot;Follower&quot;</span>
+    term: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    voted_for: <span class="hljs-type">Optional</span>[<span class="hljs-built_in">str</span>] = <span class="hljs-literal">None</span>
+    timer: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    leader: <span class="hljs-type">Optional</span>[<span class="hljs-built_in">str</span>] = <span class="hljs-literal">None</span>
+    log: <span class="hljs-type">List</span>[Entry] = field(default_factory=<span class="hljs-keyword">lambda</span>: [Entry(<span class="hljs-number">0</span>, <span class="hljs-string">&quot;&quot;</span>)])  <span class="hljs-comment"># index 0 为哨兵</span>
+    commit_index: <span class="hljs-built_in">int</span> = <span class="hljs-number">0</span>
+    next_index: <span class="hljs-type">Dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">int</span>] = field(default_factory=<span class="hljs-built_in">dict</span>)
+    match_index: <span class="hljs-type">Dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">int</span>] = field(default_factory=<span class="hljs-built_in">dict</span>)
+
+<span class="hljs-meta">    @property</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">last_index</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">int</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">len</span>(<span class="hljs-variable language_">self</span>.log) - <span class="hljs-number">1</span>
+
+<span class="hljs-meta">    @property</span>
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">last_term</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">int</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-variable language_">self</span>.log[-<span class="hljs-number">1</span>].term
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">RaftCluster</span>:
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self, nodes: <span class="hljs-type">List</span>[Node]</span>):
+        <span class="hljs-variable language_">self</span>.nodes = {n.<span class="hljs-built_in">id</span>: n <span class="hljs-keyword">for</span> n <span class="hljs-keyword">in</span> nodes}
+        <span class="hljs-variable language_">self</span>.ids = [n.<span class="hljs-built_in">id</span> <span class="hljs-keyword">for</span> n <span class="hljs-keyword">in</span> nodes]
+        <span class="hljs-variable language_">self</span>.isolated: <span class="hljs-type">Optional</span>[<span class="hljs-type">Set</span>[<span class="hljs-built_in">str</span>]] = <span class="hljs-literal">None</span>  <span class="hljs-comment"># 非 None：这些节点与其余节点网络分区</span>
+        <span class="hljs-variable language_">self</span>.tick = <span class="hljs-number">0</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">quorum</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-built_in">int</span>:
+        <span class="hljs-keyword">return</span> <span class="hljs-built_in">len</span>(<span class="hljs-variable language_">self</span>.ids) // <span class="hljs-number">2</span> + <span class="hljs-number">1</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">connected</span>(<span class="hljs-params">self, a: <span class="hljs-built_in">str</span>, b: <span class="hljs-built_in">str</span></span>) -&gt; <span class="hljs-built_in">bool</span>:
+        <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.isolated <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span>:
+            <span class="hljs-keyword">return</span> <span class="hljs-literal">True</span>
+        <span class="hljs-keyword">return</span> (a <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.isolated) == (b <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.isolated)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">leaders</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-type">List</span>[Node]:
+        <span class="hljs-keyword">return</span> [n <span class="hljs-keyword">for</span> n <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.nodes.values() <span class="hljs-keyword">if</span> n.state == <span class="hljs-string">&quot;Leader&quot;</span>]
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">step</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-variable language_">self</span>.tick += <span class="hljs-number">1</span>
+        <span class="hljs-comment"># 1) Leader 向同分区节点复制日志，并尝试推进提交点</span>
+        <span class="hljs-keyword">for</span> leader <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.leaders():
+            <span class="hljs-keyword">for</span> pid <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.ids:
+                <span class="hljs-keyword">if</span> pid == leader.<span class="hljs-built_in">id</span> <span class="hljs-keyword">or</span> <span class="hljs-keyword">not</span> <span class="hljs-variable language_">self</span>.connected(leader.<span class="hljs-built_in">id</span>, pid):
+                    <span class="hljs-keyword">continue</span>
+                <span class="hljs-variable language_">self</span>._replicate(leader, <span class="hljs-variable language_">self</span>.nodes[pid])
+            <span class="hljs-variable language_">self</span>._advance_commit(leader)
+        <span class="hljs-comment"># 2) 非 Leader 计时；超时则发起选举</span>
+        <span class="hljs-keyword">for</span> n <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.nodes.values():
+            <span class="hljs-keyword">if</span> n.state == <span class="hljs-string">&quot;Leader&quot;</span>:
+                <span class="hljs-keyword">continue</span>
+            n.timer += <span class="hljs-number">1</span>
+            <span class="hljs-keyword">if</span> n.timer &gt;= n.timeout:
+                <span class="hljs-variable language_">self</span>._start_election(n)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_start_election</span>(<span class="hljs-params">self, n: Node</span>) -&gt; <span class="hljs-literal">None</span>:
+        n.term += <span class="hljs-number">1</span>
+        n.state = <span class="hljs-string">&quot;Candidate&quot;</span>
+        n.voted_for = n.<span class="hljs-built_in">id</span>
+        n.timer = <span class="hljs-number">0</span>
+        n.leader = <span class="hljs-literal">None</span>
+        votes = <span class="hljs-number">1</span>
+        <span class="hljs-keyword">for</span> pid <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.ids:
+            <span class="hljs-keyword">if</span> pid == n.<span class="hljs-built_in">id</span> <span class="hljs-keyword">or</span> <span class="hljs-keyword">not</span> <span class="hljs-variable language_">self</span>.connected(n.<span class="hljs-built_in">id</span>, pid):
+                <span class="hljs-keyword">continue</span>
+            peer = <span class="hljs-variable language_">self</span>.nodes[pid]
+            <span class="hljs-keyword">if</span> peer.term &gt; n.term:
+                n.term = peer.term
+                n.state = <span class="hljs-string">&quot;Follower&quot;</span>
+                n.voted_for = <span class="hljs-literal">None</span>
+                n.timer = <span class="hljs-number">0</span>
+                <span class="hljs-keyword">return</span>
+            <span class="hljs-keyword">if</span> peer.term &lt; n.term:
+                peer.term = n.term
+                peer.voted_for = <span class="hljs-literal">None</span>
+                peer.state = <span class="hljs-string">&quot;Follower&quot;</span>
+            up_to_date = (n.last_term &gt; peer.last_term) <span class="hljs-keyword">or</span> (
+                n.last_term == peer.last_term <span class="hljs-keyword">and</span> n.last_index &gt;= peer.last_index
+            )
+            <span class="hljs-keyword">if</span> up_to_date <span class="hljs-keyword">and</span> (peer.voted_for <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">or</span> peer.voted_for == n.<span class="hljs-built_in">id</span>):
+                peer.voted_for = n.<span class="hljs-built_in">id</span>
+                peer.timer = <span class="hljs-number">0</span>
+                votes += <span class="hljs-number">1</span>
+        <span class="hljs-keyword">if</span> votes &gt;= <span class="hljs-variable language_">self</span>.quorum():
+            n.state = <span class="hljs-string">&quot;Leader&quot;</span>
+            n.leader = n.<span class="hljs-built_in">id</span>
+            n.next_index = {pid: n.last_index + <span class="hljs-number">1</span> <span class="hljs-keyword">for</span> pid <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.ids <span class="hljs-keyword">if</span> pid != n.<span class="hljs-built_in">id</span>}
+            n.match_index = {pid: <span class="hljs-number">0</span> <span class="hljs-keyword">for</span> pid <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.ids <span class="hljs-keyword">if</span> pid != n.<span class="hljs-built_in">id</span>}
+            <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;t=<span class="hljs-subst">{self.tick}</span>: <span class="hljs-subst">{n.<span class="hljs-built_in">id</span>}</span> 当选 Leader（term=<span class="hljs-subst">{n.term}</span>，得票 <span class="hljs-subst">{votes}</span>/<span class="hljs-subst">{<span class="hljs-built_in">len</span>(self.ids)}</span>）&quot;</span>)
+        <span class="hljs-keyword">else</span>:
+            <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;t=<span class="hljs-subst">{self.tick}</span>: <span class="hljs-subst">{n.<span class="hljs-built_in">id</span>}</span> 发起选举（term=<span class="hljs-subst">{n.term}</span>）仅得 <span class="hljs-subst">{votes}</span>/<span class="hljs-subst">{<span class="hljs-built_in">len</span>(self.ids)}</span> 票，未达多数派&quot;</span>)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">submit</span>(<span class="hljs-params">self, leader_id: <span class="hljs-built_in">str</span>, cmd: <span class="hljs-built_in">str</span></span>) -&gt; <span class="hljs-literal">None</span>:
+        leader = <span class="hljs-variable language_">self</span>.nodes[leader_id]
+        <span class="hljs-keyword">if</span> leader.state != <span class="hljs-string">&quot;Leader&quot;</span>:
+            <span class="hljs-keyword">raise</span> RuntimeError(<span class="hljs-string">f&quot;<span class="hljs-subst">{leader_id}</span> 当前不是 Leader&quot;</span>)
+        leader.log.append(Entry(leader.term, cmd))
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;t=<span class="hljs-subst">{self.tick}</span>: 向 <span class="hljs-subst">{leader.<span class="hljs-built_in">id</span>}</span> 提交 <span class="hljs-subst">{cmd}</span>（index=<span class="hljs-subst">{leader.last_index}</span>, term=<span class="hljs-subst">{leader.term}</span>）&quot;</span>)
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_replicate</span>(<span class="hljs-params">self, leader: Node, peer: Node</span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-keyword">if</span> peer.term &gt; leader.term:
+            <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;t=<span class="hljs-subst">{self.tick}</span>: 旧 Leader <span class="hljs-subst">{leader.<span class="hljs-built_in">id</span>}</span>（term=<span class="hljs-subst">{leader.term}</span>）见到更高 term=<span class="hljs-subst">{peer.term}</span>，退位为 Follower&quot;</span>)
+            leader.state = <span class="hljs-string">&quot;Follower&quot;</span>
+            leader.term = peer.term
+            leader.voted_for = <span class="hljs-literal">None</span>
+            leader.timer = <span class="hljs-number">0</span>
+            leader.leader = <span class="hljs-literal">None</span>
+            <span class="hljs-keyword">return</span>
+        next_idx = leader.next_index.get(peer.<span class="hljs-built_in">id</span>, leader.last_index + <span class="hljs-number">1</span>)
+        prev_idx = next_idx - <span class="hljs-number">1</span>
+        prev_term = leader.log[prev_idx].term <span class="hljs-keyword">if</span> prev_idx &gt;= <span class="hljs-number">0</span> <span class="hljs-keyword">else</span> <span class="hljs-number">0</span>
+        <span class="hljs-keyword">if</span> prev_idx &gt; peer.last_index <span class="hljs-keyword">or</span> (prev_idx &gt;= <span class="hljs-number">0</span> <span class="hljs-keyword">and</span> peer.log[prev_idx].term != prev_term):
+            leader.next_index[peer.<span class="hljs-built_in">id</span>] = <span class="hljs-built_in">max</span>(<span class="hljs-number">1</span>, next_idx - <span class="hljs-number">1</span>)  <span class="hljs-comment"># 回退重试</span>
+            <span class="hljs-keyword">return</span>
+        <span class="hljs-keyword">for</span> offset, entry <span class="hljs-keyword">in</span> <span class="hljs-built_in">enumerate</span>(leader.log[next_idx:]):
+            idx = next_idx + offset
+            <span class="hljs-keyword">if</span> idx &lt;= peer.last_index:
+                <span class="hljs-keyword">if</span> peer.log[idx].term != entry.term:
+                    <span class="hljs-keyword">del</span> peer.log[idx:]  <span class="hljs-comment"># 冲突：截断 follower 的未提交尾部</span>
+                    peer.log.append(entry)
+            <span class="hljs-keyword">else</span>:
+                peer.log.append(entry)
+        peer.term = leader.term
+        peer.voted_for = <span class="hljs-literal">None</span>
+        peer.state = <span class="hljs-string">&quot;Follower&quot;</span>
+        peer.leader = leader.<span class="hljs-built_in">id</span>
+        peer.timer = <span class="hljs-number">0</span>
+        matched = leader.last_index
+        peer.commit_index = <span class="hljs-built_in">max</span>(peer.commit_index, <span class="hljs-built_in">min</span>(leader.commit_index, matched))
+        leader.match_index[peer.<span class="hljs-built_in">id</span>] = <span class="hljs-built_in">max</span>(leader.match_index.get(peer.<span class="hljs-built_in">id</span>, <span class="hljs-number">0</span>), matched)
+        leader.next_index[peer.<span class="hljs-built_in">id</span>] = matched + <span class="hljs-number">1</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">_advance_commit</span>(<span class="hljs-params">self, leader: Node</span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-keyword">for</span> idx <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(leader.last_index, leader.commit_index, -<span class="hljs-number">1</span>):
+            <span class="hljs-keyword">if</span> leader.log[idx].term != leader.term:
+                <span class="hljs-keyword">continue</span>  <span class="hljs-comment"># current-term commit 规则：只直接提交当前任期条目</span>
+            count = <span class="hljs-number">1</span>
+            <span class="hljs-keyword">for</span> pid <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.ids:
+                <span class="hljs-keyword">if</span> pid == leader.<span class="hljs-built_in">id</span>:
+                    <span class="hljs-keyword">continue</span>
+                <span class="hljs-keyword">if</span> <span class="hljs-variable language_">self</span>.connected(leader.<span class="hljs-built_in">id</span>, pid) <span class="hljs-keyword">and</span> leader.match_index.get(pid, <span class="hljs-number">0</span>) &gt;= idx:
+                    count += <span class="hljs-number">1</span>
+            <span class="hljs-keyword">if</span> count &gt;= <span class="hljs-variable language_">self</span>.quorum():
+                leader.commit_index = idx
+                <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;t=<span class="hljs-subst">{self.tick}</span>: <span class="hljs-subst">{leader.<span class="hljs-built_in">id</span>}</span> 提交至 index=<span class="hljs-subst">{idx}</span>（当前任期条目，<span class="hljs-subst">{count}</span>/<span class="hljs-subst">{<span class="hljs-built_in">len</span>(self.ids)}</span> 副本）&quot;</span>)
+                <span class="hljs-keyword">break</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">run_raft_scenario</span>() -&gt; RaftCluster:
+    nodes = [
+        Node(<span class="hljs-string">&quot;N1&quot;</span>, timeout=<span class="hljs-number">4</span>),
+        Node(<span class="hljs-string">&quot;N2&quot;</span>, timeout=<span class="hljs-number">7</span>),
+        Node(<span class="hljs-string">&quot;N3&quot;</span>, timeout=<span class="hljs-number">5</span>),
+        Node(<span class="hljs-string">&quot;N4&quot;</span>, timeout=<span class="hljs-number">9</span>),
+        Node(<span class="hljs-string">&quot;N5&quot;</span>, timeout=<span class="hljs-number">11</span>),
+    ]
+    cluster = RaftCluster(nodes)
+    n1, n3 = nodes[<span class="hljs-number">0</span>], nodes[<span class="hljs-number">2</span>]
+
+    <span class="hljs-comment"># 阶段 1：正常选主并提交 3 条日志</span>
+    <span class="hljs-keyword">for</span> _ <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">4</span>):
+        cluster.step()
+    <span class="hljs-keyword">assert</span> n1.state == <span class="hljs-string">&quot;Leader&quot;</span>
+    <span class="hljs-keyword">for</span> cmd <span class="hljs-keyword">in</span> [<span class="hljs-string">&quot;x=1&quot;</span>, <span class="hljs-string">&quot;x=2&quot;</span>, <span class="hljs-string">&quot;x=3&quot;</span>]:
+        cluster.submit(<span class="hljs-string">&quot;N1&quot;</span>, cmd)
+        <span class="hljs-keyword">for</span> _ <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">2</span>):
+            cluster.step()
+    <span class="hljs-keyword">assert</span> n1.commit_index == <span class="hljs-number">3</span>
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;[阶段1] N1 提交完成: commit=<span class="hljs-subst">{n1.commit_index}</span>, 日志=<span class="hljs-subst">{[e.cmd <span class="hljs-keyword">for</span> e <span class="hljs-keyword">in</span> n1.log[<span class="hljs-number">1</span>:]]}</span>&quot;</span>)
+
+    <span class="hljs-comment"># 阶段 2：分区 {N1,N2} | {N3,N4,N5}；旧 Leader 只能把 x=4 复制给 N2，无法提交</span>
+    cluster.isolated = {<span class="hljs-string">&quot;N1&quot;</span>, <span class="hljs-string">&quot;N2&quot;</span>}
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;t=<span class="hljs-subst">{cluster.tick}</span>: [网络分区] {{N1, N2}} 与 {{N3, N4, N5}} 失联&quot;</span>)
+    cluster.submit(<span class="hljs-string">&quot;N1&quot;</span>, <span class="hljs-string">&quot;x=4&quot;</span>)
+    <span class="hljs-keyword">for</span> _ <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">2</span>):
+        cluster.step()
+    <span class="hljs-keyword">assert</span> n1.commit_index == <span class="hljs-number">3</span> <span class="hljs-keyword">and</span> n1.log[<span class="hljs-number">4</span>].cmd == <span class="hljs-string">&quot;x=4&quot;</span>
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;[阶段2] N1 把 x=4 复制到 N2，但 commit_index 仍为 <span class="hljs-subst">{n1.commit_index}</span>（2/5 副本，不能提交）&quot;</span>)
+
+    <span class="hljs-comment"># 阶段 3：多数派一侧超时，N3 当选 term=2 的新 Leader</span>
+    <span class="hljs-keyword">for</span> _ <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">7</span>):
+        cluster.step()
+        <span class="hljs-keyword">if</span> n3.state == <span class="hljs-string">&quot;Leader&quot;</span>:
+            <span class="hljs-keyword">break</span>
+    <span class="hljs-keyword">assert</span> n3.state == <span class="hljs-string">&quot;Leader&quot;</span> <span class="hljs-keyword">and</span> n3.term == <span class="hljs-number">2</span>
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;[阶段3] 多数派一侧选出新 Leader: N3（term=<span class="hljs-subst">{n3.term}</span>）；旧 Leader N1 仍停留在 term=<span class="hljs-subst">{n1.term}</span>&quot;</span>)
+
+    <span class="hljs-comment"># 阶段 4：新 Leader 在当前任期提交 x=5</span>
+    cluster.submit(<span class="hljs-string">&quot;N3&quot;</span>, <span class="hljs-string">&quot;x=5&quot;</span>)
+    <span class="hljs-keyword">for</span> _ <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">3</span>):
+        cluster.step()
+    <span class="hljs-keyword">assert</span> n3.commit_index == <span class="hljs-number">4</span>
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;[阶段4] N3 提交 x=5 至 index=4，日志=<span class="hljs-subst">{[e.cmd <span class="hljs-keyword">for</span> e <span class="hljs-keyword">in</span> n3.log[<span class="hljs-number">1</span>:]]}</span>&quot;</span>)
+
+    <span class="hljs-comment"># 阶段 5：网络恢复；旧 Leader 退位，N3 把 x=5 同步到 N1/N2 并覆盖未提交的 x=4</span>
+    cluster.isolated = <span class="hljs-literal">None</span>
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;t=<span class="hljs-subst">{cluster.tick}</span>: [网络恢复] 全集群重新连通&quot;</span>)
+    <span class="hljs-keyword">for</span> _ <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">5</span>):
+        cluster.step()
+
+    <span class="hljs-comment"># 验收断言</span>
+    logs = {n.<span class="hljs-built_in">id</span>: [(e.term, e.cmd) <span class="hljs-keyword">for</span> e <span class="hljs-keyword">in</span> n.log[<span class="hljs-number">1</span>:]] <span class="hljs-keyword">for</span> n <span class="hljs-keyword">in</span> cluster.nodes.values()}
+    <span class="hljs-keyword">assert</span> <span class="hljs-built_in">len</span>({<span class="hljs-built_in">tuple</span>(v) <span class="hljs-keyword">for</span> v <span class="hljs-keyword">in</span> logs.values()}) == <span class="hljs-number">1</span>, logs
+    <span class="hljs-keyword">assert</span> <span class="hljs-built_in">all</span>(n.commit_index == <span class="hljs-number">4</span> <span class="hljs-keyword">for</span> n <span class="hljs-keyword">in</span> cluster.nodes.values())
+    <span class="hljs-keyword">assert</span> <span class="hljs-built_in">all</span>(<span class="hljs-string">&quot;x=4&quot;</span> <span class="hljs-keyword">not</span> <span class="hljs-keyword">in</span> [e.cmd <span class="hljs-keyword">for</span> e <span class="hljs-keyword">in</span> n.log[<span class="hljs-number">1</span>:]] <span class="hljs-keyword">for</span> n <span class="hljs-keyword">in</span> cluster.nodes.values())
+    <span class="hljs-keyword">assert</span> <span class="hljs-built_in">all</span>(<span class="hljs-string">&quot;x=5&quot;</span> <span class="hljs-keyword">in</span> [e.cmd <span class="hljs-keyword">for</span> e <span class="hljs-keyword">in</span> n.log[<span class="hljs-number">1</span>:]] <span class="hljs-keyword">for</span> n <span class="hljs-keyword">in</span> cluster.nodes.values())
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;[验收] 五节点日志完全一致: <span class="hljs-subst">{logs[<span class="hljs-string">&#x27;N1&#x27;</span>]}</span>&quot;</span>)
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;[验收] 已提交 x=1,2,3,5 全部保留；未提交的 x=4 被新 Leader 的 x=5 覆盖；N1 已退位&quot;</span>)
+    <span class="hljs-keyword">return</span> cluster
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">main</span>() -&gt; <span class="hljs-literal">None</span>:
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;=== 实验 1：一致性哈希 vs 普通取模（10,000 键，3 节点扩 4 节点） ===&quot;</span>)
+    sharding_demo()
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;\n=== 实验 2：Snowflake 发号与时钟回拨 ===&quot;</span>)
+    snowflake_demo()
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;\n=== 实验 3：5 节点 Raft 选主/复制/分区/退位 ===&quot;</span>)
+    run_raft_scenario()
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;\n[全部通过] 分片、发号、共识三个实验均满足验收断言&quot;</span>)
+
+
+<span class="hljs-keyword">if</span> __name__ == <span class="hljs-string">&quot;__main__&quot;</span>:
+    main()</code></pre></div>
+<h3 id="关键代码-2test_labpy把验收写成测试"><a class="heading-anchor" href="#关键代码-2test_labpy把验收写成测试" aria-hidden="true">#</a>关键代码 2：<code>test_lab.py</code>（把验收写成测试）</h3>
+<div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-keyword">import</span> contextlib
+<span class="hljs-keyword">import</span> io
+<span class="hljs-keyword">import</span> unittest
+
+<span class="hljs-keyword">from</span> lab <span class="hljs-keyword">import</span> ConsistentHashRing, FakeClock, Snowflake, decode_id, run_raft_scenario
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">TestSharding</span>(unittest.TestCase):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">test_ring_migration_far_below_modulo</span>(<span class="hljs-params">self</span>):
+        keys = [<span class="hljs-string">f&quot;user:<span class="hljs-subst">{i}</span>&quot;</span> <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">3000</span>)]
+        ring3 = ConsistentHashRing([<span class="hljs-string">&quot;db-1&quot;</span>, <span class="hljs-string">&quot;db-2&quot;</span>, <span class="hljs-string">&quot;db-3&quot;</span>], vnodes=<span class="hljs-number">100</span>)
+        ring4 = ConsistentHashRing([<span class="hljs-string">&quot;db-1&quot;</span>, <span class="hljs-string">&quot;db-2&quot;</span>, <span class="hljs-string">&quot;db-3&quot;</span>, <span class="hljs-string">&quot;db-4&quot;</span>], vnodes=<span class="hljs-number">100</span>)
+        before = [ring3.get_node(k) <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> keys]
+        after = [ring4.get_node(k) <span class="hljs-keyword">for</span> k <span class="hljs-keyword">in</span> keys]
+        moved_ring = <span class="hljs-built_in">sum</span>(a != b <span class="hljs-keyword">for</span> a, b <span class="hljs-keyword">in</span> <span class="hljs-built_in">zip</span>(before, after))
+        moved_mod = <span class="hljs-built_in">sum</span>((i % <span class="hljs-number">3</span>) != (i % <span class="hljs-number">4</span>) <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-built_in">len</span>(keys)))
+        <span class="hljs-variable language_">self</span>.assertLess(moved_ring, moved_mod // <span class="hljs-number">2</span>)          <span class="hljs-comment"># 一致性哈希迁移远小于取模</span>
+        <span class="hljs-variable language_">self</span>.assertLess(moved_ring / <span class="hljs-built_in">len</span>(keys), <span class="hljs-number">0.35</span>)        <span class="hljs-comment"># 理论约 1/4</span>
+        <span class="hljs-variable language_">self</span>.assertGreater(moved_mod / <span class="hljs-built_in">len</span>(keys), <span class="hljs-number">0.60</span>)      <span class="hljs-comment"># 理论约 3/4</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">test_ring_is_deterministic</span>(<span class="hljs-params">self</span>):
+        r1 = ConsistentHashRing([<span class="hljs-string">&quot;a&quot;</span>, <span class="hljs-string">&quot;b&quot;</span>, <span class="hljs-string">&quot;c&quot;</span>])
+        r2 = ConsistentHashRing([<span class="hljs-string">&quot;a&quot;</span>, <span class="hljs-string">&quot;b&quot;</span>, <span class="hljs-string">&quot;c&quot;</span>])
+        <span class="hljs-variable language_">self</span>.assertEqual(r1.get_node(<span class="hljs-string">&quot;user:42&quot;</span>), r2.get_node(<span class="hljs-string">&quot;user:42&quot;</span>))
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">TestSnowflake</span>(unittest.TestCase):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">test_same_ms_unique_and_bits</span>(<span class="hljs-params">self</span>):
+        clock = FakeClock(Snowflake.EPOCH_MS + <span class="hljs-number">5000</span>)
+        gen = Snowflake(worker_id=<span class="hljs-number">7</span>, clock=clock)
+        ids = [gen.next_id() <span class="hljs-keyword">for</span> _ <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">1000</span>)]
+        <span class="hljs-variable language_">self</span>.assertEqual(<span class="hljs-built_in">len</span>(<span class="hljs-built_in">set</span>(ids)), <span class="hljs-number">1000</span>)                <span class="hljs-comment"># 同毫秒 1000 个不重复</span>
+        <span class="hljs-keyword">for</span> sid <span class="hljs-keyword">in</span> ids:
+            d = decode_id(sid)
+            <span class="hljs-variable language_">self</span>.assertEqual(d[<span class="hljs-string">&quot;worker&quot;</span>], <span class="hljs-number">7</span>)
+            <span class="hljs-variable language_">self</span>.assertEqual(d[<span class="hljs-string">&quot;ms&quot;</span>], Snowflake.EPOCH_MS + <span class="hljs-number">5000</span>)
+        <span class="hljs-variable language_">self</span>.assertEqual([decode_id(i)[<span class="hljs-string">&quot;seq&quot;</span>] <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> ids], <span class="hljs-built_in">list</span>(<span class="hljs-built_in">range</span>(<span class="hljs-number">1000</span>)))
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">test_rollback_guard</span>(<span class="hljs-params">self</span>):
+        clock = FakeClock(Snowflake.EPOCH_MS + <span class="hljs-number">5000</span>)
+        gen = Snowflake(worker_id=<span class="hljs-number">1</span>, clock=clock)
+        gen.next_id()
+        clock.ms -= <span class="hljs-number">3</span>
+        <span class="hljs-variable language_">self</span>.assertIsInstance(gen.next_id(), <span class="hljs-built_in">int</span>)            <span class="hljs-comment"># 小回拨继续发号</span>
+        clock.ms -= <span class="hljs-number">100</span>
+        <span class="hljs-keyword">with</span> <span class="hljs-variable language_">self</span>.assertRaises(RuntimeError):                <span class="hljs-comment"># 大回拨拒绝</span>
+            gen.next_id()
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">TestRaft</span>(unittest.TestCase):
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">test_committed_entries_survive_partition</span>(<span class="hljs-params">self</span>):
+        <span class="hljs-keyword">with</span> contextlib.redirect_stdout(io.StringIO()):
+            cluster = run_raft_scenario()
+        logs = {n.<span class="hljs-built_in">id</span>: [(e.term, e.cmd) <span class="hljs-keyword">for</span> e <span class="hljs-keyword">in</span> n.log[<span class="hljs-number">1</span>:]] <span class="hljs-keyword">for</span> n <span class="hljs-keyword">in</span> cluster.nodes.values()}
+        <span class="hljs-variable language_">self</span>.assertEqual(<span class="hljs-built_in">len</span>({<span class="hljs-built_in">tuple</span>(v) <span class="hljs-keyword">for</span> v <span class="hljs-keyword">in</span> logs.values()}), <span class="hljs-number">1</span>)   <span class="hljs-comment"># 五节点日志一致</span>
+        cmds = [cmd <span class="hljs-keyword">for</span> _, cmd <span class="hljs-keyword">in</span> logs[<span class="hljs-string">&quot;N1&quot;</span>]]
+        <span class="hljs-variable language_">self</span>.assertEqual(cmds, [<span class="hljs-string">&quot;x=1&quot;</span>, <span class="hljs-string">&quot;x=2&quot;</span>, <span class="hljs-string">&quot;x=3&quot;</span>, <span class="hljs-string">&quot;x=5&quot;</span>])           <span class="hljs-comment"># 已提交保留，未提交被覆盖</span>
+        <span class="hljs-variable language_">self</span>.assertNotIn(<span class="hljs-string">&quot;x=4&quot;</span>, cmds)
+        <span class="hljs-keyword">for</span> n <span class="hljs-keyword">in</span> cluster.nodes.values():
+            <span class="hljs-variable language_">self</span>.assertEqual(n.commit_index, <span class="hljs-number">4</span>)
+        <span class="hljs-variable language_">self</span>.assertEqual(cluster.nodes[<span class="hljs-string">&quot;N1&quot;</span>].state, <span class="hljs-string">&quot;Follower&quot;</span>)       <span class="hljs-comment"># 旧 Leader 已退位</span>
+
+
+<span class="hljs-keyword">if</span> __name__ == <span class="hljs-string">&quot;__main__&quot;</span>:
+    unittest.main()</code></pre></div>
+<h3 id="运行输出与解读"><a class="heading-anchor" href="#运行输出与解读" aria-hidden="true">#</a>运行输出与解读</h3>
+<p><code>python3 lab.py</code> 预期输出（与代码中的断言一致；不同 Python 版本输出格式一致）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">=== 实验 1：一致性哈希 vs 普通取模（10,000 键，3 节点扩 4 节点） ===
+3 节点负载分布: {'db-1': 3408, 'db-2': 2929, 'db-3': 3663}
+一致性哈希 3-&gt;4 迁移: 2065 (20.65%)
+普通取模   3-&gt;4 迁移: 7498 (74.98%)
+
+=== 实验 2：Snowflake 发号与时钟回拨 ===
+同毫秒发 100 个 ID 均唯一；worker=7，seq 0 -&gt; 99
+回拨 3ms（&lt;=5）继续发号，seq=100，未重复
+回拨 100ms（&gt;5）拒绝发号: 时钟回拨 103 ms，拒绝发号并告警
+
+=== 实验 3：5 节点 Raft 选主/复制/分区/退位 ===
+t=4: N1 当选 Leader（term=1，得票 5/5）
+t=4: 向 N1 提交 x=1（index=1, term=1）
+t=5: N1 提交至 index=1（当前任期条目，5/5 副本）
+t=6: 向 N1 提交 x=2（index=2, term=1）
+t=7: N1 提交至 index=2（当前任期条目，5/5 副本）
+t=8: 向 N1 提交 x=3（index=3, term=1）
+t=9: N1 提交至 index=3（当前任期条目，5/5 副本）
+[阶段1] N1 提交完成: commit=3, 日志=['x=1', 'x=2', 'x=3']
+t=10: [网络分区] {N1, N2} 与 {N3, N4, N5} 失联
+t=10: 向 N1 提交 x=4（index=4, term=1）
+[阶段2] N1 把 x=4 复制到 N2，但 commit_index 仍为 3（2/5 副本，不能提交）
+t=14: N3 当选 Leader（term=2，得票 3/5）
+[阶段3] 多数派一侧选出新 Leader: N3（term=2）；旧 Leader N1 仍停留在 term=1
+t=14: 向 N3 提交 x=5（index=4, term=2）
+t=15: N3 提交至 index=4（当前任期条目，3/5 副本）
+[阶段4] N3 提交 x=5 至 index=4，日志=['x=1', 'x=2', 'x=3', 'x=5']
+t=17: [网络恢复] 全集群重新连通
+t=18: 旧 Leader N1（term=1）见到更高 term=2，退位为 Follower
+[验收] 五节点日志完全一致: [(1, 'x=1'), (1, 'x=2'), (1, 'x=3'), (2, 'x=5')]
+[验收] 已提交 x=1,2,3,5 全部保留；未提交的 x=4 被新 Leader 的 x=5 覆盖；N1 已退位
+
+[全部通过] 分片、发号、共识三个实验均满足验收断言</code></pre></div>
+<p><code>python3 -m unittest -v test_lab</code> 预期输出（5 个用例全部 <code>ok</code>）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">test_committed_entries_survive_partition (test_lab.TestRaft.test_committed_entries_survive_partition) ... ok
+test_ring_is_deterministic (test_lab.TestSharding.test_ring_is_deterministic) ... ok
+test_ring_migration_far_below_modulo (test_lab.TestSharding.test_ring_migration_far_below_modulo) ... ok
+test_rollback_guard (test_lab.TestSnowflake.test_rollback_guard) ... ok
+test_same_ms_unique_and_bits (test_lab.TestSnowflake.test_same_ms_unique_and_bits) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.050s
+
+OK</code></pre></div>
+<p>（<code>Ran 5 tests in ...</code> 的耗时随机器而异，看到 <code>OK</code> 即通过。）</p>
+<p><strong>怎么读实验 3 的输出</strong>：<code>t=10</code> 分区后，N1 把 <code>x=4</code> 复制给 N2，<code>matchIndex</code> 只有 2 个副本，达不到 Q=3，所以 <code>commit_index</code> 停在 3；<code>t=14</code> 多数派一侧 N3（term=2）当选并提交 <code>x=5</code>（索引 4、term=2），因为它是<strong>当前 term</strong> 的条目，可以凭 3/5 副本直接提交；<code>t=18</code> 网络恢复后，N1 发现 N3 的 term=2 更高，先退位，随后 N3 把 <code>x=5</code> 复制给 N1/N2，N1/N2 在索引 4 处发现旧的 term=1 的 <code>x=4</code> 与新日志冲突，截断后写入 <code>x=5</code>。最终 <code>x=4</code> 消失而 <code>x=1,2,3,5</code> 保留——这就是「未提交日志可被覆盖、已提交日志不丢」的最小实证。</p>
+<h3 id="验收标准"><a class="heading-anchor" href="#验收标准" aria-hidden="true">#</a>验收标准</h3>
+<ul>
+<li><strong>实验 1</strong>：<code>lab.py</code> 输出中一致性哈希迁移率 &lt; 35%、普通取模迁移率 &gt; 60%，两者差距至少 2 倍；你能解释「为什么不是只搬 1/4 给新机器」以及虚拟节点 K 的作用。</li>
+<li><strong>实验 2</strong>：1000 个同毫秒 ID 唯一、<code>worker=7</code>、<code>seq</code> 连续；回拨 3 ms 不报错、回拨 100 ms 抛 <code>RuntimeError</code>；你能说出 <code>EPOCH_MS</code>、41/10/12 位宽与回拨阈值 5 ms 的含义，以及 <code>worker_id</code> 冲突会怎样。</li>
+<li><strong>实验 3</strong>：五节点最终日志完全一致且为 <code>[(1,'x=1'), (1,'x=2'), (1,'x=3'), (2,'x=5')]</code>；<code>x=4</code> 在任何节点都不存在；五节点 <code>commit_index=4</code>；N1 最终为 <code>Follower</code>；<code>unittest</code> 5 个用例全 <code>ok</code>。</li>
+<li><strong>能讲清安全性</strong>：不看代码，向别人解释三个问题——① N1 为什么不能提交 <code>x=4</code>（2/5 未达多数派）；② N3 为什么能提交 <code>x=5</code>（当前 term + 3/5）；③ <code>x=4</code> 为什么可以被覆盖而 <code>x=1,2,3</code> 不会丢（后者是已提交前缀，日志新旧规则 + current-term 提交保证新 Leader 必含它们）。</li>
+<li><strong>测试不是摆设</strong>：能说明每条断言在验证哪条性质；若把 <code>_advance_commit</code> 里的 <code>if leader.log[idx].term != leader.term: continue</code> 删掉，实验 3 的断言是否还能通过？为什么在更复杂的故障序列下会出问题？（提示：本场景的 <code>x=4</code> 在旧 term 上只有 2 副本，即便没有 current-term 规则也不会被 N1 提交；需要构造论文图 8 的反例才能暴露风险。）</li>
+<li><strong>边界认知</strong>：这是教学模拟，不是生产 Raft——消息同步无网络延迟/丢包、日志不持久化、未实现快照/成员变更/PreVote/批处理、选举是确定性超时。真实系统（etcd、TiKV）还需要处理 RPC 重试、磁盘 fsync、fsync 延迟、反向代理、Multi-Raft 分片等；别把仿真结论直接当生产参数。</li>
+</ul>
+<h3 id="可选扩展"><a class="heading-anchor" href="#可选扩展" aria-hidden="true">#</a>可选扩展</h3>
+<ul>
+<li><strong>网络故障注入</strong>：给 <code>step()</code> 加随机丢包/延迟，让 <code>RequestVote</code>/<code>AppendEntries</code> 有概率丢失，观察选举耗时、选票瓜分、重试与日志回退次数；统计 <code>leader_changes</code>。</li>
+<li><strong>持久化与重启</strong>：给 <code>Node</code> 加 <code>save_state()</code>/<code>load_state()</code>，把 <code>term</code>、<code>voted_for</code>、<code>log</code>、<code>commit_index</code> 落盘；模拟 follower 崩溃重启后是否还能正确投票与补日志（对应 Raft 的持久化要求）。</li>
+<li><strong>论文图 8 反例</strong>：手工构造「旧 term 条目在多数派但未提交」的场景，分别启用/关闭 current-term 提交规则，观察已提交条目是否会被覆盖，把过程写进 README 作为演练记录。</li>
+<li><strong>端到端订单分片</strong>：用 <code>Snowflake</code> 生成订单 ID，用 <code>ConsistentHashRing</code> 按 <code>user_id</code> 路由到 4 个「逻辑分片」，模拟 1000 笔下单、查单，统计跨分片比例与路由耗时；再加「扩到 5 个分片」观察数据迁移与 ID 不冲突。</li>
+<li><strong>Outbox 投递模拟</strong>：用 SQLite/内存表建 <code>outbox_event</code> 与 <code>processed_event</code>，模拟投递器崩溃、重复发送、消费端重复，验证「至少一次投递 + 幂等消费 = 恰好一次业务效果」，并加入对账脚本统计漏发/重发。</li>
+<li><strong>Prometheus 指标</strong>：给 <code>RaftCluster</code> 增加 <code>leader_changes</code>、<code>commit_index</code>、<code>term</code>、<code>max_replication_lag</code> 指标，输出成一行 JSON，模拟监控面板抓取；对比「3 节点 vs 5 节点」「同城 vs 跨城 RTT」下的提交延迟。</li>
+</ul>
 <h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
-<p>本章完成了从单机到分布式数据库的跃迁：主从复制通过 <code>ROW</code> Binlog、GTID 与 <code>AFTER_SYNC</code> 半同步兼顾读扩展与高可用；水平分片借助带虚拟节点的一致性哈希将扩容迁移率从 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mi mathvariant="normal">/</mi><mo stretchy="false">(</mo><mi>n</mi><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">n/(n+1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">n</span><span class="mord">/</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span> 压至 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mo stretchy="false">(</mo><mi>n</mi><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">1/(n+1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span>，并用 64 位 Snowflake 解决全局趋势递增发号。面对跨节点一致性，CAP/PACELC 指明了物理边界，2PC/TCC/SAGA/本地消息表覆盖了强一致与最终一致全光谱；而 Raft 以 Term 任期、随机超时选举、日志新旧限制与多数派提交，构建起不惧网络分区脑裂的工业级强一致共识基石。</p>
+<ul>
+<li><strong>复制解决高可用与读扩展</strong>：<code>ROW</code> Binlog + GTID 是工程基线；半同步 <code>AFTER_SYNC</code> 保证「返回成功时至少一个从库收到」，<code>AFTER_COMMIT</code> 有幽灵提交窗口；主从延迟优先查大事务、回放线程与 DDL，业务用读己之写/强制主库读/并行回放兜底。</li>
+<li><strong>分片解决容量与写入扩展</strong>：取模扩容要搬约 <code>n/(n+1)</code>，一致性哈希期望只搬 <code>1/(n+1)</code>；虚拟节点把倾斜方差压下来，迁移要限速、双写、校验；分片键要贯穿查询，跨分片 JOIN/分页尽量从设计上避开。</li>
+<li><strong>Snowflake 解决全局趋势递增 ID</strong>：1+41+10+12 位，约 69.7 年、1024 节点、单节点 409.6 万/秒；位宽按业务反推；<code>worker_id</code> 必须全局唯一、时钟大回拨必须拒绝发号，小回拨等待或沿用。</li>
+<li><strong>CAP/PACELC 是选型语言</strong>：分区时在 C 与 A 之间取舍，正常时在延迟与一致之间取舍；订单/库存/账务偏 CP，注册/配置/Feeds 偏 AP；2PC/3PC 少用，TCC 用于核心资金，SAGA 用于长流程，本地消息表/事务消息 + 幂等是大多数业务的默认解。</li>
+<li><strong>Raft 的安全性来自三条约束</strong>：每 term 一票 + 多数派交集 → 每任期至多一个 Leader；日志新旧比较 → 新 Leader 必含已提交日志；current-term 提交 → 旧 term 条目不被后续覆盖。旧 Leader 见高 term 立即退位，分区期间少数派无法提交。</li>
+<li><strong>遇到问题先查哪里</strong>：复制看 <code>SHOW REPLICA STATUS</code> 与 GTID/错误日志；半同步看 <code>rpl_semi_sync%</code> 变量/状态与降级计数；Raft/etcd 看 <code>endpoint status</code> 的 Leader/Term/Index 与 leader 变更、WAL fsync 延迟；发号看 <code>chronyc tracking</code> 与 <code>worker_id</code>；outbox 看 <code>status</code> 积压、<code>retry_count</code> 与 <code>processed_event</code> 去重表；分片看执行计划与路由日志，别让查询全分片广播。</li>
+</ul>
 <p>回顾整个《数据库》系列 8 章，我们一路打通了<strong>逻辑抽象（关系代数/范式/SQL）→ 物理存储（页布局/行格式/Buffer Pool）→ 加速引擎（B+ 树/优化器/EXPLAIN）→ 并发可靠性（WAL/ARIES/MVCC/锁）→ 分布式架构（复制/分片/共识）</strong>的全栈闭环。下次遇到慢 SQL、死锁报警或分片架构评审时，愿你都能直抵最底层的字节、页与时钟，从容破局。</p>
 <h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
 <ol>
@@ -546,9 +1334,10 @@ t=10: 旧 Leader N1 见到更高 Term=2，自动退位为 Follower</code></pre><
 <li>最多 64 台节点 → 机器位仅需 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mrow><mi>log</mi><mo>⁡</mo></mrow><mn>2</mn></msub><mn>64</mn><mo>=</mo><mrow><mn mathvariant="bold">6</mn><mtext> bit</mtext></mrow></mrow><annotation encoding="application/x-tex">\log_2 64 = \mathbf{6\text{ bit}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9386em;vertical-align:-0.2441em;"></span><span class="mop"><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.207em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">64</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord"><span class="mord mathbf">6</span><span class="mord text"><span class="mord"> bit</span></span></span></span></span></span></span>（相比标准 10 bit 省出 4 bit）。</li>
 <li>每秒 800 万条 = 每毫秒 8,000 条 → 12 bit（4096/ms）不够，需要 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn mathvariant="bold">13</mn><mtext> bit</mtext></mrow><annotation encoding="application/x-tex">\mathbf{13\text{ bit}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord"><span class="mord mathbf">13</span><span class="mord text"><span class="mord"> bit</span></span></span></span></span></span></span>（单机每毫秒 <code>8192</code> 条 = <strong>819.2 万/s</strong>）。</li>
 <li>剩余时间戳位：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>63</mn><mo>−</mo><mn>6</mn><mo>−</mo><mn>13</mn><mo>=</mo><mrow><mn mathvariant="bold">44</mn><mtext> bit</mtext></mrow></mrow><annotation encoding="application/x-tex">63 - 6 - 13 = \mathbf{44\text{ bit}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">63</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">6</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">13</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord"><span class="mord mathbf">44</span><span class="mord text"><span class="mord"> bit</span></span></span></span></span></span></span>！</li>
-<li>新时间跨度：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>44</mn></msup><mtext> ms</mtext><mo>=</mo><mn>8</mn><mo>×</mo><msup><mn>2</mn><mn>41</mn></msup><mtext> ms</mtext><mo>≈</mo><mn>8</mn><mo>×</mo><mn>69.68</mn><mo>=</mo><mrow><mn mathvariant="bold">557.4</mn><mtext> 年</mtext></mrow></mrow><annotation encoding="application/x-tex">2^{44}\text{ ms} = 8 \times 2^{41}\text{ ms} \approx 8 \times 69.68 = \mathbf{557.4\text{ 年}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">44</span></span></span></span></span></span></span></span></span><span class="mord text"><span class="mord"> ms</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">41</span></span></span></span></span></span></span></span></span><span class="mord text"><span class="mord"> ms</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">69.68</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord"><span class="mord mathbf">557.4</span><span class="mord text"><span class="mord"> </span><span class="mord cjk_fallback">年</span></span></span></span></span></span></span>！
+<li>新时间跨度：<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>44</mn></msup><mtext> ms</mtext><mo>=</mo><mn>8</mn><mo>×</mo><msup><mn>2</mn><mn>41</mn></msup><mtext> ms</mtext><mo>≈</mo><mn>8</mn><mo>×</mo><mn>69.68</mn><mo>=</mo><mn mathvariant="bold">557.4</mn></mrow><annotation encoding="application/x-tex">2^{44}\text{ ms} = 8 \times 2^{41}\text{ ms} \approx 8 \times 69.68 = \mathbf{557.4}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">44</span></span></span></span></span></span></span></span></span><span class="mord text"><span class="mord"> ms</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">41</span></span></span></span></span></span></span></span></span><span class="mord text"><span class="mord"> ms</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">69.68</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord"><span class="mord mathbf">557.4</span></span></span></span></span></span> 年！
 最终位域：<code>1 bit (0) + 44 bit 时间戳 + 6 bit 机器 ID + 13 bit 序列号</code>。</li>
 </ol>
+<p>补充：时间跨度是按相对 epoch 的差值算的，选 epoch 时要留足业务生命周期；<code>worker_id</code> 只有 64 个，容器多副本/多机房时要严格分配，否则同毫秒同 worker 的序列用尽后会出现重复或等待。</p>
 </div></details>
 <ol start="2">
 <li><strong>一致性哈希迁移率数学解释</strong>：为什么说 3 台节点扩容到 4 台时，普通取模 <code>x % n</code> 要迁移约 <code>75%</code> 的键，而不是直观以为的“只搬走 1/4（25%）的数据给新机器”？</li>
@@ -567,6 +1356,16 @@ t=10: 旧 Leader N1 见到更高 Term=2，自动退位为 Follower</code></pre><
 而如果规定 <code>S1</code> 必须先在 <code>Term 4</code> 写入并复制索引 <code>3</code>（Term=4）到多数派，那么之后任何可能当选的 Leader 最后任期至少 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≥</mo><mn>4</mn></mrow><annotation encoding="application/x-tex">\ge 4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7719em;vertical-align:-0.136em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span></span></span></span></span>，由 Log Matching 性质它必定包含索引 <code>2</code>，旧日志才真正安全不可覆写。</li>
 </ul>
 </div></details>
+<ol start="4">
+<li><strong>半同步配置与故障切换</strong>：某核心订单库配置了半同步复制 + <code>rpl_semi_sync_master_wait_point = AFTER_COMMIT</code>。大促期间主库在返回一笔「下单成功」后立即宕机，切到从库后发现这笔订单不存在。请解释原因、指出配置应如何修改，并说明即使改成 <code>AFTER_SYNC</code> 为什么仍需要业务幂等与对账。</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ul>
+<li><strong>原因</strong>：<code>AFTER_COMMIT</code> 的时序是「主库先提交引擎事务并让客户端可见/返回成功 → 再把 Binlog 发给从库并等 ACK」。如果主库在这笔事务的 Binlog 到达从库之前宕机，从库没有这条记录，而客户端已经收到成功——这就是「幽灵提交」。半同步此时没有保护到「已返回成功」的边界。</li>
+<li><strong>修改</strong>：改为 <code>rpl_semi_sync_master_wait_point = AFTER_SYNC</code>（5.7+ 默认，推荐），即 Binlog 刷盘并收到至少一个从库 ACK 后再提交引擎事务、再返回客户端。这样返回成功的事务至少在「主库 + 一个从库」上存在，切到一个数据最新的从库就能查到。</li>
+<li><strong>仍需幂等与对账的原因</strong>：① 半同步只保证「至少一个从库」，若该从库随后也故障、或切换选了另一个落后从库，仍可能丢；② 半同步超时会降级为异步，降级期间没有保证；③ 切换瞬间可能有「客户端超时但事务已提交」或「事务已提交但从库未同步」的未知状态；④ 全同步/组复制/MGR 也不是零运维成本，网络分区时仍有可用性与一致性权衡。因此工程上必须：切换时选 GTID/位点最新的从库、核对 <code>gtid_executed</code>；业务写接口用唯一业务单号幂等；建立订单/支付/库存对账与补偿任务；对关键状态机用查询确认而不是只看接口返回。</li>
+<li><strong>加分</strong>：说明 <code>AFTER_SYNC</code> 仍可能因超时降级而丢数据，可评估 MGR/共识存储或在业务层用「先落库 + 异步确认」来明确语义；切换后跑 <code>pt-table-checksum</code>/GTID 对比并修复不一致。</li>
+</ul>
+</div></details>
 
       </div>
       <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="databases-08-distributed-raft">标记本章已学完</button></div>
@@ -580,6 +1379,7 @@ t=10: 旧 Leader N1 见到更高 Term=2，自动退位为 Follower</code></pre><
   <div class="toc-title">本页目录</div>
   <ul class="toc-list">
     <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#程序员视角这章用在哪">程序员视角：这章用在哪</a></li>
     <li class="toc-h2"><a href="#主从复制与延迟读写分离">主从复制与延迟读写分离</a></li>
     <li class="toc-h2"><a href="#分库分表一致性哈希与-snowflake-id">分库分表、一致性哈希与 Snowflake ID</a></li>
     <li class="toc-h3"><a href="#分布式主键snowflake雪花算法64-位位域">分布式主键：Snowflake（雪花算法）64 位位域</a></li>
@@ -587,7 +1387,19 @@ t=10: 旧 Leader N1 见到更高 Term=2，自动退位为 Follower</code></pre><
     <li class="toc-h2"><a href="#raft-共识算法选主复制与脑裂防御">Raft 共识算法：选主、复制与脑裂防御</a></li>
     <li class="toc-h3"><a href="#raft-如何实现高性能线性一致读readindex-leaseread">Raft 如何实现高性能线性一致读（ReadIndex / LeaseRead）？</a></li>
     <li class="toc-h2"><a href="#完整可运行代码一致性哈希验证-raft-脑裂退位仿真">完整可运行代码：一致性哈希验证 + Raft 脑裂退位仿真</a></li>
+    <li class="toc-h2"><a href="#面试高频与速查">面试高频与速查</a></li>
     <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h3"><a href="#排错命令与定位步骤">排错命令与定位步骤</a></li>
+    <li class="toc-h3"><a href="#工程实践建议">工程实践建议</a></li>
+    <li class="toc-h2"><a href="#项目实战mini-distributed-lab-分片发号与-raft-日志复制">项目实战：mini-distributed-lab —— 分片、发号与 Raft 日志复制</a></li>
+    <li class="toc-h3"><a href="#项目目标">项目目标</a></li>
+    <li class="toc-h3"><a href="#项目结构">项目结构</a></li>
+    <li class="toc-h3"><a href="#运行方式">运行方式</a></li>
+    <li class="toc-h3"><a href="#关键代码-1labpy完整可运行">关键代码 1：lab.py（完整可运行）</a></li>
+    <li class="toc-h3"><a href="#关键代码-2test_labpy把验收写成测试">关键代码 2：test_lab.py（把验收写成测试）</a></li>
+    <li class="toc-h3"><a href="#运行输出与解读">运行输出与解读</a></li>
+    <li class="toc-h3"><a href="#验收标准">验收标准</a></li>
+    <li class="toc-h3"><a href="#可选扩展">可选扩展</a></li>
     <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
     <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
   </ul>

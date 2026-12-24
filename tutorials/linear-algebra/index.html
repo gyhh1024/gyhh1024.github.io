@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="几何直观与矩阵推导并重：四大基本子空间、LU 分解、行列式有向体积、特征值与谱定理、Gram-Schmidt 正交化、SVD 奇异值分解推导，直通图像压缩、PCA 与 Transformer。">
+<meta name="description" content="程序员够用的线性代数：向量/矩阵/特征值/SVD/PCA 配合 NumPy 代码与图形、ML 应用讲清楚，推导折叠，重在用得上。">
 <title>线性代数 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -32,105 +32,106 @@
       <div class="course-badge" style="--course-color:#9333ea;width:52px;height:52px;font-size:1rem">Ax</div>
       <h1>线性代数</h1>
     </div>
-    <p class="desc">几何直观与矩阵推导并重：四大基本子空间、LU 分解、行列式有向体积、特征值与谱定理、Gram-Schmidt 正交化、SVD 奇异值分解推导，直通图像压缩、PCA 与 Transformer。</p>
+    <p class="desc">程序员够用的线性代数：向量/矩阵/特征值/SVD/PCA 配合 NumPy 代码与图形、ML 应用讲清楚，推导折叠，重在用得上。</p>
     <div class="syllabus-meta">
       <span class="pill">0 → 1</span>
       <span>前置知识：高中代数与几何</span>
       <span>·</span>
       <span>8 章</span>
       <span>·</span>
-      <span>4.0 万字</span>
+      <span>7.7 万字</span>
       <span>·</span>
-      <span>约 237 分钟</span>
+      <span>约 406 分钟</span>
     </div>
     <a class="btn-primary" href="/posts/linear-algebra-01-vectors-spaces/">从第 01 章开始学习 →</a>
   </section>
+  <p class="reading-hint">每章固定结构：程序员视角（用在哪）→ 正文与代码（数学推导折叠可选）→ 面试高频与速查 → 常见坑与排错 → 实战小任务 → 小结与练习。</p>
   <div class="chapter-list"><a class="chapter-item" href="/posts/linear-algebra-01-vectors-spaces/" data-slug="linear-algebra-01-vectors-spaces">
   <div class="chapter-num">01</div>
   <div class="chapter-body">
     <h3>线性代数 01 · 向量空间、基与线性无关</h3>
-    <p>从几何与数据双视角建立向量空间直觉，掌握子空间判定、线性组合与张成、基与维数、线性无关判定，以及点积投影、范数与坐标变换。</p>
+    <p>用程序员视角重学向量空间：把子空间判定、秩与线性无关、基变换写成可运行 NumPy 代码，讲透余弦相似度、投影与最小二乘直觉，附面试速查、排错命令和检索实战任务。</p>
   </div>
   <div class="chapter-stats">
-    <span>4,384 字</span>
-    <span>约 25 min</span>
+    <span>8,443 字</span>
+    <span>约 40 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/linear-algebra-02-matrices-lu/" data-slug="linear-algebra-02-matrices-lu">
   <div class="chapter-num">02</div>
   <div class="chapter-body">
     <h3>线性代数 02 · 高斯消元、LU 分解与矩阵求逆</h3>
-    <p>把矩阵视为线性变换，推导高斯消元与带部分主元的 LU 分解，讲透置换矩阵、矩阵求逆、秩与运算复杂度，并手写可运行的 LU 求解器。</p>
+    <p>把矩阵当线性变换：用 NumPy 跑通高斯消元、LU 与 PA=LU、求逆和复杂度，讲清三种解的情况、为什么别显式求逆，附面试题、排错命令与批量求解实战。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,033 字</span>
-    <span>约 28 min</span>
+    <span>9,107 字</span>
+    <span>约 46 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/linear-algebra-03-four-subspaces/" data-slug="linear-algebra-03-four-subspaces">
   <div class="chapter-num">03</div>
   <div class="chapter-body">
     <h3>线性代数 03 · 四大基本子空间与秩-零化度定理</h3>
-    <p>系统梳理列空间、零空间、行空间与左零空间，证明秩-零化度定理与正交补关系，给出 Ax=b 可解性判据与通解结构。</p>
+    <p>用四张子空间地图读懂 Ax=b：用 NumPy 求列空间、零空间、行空间与左零空间，验证秩–零化度与正交补，推导最小二乘，附面试题、排错命令和直线拟合实战。</p>
   </div>
   <div class="chapter-stats">
-    <span>4,708 字</span>
-    <span>约 30 min</span>
+    <span>9,659 字</span>
+    <span>约 52 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/linear-algebra-04-determinant/" data-slug="linear-algebra-04-determinant">
   <div class="chapter-num">04</div>
   <div class="chapter-body">
     <h3>线性代数 04 · 行列式：有向体积与代数余子式</h3>
-    <p>从面积/体积缩放与定向的公理化定义出发，推导行列式性质、Leibniz 公式、余子式展开与伴随矩阵，讲清 Cramer 法则与可逆性判据。</p>
+    <p>用程序员视角重学行列式：从有向面积、定向与体积缩放讲起，用 NumPy 验证性质、余子式、伴随矩阵与 Cramer 法则，讲清可逆性、特征值与病态判断，附面试题、排错与变换体检实战。</p>
   </div>
   <div class="chapter-stats">
-    <span>4,612 字</span>
-    <span>约 27 min</span>
+    <span>9,324 字</span>
+    <span>约 47 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/linear-algebra-05-eigen-spectral/" data-slug="linear-algebra-05-eigen-spectral">
   <div class="chapter-num">05</div>
   <div class="chapter-body">
     <h3>线性代数 05 · 特征值、对角化与谱定理</h3>
-    <p>建立特征值与特征向量的几何直觉，掌握特征多项式、对角化条件与矩阵幂，证明实对称矩阵谱定理并串联正定二次型与马尔可夫链。</p>
+    <p>学完能算特征值/特征向量、用对角化快速求矩阵幂、判断正定，并用 NumPy 跑通马尔可夫链与幂迭代；附面试速查、排错命令与迷你 PageRank 实战。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,166 字</span>
-    <span>约 30 min</span>
+    <span>9,235 字</span>
+    <span>约 47 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/linear-algebra-06-orthogonal-least-squares/" data-slug="linear-algebra-06-orthogonal-least-squares">
   <div class="chapter-num">06</div>
   <div class="chapter-body">
     <h3>线性代数 06 · 正交投影、Gram-Schmidt 与最小二乘</h3>
-    <p>从正交基与投影矩阵推导 Gram-Schmidt 正交化与 QR 分解，完整证明最小二乘法与正规方程，分析数值稳定性与条件数并做直线拟合实战。</p>
+    <p>学完能用最小二乘拟合数据、写正交投影矩阵，并用 QR 或 lstsq 稳定求解、排查病态与共线性；附面试速查、条件数诊断命令和传感器标定实战。</p>
   </div>
   <div class="chapter-stats">
-    <span>4,730 字</span>
-    <span>约 32 min</span>
+    <span>9,419 字</span>
+    <span>约 53 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/linear-algebra-07-svd/" data-slug="linear-algebra-07-svd">
   <div class="chapter-num">07</div>
   <div class="chapter-body">
     <h3>线性代数 07 · 奇异值分解 SVD 与低秩近似</h3>
-    <p>由 A^T A 的特征分解推导 SVD 的几何意义（旋转-拉伸-旋转），证明 Eckart-Young 最优低秩近似，实战图像压缩、伪逆与条件数。</p>
+    <p>学完能用 SVD 做图像压缩、低秩近似、伪逆与数值秩判断，并用 NumPy 跑通奇异值谱与降维；附面试速查、排错命令和一个可交付的压缩实战。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,481 字</span>
-    <span>约 32 min</span>
+    <span>9,601 字</span>
+    <span>约 52 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/linear-algebra-08-pca-transformer/" data-slug="linear-algebra-08-pca-transformer">
   <div class="chapter-num">08</div>
   <div class="chapter-body">
     <h3>线性代数 08 · PCA、二次型与 Transformer 的矩阵视角</h3>
-    <p>从协方差矩阵与最大方差推导 PCA，讲清白化与 SVD 的关系，延伸至二次型、正定矩阵，并用矩阵视角解读注意力机制与推荐系统。</p>
+    <p>学完能用 PCA 做降维与白化、用 Cholesky 做高斯采样，并从矩阵视角看懂注意力、KV Cache 与显存预算；附面试速查、排错命令和一个可交付的 PCA + 注意力小项目。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,433 字</span>
-    <span>约 33 min</span>
+    <span>12,700 字</span>
+    <span>约 69 min</span>
   </div>
 </a></div>
 </main>

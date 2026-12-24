@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="从网线电压与 CRC 校验一直剖析到 HTTP/3 与 TLS 1.3：手推子网划分、Dijkstra/OSPF/BGP 路由、TCP 状态机与 Cubic/BBR 拥塞控制，配合 Wireshark 抓包排障。">
+<meta name="description" content="从抓包与排错出发：分层、IP/路由、TCP 状态机、HTTP/QUIC、TLS 与生产诊断手册，配套 curl/tcpdump/ss 命令实战。">
 <title>计算机网络 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -32,105 +32,106 @@
       <div class="course-badge" style="--course-color:#0d9488;width:52px;height:52px;font-size:1rem">NET</div>
       <h1>计算机网络</h1>
     </div>
-    <p class="desc">从网线电压与 CRC 校验一直剖析到 HTTP/3 与 TLS 1.3：手推子网划分、Dijkstra/OSPF/BGP 路由、TCP 状态机与 Cubic/BBR 拥塞控制，配合 Wireshark 抓包排障。</p>
+    <p class="desc">从抓包与排错出发：分层、IP/路由、TCP 状态机、HTTP/QUIC、TLS 与生产诊断手册，配套 curl/tcpdump/ss 命令实战。</p>
     <div class="syllabus-meta">
       <span class="pill">基础 → 进阶</span>
       <span>前置知识：基本命令行</span>
       <span>·</span>
       <span>8 章</span>
       <span>·</span>
-      <span>3.2 万字</span>
+      <span>6.6 万字</span>
       <span>·</span>
-      <span>约 178 分钟</span>
+      <span>约 320 分钟</span>
     </div>
     <a class="btn-primary" href="/posts/computer-networks-01-architecture-delay/">从第 01 章开始学习 →</a>
   </section>
+  <p class="reading-hint">每章固定结构：程序员视角（用在哪）→ 正文与代码（数学推导折叠可选）→ 面试高频与速查 → 常见坑与排错 → 实战小任务 → 小结与练习。</p>
   <div class="chapter-list"><a class="chapter-item" href="/posts/computer-networks-01-architecture-delay/" data-slug="computer-networks-01-architecture-delay">
   <div class="chapter-num">01</div>
   <div class="chapter-body">
     <h3>计算机网络 01 · 网络分层、封装解封装与时延带宽数学</h3>
-    <p>从电路交换与分组交换的定量对比出发，剖析 OSI/TCP-IP 分层封装开销、四大时延公式、带宽时延积 BDP 与端到端吞吐瓶颈。</p>
+    <p>学完能算清一次请求慢在带宽、排队还是物理距离，看懂封装开销与带宽时延积；附计算脚本、排查命令和面试速答，能定位线上延迟问题。</p>
   </div>
   <div class="chapter-stats">
-    <span>4,813 字</span>
-    <span>约 25 min</span>
+    <span>7,989 字</span>
+    <span>约 37 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-networks-02-physical-link/" data-slug="computer-networks-02-physical-link">
   <div class="chapter-num">02</div>
   <div class="chapter-body">
     <h3>计算机网络 02 · 物理层与数据链路层：编码、CRC 与以太网</h3>
-    <p>推导奈奎斯特与香农信道容量极限，剖析曼彻斯特/4B5B 编码波形、CRC 模 2 除法手算、CSMA/CD 退避、以太网交换机学习、ARP 与 802.1Q VLAN。</p>
+    <p>学完能估算信道上限、手写 CRC 校验、看懂以太网帧与 VLAN/ARP，排查环路和误码；附验证脚本、抓包排错清单与面试速答，覆盖协议开发和网络运维。</p>
   </div>
   <div class="chapter-stats">
-    <span>4,763 字</span>
-    <span>约 26 min</span>
+    <span>8,750 字</span>
+    <span>约 42 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-networks-03-ip-subnetting/" data-slug="computer-networks-03-ip-subnetting">
   <div class="chapter-num">03</div>
   <div class="chapter-body">
     <h3>计算机网络 03 · 网络层核心：IPv4/IPv6、CIDR 子网划分与 NAT</h3>
-    <p>拆解 IPv4 20 字节首部、反码校验和与分片偏移手算，精通 CIDR 最长前缀匹配与 VLSM 子网划分，剖析 ICMP/Traceroute、IPv6 与 NAPT 打洞原理。</p>
+    <p>学完能划子网、做地址聚合、算 IPv4 分片与校验和，能用路由、路径与抓包命令排查不通和大包卡死；附工具脚本、排错清单与面试速答。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,758 字</span>
-    <span>约 22 min</span>
+    <span>8,030 字</span>
+    <span>约 39 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-networks-04-routing-as/" data-slug="computer-networks-04-routing-as">
   <div class="chapter-num">04</div>
   <div class="chapter-body">
     <h3>计算机网络 04 · 路由算法与自治系统：OSPF 与 BGP</h3>
-    <p>辨析转发表 FIB 与路由表 RIB，完整手推 Dijkstra 与 Bellman-Ford（含无穷计数与毒性逆转），剖析 OSPF 分区洪泛、BGP 策略选路、路由反射器与 Anycast。</p>
+    <p>学完能分清路由表与转发表、手跑最短路与距离矢量算法、看懂 OSPF/BGP 选路与排错；附模拟脚本、排错命令和面试速答，覆盖路由运维与云网络排障。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,836 字</span>
-    <span>约 22 min</span>
+    <span>8,854 字</span>
+    <span>约 43 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-networks-05-udp-tcp-handshake/" data-slug="computer-networks-05-udp-tcp-handshake">
   <div class="chapter-num">05</div>
   <div class="chapter-body">
     <h3>计算机网络 05 · 传输层：UDP 与 TCP 状态机/建连断连</h3>
-    <p>剖析五元组复用分用、UDP 与 TCP 20 字节首部、字节流序列号，深入追问三次握手/ISN/TIME_WAIT 2MSL，绘出完整 TCP 11 状态迁移图并拆解半/全连接队列。</p>
+    <p>用程序员视角讲 UDP/TCP：端口复用、字节流定界、握手挥手与状态机，配抓包排错、可运行代码和面试速查；学完能定位 CLOSE_WAIT 堆积、建连超时与端口耗尽。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,739 字</span>
-    <span>约 21 min</span>
+    <span>7,787 字</span>
+    <span>约 38 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-networks-06-tcp-reliability-cc/" data-slug="computer-networks-06-tcp-reliability-cc">
   <div class="chapter-num">06</div>
   <div class="chapter-body">
     <h3>计算机网络 06 · TCP 可靠传输、流量控制与拥塞控制</h3>
-    <p>推导 GBN/SR 窗口上限与 Jacobson/Karels RTO 公式，绘出滑动窗口与 Reno/CUBIC 曲线，量化长肥网络痛点并剖析 Google BBR 模型与 Python 仿真。</p>
+    <p>从程序员视角讲 TCP 可靠传输与拥塞控制：滑动窗口、SACK、RTO、Reno/CUBIC/BBR，配仿真、抓包与 ss 排错；学完能判断慢在丢包、接收窗口还是应用，并能复现 40 ms 卡顿。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,799 字</span>
-    <span>约 21 min</span>
+    <span>8,504 字</span>
+    <span>约 39 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-networks-07-dns-http-quic/" data-slug="computer-networks-07-dns-http-quic">
   <div class="chapter-num">07</div>
   <div class="chapter-body">
     <h3>计算机网络 07 · 应用层核心：DNS、HTTP/1.1→2→3 与 QUIC</h3>
-    <p>拆解 DNS 递归/迭代解析与 RFC 1035 指针压缩，沿着队头阻塞主线穿透 HTTP/1.1→HTTP/2（分帧/HPACK）→HTTP/3（QUIC/0-RTT/连接迁移），并对比 WebSocket 与 gRPC。</p>
+    <p>用程序员视角拆 DNS、HTTP/2、HTTP/3 与 QUIC：实测解析与建连、分帧压缩、0-RTT 与连接迁移；配报文编解码代码、CDN 排错和面试速查，学完能定位 DNS 慢与队头阻塞。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,699 字</span>
-    <span>约 19 min</span>
+    <span>7,879 字</span>
+    <span>约 38 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-networks-08-tls-diagnostics/" data-slug="computer-networks-08-tls-diagnostics">
   <div class="chapter-num">08</div>
   <div class="chapter-body">
     <h3>计算机网络 08 · 网络安全、TLS 1.3 推导与抓包排障实战</h3>
-    <p>从密码学四件套与 CA 信任链出发，手算经典 DH 与有限域椭圆曲线 ECDHE，对照 TLS 1.2 vs 1.3 握手时序，剖析常见攻击防御并交付生产级抓包排障手册。</p>
+    <p>用程序员视角讲 HTTPS 与排障：证书链、ECDHE 前向安全、TLS 1.3 握手、攻击与抓包证据链；配可运行探测脚本和抓包排障项目，学完能定位证书错配、TLS 慢与 RST。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,699 字</span>
-    <span>约 22 min</span>
+    <span>8,410 字</span>
+    <span>约 44 min</span>
   </div>
 </a></div>
 </main>

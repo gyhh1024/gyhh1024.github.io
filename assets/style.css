@@ -1055,3 +1055,36 @@ figure.diagram figcaption {
   .chapter-stats { flex-direction: row; align-items: center; }
   .heading-anchor { display: none; }
 }
+
+/* ── Programmer-perspective reading guide ── */
+.reading-guide {
+  max-width: 860px;
+  margin: 0 auto 36px;
+  padding: 18px 24px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-xs);
+  font-size: 0.92rem;
+  color: var(--text-secondary);
+}
+.reading-guide h3 {
+  margin: 0 0 8px;
+  font-size: 0.98rem;
+  color: var(--text);
+}
+.reading-guide ol { margin: 0; padding-left: 22px; }
+.reading-guide li { margin: 6px 0; line-height: 1.7; }
+.reading-guide strong { color: var(--accent); }
+.reading-hint {
+  max-width: 780px;
+  margin: 0 auto 22px;
+  padding: 10px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  border: 1px dashed var(--accent-border);
+  font-size: 0.84rem;
+  line-height: 1.7;
+  color: var(--text-secondary);
+}

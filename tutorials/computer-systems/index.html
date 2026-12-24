@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="以 CSAPP 为主线，穿透机器级栈帧、ELF 链接与重定位、Roofline 与 Cache 分块优化、异常控制流、手写动态内存分配器 malloc 与高并发 epoll 网络编程。">
+<meta name="description" content="以 CSAPP 为主线：机器码、链接、性能优化、异常与并发网络编程，配 gdb/perf/valgrind 排错实战，练成系统级调试能力。">
 <title>计算机系统原理 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -32,105 +32,106 @@
       <div class="course-badge" style="--course-color:#2563eb;width:52px;height:52px;font-size:1rem">CS</div>
       <h1>计算机系统原理</h1>
     </div>
-    <p class="desc">以 CSAPP 为主线，穿透机器级栈帧、ELF 链接与重定位、Roofline 与 Cache 分块优化、异常控制流、手写动态内存分配器 malloc 与高并发 epoll 网络编程。</p>
+    <p class="desc">以 CSAPP 为主线：机器码、链接、性能优化、异常与并发网络编程，配 gdb/perf/valgrind 排错实战，练成系统级调试能力。</p>
     <div class="syllabus-meta">
       <span class="pill">进阶</span>
       <span>前置知识：C 语言、计组基础</span>
       <span>·</span>
       <span>8 章</span>
       <span>·</span>
-      <span>3.2 万字</span>
+      <span>7.1 万字</span>
       <span>·</span>
-      <span>约 184 分钟</span>
+      <span>约 347 分钟</span>
     </div>
     <a class="btn-primary" href="/posts/computer-systems-01-bits-encoding/">从第 01 章开始学习 →</a>
   </section>
+  <p class="reading-hint">每章固定结构：程序员视角（用在哪）→ 正文与代码（数学推导折叠可选）→ 面试高频与速查 → 常见坑与排错 → 实战小任务 → 小结与练习。</p>
   <div class="chapter-list"><a class="chapter-item" href="/posts/computer-systems-01-bits-encoding/" data-slug="computer-systems-01-bits-encoding">
   <div class="chapter-num">01</div>
   <div class="chapter-body">
     <h3>计算机系统原理 01 · 信息表示与位级运算艺术</h3>
-    <p>从字节序、补码代数、整数溢出判定到 IEEE 754 浮点舍入与无分支位运算，彻底打通底层比特世界的编码规则与数值边界。</p>
+    <p>用程序员视角讲透字节序、补码与 IEEE 754：能看懂内存字节、写对溢出检测、解释 0.1+0.2 为什么不等；附可运行 C 演示、gdb/objdump 排错命令与常见面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>4,776 字</span>
-    <span>约 26 min</span>
+    <span>8,173 字</span>
+    <span>约 41 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-systems-02-machine-code/" data-slug="computer-systems-02-machine-code">
   <div class="chapter-num">02</div>
   <div class="chapter-body">
     <h3>计算机系统原理 02 · x86-64 机器级表示与栈帧剖析</h3>
-    <p>拆解 x86-64 寄存器分工、System V 调用约定、寻址与条件传送、递归栈帧布局、结构体对齐填充及栈溢出防护机制。</p>
+    <p>从排错视角拆解 x86-64：看懂寄存器与调用约定、会读反汇编和 gdb 栈帧、算对结构体对齐、理解栈溢出与 Canary/NX/ASLR；附可运行 C、objdump/gdb 命令与常用面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>4,511 字</span>
-    <span>约 24 min</span>
+    <span>8,406 字</span>
+    <span>约 41 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-systems-03-linking-elf/" data-slug="computer-systems-03-linking-elf">
   <div class="chapter-num">03</div>
   <div class="chapter-body">
     <h3>计算机系统原理 03 · 编译流水线、ELF 结构与动态链接</h3>
-    <p>走通预处理到链接四阶段，剖析 ELF 双视角、强弱符号规则、重定位字节手算、静态库顺序陷阱及 PIC/GOT/PLT 延迟绑定全流程。</p>
+    <p>用排错视角走通编译链接：看懂 ELF 节与段、强弱符号、重定位和静态库顺序，能定位未定义符号、缺共享库与延迟绑定；附 readelf/objdump/nm 命令与面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,897 字</span>
-    <span>约 21 min</span>
+    <span>7,943 字</span>
+    <span>约 39 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-systems-04-cpu-performance/" data-slug="computer-systems-04-cpu-performance">
   <div class="chapter-num">04</div>
   <div class="chapter-body">
     <h3>计算机系统原理 04 · 程序性能优化与关键路径分析</h3>
-    <p>从超标量乱序执行与 CPE 指标出发，拆解编译器优化障碍、循环展开与多路累积打破依赖链，并定量分析分支预测失败惩罚。</p>
+    <p>用性能工程师视角拆解 CPE、关键路径与分支预测：能读懂 perf/objdump，写出多路累加与无分支循环，解释为什么 -O3 救不了你；附基准测试、拟合脚本与面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,975 字</span>
-    <span>约 23 min</span>
+    <span>8,012 字</span>
+    <span>约 40 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-systems-05-cache-roofline/" data-slug="computer-systems-05-cache-roofline">
   <div class="chapter-num">05</div>
   <div class="chapter-body">
     <h3>计算机系统原理 05 · 存储器山、Cache 分块与 Roofline 模型</h3>
-    <p>剖析组相联 Cache 地址拆解与缺失率手算、矩阵乘法分块工作集推导、多核伪共享以及用于定位瓶颈的 Roofline 算术强度曲线。</p>
+    <p>用程序员视角吃透 Cache、存储器山、矩阵分块与 Roofline：学会用 perf/valgrind 定位缓存瓶颈、写伪共享对照实验，面试能讲清算术强度与优化方向，附可运行代码与排错清单。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,764 字</span>
-    <span>约 23 min</span>
+    <span>9,248 字</span>
+    <span>约 42 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-systems-06-ecf-signals/" data-slug="computer-systems-06-ecf-signals">
   <div class="chapter-num">06</div>
   <div class="chapter-body">
     <h3>计算机系统原理 06 · 异常控制流、进程控制与信号机制</h3>
-    <p>梳理四类硬件异常与进程生命周期，剖析 Linux 信号位图与非排队特性、异步信号安全准则、sigprocmask 竞态修复及非局部跳转。</p>
+    <p>用程序员视角理解 fork/execve/waitpid、信号位图与异步信号安全：能写无竞态的 SIGCHLD 回收与进程组转发，用 ps/strace/gdb 排查僵尸和卡死，答清 fork/信号/竞态面试题，附排错命令与实战任务。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,811 字</span>
-    <span>约 20 min</span>
+    <span>9,142 字</span>
+    <span>约 41 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-systems-07-vm-malloc/" data-slug="computer-systems-07-vm-malloc">
   <div class="chapter-num">07</div>
   <div class="chapter-body">
     <h3>计算机系统原理 07 · 虚拟内存地址翻译与手写动态分配器</h3>
-    <p>剖析 x86-64 四级页表翻译与 TLB、mmap/COW 机制，并从零实现带 16 字节对齐、边界标记和四情况合并的完整 C 动态分配器。</p>
+    <p>用程序员视角理解虚拟内存、页表/TLB、COW/mmap 与手写 malloc：会读 /proc/self/maps 和 strace 排查缺页、泄漏与 OOM，能写带边界标记和合并的迷你分配器，答清页表/碎片面试题。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,737 字</span>
-    <span>约 22 min</span>
+    <span>9,237 字</span>
+    <span>约 44 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/computer-systems-08-io-network-concurrency/" data-slug="computer-systems-08-io-network-concurrency">
   <div class="chapter-num">08</div>
   <div class="chapter-body">
     <h3>计算机系统原理 08 · 系统级 I/O、并发与高并发网络编程</h3>
-    <p>拆解 Unix 三层文件表、RIO 健壮读写、epoll 内核红黑树与 LT/ET 差异、线程同步与死锁条件，并实现迷你线程池与非阻塞状态机。</p>
+    <p>用程序员视角打通 I/O 与高并发：读懂三层文件表、写健壮读写与 epoll ET 服务器，掌握线程池、死锁与信号处理，并完成可压测的迷你 Reactor 项目与排错清单。</p>
   </div>
   <div class="chapter-stats">
-    <span>3,647 字</span>
-    <span>约 25 min</span>
+    <span>10,380 字</span>
+    <span>约 59 min</span>
   </div>
 </a></div>
 </main>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="拆解 Unix 三层文件表、RIO 健壮读写、epoll 内核红黑树与 LT/ET 差异、线程同步与死锁条件，并实现迷你线程池与非阻塞状态机。">
+<meta name="description" content="用程序员视角打通 I/O 与高并发：读懂三层文件表、写健壮读写与 epoll ET 服务器，掌握线程池、死锁与信号处理，并完成可压测的迷你 Reactor 项目与排错清单。">
 <title>计算机系统原理 08 · 系统级 I/O、并发与高并发网络编程 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -76,33 +76,46 @@
       <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/computer-systems/">计算机系统原理</a><span class="sep">/</span><span>第 08 章</span></div>
       <header class="post-header">
         <h1 class="post-title">计算机系统原理 08 · 系统级 I/O、并发与高并发网络编程</h1>
-        <p class="post-summary">拆解 Unix 三层文件表、RIO 健壮读写、epoll 内核红黑树与 LT/ET 差异、线程同步与死锁条件，并实现迷你线程池与非阻塞状态机。</p>
+        <p class="post-summary">用程序员视角打通 I/O 与高并发：读懂三层文件表、写健壮读写与 epoll ET 服务器，掌握线程池、死锁与信号处理，并完成可压测的迷你 Reactor 项目与排错清单。</p>
         <div class="post-meta">
           <time datetime="2026-12-23">2026-12-23</time>
           <span>·</span>
-          <span>3,647 字</span>
+          <span>10,380 字</span>
           <span>·</span>
-          <span>约 25 min</span>
+          <span>约 59 min</span>
           <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
           <a href="/tags/epoll/" class="tag">epoll</a><a href="/tags/%E7%BD%91%E7%BB%9C%E7%BC%96%E7%A8%8B/" class="tag">网络编程</a><a href="/tags/%E5%B9%B6%E5%8F%91/" class="tag">并发</a>
         </div>
       </header>
+      <div class="reading-hint">程序员读法：先看「程序员视角：这章用在哪」，正文以结论、代码和排错为主；标有「数学推导（可选看）」的折叠块第一遍可以跳过；文末有面试速查、实战小任务与练习。</div>
       <div class="post-content">
 <h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
 <p>前七章我们把单机进程内部打磨得滴水不漏，但真正创造价值的程序必须与外部世界对话——读写磁盘文件、监听成千上万个 TCP 连接、并在多核之间高效安全地并发协作。本章作为全系列收官之战，将系统级 I/O、事件驱动网络模型与多线程同步融会贯通，构建起现代高性能后端服务器的完整基石。</p>
 <p>学完本章后，你应当能够：</p>
 <ul>
 <li>画出内核维护的<strong>描述符表、打开文件表、v-node 表</strong>三层结构，准确推演 <code>fork()</code>、<code>dup2()</code> 与两次独立 <code>open()</code> 对文件偏移量的不同影响。</li>
-<li>解释网络与管道中<strong>短读/短写（Short Count）</strong>的成因，写出自动处理 <code>EINTR</code> 的 <code>rio_readn</code>/<code>rio_writen</code> 健壮封装。</li>
+<li>解释网络与管道中<strong>短读/短写（Short Count）</strong>的成因，写出自动处理 <code>EINTR</code> 的 <code>rio_readn</code>/<code>rio_writen</code> 与带缓冲的 <code>rio_readlineb</code>，并知道它们为什么不能直接套在非阻塞 socket 上。</li>
 <li>对比 <code>select</code>、<code>poll</code> 与 <code>epoll</code> 的复杂度与底层数据结构，透彻理解 <strong>LT（水平触发）vs ET（边缘触发）</strong> 以及 ET 必须配合 <code>O_NONBLOCK</code> 循环排空至 <code>EAGAIN</code> 的原因。</li>
 <li>说出死锁的四个必要条件与破坏策略，熟练用 <code>mutex</code> + 双条件变量（<code>while</code> 守卫虚假唤醒）实现<strong>生产者-消费者有界环形队列</strong>。</li>
-<li>独立编写并读懂<strong>POSIX 迷你线程池</strong>与基于 <strong><code>epoll</code> ET 非阻塞状态机</strong>的高并发网络服务骨架。</li>
+<li>独立编写并读懂<strong>POSIX 迷你线程池</strong>与基于 <strong><code>epoll</code> ET 非阻塞状态机</strong>的高并发网络服务，并能做压测与排错。</li>
+<li>面试能答：<code>epoll</code> 原理、LT/ET、<code>EPOLLONESHOT</code>、短读、<code>SIGPIPE</code>、条件变量、死锁、线程池锁粒度、Reactor/Proactor 与 <code>io_uring</code>。</li>
 </ul>
-<p><strong>前置知识</strong>：第 6 章进程 <code>fork</code> 与信号（<code>EINTR</code>/<code>SIGPIPE</code>）、第 7 章虚拟内存与动态分配。</p>
+<p><strong>前置知识</strong>：第 6 章进程 <code>fork</code> 与信号（<code>EINTR</code>/<code>SIGPIPE</code>）、第 7 章虚拟内存与动态分配。本章的复杂度分析与死锁证明放在折叠块中，主流程以可运行代码、压测和排错命令为主。</p>
+<h2 id="程序员视角这章用在哪"><a class="heading-anchor" href="#程序员视角这章用在哪" aria-hidden="true">#</a>程序员视角：这章用在哪</h2>
+<p>“高并发”听起来玄，落到代码上常常就是几个朴素问题：<strong>怎么同时盯住很多个连接、怎么保证读写完整、怎么在线程之间安全地传任务、出了事怎么查</strong>。Nginx、Redis、Netty、Node.js/libuv 都在做类似的事：用事件循环（Linux 上通常是 <code>epoll</code>，BSD/macOS 上是 <code>kqueue</code>，Windows 上是 IOCP）监听大量 <code>fd</code>，只处理就绪的那些，而不是每个连接开一个线程阻塞在 <code>read</code> 上。你在面试里被问到的 C10K/C100K、LT/ET、Reactor，以及线上遇到的“连接一多就卡死”“CPU 100% 但 QPS 很低”“线程池任务越堆越多”，都在这章的范围里。</p>
+<p>客户端和音视频/游戏/嵌入式同样离不开这套模型：GUI 事件循环、网络收包、解码任务、定时器、管道与子进程管理，本质都是“事件驱动 + 非阻塞 + 线程/进程协作”。TCP 是字节流，没有消息边界，短读、粘包、半包是常态；你写一个自定义协议，必须自己定义帧格式（换行、长度前缀或固定长度），并在事件循环里按状态机处理。线程池则适合把 CPU 密集或阻塞磁盘任务从 I/O 线程里摘出去，避免阻塞事件循环。</p>
+<p>这一章也是排错能力的分水岭：会用 <code>ss</code> 看连接状态、用 <code>strace</code> 看 <code>accept4</code>/<code>recvfrom</code>/<code>sendto</code>/<code>epoll_wait</code>、用 <code>gdb</code> 看线程栈、用 <code>perf</code>/<code>top -H</code> 看哪个线程在烧 CPU，比背下 <code>epoll</code> 的红黑树实现更能救火。至于内核 <code>eventpoll</code> 源码、<code>epoll</code> 回调细节、无锁队列和 <code>io_uring</code> 的 SQE/CQE 布局，可以先跳过；先把“阻塞 socket + 线程池”写对，再升级到事件循环，最后才是 <code>io_uring</code>。面试关联：三层文件表、短读、select/poll/epoll、LT/ET、<code>EPOLLONESHOT</code>、<code>SIGPIPE</code>、条件变量与死锁、线程池锁粒度、Reactor/Proactor。</p>
+<ul>
+<li><strong>后端/中间件</strong>：Nginx/Redis/Netty/libuv 的事件循环；连接数、backlog、<code>ulimit -n</code>、<code>TIME_WAIT</code>、fd 泄漏；服务端 <code>SIGPIPE</code> 与优雅退出。</li>
+<li><strong>协议与客户端</strong>：TCP 粘包/半包、HTTP 头逐行读取、长度前缀协议；短读短写和 <code>EAGAIN</code> 处理；非阻塞连接与超时。</li>
+<li><strong>并发组件</strong>：线程池 + 有界队列；任务拒绝策略；锁粒度；死锁；生产者-消费者。</li>
+<li><strong>面试关联</strong>：fd 与文件表、<code>epoll</code> 原理、LT/ET、<code>EPOLLONESHOT</code>、条件变量 <code>while</code>、死锁四条件、线程池锁范围、Reactor/Proactor。</li>
+<li><strong>可以先跳过</strong>：内核红黑树/等待队列源码、<code>epoll</code> 回调逐行实现、无锁队列、<code>io_uring</code> 细节；需要做极致性能时再深入。</li>
+</ul>
 <h2 id="unix-三层文件表opendup2-与-fork-的本质区别"><a class="heading-anchor" href="#unix-三层文件表opendup2-与-fork-的本质区别" aria-hidden="true">#</a>Unix 三层文件表：<code>open</code>、<code>dup2</code> 与 <code>fork</code> 的本质区别</h2>
 <p>Unix 哲学中最经典的一句话是“<strong>一切皆文件</strong>”——普通磁盘文件、管道、终端、甚至 TCP 套接字都统一暴露为一个小整数<strong>文件描述符（File Descriptor, fd）</strong>。但内核内部并不是直接把 <code>fd</code> 映射到磁盘文件的，而是精心设计了<strong>三层表结构</strong>：</p>
 <ol>
-<li><strong>描述符表（Descriptor Table，每进程私有）</strong>：下标即 <code>fd</code>（默认 <code>0=stdin</code>, <code>1=stdout</code>, <code>2=stderr</code>），每项包含 <code>FD_CLOEXEC</code> 等标志以及一个指向全局打开文件表表项的指针。</li>
+<li><strong>描述符表（Descriptor Table，每进程私有）</strong>：下标即 <code>fd</code>（默认 <code>0=stdin</code>、<code>1=stdout</code>、<code>2=stderr</code>），每项包含 <code>FD_CLOEXEC</code> 等标志以及一个指向全局打开文件表表项的指针。</li>
 <li><strong>打开文件表（Open File Table，全系统共享）</strong>：每个表项保存当前<strong>文件读写偏移量 <code>pos</code></strong>、打开模式（<code>O_RDONLY</code>/<code>O_APPEND</code>）以及<strong>引用计数 <code>refcnt</code></strong>（归零时才真正销毁该表项）。</li>
 <li><strong>v-node / inode 表（全系统共享）</strong>：保存文件本身的静态元数据（权限、大小、类型、磁盘块指针）。</li>
 </ol>
@@ -173,12 +186,52 @@
 </svg><figcaption>图 8-1：Unix 内核三层文件表结构——对比 dup2 重定向、fork 继承共享偏移与两次独立 open 的不同指向</figcaption></figure>
 <p>这张图瞬间解释了两个经典面试/实战谜题：</p>
 <ul>
-<li>为什么 Shell 重定向 <code>cmd &gt; log.txt</code> 只需 <code>dup2(log_fd, STDOUT_FILENO)</code>？它仅仅把本进程 <code>fd 1</code> 的指针改指 <code>log_fd</code> 对应的 OpenFile 表项，此后 <code>printf</code> 写 <code>fd 1</code> 就丝滑地落进了 <code>log.txt</code>。</li>
-<li>为什么父子进程 <code>fork()</code> 后一起写同一个日志文件，不会互相覆盖，而是顺序接续（但可能交错）？因为它们共享同一个 OpenFile 表项（<strong>共用同一个 <code>pos</code></strong>）；反之若各自独立调用 <code>open()</code>，则有两个独立 <code>pos</code>，先写者会被后写者无情覆写（除非加 <code>O_APPEND</code> 让内核原子地把 <code>pos</code> 移到文件尾再写）！</li>
+<li>为什么 Shell 重定向 <code>cmd &gt; log.txt</code> 只需 <code>dup2(log_fd, STDOUT_FILENO)</code>？它仅仅把本进程 <code>fd 1</code> 的指针改指 <code>log_fd</code> 对应的 OpenFile 表项，此后 <code>printf</code> 写 <code>fd 1</code> 就丝滑地落进了 <code>log.txt</code>。注意 <code>dup2</code> 会先关闭目标 <code>fd</code>（如果已打开），再复制；两个 fd 共享同一个偏移和状态。</li>
+<li>为什么父子进程 <code>fork()</code> 后一起写同一个日志文件，不会互相覆盖，而是顺序接续（但可能交错）？因为它们共享同一个 OpenFile 表项（<strong>共用同一个 <code>pos</code></strong>）；反之若各自独立调用 <code>open()</code>，则有两个独立 <code>pos</code>，先写者会被后写者无情覆写（除非加 <code>O_APPEND</code> 让内核在每次写前原子地定位到文件尾再写）。</li>
 </ul>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>描述符表</th>
+<th>打开文件表</th>
+<th>读写偏移</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>dup2(old, new)</code></td>
+<td>两个 fd 项指向同一 OpenFile</td>
+<td>共享一个表项</td>
+<td>共享</td>
+</tr>
+<tr>
+<td><code>fork()</code></td>
+<td>子进程复制父进程的 fd 表</td>
+<td>仍指向同一 OpenFile</td>
+<td>共享</td>
+</tr>
+<tr>
+<td>两次独立 <code>open()</code></td>
+<td>各自 fd</td>
+<td>两个独立 OpenFile</td>
+<td>独立</td>
+</tr>
+<tr>
+<td><code>O_APPEND</code></td>
+<td>—</td>
+<td>同一 OpenFile</td>
+<td>每次写前定位到文件尾，追加写</td>
+</tr>
+</tbody></table></div>
+<p>还有一个常被忽略的细节：<code>close(fd)</code> 只是把该 OpenFile 的 <code>refcnt</code> 减 1；只有当 <code>refcnt</code> 降为 0 时，内核才真正释放 OpenFile 并关闭底层资源。所以 <code>fork</code> 后子进程关闭 fd 并不会影响父进程；<code>dup2</code> 出来的两个 fd 也各自需要 <code>close</code>。排查 fd 泄漏时，看的是 <code>/proc/&lt;pid&gt;/fd</code> 下的实际文件，而不是代码里 <code>close</code> 调了几次。</p>
 <h2 id="短读短写与-rio-健壮-io-封装"><a class="heading-anchor" href="#短读短写与-rio-健壮-io-封装" aria-hidden="true">#</a>短读短写与 RIO 健壮 I/O 封装</h2>
 <p>初学者常误以为 <code>read(fd, buf, 1024)</code> 要么失败，要么一定读满 1024 字节。但在真实系统里，以下情况经常产生<strong>短计数（Short Count）</strong>——返回值大于 <code>0</code> 却小于请求的 <code>n</code>：遇到文件尾 <code>EOF</code>、TCP 协议栈分片导致当前内核接收缓冲只有一部分字节、管道读写端吞吐差、以及最隐蔽的<strong>被信号中断（返回 <code>-1</code> 且 <code>errno == EINTR</code>）</strong>。</p>
-<p>为此 CSAPP 设计了健壮 I/O（<strong>RIO</strong>）无缓冲循环读写封装：</p>
+<p>另外，<code>write(fd, buf, n)</code> 也可能只写一部分就返回；对非阻塞 socket，还会返回 <code>-1</code> 且 <code>errno == EAGAIN</code>。因此：</p>
+<ul>
+<li><strong>阻塞 fd 上的 RIO</strong>：循环读写直到读满/写完、EOF 或致命错误；<code>EINTR</code> 自动重试。</li>
+<li><strong>非阻塞 fd 上的事件循环</strong>：不能阻塞在 <code>write</code> 里等；要把未发完的数据留在用户态输出缓冲区，<code>EAGAIN</code> 时注册 <code>EPOLLOUT</code>，内核可写后再继续。RIO 的 <code>rio_writen</code> 只重试 <code>EINTR</code>，遇到 <code>EAGAIN</code> 会返回 <code>-1</code>，它不适合直接用于非阻塞 socket。</li>
+</ul>
+<p>CSAPP 设计了健壮 I/O（<strong>RIO</strong>）无缓冲循环读写封装：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;errno.h&gt;</span></span>
 <span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;unistd.h&gt;</span></span>
 
@@ -217,8 +270,12 @@
     }
     <span class="hljs-keyword">return</span> (<span class="hljs-type">ssize_t</span>)n;
 }</code></pre></div>
-<p>对于需要逐行读取文本协议（如 HTTP 请求头 <code>\r\n</code>）的场景，如果每次 <code>read(fd, &amp;c, 1)</code> 只读 1 字节，系统调用上下文切换开销会爆炸；<strong>带缓冲版 <code>rio_readlineb</code></strong> 在用户态维护一个 8 KB 内部缓冲区 <code>rio_t</code>，一次 <code>read</code> 批量预读再在用户态按行切片，兼顾速度与短计数安全。完整实现如下：</p>
-<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-meta">#<span class="hljs-keyword">define</span> RIO_BUFSIZE 8192</span>
+<p>对于需要逐行读取文本协议（如 HTTP 请求头 <code>\r\n</code>）的场景，如果每次 <code>read(fd, &amp;c, 1)</code> 只读 1 字节，系统调用上下文切换开销会爆炸；<strong>带缓冲版 <code>rio_readlineb</code></strong> 在用户态维护一个 8 KB 内部缓冲区 <code>rio_t</code>，一次 <code>read</code> 批量预读再在用户态按行切片，兼顾速度与短计数安全。完整实现如下（已补上所需头文件，可与上一段 RIO 代码放同一文件）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;errno.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;string.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;unistd.h&gt;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> RIO_BUFSIZE 8192</span>
 
 <span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> {</span>
     <span class="hljs-type">int</span> rio_fd;                    <span class="hljs-comment">/* 绑定的文件描述符 */</span>
@@ -271,6 +328,13 @@
     *bufp = <span class="hljs-string">&#x27;\0&#x27;</span>;
     <span class="hljs-keyword">return</span> (<span class="hljs-type">ssize_t</span>)(n - <span class="hljs-number">1</span>);
 }</code></pre></div>
+<p>使用要点：</p>
+<ul>
+<li><code>rio_readn</code> 返回的是“实际读到的字节数”，可能小于 <code>n</code>（EOF）或 <code>-1</code>（错误）；调用方必须检查返回值，不能假设读满。</li>
+<li><code>rio_readlineb</code> 返回 <code>0</code> 表示 EOF，<code>-1</code> 表示错误；它最多读 <code>maxlen - 1</code> 字节并补 <code>'\0'</code>，超长行会被截断，协议解析要能处理“一行太长”的情况（丢弃/返回错误/关闭连接）。</li>
+<li>网络服务通常还要处理 <code>SIGPIPE</code>：对端关闭后继续 <code>write</code> 会收到 <code>SIGPIPE</code>，默认动作是终止进程；启动时忽略它（<code>signal(SIGPIPE, SIG_IGN)</code> 或 <code>sigaction</code>）并在写 socket 时用 <code>MSG_NOSIGNAL</code>，把错误变成 <code>EPIPE</code> 返回值，由业务关闭连接。</li>
+<li><strong>阻塞与超时</strong>：<code>read</code> 可能永远阻塞；给 socket 设置 <code>SO_RCVTIMEO</code> 或改用非阻塞 + 事件循环/超时机制。注意 <code>SO_RCVTIMEO</code> 是阻塞读的超时，不适用于 <code>epoll</code> 事件循环里的非阻塞读。</li>
+</ul>
 <h2 id="io-多路复用演进selectpoll-到-epoll"><a class="heading-anchor" href="#io-多路复用演进selectpoll-到-epoll" aria-hidden="true">#</a>I/O 多路复用演进：<code>select</code>、<code>poll</code> 到 <code>epoll</code></h2>
 <p>如果要同时服务 100,000 个并发长连接（经典的 C10K / C100K 问题），为每个连接开一个线程会瞬间耗尽栈内存和上下文切换开销。<strong>I/O 多路复用（I/O Multiplexing）</strong>让单个线程同时盯住所有 <code>fd</code>，谁有数据就绪就只处理谁。</p>
 <div class="table-wrap"><table>
@@ -287,25 +351,25 @@
 <td><strong><code>select</code></strong></td>
 <td>默认 <code>FD_SETSIZE = 1024</code>（固定位图）</td>
 <td>每次调用从用户态整张拷入内核</td>
-<td>拷贝 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span> + 轮询扫描 <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span></strong></td>
+<td>拷贝 <code>O(n)</code> + 轮询扫描 <code>O(n)</code></td>
 <td>仅水平触发 LT</td>
 </tr>
 <tr>
 <td><strong><code>poll</code></strong></td>
 <td>无硬上限（<code>pollfd</code> 动态数组）</td>
 <td>每次调用仍整张拷入内核</td>
-<td>拷贝 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span> + 轮询扫描 <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span></strong></td>
+<td>拷贝 <code>O(n)</code> + 轮询扫描 <code>O(n)</code></td>
 <td>仅水平触发 LT</td>
 </tr>
 <tr>
 <td><strong><code>epoll</code></strong></td>
 <td>仅受系统内存与 <code>ulimit -n</code> 限制</td>
 <td>内核常驻<strong>红黑树 <code>rbr</code></strong> + <strong>双向就绪链表 <code>rdllist</code></strong></td>
-<td>注册 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>log</mi><mo>⁡</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(\log n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mop">lo<span style="margin-right:0.0139em;">g</span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span>；<code>epoll_wait</code> <strong><span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>k</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(k)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="mclose">)</span></span></span></span></span></strong>（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span></span></span></span></span> 为活跃数）</td>
+<td>注册 <code>O(log n)</code>；<code>epoll_wait</code> <code>O(k)</code>（<code>k</code> 为活跃数）</td>
 <td><strong>LT 与 ET</strong></td>
 </tr>
 </tbody></table></div>
-<p>当 10 万个连接里同一毫秒只有 10 个活跃时，<code>select</code>/<code>poll</code> 每次都要傻傻扫描全部 10 万项；而 <strong><code>epoll</code> 的事件回调机制</strong>只在网卡中断唤醒某个 socket 的瞬间，把它对应的 <code>epitem</code> 节点挂入 <strong><code>rdllist</code> 就绪链表</strong>，<code>epoll_wait</code> 直接摘取那 10 个就绪事件返回！</p>
+<p>当 10 万个连接里同一毫秒只有 10 个活跃时，<code>select</code>/<code>poll</code> 每次都要傻傻扫描全部 10 万项；而 <strong><code>epoll</code> 的事件回调机制</strong>只在网卡中断唤醒某个 socket 的瞬间，把它对应的 <code>epitem</code> 节点挂入 <strong><code>rdllist</code> 就绪链表</strong>，<code>epoll_wait</code> 直接摘取那 10 个就绪事件返回。这里的关键不是“红黑树比数组快多少”，而是<strong>内核记住了你关心哪些 fd，并且只把就绪的还给你</strong>。</p>
 <figure class="diagram"><svg viewBox="0 0 760 285" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <marker id="arrEp" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
@@ -367,31 +431,74 @@
 </svg><figcaption>图 8-2：Linux epoll 内核架构——红黑树管理全量监控 fd，事件回调将就绪节点挂入 rdllist，并对比 LT/ET 差异</figcaption></figure>
 <aside class="callout callout-important"><div class="callout-title">重点</div><p>使用 <strong>ET（<code>EPOLLET</code>）</strong> 模式时有两条死规则：</p>
 <ol>
-<li>文件描述符<strong>必须设为非阻塞 <code>O_NONBLOCK</code></strong>，否则循环排空到最后一次读时线程会阻塞卡死整个事件循环！</li>
-<li>收到可读事件后<strong>必须 <code>while</code> 循环读取直到 <code>read</code>/<code>accept</code> 返回 <code>-1</code> 且 <code>errno == EAGAIN</code>（或 <code>EWOULDBLOCK</code>）</strong>；若只读一部分就停手，内核不会再提醒你，剩余字节会在缓冲区里永远饥饿！</li>
+<li>文件描述符<strong>必须设为非阻塞 <code>O_NONBLOCK</code></strong>，否则循环排空到最后一次读时线程会阻塞卡死整个事件循环。</li>
+<li>收到可读事件后<strong>必须 <code>while</code> 循环读取直到 <code>read</code>/<code>recv</code> 返回 <code>-1</code> 且 <code>errno == EAGAIN</code>（或 <code>EWOULDBLOCK</code>）</strong>；若只读一部分就停手，内核不会再提醒你，剩余字节会在缓冲区里永远饥饿。</li>
 </ol>
-<p>另外，如果采用<strong>多线程 Reactor</strong>（多个工作线程共享同一个 <code>epfd</code> 调 <code>epoll_wait</code> 或把就绪 <code>fd</code> 派发给线程池处理），还务必叠加 <strong><code>EPOLLONESHOT</code></strong> 标志：否则当线程 A 刚读了一半请求还在解析时，新到的 TCP 分片可能再次触发 <code>EPOLLIN</code> 把同一个 <code>fd</code> 交给线程 B，导致<strong>两线程并发乱序读写同一条连接</strong>！使用 <code>EPOLLONESHOT</code> 后，内核保证同一时间最多只有 1 个线程拿到该 <code>fd</code>，处理完毕后再由该线程调用 <code>epoll_ctl(EPOLL_CTL_MOD)</code> 重新武装事件。</p>
+<p>另外，如果采用<strong>多线程 Reactor</strong>（多个工作线程共享同一个 <code>epfd</code> 调 <code>epoll_wait</code> 或把就绪 <code>fd</code> 派发给线程池处理），还务必叠加 <strong><code>EPOLLONESHOT</code></strong> 标志：否则当线程 A 刚读了一半请求还在解析时，新到的 TCP 分片可能再次触发 <code>EPOLLIN</code> 把同一个 <code>fd</code> 交给线程 B，导致<strong>两线程并发乱序读写同一条连接</strong>。使用 <code>EPOLLONESHOT</code> 后，内核保证同一时间最多只有 1 个线程拿到该 <code>fd</code>，处理完毕后再由该线程调用 <code>epoll_ctl(EPOLL_CTL_MOD)</code> 重新武装事件。</p>
 </aside>
+<p><code>epoll</code> 的使用要点：</p>
+<ul>
+<li><code>epoll_create1(0)</code> 创建实例，返回 epfd；<code>epoll_ctl(ADD/MOD/DEL)</code> 增删改；<code>epoll_wait</code> 等待；<code>data.ptr</code>（或 <code>data.fd</code>）用来携带你的连接上下文。</li>
+<li><code>epoll_wait</code> 返回 <code>-1</code> 且 <code>errno == EINTR</code> 时，不要当错误退出；检查停止标志后继续等待。</li>
+<li>监听 <code>fd</code> 在 ET 模式下也要循环 <code>accept</code> 到 <code>EAGAIN</code>，否则同时到达的多个连接会留在全连接队列里饥饿。</li>
+<li><code>epoll</code> 不是“零拷贝”也不是“没有开销”：每次就绪事件仍要 <code>recv</code>/<code>send</code> 系统调用，数据仍要从内核缓冲拷到用户缓冲；理解这一点才能正确评估性能。</li>
+</ul>
+<details><summary>数学推导（可选看）：为什么 select/poll 是 O(n)，epoll 是 O(k)</summary><div class="details-body"><p>设监控的连接数为 <code>n</code>，某次等待时真正活跃的连接数为 <code>k</code>，单次用户态/内核态拷贝或扫描的代价为常数 <code>c</code>。</p>
+<p><strong>select/poll</strong>：每次调用都要把 <code>n</code> 个描述符/事件从用户态拷进内核，并轮流检查每个 fd 是否就绪：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>T</mi><mtext>select/poll</mtext></msub><mo>≈</mo><msub><mi>c</mi><mtext>copy</mtext></msub><mo>⋅</mo><mi>n</mi><mo>+</mo><msub><mi>c</mi><mtext>scan</mtext></msub><mo>⋅</mo><mi>n</mi><mo>=</mo><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">T_{\text{select/poll}} \approx c_{\text{copy}} \cdot n + c_{\text{scan}} \cdot n = O(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0385em;vertical-align:-0.3552em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3448em;"><span style="top:-2.5198em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">select/poll</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3552em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7306em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">c</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">copy</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.5945em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">c</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">scan</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal">n</span><span class="mclose">)</span></span></span></span></span></div>
+<p>即使只有 <code>k = 10</code> 个连接活跃，也要为 10 万个 <code>fd</code> 付费。</p>
+<p><strong>epoll</strong>：注册 <code>fd</code> 时一次性插入内核红黑树（<code>epoll_ctl</code> 均摊 <code>O(log n)</code>，添删时）；网卡收包/可写事件通过回调把就绪的 <code>epitem</code> 挂到 <code>rdllist</code>；<code>epoll_wait</code> 只把就绪节点拷回用户态：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>T</mi><mtext>epoll</mtext></msub><mo>≈</mo><msub><mi>c</mi><mtext>pop</mtext></msub><mo>⋅</mo><mi>k</mi><mo>=</mo><mi>O</mi><mo stretchy="false">(</mo><mi>k</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">T_{\text{epoll}} \approx c_{\text{pop}} \cdot k = O(k)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">epoll</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7306em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal">c</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">pop</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="mclose">)</span></span></span></span></span></div>
+<p>当 <code>k &lt;&lt; n</code> 时，<code>O(k)</code> 与 <code>O(n)</code> 的差距随连接数拉大而显著。注意：如果所有连接都同时活跃（<code>k ≈ n</code>），epoll 的“只返回就绪”优势就不明显，甚至可能因为回调/链表开销而略慢；这就是为什么“高并发”场景下要尽量让多数连接处于空闲或少量活跃，而不是所有连接一起忙。</p>
+<p><strong>LT 与 ET 的区别</strong>可以用“电平”和“边沿”理解：</p>
+<ul>
+<li>LT：只要缓冲区非空（电平为高），每次 <code>epoll_wait</code> 都会报告；你读了一半，下次还报告。</li>
+<li>ET：只在状态从“无数据”变“有数据”时报告一次；你必须一次把数据读到 <code>EAGAIN</code>（或读到应用层完整帧），否则剩余数据不会触发新事件。</li>
+</ul>
+<p>ET 少通知、少重复处理，适合高性能服务器，但对“必须排空”的纪律要求高；LT 更宽容，写错了最多多唤醒几次，不会立刻丢事件。生产上如果团队对 ET 不熟，LT 常常是更稳的选择；用 ET 就要把 <code>EAGAIN</code> 循环、<code>EPOLLOUT</code> 管理、<code>EPOLLONESHOT</code>（多线程）一并设计好。</p>
+</div></details>
+<h3 id="架构视野从-reactor-到-proactor-与-io_uring"><a class="heading-anchor" href="#架构视野从-reactor-到-proactor-与-io_uring" aria-hidden="true">#</a>架构视野：从 Reactor 到 Proactor 与 <code>io_uring</code></h3>
+<p>前文实现的状态机配合线程池属于经典的 <strong>Reactor（反应堆）模型</strong>：应用先向 <code>epoll</code> 注册兴趣事件，由内核告知“某个 <code>fd</code> 现在<strong>可以</strong>非阻塞地读/写了”，然后<strong>应用自己</strong>发起 <code>recv</code>/<code>send</code> 把字节在内核缓冲与用户缓冲之间搬运一遍；若是纯计算型任务则交给 Worker 线程池，I/O 线程绝不阻塞。Nginx、Redis、libevent、libuv 的 Linux 后端都遵循这个思路。</p>
+<p>再往前一步是 <strong>Proactor（前摄器）模型</strong>：应用直接向内核递交“帮我把数据读进这段用户缓冲区，<strong>读完之后</strong>再通知我”。Windows 的 IOCP 是典型 Proactor；在 Linux 5.1+ 上，<strong><code>io_uring</code></strong> 通过用户态与内核态共享的两条无锁环形队列（提交队列 SQ 与完成队列 CQ），覆盖常规磁盘文件的异步 I/O，并在后续内核版本中逐步补齐 socket 的 send/recv/accept 等操作（具体支持范围随内核版本变化，使用前查目标内核文档）。在高 QPS 存储与代理场景里，成熟实现能减少 <code>epoll_wait</code> + <code>read</code>/<code>write</code> 的系统调用次数和拷贝；但 <code>io_uring</code> 的接口、权限（部分环境会限制 <code>io_uring_setup</code>）与生态成熟度需要评估，不要为了“新”而新。</p>
+<p>但无论上层抽象如何进化，本章讲透的<strong>三层文件表、非阻塞状态机、<code>EAGAIN</code> 语义、部分读写、背压与并发的锁粒度控制</strong>依然是每一位系统工程师的核心内功。</p>
 <h2 id="posix-线程同步死锁条件与有界队列"><a class="heading-anchor" href="#posix-线程同步死锁条件与有界队列" aria-hidden="true">#</a>POSIX 线程同步、死锁条件与有界队列</h2>
 <p>I/O 多路复用擅长高并发网络调度，但遇到 CPU 密集型计算或阻塞磁盘任务时，仍需要多核<strong>线程（<code>pthread</code>）</strong>协作。线程之间共享同一进程的地址空间（代码、堆、全局变量），只有<strong>栈、寄存器和线程局部存储（TLS）</strong>私有。</p>
-<p>共享带来零拷贝快感，也带来致命的数据竞争。两个线程同时执行 <code>cnt++</code>（拆成 <code>load</code>、<code>add</code>、<code>store</code> 三条指令），一旦交错落入<strong>进度图（Progress Graph）的不安全区（Unsafe Region）</strong>，就会丢失更新！三大同步原语各司其职：</p>
+<p>共享带来零拷贝快感，也带来致命的数据竞争。两个线程同时执行 <code>cnt++</code>（拆成 <code>load</code>、<code>add</code>、<code>store</code> 三条指令），一旦交错落入<strong>进度图（Progress Graph）的不安全区（Unsafe Region）</strong>，就会丢失更新。用 <code>_Atomic</code>、<code>pthread_mutex_t</code> 或信号量把“读—改—写”变成临界区，才是正确做法；<code>volatile</code> 不是同步原语。三大同步原语各司其职：</p>
 <ol>
-<li><strong>互斥锁（<code>pthread_mutex_t</code>）</strong>：保证同一时刻最多只有 1 个线程进入临界区。</li>
-<li><strong>条件变量（<code>pthread_cond_t</code>）</strong>：让线程在某个谓词不成立时原子地<strong>释放锁并休眠</strong>，被通知唤醒后重新抢锁。<strong>务必用 <code>while (!cond)</code> 而非 <code>if (!cond)</code></strong>——因为 POSIX 允许<strong>虚假唤醒（Spurious Wakeup）</strong>，且多个消费者醒来时条件可能已被前者抢先破坏！</li>
+<li><strong>互斥锁（<code>pthread_mutex_t</code>）</strong>：保证同一时刻最多只有 1 个线程进入临界区；默认是非递归锁，同一线程重复加锁会死锁。</li>
+<li><strong>条件变量（<code>pthread_cond_t</code>）</strong>：让线程在某个谓词不成立时原子地<strong>释放锁并休眠</strong>，被通知唤醒后重新抢锁。<strong>务必用 <code>while (!cond)</code> 而非 <code>if (!cond)</code></strong>——因为 POSIX 允许<strong>虚假唤醒（Spurious Wakeup）</strong>，且多个消费者醒来时条件可能已被前者抢先破坏。</li>
 <li><strong>计数信号量（<code>sem_t</code>）</strong>：维护一个非负整数计数值，支持原子 <code>P</code>（<code>sem_wait</code>，减 1，若为 0 则阻塞）与 <code>V</code>（<code>sem_post</code>，加 1 并唤醒等待者）。用 <code>mutex=1</code>、<code>slots=N</code>、<code>items=0</code> 三信号量同样可以优雅实现生产者-消费者模型。</li>
 </ol>
+<p>条件变量的标准用法：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c">pthread_mutex_lock(&amp;mu);
+<span class="hljs-keyword">while</span> (!ready) {                    <span class="hljs-comment">/* 必须 while，不能 if */</span>
+    pthread_cond_wait(&amp;cv, &amp;mu);    <span class="hljs-comment">/* 原子地释放 mu 并休眠，醒来后重新持有 mu */</span>
+}
+<span class="hljs-comment">/* 这里 ready 为真，且持有锁；做临界区操作 */</span>
+pthread_mutex_unlock(&amp;mu);</code></pre></div>
 <h3 id="死锁的四个必要条件与破除之道"><a class="heading-anchor" href="#死锁的四个必要条件与破除之道" aria-hidden="true">#</a>死锁的四个必要条件与破除之道</h3>
 <p>当线程 1 锁住 <code>A</code> 等 <code>B</code>，线程 2 锁住 <code>B</code> 等 <code>A</code>，双方永久互等形成<strong>死锁（Deadlock）</strong>。死锁产生必须同时满足四个条件：</p>
 <ol>
 <li><strong>互斥（Mutual Exclusion）</strong>：资源同一时刻只能由一个线程独占。</li>
 <li><strong>占有且等待（Hold and Wait）</strong>：线程持有一把锁的同时去请求另一把锁。</li>
 <li><strong>不可抢占（No Preemption）</strong>：已分配的锁不能被强制剥夺。</li>
-<li><strong>循环等待（Circular Wait）</strong>：存在一个线程等待环路 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mn>1</mn></msub><mo>→</mo><msub><mi>T</mi><mn>2</mn></msub><mo>→</mo><mo>⋯</mo><mo>→</mo><msub><mi>T</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">T_1 \to T_2 \to \dots \to T_1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="minner">⋯</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>。</li>
+<li><strong>循环等待（Circular Wait）</strong>：存在一个线程等待环路。</li>
 </ol>
-<p>工程上最实用、零开销的破除手段是破坏<strong>循环等待</strong>——<strong>全局统一加锁顺序（Lock Ordering）</strong>：所有线程无论在何处需要同时获取两把锁，必须严格按同一全序（例如按互斥锁内存地址大小，或按业务编号 <code>lock_id</code> 从小到大）依次加锁！</p>
+<p>工程上最实用、零开销的破除手段是破坏<strong>循环等待</strong>——<strong>全局统一加锁顺序（Lock Ordering）</strong>：所有线程无论在何处需要同时获取两把锁，必须严格按同一全序（例如按账户唯一 id，或按互斥锁的地址/编号排序）依次加锁。另外，<code>transfer(A, A)</code> 这种“自转账”会请求同一把非递归锁两次，必须提前特判；不要直接比较两个指向不同对象的指针（C 标准未定义），用 <code>uintptr_t</code> 或业务 id 排序。</p>
+<details><summary>数学推导（可选看）：循环等待的图论解释与加锁全序为什么有效</summary><div class="details-body"><p>把线程和锁建模成有向图：若线程 <code>T</code> 持有锁 <code>L_1</code> 并等待锁 <code>L_2</code>，画一条边 <code>L_1 → L_2</code>；若线程 <code>T</code> 正在等待锁 <code>L</code>，可理解为从“当前持有的资源”指向“等待的资源”。死锁意味着存在一个等待环路：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>L</mi><mn>1</mn></msub><mo>→</mo><msub><mi>L</mi><mn>2</mn></msub><mo>→</mo><mo>⋯</mo><mo>→</mo><msub><mi>L</mi><mi>m</mi></msub><mo>→</mo><msub><mi>L</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">L_1 \to L_2 \to \dots \to L_m \to L_1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="minner">⋯</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">m</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span></div>
+<p><strong>统一加锁顺序</strong>给每把锁赋一个全序 <code>rank(L)</code>（例如按账户 id 或 <code>uintptr_t</code> 地址从小到大）。如果所有线程都只在持有较低序号锁时申请较高序号锁，那么任何等待边都满足：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi mathvariant="normal">rank</mi><mo>⁡</mo><mo stretchy="false">(</mo><msub><mi>L</mi><mi>i</mi></msub><mo stretchy="false">)</mo><mo>&lt;</mo><mi mathvariant="normal">rank</mi><mo>⁡</mo><mo stretchy="false">(</mo><msub><mi>L</mi><mrow><mi>i</mi><mo>+</mo><mn>1</mn></mrow></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\operatorname{rank}(L_i) &lt; \operatorname{rank}(L_{i+1})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop"><span class="mord mathrm">rank</span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop"><span class="mord mathrm">rank</span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mbin mtight">+</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2083em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span></div>
+<p>沿环路累加会得到：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi mathvariant="normal">rank</mi><mo>⁡</mo><mo stretchy="false">(</mo><msub><mi>L</mi><mn>1</mn></msub><mo stretchy="false">)</mo><mo>&lt;</mo><mi mathvariant="normal">rank</mi><mo>⁡</mo><mo stretchy="false">(</mo><msub><mi>L</mi><mn>2</mn></msub><mo stretchy="false">)</mo><mo>&lt;</mo><mo>⋯</mo><mo>&lt;</mo><mi mathvariant="normal">rank</mi><mo>⁡</mo><mo stretchy="false">(</mo><msub><mi>L</mi><mi>m</mi></msub><mo stretchy="false">)</mo><mo>&lt;</mo><mi mathvariant="normal">rank</mi><mo>⁡</mo><mo stretchy="false">(</mo><msub><mi>L</mi><mn>1</mn></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\operatorname{rank}(L_1) &lt; \operatorname{rank}(L_2) &lt; \dots &lt; \operatorname{rank}(L_m) &lt; \operatorname{rank}(L_1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop"><span class="mord mathrm">rank</span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop"><span class="mord mathrm">rank</span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="minner">⋯</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop"><span class="mord mathrm">rank</span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">m</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop"><span class="mord mathrm">rank</span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span></div>
+<p>这是矛盾的，因此不存在等待环，循环等待条件被破坏，死锁不可能发生（前提是加锁顺序在<strong>所有</strong>代码路径上都一致，且没有其他资源/条件变量/不可抢占资源参与）。注意：破坏四个条件中的任意一个都足以防止死锁，但“统一顺序”最便宜、最常用；也可以用 <code>pthread_mutex_trylock</code> 失败回退、超时锁或一次性申请所有锁，但会引入重试、活锁或复杂度。</p>
+<p><strong>自死锁</strong>是另一个常见特例：非递归锁被同一线程加两次。<code>transfer(A, A)</code> 会在 <code>lock(A)</code> 后再次 <code>lock(A)</code>，等待自己释放锁，永远不返回。解法是入口特判 <code>if (from == to) return;</code>，或使用递归锁（但递归锁会掩盖设计问题，不推荐滥用）。</p>
+<p><strong>条件变量里的“丢失唤醒”</strong>与信号章节的 <code>pause</code> 类似：检查谓词和进入等待必须是一个原子动作；<code>pthread_cond_wait</code> 通过“释放锁 + 休眠”的原子性以及“被唤醒后重新抢锁”的语义，配合 <code>while</code> 守卫，保证谓词在真正处理前是新的。用 <code>if</code> 会在虚假唤醒或竞争下直接进入错误分支。</p>
+</div></details>
 <h2 id="完整-c-实战一posix-迷你线程池有界环形队列"><a class="heading-anchor" href="#完整-c-实战一posix-迷你线程池有界环形队列" aria-hidden="true">#</a>完整 C 实战一：POSIX 迷你线程池（有界环形队列）</h2>
-<p>下面的 <code>threadpool.c</code> 完整实现了一个基于 <code>mutex</code> + 双条件变量（<code>not_empty</code>、<code>not_full</code>）有界环形缓冲区的多线程线程池，支持任务提交、并发执行与优雅排空退出（<code>gcc -std=c11 -O2 -pthread threadpool.c -o threadpool &amp;&amp; ./threadpool</code>）：</p>
+<p>下面的 <code>threadpool.c</code> 完整实现了一个基于 <code>mutex</code> + 双条件变量（<code>not_empty</code>、<code>not_full</code>）有界环形缓冲区的多线程线程池，支持任务提交、并发执行与优雅排空退出。编译运行：<code>gcc -std=c11 -O2 -pthread threadpool.c -o threadpool &amp;&amp; ./threadpool</code>。</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;pthread.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span>      <span class="hljs-comment">/* intptr_t：把整数装进 void* 传给任务函数 */</span></span>
 <span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
 <span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdlib.h&gt;</span></span>
 
@@ -521,10 +628,18 @@
 }</code></pre></div>
 <p>预期输出：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">[threadpool] 1^2 + ... + 10^2 = 385 (expected 385)</code></pre></div>
-<h2 id="完整-c-实战二epoll-et-非阻塞状态机设计骨架"><a class="heading-anchor" href="#完整-c-实战二epoll-et-非阻塞状态机设计骨架" aria-hidden="true">#</a>完整 C 实战二：<code>epoll</code> ET 非阻塞状态机设计骨架</h2>
-<p>当面对海量慢连接或半包粘包 TCP 流时，把每个连接建模为一个独立的<strong>非阻塞状态机 <code>conn_t</code></strong>（结合前面的线程池可升级为经典的 <strong>Reactor + Worker 线程池</strong>架构）是 Nginx、Redis 和 Netty 共同的底层范式：</p>
+<p>代码走读（也是面试常问的“为什么这样写”）：</p>
+<ul>
+<li><strong>锁只保护队列状态</strong>：<code>worker_loop</code> 在取出任务后立刻 <code>pthread_mutex_unlock(&amp;pool-&gt;lock)</code>，再执行 <code>t.fn(t.arg)</code>。如果把任务执行放在锁内，线程池会退化成单线程，且任务内部若再次 <code>tp_submit</code> 会自死锁。</li>
+<li><strong><code>while</code> 守卫</strong>：<code>while (pool-&gt;count == 0 &amp;&amp; !pool-&gt;shutdown)</code> 防止虚假唤醒和多消费者竞争；<code>tp_submit</code> 里对 <code>count == cap</code> 也用 <code>while</code>。</li>
+<li><strong>有界队列</strong>：<code>queue_cap</code> 是背压手段；队列满时提交者阻塞，防止内存无限增长。生产环境通常再加“拒绝策略/超时”，避免慢任务把上游拖死。</li>
+<li><strong>优雅退出</strong>：<code>tp_destroy</code> 先置 <code>shutdown</code> 并 <code>broadcast</code> 两个条件变量，再 <code>join</code> 所有 worker；worker 会先排空队列中已有任务再退出，不会丢任务。如果希望“立即丢弃”，需要另设取消/丢弃逻辑。</li>
+<li><strong>任务错误隔离</strong>：示例任务很简单；真实任务函数要保证异常/错误不会让 worker 线程退出；C 里没有异常，但 <code>longjmp</code>/段错误会直接带崩进程，需要在任务入口做防御或在架构上隔离进程。</li>
+</ul>
+<h2 id="完整-c-实战二epoll-et-非阻塞状态机"><a class="heading-anchor" href="#完整-c-实战二epoll-et-非阻塞状态机" aria-hidden="true">#</a>完整 C 实战二：<code>epoll</code> ET 非阻塞状态机</h2>
+<p>当面对海量慢连接或半包粘包 TCP 流时，把每个连接建模为一个独立的<strong>非阻塞状态机 <code>conn_t</code></strong>（结合前面的线程池可升级为经典的 <strong>Reactor + Worker 线程池</strong>架构）是 Nginx、Redis 和 Netty 共同的底层范式。下面的 <code>epoll_et_sm.c</code> 是一个可运行的回显服务器骨架：<code>gcc -std=c11 -O2 -Wall epoll_et_sm.c -o echo_sm</code>，运行后另开终端 <code>printf &quot;hello epoll\n&quot; | nc 127.0.0.1 8080</code>。</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* epoll_et_sm.c — Linux 平台编译：gcc -std=c11 -O2 -Wall epoll_et_sm.c -o echo_sm */</span>
-<span class="hljs-meta">#<span class="hljs-keyword">define</span> _POSIX_C_SOURCE 200809L</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> _GNU_SOURCE          <span class="hljs-comment">/* 暴露 MSG_NOSIGNAL 等 Linux 扩展；也可用严格 POSIX 宏 + 忽略 SIGPIPE */</span></span>
 <span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;arpa/inet.h&gt;</span></span>
 <span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;errno.h&gt;</span></span>
 <span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;fcntl.h&gt;</span></span>
@@ -686,12 +801,50 @@
     close(listenfd);
     <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
 }</code></pre></div>
-<p>启动服务后另开终端测试（例如 <code>printf &quot;hello epoll\n&quot; | nc 127.0.0.1 8080</code>），预期交互输出为：</p>
+<p>预期交互输出：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text"># 服务端终端
 [echo_sm] listening on 127.0.0.1:8080 (epoll ET + nonblocking)
 
 # 客户端终端
 hello epoll</code></pre></div>
+<p>代码走读：</p>
+<ul>
+<li><strong>监听 fd 也走 ET</strong>：<code>accept</code> 必须循环到 <code>EAGAIN</code>，否则一次只接一个连接，剩余的连接会卡在全连接队列。</li>
+<li><strong>连接 fd 非阻塞</strong>：<code>set_nonblocking(cfd)</code> 是 ET 的前提；<code>recv</code>/<code>send</code> 在 <code>EAGAIN</code> 时立刻返回，事件循环不被阻塞。</li>
+<li><strong>发送缓冲管理</strong>：<code>SEND_RESP</code> 状态下循环 <code>send</code>；如果内核发送缓冲满（<code>EAGAIN</code>），通过 <code>mod_epoll(..., EPOLLOUT)</code> 挂起，等可写事件再继续；发送完切回 <code>EPOLLIN</code>，避免 <code>EPOLLOUT</code> 常驻导致 CPU 100% 空转。</li>
+<li><strong><code>SIGPIPE</code> 与 <code>MSG_NOSIGNAL</code></strong>：启动时忽略 <code>SIGPIPE</code>，<code>send</code> 带 <code>MSG_NOSIGNAL</code>，对端异常关闭时得到错误返回而不是进程被杀。</li>
+<li><strong>这个骨架的局限</strong>：它把一次 <code>recv</code> 到的所有字节整体回显，不按行解析；没有多行流水线/粘包的逐帧处理；没有背压（如果客户端只发不收，<code>c-&gt;buf</code> 会满）；没有优雅退出和连接统计；<code>EPOLLONESHOT</code> 也没加（单线程事件循环不需要，多线程 Reactor 需要）。下一节的 <code>mini_reactor</code> 项目会逐项补齐这些；这也是从“能跑”到“能上线”的距离。</li>
+<li><strong>特性宏</strong>：示例开头用 <code>_GNU_SOURCE</code> 暴露 <code>MSG_NOSIGNAL</code> 等 Linux 扩展；若你坚持严格 POSIX 宏，可以去掉 <code>MSG_NOSIGNAL</code> 并依赖启动时的 <code>SIGPIPE</code> 忽略（但推荐两者都保留，防御更完整）。不同 libc 的特性宏暴露范围略有差异。</li>
+</ul>
+<h2 id="面试高频与速查"><a class="heading-anchor" href="#面试高频与速查" aria-hidden="true">#</a>面试高频与速查</h2>
+<p><strong>Q：<code>fd</code>、打开文件表、v-node 三层是什么关系？<code>fork</code>/<code>dup2</code>/两次 <code>open</code> 的偏移怎么变？</strong>
+A：fd 是进程描述符表下标；描述符表项指向全系统共享的打开文件表项（保存偏移 <code>pos</code> 与引用计数），打开文件表项再指向 v-node/inode（文件元数据）。<code>dup2</code> 让两个 fd 指向同一打开文件表项，共享偏移；<code>fork</code> 复制描述符表但共享打开文件表项，共享偏移；两次独立 <code>open</code> 产生两个打开文件表项，偏移独立。<code>close</code> 只减引用计数，最后一个 close 才真正释放。</p>
+<p><strong>Q：什么是短读/短写？怎么保证读满 <code>n</code> 字节、写完 <code>n</code> 字节？</strong>
+A：<code>read</code>/<code>write</code> 可能只处理一部分（EOF、TCP 分片、管道、信号中断 <code>EINTR</code>），返回值小于请求值。阻塞式用循环：读时记录已读并重试 <code>EINTR</code>，读到 <code>n</code> 或 EOF/错误；写时循环直到全部写完，<code>EINTR</code> 重试。非阻塞 socket 上 <code>EAGAIN</code> 不是错误：要把未完成的数据留在用户缓冲，等 <code>EPOLLOUT</code> 再续写；不能直接套用阻塞式 <code>rio_writen</code>。</p>
+<p><strong>Q：<code>select</code>、<code>poll</code>、<code>epoll</code> 的区别？为什么 <code>epoll</code> 在大量连接时更优？</strong>
+A：<code>select</code> 用固定位图（<code>FD_SETSIZE</code> 默认 1024），每次调用拷贝并扫描全部 fd，复杂度 <code>O(n)</code>；<code>poll</code> 用动态数组，没有硬上限，但同样每次拷贝、扫描 <code>O(n)</code>；<code>epoll</code> 在内核维护红黑树 + 就绪链表，注册一次，<code>epoll_wait</code> 只返回就绪的 <code>k</code> 个，复杂度 <code>O(k)</code>，且支持 LT/ET。注意 <code>epoll</code> 仍需 <code>recv</code>/<code>send</code> 系统调用和用户/内核拷贝，<code>k</code> 接近 <code>n</code> 时优势不明显。</p>
+<p><strong>Q：LT 和 ET 的区别？ET 为什么必须非阻塞并读到 <code>EAGAIN</code>？</strong>
+A：LT 是电平触发：只要缓冲区有数据，每次 <code>epoll_wait</code> 都通知；ET 是边沿触发：状态从无到有时只通知一次。ET 下如果只读一部分就停下，内核不会再提醒，剩余数据会饥饿；因此要循环读到 <code>EAGAIN</code>（或应用层完整帧）。同时必须 <code>O_NONBLOCK</code>，否则最后一次读会阻塞整个事件循环。LT 更宽容，ET 更高效但纪律要求高。</p>
+<p><strong>Q：<code>EPOLLONESHOT</code> 解决什么问题？</strong>
+A：多线程共享 epfd 时，同一个 fd 的就绪事件可能被多个线程同时拿到，导致两个线程并发读写同一连接、乱序或数据损坏。<code>EPOLLONESHOT</code> 让事件只通知一次，处理线程必须用 <code>EPOLL_CTL_MOD</code> 重新武装；在此期间其他线程拿不到该 fd。单线程事件循环不需要它；多线程 Reactor/线程池派发时应当使用。</p>
+<p><strong>Q：服务端为什么会因为 <code>SIGPIPE</code> 挂掉？怎么处理？</strong>
+A：对端关闭后继续 <code>write</code>/<code>send</code>，内核发出 <code>SIGPIPE</code>，默认动作是终止进程。处理：启动时忽略 <code>SIGPIPE</code>（<code>signal(SIGPIPE, SIG_IGN)</code> / <code>sigaction</code>），<code>send</code> 带 <code>MSG_NOSIGNAL</code>，检查返回值并关闭连接；同时处理 <code>EPIPE</code>/<code>ECONNRESET</code>。不要用“捕获后继续写”硬撑，连接已经不可用。</p>
+<p><strong>Q：条件变量为什么必须 <code>while</code> 而不是 <code>if</code>？<code>signal</code> 和 <code>broadcast</code> 怎么选？</strong>
+A：POSIX 允许虚假唤醒；多个消费者被唤醒时，条件可能已被先醒者破坏；因此醒来后必须重新检查谓词。<code>signal</code> 只唤醒一个等待者，适合“一个事件只需一个消费者处理”；<code>broadcast</code> 唤醒全部，适合状态变化影响所有等待者（如关闭、队列清空）。用 <code>while</code> 守卫 + 正确的谓词是根本；<code>signal</code>/<code>broadcast</code> 选错会导致丢失唤醒或惊群。</p>
+<p><strong>Q：死锁的四个必要条件是什么？工程上怎么破？</strong>
+A：互斥、占有且等待、不可抢占、循环等待。最常用的是破坏循环等待：全局统一加锁顺序（按 id/地址全序）；也可用 <code>trylock</code> 回退、超时锁、一次性申请资源。还要防自死锁（<code>transfer(A,A)</code> 对同一非递归锁加两次）。加锁顺序必须所有路径一致，并写进团队规范/代码审查。</p>
+<p><strong>Q：线程池为什么要“锁外执行任务”？有多少坑？</strong>
+A：锁内执行任务会让并行度退化为 1，且任务若再次提交到同一线程池会自死锁；持锁执行慢任务还会阻塞生产者和其它 worker。正确做法是锁内只取任务/更新队列，锁外执行。另一个坑是 <code>tp_destroy</code> 的退出语义：要让 worker 排空队列再退出，并用 <code>broadcast</code> 唤醒所有等待者；有界队列满时提交者会阻塞，需要拒绝/超时策略。</p>
+<p><strong>Q：Reactor 和 Proactor 的区别？<code>io_uring</code> 是什么？</strong>
+A：Reactor 是“内核告诉你 fd 可读/可写，应用自己 <code>recv</code>/<code>send</code>”；Proactor 是“应用提交读写请求，内核完成后通知”。Windows IOCP 是典型 Proactor；Linux 5.1 引入 <code>io_uring</code>，用 SQ/CQ 共享环形队列支持异步 I/O，后续内核逐步补齐 socket 操作。选择时考虑内核版本、部署环境权限、生态与可维护性；本章的 <code>epoll</code> 状态机仍是理解异步 I/O 的基础。</p>
+<p><strong>一句话记住：</strong></p>
+<ul>
+<li><code>epoll</code> 的胜利是“只返回就绪的 <code>k</code> 个”，不是“零开销”；ET 的代价是“必须排空”。</li>
+<li>短读短写是常态，<strong>循环 + 缓冲</strong>才是正确姿势；非阻塞里的 <code>EAGAIN</code> 要等 <code>EPOLLOUT</code>，不是错误。</li>
+<li>线程池的锁只保护队列，任务在锁外跑；条件变量永远 <code>while</code> 守卫。</li>
+<li>死锁先破“循环等待”：<strong>全局统一加锁顺序</strong>；自转账先特判。</li>
+<li>线上三件套：<code>ss</code> 看连接、<code>strace</code> 看系统调用、<code>gdb</code>/<code>perf</code> 看线程和热点。</li>
+</ul>
 <h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -704,12 +857,12 @@ hello epoll</code></pre></div>
 <tbody><tr>
 <td>高并发服务器运行一段时间后毫无预兆悄然退出</td>
 <td>客户端异常断开后服务端继续 <code>write</code>/<code>send</code>，内核发出 <strong><code>SIGPIPE</code></strong>（默认动作终止进程）</td>
-<td>启动时设 <code>signal(SIGPIPE, SIG_IGN)</code> 并在 <code>send</code> 传入 <code>MSG_NOSIGNAL</code></td>
+<td>启动时设 <code>signal(SIGPIPE, SIG_IGN)</code> 或 <code>sigaction</code>，并在 <code>send</code> 传入 <code>MSG_NOSIGNAL</code>；检查返回值</td>
 </tr>
 <tr>
 <td>ET 模式下连接偶尔卡死、数据明明已到却收不到</td>
 <td>没循环读到 <strong><code>EAGAIN</code></strong>（或 <code>accept</code> 并发来两条只接了一条）</td>
-<td>所有 ET 监听的 <code>fd</code> 设 <code>O_NONBLOCK</code> 并死磕排空循环至 <code>EAGAIN</code></td>
+<td>所有 ET 监听的 <code>fd</code> 设 <code>O_NONBLOCK</code> 并死磕排空循环至 <code>EAGAIN</code>；监听 fd 也要 <code>while accept</code></td>
 </tr>
 <tr>
 <td><code>pthread_cond_wait</code> 用 <code>if</code> 导致从空队列弹出垃圾任务</td>
@@ -719,18 +872,612 @@ hello epoll</code></pre></div>
 <tr>
 <td>写完 <code>send</code> 后忘了把 <code>EPOLLOUT</code> 切回 <code>EPOLLIN</code></td>
 <td>只要发送缓冲有空位，<code>EPOLLOUT</code> 就持续就绪造成 CPU <strong>100% 空转</strong></td>
-<td>写完数据立刻 <code>mod_epoll(..., EPOLLIN)</code>（见 <code>drive_conn</code> 末尾）</td>
+<td>写完数据立刻 <code>mod_epoll(..., EPOLLIN)</code>（见 <code>drive_conn</code> 末尾）；只在有未发完数据时关注 <code>EPOLLOUT</code></td>
 </tr>
 <tr>
 <td>忘记 <code>SO_REUSEADDR</code>，服务重启报 <code>Address already in use</code></td>
 <td>上一个连接仍停留在 TCP <strong><code>TIME_WAIT</code></strong> 状态（2 MSL）</td>
-<td><code>bind</code> 前设置 <code>setsockopt(..., SO_REUSEADDR, ...)</code></td>
+<td><code>bind</code> 前设置 <code>setsockopt(..., SO_REUSEADDR, ...)</code>；注意它只解决重启绑定，不是安全/连接复用魔法</td>
+</tr>
+<tr>
+<td>多线程共享 epfd，两个线程同时处理同一连接</td>
+<td>缺少 <code>EPOLLONESHOT</code>，或事件派发后未重新武装</td>
+<td>加 <code>EPOLLONESHOT</code>；处理完成用 <code>EPOLL_CTL_MOD</code> 重新注册；或改用单线程事件循环 + 线程池做任务</td>
+</tr>
+<tr>
+<td>服务端只能处理一次请求，后续连接无响应/超时</td>
+<td><code>accept</code> 只调一次；或 ET 下 <code>epoll_wait</code> 返回后没有继续 accept 到 <code>EAGAIN</code></td>
+<td>监听 fd 设为非阻塞并 <code>while (accept &gt;= 0)</code>；检查 accept 的 <code>EAGAIN</code>/<code>EINTR</code>/<code>EMFILE</code> 处理</td>
+</tr>
+<tr>
+<td><code>write</code>/<code>send</code> 返回值没检查，长响应偶尔被截断</td>
+<td>内核发送缓冲满或网络拥塞导致部分写；阻塞 socket 也可能短写</td>
+<td>用循环发送/用户态写缓冲；非阻塞时 <code>EAGAIN</code> 挂起 <code>EPOLLOUT</code>；不要假设一次写完</td>
+</tr>
+<tr>
+<td>线程数/连接数一多就 <code>Too many open files</code></td>
+<td><code>ulimit -n</code> 太低，或连接/文件 fd 泄漏（忘记 close）</td>
+<td>调高 <code>ulimit -n</code> 并检查 <code>/proc/&lt;pid&gt;/fd</code> 数量；设置 <code>MAX_CONNS</code>/连接超时；<code>accept</code> 遇到 <code>EMFILE</code> 要降级/告警</td>
+</tr>
+<tr>
+<td>队列满时请求被无限阻塞，上游雪崩</td>
+<td>线程池队列无界或提交阻塞无超时</td>
+<td>用有界队列 + 拒绝策略/超时；监控队列长度、任务耗时；把慢任务隔离到独立线程池</td>
+</tr>
+<tr>
+<td>监听端口连接被拒绝/超时，但程序没报错</td>
+<td><code>listen</code> 的 backlog 被 <code>net.core.somaxconn</code> 截断，或全连接队列满</td>
+<td>查 <code>cat /proc/sys/net/core/somaxconn</code>、<code>ss -lnt</code> 的 <code>Send-Q</code>/<code>Recv-Q</code>；调大 backlog 与 <code>somaxconn</code>，并确保事件循环及时 accept</td>
+</tr>
+<tr>
+<td>服务关了但客户端仍显示连接/端口占用</td>
+<td>进程未退出、连接处于 <code>TIME_WAIT</code>/<code>CLOSE_WAIT</code>，或子进程继承了 fd</td>
+<td><code>ss -tanp</code> 看状态与进程；<code>CLOSE_WAIT</code> 多为应用没 close；<code>TIME_WAIT</code> 是正常回收；检查 <code>O_CLOEXEC</code> 与 fork 后 fd 泄漏</td>
+</tr>
+<tr>
+<td><code>epoll_wait</code> 偶尔返回 <code>-1</code>，事件循环退出</td>
+<td>把 <code>EINTR</code> 当错误；信号（如 <code>SIGUSR1</code>）打断了等待</td>
+<td>检查 <code>errno == EINTR</code>，看停止标志后 <code>continue</code>；同时检查业务代码是否在事件循环里做了阻塞操作</td>
 </tr>
 </tbody></table></div>
-<h3 id="架构视野从-reactor-到-proactor-与-io_uring"><a class="heading-anchor" href="#架构视野从-reactor-到-proactor-与-io_uring" aria-hidden="true">#</a>架构视野：从 Reactor 到 Proactor 与 <code>io_uring</code></h3>
-<p>前文实现的状态机配合线程池属于经典的 <strong>Reactor（反应堆）模型</strong>：应用先向 <code>epoll</code> 注册兴趣事件，由内核告知“某个 <code>fd</code> 现在<strong>可以</strong>非阻塞地读/写了”，然后<strong>应用自己</strong>发起 <code>recv</code>/<code>send</code> 把字节在内核缓冲与用户缓冲之间搬运一遍；若是纯计算型任务则交给 Worker 线程池，I/O 线程绝不阻塞。</p>
-<p>再往前一步是 <strong>Proactor（前摄器）模型</strong>：应用直接向内核递交“帮我把数据读进这段用户缓冲区，<strong>读完之后</strong>再通知我”。在 Linux 5.1+ 上，<strong><code>io_uring</code></strong> 通过用户态与内核态共享的两条无锁环形队列（提交队列 SQ 与完成队列 CQ），同时覆盖了网络 Socket 与常规磁盘文件的真正异步 I/O，在高 QPS 存储与代理场景里大幅削减了 <code>epoll_wait</code> + <code>read</code>/<code>write</code> 系统调用次数。但无论上层抽象如何进化，本章讲透的<strong>三层文件表、非阻塞状态机、<code>EAGAIN</code> 语义与并发锁粒度控制</strong>依然是每一位系统工程师的核心内功。</p>
-<h2 id="本章小结与全系列回顾"><a class="heading-anchor" href="#本章小结与全系列回顾" aria-hidden="true">#</a>本章小结与全系列回顾</h2>
+<h3 id="排错命令与定位步骤"><a class="heading-anchor" href="#排错命令与定位步骤" aria-hidden="true">#</a>排错命令与定位步骤</h3>
+<ol>
+<li><strong>看端口与连接状态</strong>：<code>ss -lntp</code> 看监听、backlog、进程；<code>ss -tanp state established</code>、<code>ss -tan state time-wait</code> 看 ESTABLISHED/TIME_WAIT；<code>ss -s</code> 看汇总。<code>ss -tanp | grep CLOSE_WAIT</code> 若很多，通常是应用没关闭连接。<code>lsof -p &lt;pid&gt;</code> 或 <code>ls -l /proc/&lt;pid&gt;/fd</code> 看 fd 泄漏；<code>ulimit -n</code>、<code>cat /proc/&lt;pid&gt;/limits</code> 看上限。</li>
+<li><strong>用 <code>strace</code> 看系统调用与事件</strong>：<code>strace -f -e trace=socket,bind,listen,accept,accept4,recvfrom,recvmsg,sendto,sendmsg,epoll_wait,epoll_ctl -p &lt;pid&gt;</code> 或 <code>-o net.log</code>；关注 <code>accept</code>/<code>accept4</code> 是否循环、<code>recvfrom</code> 是否读到 <code>EAGAIN</code>、<code>sendto</code> 是否短写、<code>epoll_wait</code> 是否频繁空转。<code>strace -c -f -p &lt;pid&gt;</code> 看系统调用次数与耗时占比；<code>ptrace</code> 权限受限时检查 <code>kernel.yama.ptrace_scope</code>/容器 <code>CAP_SYS_PTRACE</code>。必要时用 <code>tcpdump -i lo port 8080 -nn -w cap.pcap</code>（需权限）配合 <code>curl -v</code>/<code>nc</code> 确认请求是否到达、响应是否完整，避免把“应用没发”误判成“网络丢包”。</li>
+<li><strong>看线程与 CPU 热点</strong>：<code>top -H -p &lt;pid&gt;</code> 或 <code>ps -L -o pid,tid,pcpu,stat,comm -p &lt;pid&gt;</code> 找哪个线程在烧 CPU；<code>perf top -p &lt;pid&gt;</code>、<code>perf record -g -p &lt;pid&gt;</code> + <code>perf report</code> 看热点。<code>EPOLLOUT</code> 常驻或忙轮询会让某线程 100% CPU 但 QPS 很低，这时检查事件注册与 <code>EAGAIN</code> 处理；锁竞争/大量 <code>futex</code> 表现为线程多但吞吐低。</li>
+<li><strong>卡死/死锁时看栈</strong>：<code>gdb -p &lt;pid&gt;</code> 后 <code>thread apply all bt</code>；看线程是否都停在 <code>pthread_mutex_lock</code>/<code>futex</code>/<code>pthread_cond_wait</code>，以及各自持有的锁；<code>info threads</code> 切换线程。<code>pstack &lt;pid&gt;</code>（若安装）可快速抓栈。核心转储：<code>ulimit -c unlimited</code>，崩溃后 <code>gdb ./srv core</code> 看所有线程。</li>
+<li><strong>看资源上限与内核参数</strong>：<code>cat /proc/sys/net/core/somaxconn</code>（监听 backlog 上限）、<code>cat /proc/sys/net/ipv4/ip_local_port_range</code>（客户端临时端口范围）、<code>ulimit -n</code>、<code>cat /proc/&lt;pid&gt;/limits</code>；<code>sysctl net.ipv4.tcp_tw_reuse</code> 等参数不要盲改，先确认是连接回收问题还是应用泄漏。</li>
+</ol>
+<h3 id="工程实践建议"><a class="heading-anchor" href="#工程实践建议" aria-hidden="true">#</a>工程实践建议</h3>
+<ul>
+<li><strong>I/O 线程绝不阻塞</strong>：事件循环里不做 DNS、磁盘同步读写、日志同步落盘、<code>sleep</code>、<code>pthread_join</code>；CPU/阻塞任务交给线程池，结果通过队列/pipe 回事件循环。</li>
+<li><strong>背压优先于“无限缓冲”</strong>：连接输入/输出缓冲设上限；输出满了就停止读、暂停派发；队列有界并定义拒绝/超时策略；否则内存会被慢客户端拖爆。</li>
+<li><strong>资源上限写进配置与监控</strong>：<code>MAX_CONNS</code>、<code>ulimit -n</code>、<code>somaxconn</code>、backlog、连接空闲超时、请求超时；监控 fd 数、队列长度、连接状态分布、p99 延迟。</li>
+<li><strong>信号与优雅退出</strong>：忽略 <code>SIGPIPE</code>；<code>SIGTERM</code> 时停止 accept、排空在途请求/关闭连接、打印统计再退出；不要依赖 <code>SIGKILL</code> 做优雅清理。</li>
+<li><strong>锁粒度与并发模型</strong>：单线程事件循环优先；需要多线程时用 <code>EPOLLONESHOT</code> 或把连接绑定到固定线程，避免同一连接被多线程并发读写；线程池锁只保护队列。</li>
+<li><strong>不要过早追求 <code>io_uring</code>/自研框架</strong>：先用成熟库（libevent/libuv/Boost.Asio/Netty）或经过验证的 <code>epoll</code> 模型；把 <code>strace</code>/<code>ss</code>/<code>perf</code>/<code>gdb</code> 排错链路练熟，比换新 API 更能提升线上稳定性。</li>
+</ul>
+<h2 id="实战小任务项目实战迷你-reactor-高并发服务器"><a class="heading-anchor" href="#实战小任务项目实战迷你-reactor-高并发服务器" aria-hidden="true">#</a>实战小任务（项目实战）：迷你 Reactor 高并发服务器</h2>
+<p>这是全书的收官项目：把前面的 <code>epoll_et_sm.c</code> 升级成一个<strong>能压测、能优雅退出、有统计、能处理粘包/流水线</strong>的 <code>mini_reactor</code>。用 30～60 分钟完成；如果你已经读懂前面的代码，主要时间会花在理解“输入/输出缓冲与事件切换”上。</p>
+<h3 id="项目结构"><a class="heading-anchor" href="#项目结构" aria-hidden="true">#</a>项目结构</h3>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">mini_reactor/
+├── Makefile
+├── mini_reactor.c
+└── scripts/
+    └── load_test.py</code></pre></div>
+<h3 id="协议与功能"><a class="heading-anchor" href="#协议与功能" aria-hidden="true">#</a>协议与功能</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>客户端发送</th>
+<th>服务端响应</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>PING\n</code></td>
+<td><code>PONG\n</code></td>
+<td>心跳/连通性检查</td>
+</tr>
+<tr>
+<td><code>ECHO &lt;text&gt;\n</code></td>
+<td><code>&lt;text&gt;\n</code></td>
+<td>回显文本，支持一次发送多行（流水线/粘包）</td>
+</tr>
+<tr>
+<td><code>STATS\n</code></td>
+<td><code>STATS conns=... accepted=... closed=... rejected=... lines=... bytes_in=... bytes_out=...\n</code></td>
+<td>当前连接数与累计计数</td>
+</tr>
+<tr>
+<td><code>QUIT\n</code></td>
+<td><code>BYE\n</code>，随后关闭连接</td>
+<td>主动关闭</td>
+</tr>
+<tr>
+<td>其他</td>
+<td><code>ERR unknown\n</code></td>
+<td>未知命令</td>
+</tr>
+</tbody></table></div>
+<p>单行最长 8 KB；服务端采用 <code>epoll</code> ET + 非阻塞；支持部分读/部分写、输出背压、<code>SIGINT</code>/<code>SIGTERM</code> 优雅退出、<code>SIGUSR1</code> 打印统计；连接上限 512（可通过 <code>MAX_CONNS</code> 调整，压测超过默认 <code>ulimit -n</code> 时先调高）。</p>
+<h3 id="完整服务端代码-mini_reactorc"><a class="heading-anchor" href="#完整服务端代码-mini_reactorc" aria-hidden="true">#</a>完整服务端代码 <code>mini_reactor.c</code></h3>
+<div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-comment">/* mini_reactor.c — epoll ET + 非阻塞 + 背压 + 优雅退出的行协议服务器
+ * 构建：make            运行：./mini_reactor 8080
+ * 仅支持 Linux；C11 编译器，POSIX 环境。
+ */</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> _GNU_SOURCE</span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;arpa/inet.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;errno.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;fcntl.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;signal.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdint.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdio.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;stdlib.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;string.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;sys/epoll.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;sys/socket.h&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;unistd.h&gt;</span></span>
+
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> MAX_EVENTS       128</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> MAX_CONNS        512</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> BACKLOG          512</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> IN_CAP           8192</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> OUT_CAP          32768</span>
+<span class="hljs-meta">#<span class="hljs-keyword">define</span> EPOLL_TIMEOUT_MS 500</span>
+
+<span class="hljs-keyword">typedef</span> <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">conn</span> {</span>
+    <span class="hljs-type">int</span> fd;
+    <span class="hljs-type">char</span> in[IN_CAP];
+    <span class="hljs-type">size_t</span> in_len;
+    <span class="hljs-type">char</span> out[OUT_CAP];
+    <span class="hljs-type">size_t</span> out_off;
+    <span class="hljs-type">size_t</span> out_len;
+    <span class="hljs-type">int</span> peer_eof;
+    <span class="hljs-type">int</span> closing;
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">conn</span> *<span class="hljs-title">prev</span>;</span>
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">conn</span> *<span class="hljs-title">next</span>;</span>
+} <span class="hljs-type">conn_t</span>;
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> g_epfd = <span class="hljs-number">-1</span>;
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> g_listenfd = <span class="hljs-number">-1</span>;
+<span class="hljs-type">static</span> <span class="hljs-type">conn_t</span> *g_conns = <span class="hljs-literal">NULL</span>;
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> g_conn_count = <span class="hljs-number">0</span>;
+<span class="hljs-type">static</span> <span class="hljs-type">long</span> g_accepted = <span class="hljs-number">0</span>, g_closed = <span class="hljs-number">0</span>, g_rejected = <span class="hljs-number">0</span>;
+<span class="hljs-type">static</span> <span class="hljs-type">long</span> g_lines = <span class="hljs-number">0</span>, g_bytes_in = <span class="hljs-number">0</span>, g_bytes_out = <span class="hljs-number">0</span>;
+<span class="hljs-type">static</span> <span class="hljs-keyword">volatile</span> <span class="hljs-type">sig_atomic_t</span> g_stop = <span class="hljs-number">0</span>;
+<span class="hljs-type">static</span> <span class="hljs-keyword">volatile</span> <span class="hljs-type">sig_atomic_t</span> g_stats_req = <span class="hljs-number">0</span>;
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">print_stats</span><span class="hljs-params">(<span class="hljs-type">const</span> <span class="hljs-type">char</span> *why)</span> {
+    <span class="hljs-built_in">fprintf</span>(<span class="hljs-built_in">stderr</span>,
+            <span class="hljs-string">&quot;[stats:%s] conns=%d accepted=%ld closed=%ld rejected=%ld lines=%ld bytes_in=%ld bytes_out=%ld\n&quot;</span>,
+            why, g_conn_count, g_accepted, g_closed, g_rejected, g_lines, g_bytes_in, g_bytes_out);
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">set_nonblocking</span><span class="hljs-params">(<span class="hljs-type">int</span> fd)</span> {
+    <span class="hljs-type">int</span> fl = fcntl(fd, F_GETFL, <span class="hljs-number">0</span>);
+    <span class="hljs-keyword">if</span> (fl &lt; <span class="hljs-number">0</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+    <span class="hljs-keyword">return</span> fcntl(fd, F_SETFL, fl | O_NONBLOCK);
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">conn_arm</span><span class="hljs-params">(<span class="hljs-type">conn_t</span> *c, <span class="hljs-type">uint32_t</span> events)</span>;
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">conn_close</span><span class="hljs-params">(<span class="hljs-type">conn_t</span> *c)</span>;
+
+<span class="hljs-comment">/* 用 EPOLL_CTL_MOD 重新武装：ET 模式下每次处理完都要明确下一次关心什么 */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">conn_arm</span><span class="hljs-params">(<span class="hljs-type">conn_t</span> *c, <span class="hljs-type">uint32_t</span> events)</span> {
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">epoll_event</span> <span class="hljs-title">ev</span>;</span>
+    ev.events = events | EPOLLET;
+    ev.data.ptr = c;
+    <span class="hljs-keyword">if</span> (epoll_ctl(g_epfd, EPOLL_CTL_MOD, c-&gt;fd, &amp;ev) &lt; <span class="hljs-number">0</span>) {
+        conn_close(c);
+    }
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">conn_close</span><span class="hljs-params">(<span class="hljs-type">conn_t</span> *c)</span> {
+    <span class="hljs-keyword">if</span> (!c) <span class="hljs-keyword">return</span>;
+    epoll_ctl(g_epfd, EPOLL_CTL_DEL, c-&gt;fd, <span class="hljs-literal">NULL</span>);
+    close(c-&gt;fd);
+    <span class="hljs-keyword">if</span> (c-&gt;prev) c-&gt;prev-&gt;next = c-&gt;next;
+    <span class="hljs-keyword">else</span> g_conns = c-&gt;next;
+    <span class="hljs-keyword">if</span> (c-&gt;next) c-&gt;next-&gt;prev = c-&gt;prev;
+    g_conn_count--;
+    g_closed++;
+    <span class="hljs-built_in">free</span>(c);
+}
+
+<span class="hljs-comment">/* 确保输出缓冲尾部能放下 need 字节；必要时把未发送部分搬到开头 */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">out_reserve</span><span class="hljs-params">(<span class="hljs-type">conn_t</span> *c, <span class="hljs-type">size_t</span> need)</span> {
+    <span class="hljs-keyword">if</span> (OUT_CAP - c-&gt;out_len &gt;= need) <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+    <span class="hljs-keyword">if</span> (c-&gt;out_off &gt; <span class="hljs-number">0</span>) {
+        <span class="hljs-type">size_t</span> left = c-&gt;out_len - c-&gt;out_off;
+        memmove(c-&gt;out, c-&gt;out + c-&gt;out_off, left);
+        c-&gt;out_len = left;
+        c-&gt;out_off = <span class="hljs-number">0</span>;
+        <span class="hljs-keyword">if</span> (OUT_CAP - c-&gt;out_len &gt;= need) <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+    }
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}
+
+<span class="hljs-comment">/* 把输入缓冲里的完整行变成响应；空间不足就保留输入，等 EPOLLOUT 后再处理 */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">conn_process</span><span class="hljs-params">(<span class="hljs-type">conn_t</span> *c)</span> {
+    <span class="hljs-keyword">if</span> (c-&gt;closing) <span class="hljs-keyword">return</span>;          <span class="hljs-comment">/* QUIT 之后不再处理后续行，只等输出排空后关闭 */</span>
+    <span class="hljs-keyword">for</span> (;;) {
+        <span class="hljs-type">char</span> *nl = <span class="hljs-built_in">memchr</span>(c-&gt;in, <span class="hljs-string">&#x27;\n&#x27;</span>, c-&gt;in_len);
+        <span class="hljs-keyword">if</span> (!nl) <span class="hljs-keyword">return</span>;
+        <span class="hljs-type">size_t</span> line_len = (<span class="hljs-type">size_t</span>)(nl - c-&gt;in) + <span class="hljs-number">1</span>;
+        <span class="hljs-type">size_t</span> text_len = line_len - <span class="hljs-number">1</span>;
+        <span class="hljs-keyword">if</span> (text_len &gt; <span class="hljs-number">0</span> &amp;&amp; c-&gt;in[text_len - <span class="hljs-number">1</span>] == <span class="hljs-string">&#x27;\r&#x27;</span>) text_len--;
+
+        <span class="hljs-keyword">if</span> (text_len == <span class="hljs-number">4</span> &amp;&amp; <span class="hljs-built_in">memcmp</span>(c-&gt;in, <span class="hljs-string">&quot;PING&quot;</span>, <span class="hljs-number">4</span>) == <span class="hljs-number">0</span>) {
+            <span class="hljs-keyword">if</span> (!out_reserve(c, <span class="hljs-number">5</span>)) <span class="hljs-keyword">return</span>;
+            <span class="hljs-built_in">memcpy</span>(c-&gt;out + c-&gt;out_len, <span class="hljs-string">&quot;PONG\n&quot;</span>, <span class="hljs-number">5</span>);
+            c-&gt;out_len += <span class="hljs-number">5</span>;
+        } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (text_len &gt;= <span class="hljs-number">5</span> &amp;&amp; <span class="hljs-built_in">memcmp</span>(c-&gt;in, <span class="hljs-string">&quot;ECHO &quot;</span>, <span class="hljs-number">5</span>) == <span class="hljs-number">0</span>) {
+            <span class="hljs-type">size_t</span> payload = text_len - <span class="hljs-number">5</span>;
+            <span class="hljs-keyword">if</span> (!out_reserve(c, payload + <span class="hljs-number">1</span>)) <span class="hljs-keyword">return</span>;
+            <span class="hljs-keyword">if</span> (payload) <span class="hljs-built_in">memcpy</span>(c-&gt;out + c-&gt;out_len, c-&gt;in + <span class="hljs-number">5</span>, payload);
+            c-&gt;out_len += payload;
+            c-&gt;out[c-&gt;out_len++] = <span class="hljs-string">&#x27;\n&#x27;</span>;
+        } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (text_len == <span class="hljs-number">5</span> &amp;&amp; <span class="hljs-built_in">memcmp</span>(c-&gt;in, <span class="hljs-string">&quot;STATS&quot;</span>, <span class="hljs-number">5</span>) == <span class="hljs-number">0</span>) {
+            <span class="hljs-keyword">if</span> (!out_reserve(c, <span class="hljs-number">256</span>)) <span class="hljs-keyword">return</span>;
+            <span class="hljs-type">int</span> n = <span class="hljs-built_in">snprintf</span>(c-&gt;out + c-&gt;out_len, OUT_CAP - c-&gt;out_len,
+                             <span class="hljs-string">&quot;STATS conns=%d accepted=%ld closed=%ld rejected=%ld lines=%ld bytes_in=%ld bytes_out=%ld\n&quot;</span>,
+                             g_conn_count, g_accepted, g_closed, g_rejected, g_lines, g_bytes_in, g_bytes_out);
+            <span class="hljs-keyword">if</span> (n &gt; <span class="hljs-number">0</span>) c-&gt;out_len += (<span class="hljs-type">size_t</span>)n;
+        } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (text_len == <span class="hljs-number">4</span> &amp;&amp; <span class="hljs-built_in">memcmp</span>(c-&gt;in, <span class="hljs-string">&quot;QUIT&quot;</span>, <span class="hljs-number">4</span>) == <span class="hljs-number">0</span>) {
+            <span class="hljs-keyword">if</span> (!out_reserve(c, <span class="hljs-number">4</span>)) <span class="hljs-keyword">return</span>;
+            <span class="hljs-built_in">memcpy</span>(c-&gt;out + c-&gt;out_len, <span class="hljs-string">&quot;BYE\n&quot;</span>, <span class="hljs-number">4</span>);
+            c-&gt;out_len += <span class="hljs-number">4</span>;
+            c-&gt;closing = <span class="hljs-number">1</span>;
+        } <span class="hljs-keyword">else</span> {
+            <span class="hljs-keyword">if</span> (!out_reserve(c, <span class="hljs-number">12</span>)) <span class="hljs-keyword">return</span>;
+            <span class="hljs-built_in">memcpy</span>(c-&gt;out + c-&gt;out_len, <span class="hljs-string">&quot;ERR unknown\n&quot;</span>, <span class="hljs-number">12</span>);
+            c-&gt;out_len += <span class="hljs-number">12</span>;
+        }
+
+        c-&gt;in_len -= line_len;
+        memmove(c-&gt;in, c-&gt;in + line_len, c-&gt;in_len);
+        g_lines++;
+        <span class="hljs-keyword">if</span> (c-&gt;closing) <span class="hljs-keyword">return</span>;
+    }
+}
+
+<span class="hljs-comment">/* 核心驱动：处理输入 → 发送输出 → 决定关注 EPOLLIN 还是 EPOLLOUT */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">conn_drive</span><span class="hljs-params">(<span class="hljs-type">conn_t</span> *c)</span> {
+    <span class="hljs-keyword">for</span> (;;) {
+        conn_process(c);
+
+        <span class="hljs-keyword">while</span> (c-&gt;out_off &lt; c-&gt;out_len) {
+            <span class="hljs-type">ssize_t</span> n = send(c-&gt;fd, c-&gt;out + c-&gt;out_off, c-&gt;out_len - c-&gt;out_off, MSG_NOSIGNAL);
+            <span class="hljs-keyword">if</span> (n &gt; <span class="hljs-number">0</span>) {
+                c-&gt;out_off += (<span class="hljs-type">size_t</span>)n;
+                g_bytes_out += n;
+            } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (n &lt; <span class="hljs-number">0</span> &amp;&amp; errno == EINTR) {
+                <span class="hljs-keyword">continue</span>;
+            } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (n &lt; <span class="hljs-number">0</span> &amp;&amp; (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                conn_arm(c, EPOLLOUT);   <span class="hljs-comment">/* 发送缓冲满，等可写事件 */</span>
+                <span class="hljs-keyword">return</span>;
+            } <span class="hljs-keyword">else</span> {
+                conn_close(c);           <span class="hljs-comment">/* 对端关闭/重置等，直接清理 */</span>
+                <span class="hljs-keyword">return</span>;
+            }
+        }
+        c-&gt;out_off = <span class="hljs-number">0</span>;
+        c-&gt;out_len = <span class="hljs-number">0</span>;
+
+        <span class="hljs-keyword">if</span> (c-&gt;closing || (c-&gt;peer_eof &amp;&amp; c-&gt;in_len == <span class="hljs-number">0</span>)) {
+            conn_close(c);
+            <span class="hljs-keyword">return</span>;
+        }
+        <span class="hljs-keyword">if</span> (!<span class="hljs-built_in">memchr</span>(c-&gt;in, <span class="hljs-string">&#x27;\n&#x27;</span>, c-&gt;in_len)) {
+            <span class="hljs-keyword">if</span> (c-&gt;peer_eof) {           <span class="hljs-comment">/* 对端已关且残留半行，丢弃并关闭 */</span>
+                conn_close(c);
+                <span class="hljs-keyword">return</span>;
+            }
+            conn_arm(c, EPOLLIN);        <span class="hljs-comment">/* 没有完整行，等更多输入 */</span>
+            <span class="hljs-keyword">return</span>;
+        }
+        <span class="hljs-comment">/* 还有完整行未处理（输出刚被排空），继续循环 */</span>
+    }
+}
+
+<span class="hljs-comment">/* 读到 EAGAIN 为止；输入缓冲满且没有换行，视为协议错误/超长行 */</span>
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">conn_on_readable</span><span class="hljs-params">(<span class="hljs-type">conn_t</span> *c)</span> {
+    <span class="hljs-keyword">for</span> (;;) {
+        <span class="hljs-keyword">if</span> (c-&gt;in_len == IN_CAP) {
+            conn_process(c);
+            <span class="hljs-keyword">if</span> (c-&gt;closing) <span class="hljs-keyword">break</span>;
+            <span class="hljs-keyword">if</span> (c-&gt;in_len == IN_CAP) {
+                conn_close(c);
+                <span class="hljs-keyword">return</span>;
+            }
+        }
+        <span class="hljs-type">ssize_t</span> n = recv(c-&gt;fd, c-&gt;in + c-&gt;in_len, IN_CAP - c-&gt;in_len, <span class="hljs-number">0</span>);
+        <span class="hljs-keyword">if</span> (n &gt; <span class="hljs-number">0</span>) {
+            c-&gt;in_len += (<span class="hljs-type">size_t</span>)n;
+            g_bytes_in += n;
+        } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (n == <span class="hljs-number">0</span>) {
+            c-&gt;peer_eof = <span class="hljs-number">1</span>;
+            <span class="hljs-keyword">break</span>;
+        } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (errno == EINTR) {
+            <span class="hljs-keyword">continue</span>;
+        } <span class="hljs-keyword">else</span> <span class="hljs-keyword">if</span> (errno == EAGAIN || errno == EWOULDBLOCK) {
+            <span class="hljs-keyword">break</span>;
+        } <span class="hljs-keyword">else</span> {
+            conn_close(c);
+            <span class="hljs-keyword">return</span>;
+        }
+    }
+    conn_drive(c);
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">conn_on_event</span><span class="hljs-params">(<span class="hljs-type">conn_t</span> *c, <span class="hljs-type">uint32_t</span> events)</span> {
+    <span class="hljs-keyword">if</span> (events &amp; EPOLLERR) {
+        conn_close(c);
+        <span class="hljs-keyword">return</span>;
+    }
+    <span class="hljs-keyword">if</span> (events &amp; (EPOLLIN | EPOLLHUP)) {
+        conn_on_readable(c);
+        <span class="hljs-keyword">return</span>;
+    }
+    <span class="hljs-keyword">if</span> (events &amp; EPOLLOUT) {
+        conn_drive(c);
+    }
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">conn_add</span><span class="hljs-params">(<span class="hljs-type">int</span> fd)</span> {
+    <span class="hljs-type">conn_t</span> *c = <span class="hljs-built_in">calloc</span>(<span class="hljs-number">1</span>, <span class="hljs-keyword">sizeof</span>(*c));
+    <span class="hljs-keyword">if</span> (!c) {
+        close(fd);
+        <span class="hljs-keyword">return</span>;
+    }
+    c-&gt;fd = fd;
+    c-&gt;prev = <span class="hljs-literal">NULL</span>;
+    c-&gt;next = g_conns;
+    <span class="hljs-keyword">if</span> (g_conns) g_conns-&gt;prev = c;
+    g_conns = c;
+    g_conn_count++;
+    g_accepted++;
+
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">epoll_event</span> <span class="hljs-title">ev</span>;</span>
+    ev.events = EPOLLIN | EPOLLET;
+    ev.data.ptr = c;
+    <span class="hljs-keyword">if</span> (epoll_ctl(g_epfd, EPOLL_CTL_ADD, fd, &amp;ev) &lt; <span class="hljs-number">0</span>) {
+        conn_close(c);
+    }
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">void</span> <span class="hljs-title function_">on_signal</span><span class="hljs-params">(<span class="hljs-type">int</span> sig)</span> {
+    <span class="hljs-keyword">if</span> (sig == SIGUSR1) g_stats_req = <span class="hljs-number">1</span>;
+    <span class="hljs-keyword">else</span> g_stop = <span class="hljs-number">1</span>;
+}
+
+<span class="hljs-type">static</span> <span class="hljs-type">int</span> <span class="hljs-title function_">install_signals</span><span class="hljs-params">(<span class="hljs-type">void</span>)</span> {
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">sigaction</span> <span class="hljs-title">sa</span>;</span>
+    <span class="hljs-built_in">memset</span>(&amp;sa, <span class="hljs-number">0</span>, <span class="hljs-keyword">sizeof</span>(sa));
+    sa.sa_handler = on_signal;
+    sigemptyset(&amp;sa.sa_mask);
+    sa.sa_flags = <span class="hljs-number">0</span>;             <span class="hljs-comment">/* 不设 SA_RESTART，让 epoll_wait 能被信号唤醒 */</span>
+    <span class="hljs-keyword">if</span> (sigaction(SIGINT, &amp;sa, <span class="hljs-literal">NULL</span>) &lt; <span class="hljs-number">0</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+    <span class="hljs-keyword">if</span> (sigaction(SIGTERM, &amp;sa, <span class="hljs-literal">NULL</span>) &lt; <span class="hljs-number">0</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+    <span class="hljs-keyword">if</span> (sigaction(SIGUSR1, &amp;sa, <span class="hljs-literal">NULL</span>) &lt; <span class="hljs-number">0</span>) <span class="hljs-keyword">return</span> <span class="hljs-number">-1</span>;
+    signal(SIGPIPE, SIG_IGN);    <span class="hljs-comment">/* 写已关闭连接不要杀进程；send 再带 MSG_NOSIGNAL */</span>
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}
+
+<span class="hljs-type">int</span> <span class="hljs-title function_">main</span><span class="hljs-params">(<span class="hljs-type">int</span> argc, <span class="hljs-type">char</span> **argv)</span> {
+    <span class="hljs-type">int</span> port = (argc &gt; <span class="hljs-number">1</span>) ? atoi(argv[<span class="hljs-number">1</span>]) : <span class="hljs-number">8080</span>;
+    <span class="hljs-keyword">if</span> (port &lt;= <span class="hljs-number">0</span> || port &gt; <span class="hljs-number">65535</span>) {
+        <span class="hljs-built_in">fprintf</span>(<span class="hljs-built_in">stderr</span>, <span class="hljs-string">&quot;usage: %s [port]\n&quot;</span>, argv[<span class="hljs-number">0</span>]);
+        <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+    }
+    <span class="hljs-keyword">if</span> (install_signals() &lt; <span class="hljs-number">0</span>) {
+        perror(<span class="hljs-string">&quot;sigaction&quot;</span>);
+        <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+    }
+
+    g_listenfd = socket(AF_INET, SOCK_STREAM, <span class="hljs-number">0</span>);
+    <span class="hljs-keyword">if</span> (g_listenfd &lt; <span class="hljs-number">0</span>) {
+        perror(<span class="hljs-string">&quot;socket&quot;</span>);
+        <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+    }
+    <span class="hljs-type">int</span> one = <span class="hljs-number">1</span>;
+    <span class="hljs-keyword">if</span> (setsockopt(g_listenfd, SOL_SOCKET, SO_REUSEADDR, &amp;one, <span class="hljs-keyword">sizeof</span>(one)) &lt; <span class="hljs-number">0</span>) {
+        perror(<span class="hljs-string">&quot;setsockopt SO_REUSEADDR&quot;</span>);
+        close(g_listenfd);
+        <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+    }
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">sockaddr_in</span> <span class="hljs-title">addr</span>;</span>
+    <span class="hljs-built_in">memset</span>(&amp;addr, <span class="hljs-number">0</span>, <span class="hljs-keyword">sizeof</span>(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);   <span class="hljs-comment">/* 演示用；生产请限制监听地址/加鉴权 */</span>
+    addr.sin_port = htons((<span class="hljs-type">uint16_t</span>)port);
+    <span class="hljs-keyword">if</span> (bind(g_listenfd, (<span class="hljs-keyword">struct</span> sockaddr *)&amp;addr, <span class="hljs-keyword">sizeof</span>(addr)) &lt; <span class="hljs-number">0</span> ||
+        listen(g_listenfd, BACKLOG) &lt; <span class="hljs-number">0</span> || set_nonblocking(g_listenfd) &lt; <span class="hljs-number">0</span>) {
+        perror(<span class="hljs-string">&quot;bind/listen/nonblocking&quot;</span>);
+        close(g_listenfd);
+        <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+    }
+
+    g_epfd = epoll_create1(<span class="hljs-number">0</span>);
+    <span class="hljs-keyword">if</span> (g_epfd &lt; <span class="hljs-number">0</span>) {
+        perror(<span class="hljs-string">&quot;epoll_create1&quot;</span>);
+        close(g_listenfd);
+        <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+    }
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">epoll_event</span> <span class="hljs-title">lev</span>;</span>
+    lev.events = EPOLLIN | EPOLLET;
+    lev.data.ptr = <span class="hljs-literal">NULL</span>;          <span class="hljs-comment">/* NULL 表示监听套接字 */</span>
+    <span class="hljs-keyword">if</span> (epoll_ctl(g_epfd, EPOLL_CTL_ADD, g_listenfd, &amp;lev) &lt; <span class="hljs-number">0</span>) {
+        perror(<span class="hljs-string">&quot;epoll_ctl ADD listenfd&quot;</span>);
+        close(g_listenfd);
+        close(g_epfd);
+        <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>;
+    }
+
+    <span class="hljs-built_in">fprintf</span>(<span class="hljs-built_in">stderr</span>, <span class="hljs-string">&quot;[mini_reactor] listening on 0.0.0.0:%d (epoll ET + nonblocking)\n&quot;</span>, port);
+    <span class="hljs-class"><span class="hljs-keyword">struct</span> <span class="hljs-title">epoll_event</span> <span class="hljs-title">events</span>[<span class="hljs-title">MAX_EVENTS</span>];</span>
+
+    <span class="hljs-keyword">while</span> (!g_stop) {
+        <span class="hljs-type">int</span> n = epoll_wait(g_epfd, events, MAX_EVENTS, EPOLL_TIMEOUT_MS);
+        <span class="hljs-keyword">if</span> (n &lt; <span class="hljs-number">0</span>) {
+            <span class="hljs-keyword">if</span> (errno == EINTR) {
+                <span class="hljs-keyword">if</span> (g_stats_req) { g_stats_req = <span class="hljs-number">0</span>; print_stats(<span class="hljs-string">&quot;USR1&quot;</span>); }
+                <span class="hljs-keyword">continue</span>;
+            }
+            perror(<span class="hljs-string">&quot;epoll_wait&quot;</span>);
+            <span class="hljs-keyword">break</span>;
+        }
+        <span class="hljs-keyword">if</span> (g_stats_req) { g_stats_req = <span class="hljs-number">0</span>; print_stats(<span class="hljs-string">&quot;USR1&quot;</span>); }
+
+        <span class="hljs-keyword">for</span> (<span class="hljs-type">int</span> i = <span class="hljs-number">0</span>; i &lt; n; ++i) {
+            <span class="hljs-keyword">if</span> (events[i].data.ptr == <span class="hljs-literal">NULL</span>) {
+                <span class="hljs-comment">/* 监听 fd 也走 ET：必须 accept 到 EAGAIN */</span>
+                <span class="hljs-keyword">for</span> (;;) {
+                    <span class="hljs-type">int</span> cfd = accept(g_listenfd, <span class="hljs-literal">NULL</span>, <span class="hljs-literal">NULL</span>);
+                    <span class="hljs-keyword">if</span> (cfd &lt; <span class="hljs-number">0</span>) {
+                        <span class="hljs-keyword">if</span> (errno == EINTR) <span class="hljs-keyword">continue</span>;
+                        <span class="hljs-keyword">if</span> (errno == EAGAIN || errno == EWOULDBLOCK) <span class="hljs-keyword">break</span>;
+                        <span class="hljs-keyword">if</span> (errno == EMFILE || errno == ENFILE) {
+                            <span class="hljs-comment">/* 生产环境应预留一个 fd 来 accept+close，避免 ET 下卡住；这里靠 MAX_CONNS 规避 */</span>
+                            <span class="hljs-built_in">fprintf</span>(<span class="hljs-built_in">stderr</span>, <span class="hljs-string">&quot;[warn] fd exhausted: %s\n&quot;</span>, strerror(errno));
+                            <span class="hljs-keyword">break</span>;
+                        }
+                        perror(<span class="hljs-string">&quot;accept&quot;</span>);
+                        <span class="hljs-keyword">break</span>;
+                    }
+                    <span class="hljs-keyword">if</span> (g_conn_count &gt;= MAX_CONNS) {
+                        close(cfd);
+                        g_rejected++;
+                        <span class="hljs-keyword">continue</span>;
+                    }
+                    <span class="hljs-keyword">if</span> (set_nonblocking(cfd) &lt; <span class="hljs-number">0</span>) {
+                        close(cfd);
+                        <span class="hljs-keyword">continue</span>;
+                    }
+                    conn_add(cfd);
+                }
+            } <span class="hljs-keyword">else</span> {
+                <span class="hljs-type">conn_t</span> *c = (<span class="hljs-type">conn_t</span> *)events[i].data.ptr;
+                conn_on_event(c, events[i].events);
+            }
+        }
+    }
+
+    <span class="hljs-built_in">fprintf</span>(<span class="hljs-built_in">stderr</span>, <span class="hljs-string">&quot;[mini_reactor] shutting down...\n&quot;</span>);
+    close(g_listenfd);
+    <span class="hljs-keyword">while</span> (g_conns) conn_close(g_conns);
+    print_stats(<span class="hljs-string">&quot;exit&quot;</span>);
+    close(g_epfd);
+    <span class="hljs-keyword">return</span> <span class="hljs-number">0</span>;
+}</code></pre></div>
+<h3 id="构建与压测脚本"><a class="heading-anchor" href="#构建与压测脚本" aria-hidden="true">#</a>构建与压测脚本</h3>
+<p><code>Makefile</code>：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">makefile</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-makefile">CC ?= cc
+CFLAGS ?= -std=c11 -O2 -Wall -Wextra -Wpedantic
+<span class="hljs-section">all: mini_reactor</span>
+<span class="hljs-section">mini_reactor: mini_reactor.c</span>
+	<span class="hljs-variable">$(CC)</span> <span class="hljs-variable">$(CFLAGS)</span> <span class="hljs-variable">$&lt;</span> -o <span class="hljs-variable">$@</span>
+<span class="hljs-section">clean:</span>
+	rm -f mini_reactor
+<span class="hljs-meta"><span class="hljs-keyword">.PHONY</span>: all clean</span></code></pre></div>
+<p><code>scripts/load_test.py</code>（Python 3.7+，仅用标准库）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-comment">#!/usr/bin/env python3</span>
+<span class="hljs-string">&quot;&quot;&quot;scripts/load_test.py — 用 asyncio 压测 mini_reactor 的 ECHO 协议。
+用法: python3 scripts/load_test.py [host] [port] [conns] [rounds]
+&quot;&quot;&quot;</span>
+<span class="hljs-keyword">import</span> asyncio
+<span class="hljs-keyword">import</span> sys
+<span class="hljs-keyword">import</span> time
+
+
+<span class="hljs-keyword">async</span> <span class="hljs-keyword">def</span> <span class="hljs-title function_">one_client</span>(<span class="hljs-params">host, port, rounds, cid</span>):
+    reader, writer = <span class="hljs-keyword">await</span> asyncio.open_connection(host, port)
+    ok = <span class="hljs-number">0</span>
+    <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(rounds):
+        msg = <span class="hljs-string">f&quot;hello-<span class="hljs-subst">{cid}</span>-<span class="hljs-subst">{i}</span>&quot;</span>
+        writer.write(<span class="hljs-string">f&quot;ECHO <span class="hljs-subst">{msg}</span>\n&quot;</span>.encode())
+        <span class="hljs-keyword">await</span> writer.drain()
+        line = <span class="hljs-keyword">await</span> reader.readline()
+        <span class="hljs-keyword">if</span> line == (msg + <span class="hljs-string">&quot;\n&quot;</span>).encode():
+            ok += <span class="hljs-number">1</span>
+    writer.close()
+    <span class="hljs-keyword">await</span> writer.wait_closed()
+    <span class="hljs-keyword">return</span> ok
+
+
+<span class="hljs-keyword">async</span> <span class="hljs-keyword">def</span> <span class="hljs-title function_">main</span>():
+    host = sys.argv[<span class="hljs-number">1</span>] <span class="hljs-keyword">if</span> <span class="hljs-built_in">len</span>(sys.argv) &gt; <span class="hljs-number">1</span> <span class="hljs-keyword">else</span> <span class="hljs-string">&quot;127.0.0.1&quot;</span>
+    port = <span class="hljs-built_in">int</span>(sys.argv[<span class="hljs-number">2</span>]) <span class="hljs-keyword">if</span> <span class="hljs-built_in">len</span>(sys.argv) &gt; <span class="hljs-number">2</span> <span class="hljs-keyword">else</span> <span class="hljs-number">8080</span>
+    conns = <span class="hljs-built_in">int</span>(sys.argv[<span class="hljs-number">3</span>]) <span class="hljs-keyword">if</span> <span class="hljs-built_in">len</span>(sys.argv) &gt; <span class="hljs-number">3</span> <span class="hljs-keyword">else</span> <span class="hljs-number">200</span>
+    rounds = <span class="hljs-built_in">int</span>(sys.argv[<span class="hljs-number">4</span>]) <span class="hljs-keyword">if</span> <span class="hljs-built_in">len</span>(sys.argv) &gt; <span class="hljs-number">4</span> <span class="hljs-keyword">else</span> <span class="hljs-number">50</span>
+    t0 = time.perf_counter()
+    <span class="hljs-keyword">try</span>:
+        results = <span class="hljs-keyword">await</span> asyncio.wait_for(
+            asyncio.gather(*(one_client(host, port, rounds, i) <span class="hljs-keyword">for</span> i <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(conns))),
+            timeout=<span class="hljs-number">60</span>,
+        )
+    <span class="hljs-keyword">except</span> asyncio.TimeoutError:
+        <span class="hljs-built_in">print</span>(<span class="hljs-string">&quot;timeout: server may be stuck or overloaded&quot;</span>)
+        <span class="hljs-keyword">raise</span> SystemExit(<span class="hljs-number">2</span>)
+    elapsed = time.perf_counter() - t0
+    total = <span class="hljs-built_in">sum</span>(results)
+    expected = conns * rounds
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;conns=<span class="hljs-subst">{conns}</span> rounds=<span class="hljs-subst">{rounds}</span> lines=<span class="hljs-subst">{total}</span>/<span class="hljs-subst">{expected}</span> &quot;</span>
+          <span class="hljs-string">f&quot;elapsed=<span class="hljs-subst">{elapsed:<span class="hljs-number">.2</span>f}</span>s qps=<span class="hljs-subst">{total / elapsed:<span class="hljs-number">.0</span>f}</span>&quot;</span>)
+    <span class="hljs-keyword">if</span> total != expected:
+        <span class="hljs-keyword">raise</span> SystemExit(<span class="hljs-number">1</span>)
+
+
+<span class="hljs-keyword">if</span> __name__ == <span class="hljs-string">&quot;__main__&quot;</span>:
+    asyncio.run(main())</code></pre></div>
+<h3 id="运行方式"><a class="heading-anchor" href="#运行方式" aria-hidden="true">#</a>运行方式</h3>
+<p>把三个文件按上面的结构保存好，然后：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-built_in">cd</span> mini_reactor
+make                       <span class="hljs-comment"># 若用 gcc：gcc -std=c11 -O2 -Wall -Wextra -Wpedantic mini_reactor.c -o mini_reactor</span>
+<span class="hljs-built_in">ulimit</span> -n 4096             <span class="hljs-comment"># 压测 200 连接一般不需要；想更高连接数先调大</span>
+./mini_reactor 8080</code></pre></div>
+<p>另一个终端做功能测试（一次写入 4 行，验证流水线/粘包处理）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">python3 - &lt;&lt;<span class="hljs-string">&#x27;PY&#x27;</span>
+import socket
+s = socket.create_connection((&quot;<span class="hljs-number">127.0</span>.<span class="hljs-number">0.1</span>&quot;, <span class="hljs-number">8080</span>))
+s.sendall(b<span class="hljs-string">&quot;PING\nECHO hello\nSTATS\nQUIT\n&quot;</span>)
+data = b<span class="hljs-string">&quot;&quot;</span>
+<span class="hljs-keyword">while</span> True:
+    chunk = s.recv(4096)
+    <span class="hljs-keyword">if</span> not chunk:
+        <span class="hljs-built_in">break</span>
+    data += chunk
+<span class="hljs-built_in">print</span>(data.decode(), end=<span class="hljs-string">&quot;&quot;</span>)
+PY</code></pre></div>
+<p>预期输出（这里的计数是确定的：四条请求共 27 字节；<code>STATS</code> 在执行时已回显 <code>PONG</code> 5 字节和 <code>hello</code> 6 字节，所以它报告 <code>bytes_out=11</code>；<code>STATS</code> 这一行自身 78 字节，加上最后的 <code>BYE</code> 4 字节后，退出时 <code>bytes_out=93</code>、<code>lines=4</code>）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">PONG
+hello
+STATS conns=1 accepted=1 closed=0 rejected=0 lines=2 bytes_in=27 bytes_out=11
+BYE</code></pre></div>
+<p>压测：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">python3 scripts/load_test.py 127.0.0.1 8080 200 50</code></pre></div>
+<p>预期输出（耗时和 qps 随机器变化，但 <code>lines=10000/10000</code> 必须成立）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">conns=200 rounds=50 lines=10000/10000 elapsed=0.35s qps=28571</code></pre></div>
+<p>运行期间在第三个终端观察：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">ss -Htan state established <span class="hljs-string">&#x27;( sport = :8080 )&#x27;</span> | <span class="hljs-built_in">wc</span> -l   <span class="hljs-comment"># 压测中应接近 200 条连接（-H 去掉表头）</span>
+<span class="hljs-built_in">ls</span> /proc/$(pgrep -n mini_reactor)/fd | <span class="hljs-built_in">wc</span> -l              <span class="hljs-comment"># 应约等于连接数 + 基础 fd，压测后回落</span>
+<span class="hljs-built_in">kill</span> -USR1 $(pgrep -n mini_reactor)                       <span class="hljs-comment"># 服务端 stderr 打印一次统计</span></code></pre></div>
+<p>按 <code>Ctrl+C</code> 结束服务，预期服务端输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">[mini_reactor] shutting down...
+[stats:exit] conns=0 accepted=200 closed=200 rejected=0 lines=10000 bytes_in=... bytes_out=...</code></pre></div>
+<p>也可以用 <code>strace</code> 抓一轮短压测，确认系统调用路径：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">strace -f -e trace=socket,<span class="hljs-built_in">bind</span>,listen,accept,accept4,recvfrom,sendto,epoll_wait,epoll_ctl -o net.log ./mini_reactor 8080
+<span class="hljs-comment"># 另开终端只跑少量请求，例如 2 个连接 x 2 轮，然后 Ctrl+C</span>
+grep -E <span class="hljs-string">&#x27;accept4?|recvfrom|sendto|epoll_wait&#x27;</span> net.log | <span class="hljs-built_in">head</span> -20</code></pre></div>
+<h3 id="验收标准"><a class="heading-anchor" href="#验收标准" aria-hidden="true">#</a>验收标准</h3>
+<ul>
+<li><code>make</code> 无错误；若开了 <code>-Wall -Wextra -Wpedantic</code>，没有明显告警（不同编译器/libc 可能有个别告警，需逐条判断）。</li>
+<li>功能测试一次发送 <code>PING</code>、<code>ECHO hello</code>、<code>STATS</code>、<code>QUIT</code> 四行，依次收到 <code>PONG</code>、<code>hello</code>、<code>STATS ...</code>、<code>BYE</code>，且连接最终关闭；这证明<strong>粘包/流水线</strong>被正确处理。</li>
+<li><code>load_test.py</code> 输出 <code>lines=10000/10000</code> 且退出码为 0；qps 随机器变化，但 200 个并发连接不应超时或丢包。</li>
+<li>压测期间 <code>ss</code> 显示约 200 条 ESTABLISHED 连接；压测后连接数回落到 0，<code>/proc/&lt;pid&gt;/fd</code> 数量回落，说明没有连接/fd 泄漏。</li>
+<li><code>kill -USR1 &lt;pid&gt;</code> 能在服务端 stderr 打印统计；<code>Ctrl+C</code> 能干净退出，打印 <code>[stats:exit]</code>，且 <code>pgrep</code> 不再找到服务进程。</li>
+<li><code>strace</code> 中能看到 <code>accept</code>/<code>accept4</code>、<code>recvfrom</code>、<code>sendto</code>、<code>epoll_wait</code>；空闲时 CPU 接近 0（<code>top -H -p &lt;pid&gt;</code> 不空转），说明没有 <code>EPOLLOUT</code> 常驻或忙轮询。</li>
+<li>可选：在 <code>ECHO</code> 的响应里发送超长行（&gt;8 KB 无换行），服务端会关闭连接而不是内存无限增长；连接数超过 512 时看到 <code>rejected</code> 增长。</li>
+</ul>
+<h3 id="可选扩展把本章知识串起来"><a class="heading-anchor" href="#可选扩展把本章知识串起来" aria-hidden="true">#</a>可选扩展（把本章知识串起来）</h3>
+<ul>
+<li><strong>接入线程池</strong>：增加 <code>SUM &lt;n&gt;</code> 命令（计算 1 到 n 的平方和，故意耗时 10 ms）；把任务提交给第 8 章线程池，连接上 <code>EPOLLONESHOT</code>，worker 完成后通过 pipe/eventfd 唤醒事件循环并用 <code>EPOLL_CTL_MOD</code> 重新武装 <code>EPOLLOUT</code>。这是真正的 Reactor + Worker；注意连接生命周期和关闭时的任务取消。</li>
+<li><strong>多进程 <code>SO_REUSEPORT</code></strong>：多个进程各自 <code>bind</code> 同一端口（Linux 3.9+），内核按连接分发；需要处理 <code>fork</code> 后的 listen fd 与信号转发，适合多核吞吐。</li>
+<li><strong>HTTP/1.1 静态文件服务器</strong>：在行协议之上解析请求行/头，支持 <code>GET</code>、<code>Content-Length</code>、<code>Connection: keep-alive</code>；用 <code>sendfile</code> 或 <code>mmap</code> 做文件发送；对比短连接/长连接和 <code>TCP_NODELAY</code> 的延迟。</li>
+<li><strong>连接超时</strong>：用时间轮/最小堆或 <code>epoll_wait</code> 超时扫描空闲连接，关闭慢客户端，防止 fd 被占满。</li>
+<li><strong>压测进阶</strong>：用 <code>wrk</code>/<code>hey</code> 做 HTTP 压测，对比 <code>top -H</code>、<code>perf stat</code>、<code>ss</code> 指标；把 <code>MAX_CONNS</code>、<code>BACKLOG</code>、<code>ulimit -n</code>、<code>somaxconn</code> 当成可调参数做实验。</li>
+</ul>
+<h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
+<ul>
+<li><strong>一切皆文件，但 fd 只是索引</strong>：描述符表（私有）→ 打开文件表（共享偏移/引用计数）→ v-node（文件元数据）；<code>dup2</code>/<code>fork</code> 共享 OpenFile，两次 <code>open</code> 偏移独立；<code>close</code> 只减引用计数。</li>
+<li><strong>短读短写是常态</strong>：读写要循环、<code>EINTR</code> 要重试、EOF 要区分；阻塞 fd 用 RIO，非阻塞 fd 用“用户态缓冲 + <code>EAGAIN</code> + <code>EPOLLOUT</code>”，不要把阻塞式封装硬套到事件循环。</li>
+<li><strong><code>select</code>/<code>poll</code> 与 <code>epoll</code></strong>：前者每次拷贝/扫描 <code>O(n)</code>，后者内核常驻红黑树 + 就绪链表、<code>epoll_wait</code> 只返回就绪的 <code>k</code> 个；LT 宽容、ET 高效但必须非阻塞并排空到 <code>EAGAIN</code>；多线程共享 epfd 时加 <code>EPOLLONESHOT</code>。</li>
+<li><strong>线程同步</strong>：锁保护临界区，条件变量永远 <code>while</code> 守卫，线程池锁只保护队列；死锁四条件中，统一加锁顺序最实用；<code>transfer(A,A)</code> 要防自死锁。</li>
+<li><strong>服务端工程化</strong>：<code>SIGPIPE</code> 忽略 + <code>MSG_NOSIGNAL</code>；有界缓冲/队列做背压；优雅退出；<code>ulimit -n</code>、<code>somaxconn</code>、<code>MAX_CONNS</code>、超时与统计要纳入监控；<code>strace</code>/<code>ss</code>/<code>gdb</code>/<code>perf</code> 是排错主线。</li>
+<li><strong>从“能跑”到“能上线”</strong>：<code>epoll_et_sm.c</code> 演示了事件循环骨架，<code>mini_reactor</code> 补上了逐行协议、部分写、背压、信号、统计和压测；下一层是线程池/<code>io_uring</code>/成熟框架，但底层语义始终是这些。</li>
+</ul>
+<h3 id="全系列回顾"><a class="heading-anchor" href="#全系列回顾" aria-hidden="true">#</a>全系列回顾</h3>
 <p>恭喜你走完了《计算机系统原理》的全部八章！回顾这条从零到一的完整知识链：</p>
 <ol>
 <li><strong>比特与编码（第 1 章）</strong>：大小端、补码代数边界、IEEE 754 浮点与无分支位运算。</li>
@@ -742,7 +1489,7 @@ hello epoll</code></pre></div>
 <li><strong>内存与分配器（第 7 章）</strong>：四级页表翻译、TLB/COW/mmap、边界标记与亲手实现的迷你 <code>malloc</code>。</li>
 <li><strong>I/O 与高并发（第 8 章）</strong>：三层文件表、RIO 短计数、<code>epoll</code> 红黑树与 LT/ET、线程池死锁破除及非阻塞状态机。</li>
 </ol>
-<p>当你下次再敲下一行 <code>printf</code>、起一个 Web 服务、或排查一条诡异的线上卡顿时，脑海里浮现的将不再是飘在半空的黑盒语法，而是一整座从物理电平一路通向高并发集群的透明玻璃大厦！</p>
+<p>当你下次再敲下一行 <code>printf</code>、起一个 Web 服务、或排查一条诡异的线上卡顿时，脑海里浮现的将不再是飘在半空的黑盒语法，而是一整座从物理电平一路通向高并发集群的透明玻璃大厦！更重要的是，你已经拥有一套可复用的方法：<strong>先看数据布局与访问模式，再看边界与错误路径，最后用工具（<code>perf</code>/<code>strace</code>/<code>gdb</code>/<code>ss</code>/ASan）验证假设</strong>。</p>
 <h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
 <p><strong>练习 1</strong>：假设磁盘文件 <code>foo.txt</code> 初始内容为 <code>&quot;abcdef&quot;</code>（6 字节）。请分别写出下列两段代码最终打印的字符是什么，并用内核三层文件表解释原因：</p>
 <ul>
@@ -753,9 +1500,11 @@ hello epoll</code></pre></div>
 <li><strong>代码 A</strong>：子进程打印 <strong><code>a</code></strong>，父进程打印 <strong><code>b</code></strong>。因为 <code>fork()</code> 发生在 <code>open()</code> 之后，父子两张描述符表的 <code>fd1</code> 指向<strong>同一个全局 OpenFile 表项</strong>（共享偏移量 <code>pos</code>）。子进程读走 <code>'a'</code> 后 <code>pos</code> 变为 <code>1</code>，父进程再读自然取到 <code>'b'</code>。</li>
 <li><strong>代码 B</strong>：子进程打印 <strong><code>a</code></strong>，父进程也打印 <strong><code>a</code></strong>。因为各自独立调用 <code>open()</code> 会创建<strong>两个独立的 OpenFile 表项</strong>，各自维护一份初始值为 <code>0</code> 的 <code>pos</code>，互不干扰。</li>
 </ul>
+<p>补充：如果代码 A 里没有 <code>wait</code> 就并发读，父子谁先读不确定，输出顺序可能是 <code>a,b</code> 或 <code>b,a</code>，但两个字节一定不同；<code>O_APPEND</code> 只影响写偏移，不影响这里的读逻辑。如果 <code>fd1</code> 是 <code>dup</code>/<code>dup2</code> 出来的两个 fd，也同样共享 OpenFile 和偏移。</p>
 </div></details>
 <p><strong>练习 2</strong>：为什么在 <code>epoll</code> 边缘触发（ET）模式下，<code>listenfd</code> 不能只调用一次 <code>accept()</code>，而必须写成 <code>while ((cfd = accept(...)) &gt;= 0)</code>？请描述会出现什么生产事故。</p>
-<details><summary>参考答案与解题思路</summary><div class="details-body"><p>假如某个瞬间同时到达了 5 个客户端完成 TCP 三次握手并进入全连接队列（Accept Queue），内核将 <code>listenfd</code> 标记为可读并在 ET 模式下<strong>只发送 1 次通知</strong>。如果代码只调用 1 次 <code>accept()</code>，剩下 4 个已完成握手的连接就会继续憋在队列里！若此后一段时间内再也没有第 6 个新连接到来，那 4 个客户端将<strong>彻底卡死、超时失败</strong>（饥饿）！只有设 <code>listenfd</code> 为 <code>O_NONBLOCK</code> 并死循环 <code>accept()</code> 直到 <code>EAGAIN</code>，才能保证队列被完全排空。</p>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><p>假如某个瞬间同时到达了 5 个客户端完成 TCP 三次握手并进入全连接队列（Accept Queue），内核将 <code>listenfd</code> 标记为可读并在 ET 模式下<strong>只发送 1 次通知</strong>。如果代码只调用 1 次 <code>accept()</code>，剩下 4 个已完成握手的连接就会继续憋在队列里！若此后一段时间内再也没有第 6 个新连接到来，那 4 个客户端将<strong>彻底卡死、超时失败</strong>（饥饿）。只有设 <code>listenfd</code> 为 <code>O_NONBLOCK</code> 并死循环 <code>accept()</code> 直到 <code>EAGAIN</code>，才能保证队列被完全排空。</p>
+<p>还要处理 <code>EINTR</code>（重试）、<code>EMFILE</code>/<code>ENFILE</code>（fd 耗尽，通常要预留 fd 或告警降级）；生产上同时检查 <code>somaxconn</code> 与 <code>listen</code> backlog，避免全连接队列溢出丢 SYN。ET 的纪律是：<strong>每次通知都要把内核队列/缓冲区排空到 <code>EAGAIN</code></strong>。</p>
 </div></details>
 <p><strong>练习 3</strong>：某银行转账程序定义了函数 <code>transfer(Account *from, Account *to, int amt)</code>，里面这样加锁：<code>lock(&amp;from-&gt;mu); lock(&amp;to-&gt;mu); ...</code>。</p>
 <ol>
@@ -763,25 +1512,30 @@ hello epoll</code></pre></div>
 <li>请用最少的代码改动彻底根除该死锁，并考虑 <code>from == to</code> 自转账怎么办？</li>
 </ol>
 <details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
-<li>死锁场景：线程 1 调 <code>transfer(&amp;A, &amp;B, 100)</code> 锁住 <code>A.mu</code> 准备去锁 <code>B.mu</code>；同时线程 2 调 <code>transfer(&amp;B, &amp;A, 50)</code> 锁住 <code>B.mu</code> 准备去锁 <code>A.mu</code>。满足互斥、占有且等待（各持一锁等另一锁）、不可抢占及循环等待（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mn>1</mn></msub><mo>→</mo><mi>B</mi><mo>→</mo><msub><mi>T</mi><mn>2</mn></msub><mo>→</mo><mi>A</mi><mo>→</mo><msub><mi>T</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">T_1 \to B \to T_2 \to A \to T_1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.0502em;">B</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">A</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.1389em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span>）。</li>
-<li>根治方案：<strong>按账户地址（或唯一账户 <code>id</code>）全序加锁</strong>，并前置特判自转账：</li>
+<li>死锁场景：线程 1 调 <code>transfer(&amp;A, &amp;B, 100)</code> 锁住 <code>A.mu</code> 准备去锁 <code>B.mu</code>；同时线程 2 调 <code>transfer(&amp;B, &amp;A, 50)</code> 锁住 <code>B.mu</code> 准备去锁 <code>A.mu</code>。满足互斥、占有且等待（各持一锁等另一锁）、不可抢占及循环等待（线程 1 等 B、线程 2 等 A）。</li>
+<li>根治方案：<strong>按账户唯一 id（或锁地址的全序）统一加锁</strong>，并前置特判自转账。不要直接比较两个不同对象的指针（C 标准未定义），可用 <code>uintptr_t</code> 或业务 id：</li>
 </ol>
 <div class="code-block"><div class="code-header"><span class="code-lang">c</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-c"><span class="hljs-type">void</span> <span class="hljs-title function_">transfer</span><span class="hljs-params">(Account *from, Account *to, <span class="hljs-type">int</span> amt)</span> {
-    <span class="hljs-keyword">if</span> (from == to) <span class="hljs-keyword">return</span>; <span class="hljs-comment">/* 防止同一把非递归互斥锁自死锁！ */</span>
-    Account *first  = (from &lt; to) ? from : to;
-    Account *second = (from &lt; to) ? to   : from;
+    <span class="hljs-keyword">if</span> (from == to) <span class="hljs-keyword">return</span>;              <span class="hljs-comment">/* 防止同一把非递归互斥锁自死锁！ */</span>
+    Account *first = from, *second = to;
+    <span class="hljs-keyword">if</span> (first-&gt;id &gt; second-&gt;id) {        <span class="hljs-comment">/* 全序：小 id 先加锁 */</span>
+        first = to;
+        second = from;
+    }
     pthread_mutex_lock(&amp;first-&gt;mu);
     pthread_mutex_lock(&amp;second-&gt;mu);
     <span class="hljs-comment">/* 执行余额检查与转账操作 */</span>
     pthread_mutex_unlock(&amp;second-&gt;mu);
     pthread_mutex_unlock(&amp;first-&gt;mu);
 }</code></pre></div>
+<p>补充：如果还有第三个账户或更多锁，同样按 id 排序；若无法统一顺序，可考虑 <code>pthread_mutex_trylock</code> 回退、超时锁或单锁保护整个转账，但会牺牲并发度。所有代码路径必须遵守同一顺序，否则仍可能死锁。</p>
 </div></details>
 <p><strong>练习 4</strong>：在本章 <code>threadpool.c</code> 中，为什么 <code>worker_loop</code> 要在调用 <code>t.fn(t.arg)</code> <strong>之前</strong>先执行 <code>pthread_mutex_unlock(&amp;pool-&gt;lock)</code>？如果手滑把 <code>t.fn(t.arg)</code> 放进了锁里面，会产生哪两个严重后果？</p>
 <details><summary>参考答案与解题思路</summary><div class="details-body"><ol>
-<li><strong>并行度退化为 1（假线程池）</strong>：<code>pool-&gt;lock</code> 沦为全局大锁，任意时刻只有 1 个工作线程能干活，另外 3 个线程和所有调用 <code>tp_submit</code> 的生产者全被挡在锁外傻等，4 核性能退化成单核甚至更慢。</li>
+<li><strong>并行度退化为 1（假线程池）</strong>：<code>pool-&gt;lock</code> 沦为全局大锁，任意时刻只有 1 个工作线程能干活，另外 3 个线程和所有调用 <code>tp_submit</code> 的生产者全被挡在锁外傻等，多核性能退化成单核甚至更慢。</li>
 <li><strong>重入死锁风险</strong>：如果某个任务函数 <code>t.fn</code> 内部尝试调用 <code>tp_submit(pool, sub_task, ...)</code> 向同一个线程池提交子任务，它会去抢自己已经持有的 <code>pool-&gt;lock</code>，<strong>立刻触发自死锁</strong>！把锁的粒度严格收缩到“仅保护共享队列指针与计数器”是并发编程的黄金法则。</li>
 </ol>
+<p>补充：锁内执行慢任务还会让 <code>tp_destroy</code>/生产者长时间等待，放大尾延迟；正确做法是锁内取任务、锁外执行，任务完成后如需更新共享结果，再用另一把细粒度锁或原子操作保护。<code>_Atomic</code> 加法比全局锁更适合计数器类更新。</p>
 </div></details>
 
       </div>
@@ -796,16 +1550,29 @@ hello epoll</code></pre></div>
   <div class="toc-title">本页目录</div>
   <ul class="toc-list">
     <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#程序员视角这章用在哪">程序员视角：这章用在哪</a></li>
     <li class="toc-h2"><a href="#unix-三层文件表opendup2-与-fork-的本质区别">Unix 三层文件表：open、dup2 与 fork 的本质区别</a></li>
     <li class="toc-h2"><a href="#短读短写与-rio-健壮-io-封装">短读短写与 RIO 健壮 I/O 封装</a></li>
     <li class="toc-h2"><a href="#io-多路复用演进selectpoll-到-epoll">I/O 多路复用演进：select、poll 到 epoll</a></li>
+    <li class="toc-h3"><a href="#架构视野从-reactor-到-proactor-与-io_uring">架构视野：从 Reactor 到 Proactor 与 io_uring</a></li>
     <li class="toc-h2"><a href="#posix-线程同步死锁条件与有界队列">POSIX 线程同步、死锁条件与有界队列</a></li>
     <li class="toc-h3"><a href="#死锁的四个必要条件与破除之道">死锁的四个必要条件与破除之道</a></li>
     <li class="toc-h2"><a href="#完整-c-实战一posix-迷你线程池有界环形队列">完整 C 实战一：POSIX 迷你线程池（有界环形队列）</a></li>
-    <li class="toc-h2"><a href="#完整-c-实战二epoll-et-非阻塞状态机设计骨架">完整 C 实战二：epoll ET 非阻塞状态机设计骨架</a></li>
+    <li class="toc-h2"><a href="#完整-c-实战二epoll-et-非阻塞状态机">完整 C 实战二：epoll ET 非阻塞状态机</a></li>
+    <li class="toc-h2"><a href="#面试高频与速查">面试高频与速查</a></li>
     <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
-    <li class="toc-h3"><a href="#架构视野从-reactor-到-proactor-与-io_uring">架构视野：从 Reactor 到 Proactor 与 io_uring</a></li>
-    <li class="toc-h2"><a href="#本章小结与全系列回顾">本章小结与全系列回顾</a></li>
+    <li class="toc-h3"><a href="#排错命令与定位步骤">排错命令与定位步骤</a></li>
+    <li class="toc-h3"><a href="#工程实践建议">工程实践建议</a></li>
+    <li class="toc-h2"><a href="#实战小任务项目实战迷你-reactor-高并发服务器">实战小任务（项目实战）：迷你 Reactor 高并发服务器</a></li>
+    <li class="toc-h3"><a href="#项目结构">项目结构</a></li>
+    <li class="toc-h3"><a href="#协议与功能">协议与功能</a></li>
+    <li class="toc-h3"><a href="#完整服务端代码-mini_reactorc">完整服务端代码 mini_reactor.c</a></li>
+    <li class="toc-h3"><a href="#构建与压测脚本">构建与压测脚本</a></li>
+    <li class="toc-h3"><a href="#运行方式">运行方式</a></li>
+    <li class="toc-h3"><a href="#验收标准">验收标准</a></li>
+    <li class="toc-h3"><a href="#可选扩展把本章知识串起来">可选扩展（把本章知识串起来）</a></li>
+    <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
+    <li class="toc-h3"><a href="#全系列回顾">全系列回顾</a></li>
     <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
   </ul>
 </aside>

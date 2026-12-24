@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="拆解共享/排他/意向锁兼容矩阵，手推唯一与非唯一索引上 Record/Gap/Next-Key 精确加锁范围，解析插入意向锁、Wait-For Graph 死锁检测与死锁日志逐行阅读实战。">
+<meta name="description" content="把 InnoDB 行锁讲成能上手排查的手艺：用 performance_schema 看真实加锁范围，用 Python 写死锁检测器，附死锁日志逐行读法、锁等待排查命令与面试速答。">
 <title>数据库 07 · 锁机制、间隙锁、临键锁与死锁检测 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -76,32 +76,45 @@
       <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/databases/">数据库</a><span class="sep">/</span><span>第 07 章</span></div>
       <header class="post-header">
         <h1 class="post-title">数据库 07 · 锁机制、间隙锁、临键锁与死锁检测</h1>
-        <p class="post-summary">拆解共享/排他/意向锁兼容矩阵，手推唯一与非唯一索引上 Record/Gap/Next-Key 精确加锁范围，解析插入意向锁、Wait-For Graph 死锁检测与死锁日志逐行阅读实战。</p>
+        <p class="post-summary">把 InnoDB 行锁讲成能上手排查的手艺：用 performance_schema 看真实加锁范围，用 Python 写死锁检测器，附死锁日志逐行读法、锁等待排查命令与面试速答。</p>
         <div class="post-meta">
           <time datetime="2026-12-23">2026-12-23</time>
           <span>·</span>
-          <span>3,773 字</span>
+          <span>10,349 字</span>
           <span>·</span>
-          <span>约 20 min</span>
+          <span>约 47 min</span>
           <a href="/categories/core-courses/" class="cat">计算机核心课程</a>
           <a href="/tags/%E6%95%B0%E6%8D%AE%E5%BA%93/" class="tag">数据库</a><a href="/tags/%E9%94%81%E6%9C%BA%E5%88%B6/" class="tag">锁机制</a><a href="/tags/Next-Key-Lock/" class="tag">Next-Key Lock</a><a href="/tags/%E6%AD%BB%E9%94%81%E6%A3%80%E6%B5%8B/" class="tag">死锁检测</a>
         </div>
       </header>
+      <div class="reading-hint">程序员读法：先看「程序员视角：这章用在哪」，正文以结论、代码和排错为主；标有「数学推导（可选看）」的折叠块第一遍可以跳过；文末有面试速查、实战小任务与练习。</div>
       <div class="post-content">
 <h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
-<p>完成本章学习后，你应该能够：</p>
+<p>读完并动手做完练习后，你应当能够：</p>
 <ul>
-<li>解释意向锁（IS/IX）的工程必要性，默写 S/X/IS/IX 4×4 兼容矩阵；</li>
-<li>准确区分 Record Lock、Gap Lock、Next-Key Lock（左开右闭）与 Insert Intention Lock（插入意向锁），并说清为什么间隙锁之间彼此兼容却会阻塞插入意向锁；</li>
-<li>掌握 MySQL 8.0 <code>REPEATABLE READ</code> 下<strong>精确加锁范围手推方法</strong>（区分唯一索引等值命中/未命中、普通二级索引等值与范围查询）；</li>
-<li>辨析快照读与当前读、两阶段封锁协议（2PL）、悲观锁与乐观锁（CAS + 版本号）；</li>
-<li>手写 Wait-For Graph 有向图环检测死锁，并能逐行读懂 <code>SHOW ENGINE INNODB STATUS</code> 的 <code>LATEST DETECTED DEADLOCK</code> 日志。</li>
+<li>说清 S / X / IS / IX 兼容矩阵与意向锁存在的理由，解释为什么「加行锁先加表级意向锁」能把表锁检查从扫全表降到常数时间。</li>
+<li>区分 Record Lock、Gap Lock、Next-Key Lock（左开右闭）与 Insert Intention Lock，解释「间隙锁彼此兼容，却专门挡插入意向锁」；能判断一条 SQL 在 MySQL 8.0 RR 下大概锁了哪些记录和间隙。</li>
+<li>能手推唯一索引等值命中、唯一索引等值未命中、普通二级索引等值、范围查询四种典型当前读的加锁范围，并用 <code>performance_schema.data_locks</code> 验证。</li>
+<li>能区分快照读与当前读、2PL 与 Strict 2PL；能判断哪段事务代码会把锁拖得过长，并给出缩短方案。</li>
+<li>能写 Wait-For Graph 环检测、选出牺牲品；能逐行读懂 <code>SHOW ENGINE INNODB STATUS</code> 的 <code>LATEST DETECTED DEADLOCK</code>，从日志反推业务 SQL 并修复。</li>
+<li>能回答面试中的锁范围、死锁排查、乐观锁/悲观锁、MDL 雪崩、热点行秒杀等问题，并解释为什么大多数死锁不是「数据库 bug」而是访问顺序问题。</li>
 </ul>
-<p>前置知识：已掌握《数据库 03》聚簇与二级索引结构和《数据库 06》MVCC 快照读概念。</p>
+<p><strong>前置知识</strong>：已掌握《数据库 03》聚簇与二级索引结构（B+ 树、记录顺序、主键回表）与《数据库 06》MVCC 快照读、当前读概念。本章 SQL 以 MySQL 8.0 的 InnoDB 为准；行锁细节在不同大版本可能有小幅差异，涉及具体边界时以你线上版本的 <code>performance_schema.data_locks</code> 实测为准。</p>
+<h2 id="程序员视角这章用在哪"><a class="heading-anchor" href="#程序员视角这章用在哪" aria-hidden="true">#</a>程序员视角：这章用在哪</h2>
+<p>并发 Bug 里最贵的一类，是「数据看起来没错，但接口偶发超时或死锁」。比如库存扣减：两个请求同时 <code>SELECT stock WHERE id=1</code> 再 <code>UPDATE</code>，要么超卖，要么在 RR 下互相等锁；「先查订单不存在再插入」的支付回调，高并发时经常两个事务都拿到间隙锁，然后各自申请插入意向锁，<code>ERROR 1213 Deadlock found</code> 就来了；更隐蔽的是 <code>UPDATE orders SET status=... WHERE user_id=...</code>，<code>user_id</code> 没建索引，InnoDB 在 RR 下把整张表的记录和间隙都锁上，一个运营后台的批量更新直接把整库写入卡死。还有 <code>ALTER TABLE</code> 被一个长查询挡住 MDL，排队的新查询全部堵在后面，线上表现为「整库雪崩」——这些都不是背概念能解决的，而是要看懂锁范围、等锁关系与日志。</p>
+<p>工程上你每天用的技术栈都绕不开这套机制：MySQL InnoDB 的行锁/间隙锁/MDL、<code>SELECT ... FOR UPDATE</code> 的选型、MyBatis/JPA 事务里的加锁顺序；高并发系统用 Redis 分布式锁、库存分桶、消息队列串行化来绕开数据库热点行；ORM 乐观锁用 <code>version</code> 列做 CAS；PostgreSQL 用 <code>pg_locks</code>/<code>pg_blocking_pids</code> 排查等待。面试里「<code>SELECT ... FOR UPDATE</code> 主键命中/未命中分别锁什么」「普通索引等值查询为什么锁到下一个间隙」「死锁怎么排查」「MDL 是什么」出现频率极高，而且能立刻区分「背过八股」和「真在线上查过死锁」的候选人。</p>
+<p>这一章第一遍建议抓住四条线：<strong>锁的类型与兼容性 → 当前读的加锁范围 → 等待图与死锁日志 → 业务修复手段</strong>。锁哈希表/位图的内存实现、MDL 源码、<code>supremum</code> 的页内伪记录结构可以之后再看；面试最常问的 <code>id=10</code>、<code>id=12</code>、<code>c=10</code> 三种加锁范围必须先能徒手画出来。</p>
+<ul>
+<li><strong>真实场景</strong>：秒杀库存扣减、转账/订单状态机、支付回调幂等、批量任务更新、运营后台导出/改数、DDL 变更、热点账户。</li>
+<li><strong>常用技术栈</strong>：MySQL 8.0 <code>performance_schema.data_locks</code> / <code>data_lock_waits</code>、<code>sys.innodb_lock_waits</code>、<code>SHOW ENGINE INNODB STATUS</code>、<code>information_schema.innodb_trx</code>、<code>performance_schema.metadata_locks</code>；PostgreSQL <code>pg_locks</code> / <code>pg_blocking_pids</code>；Redis 分布式锁、分桶库存、消息队列。</li>
+<li><strong>面试关联</strong>：Record/Gap/Next-Key/Insert Intention、意向锁、锁定范围手推、死锁与 WFG、乐观锁 vs 悲观锁、ABA、MDL、热点行优化。</li>
+<li><strong>可以先跳过</strong>：<code>lock_t</code> 与页级 <code>lock_bitmap</code> 的源码结构、<code>supremum</code> 伪记录在页内的精确布局、MDL 的兼容矩阵实现、谓词锁（Predicate Lock）的完整规则；先把范围手推与死锁日志读熟。</li>
+<li><strong>动手产出</strong>：一个 WFG 死锁环检测器、一个 60 行的迷你行锁管理器、一套能定位锁等待与 MDL 阻塞的 SQL 命令。</li>
+</ul>
 <h2 id="锁粒度兼容矩阵与意向锁is-ix"><a class="heading-anchor" href="#锁粒度兼容矩阵与意向锁is-ix" aria-hidden="true">#</a>锁粒度、兼容矩阵与意向锁（IS / IX）</h2>
 <p>锁按保护粒度可分为全局锁、表级锁、页锁与<strong>行级锁（Row Lock）</strong>。InnoDB 的行锁加在<strong>索引记录</strong>上而非抽象物理行上——因此一旦 <code>WHERE</code> 条件没命中任何索引导致全表扫描，InnoDB 会锁住聚簇索引上的<strong>全部记录及间隙</strong>（效果等同锁全表！）。</p>
-<p>最基本的两种读写锁是 <strong>S 锁（Shared Lock，共享/读锁）</strong>和 <strong>X 锁（Exclusive Lock，排他/写锁）</strong>。现在考虑一个经典工程问题：事务 T1 刚对表 <code>t</code> 中 <code>id = 50000</code> 加了一把行级 X 锁；此时事务 T2 想执行 <code>LOCK TABLES t WRITE</code> 或 <code>ALTER TABLE</code> 申请表级 X 锁。如果存储引擎没有额外机制，T2 就必须<strong>逐行扫描表里的 1000 万行</strong>确认有没有任何一行被加过锁！</p>
-<p><strong>意向锁（Intention Lock，表级锁）</strong>就是为此诞生的“哨兵标志”：任何事务在给某行加 S 锁前，InnoDB 自动先在表上加 <strong>IS 锁</strong>；加 X 锁前，自动先在表上加 <strong>IX 锁</strong>。之后申请表级锁只需 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span> 检查表头标记即可！</p>
+<p>最基本的两种读写锁是 <strong>S 锁（Shared Lock，共享/读锁）</strong>和 <strong>X 锁（Exclusive Lock，排他/写锁）</strong>。现在考虑一个经典工程问题：事务 T1 刚对表 <code>t</code> 中 <code>id = 50000</code> 加了一把行级 X 锁；此时事务 T2 想执行 <code>LOCK TABLES t WRITE</code> 申请表级 X 锁（<code>ALTER TABLE</code> 走的是后文要讲的 MDL，不占 InnoDB 行锁，但同样会与行锁/长事务纠缠）。如果存储引擎没有额外机制，T2 就必须<strong>逐行扫描表里的 1000 万行</strong>确认有没有任何一行被加过锁！</p>
+<p><strong>意向锁（Intention Lock，表级锁）</strong>就是为此诞生的“哨兵标志”：任何事务在给某行加 S 锁前，InnoDB 自动先在表上加 <strong>IS 锁</strong>；加 X 锁前，自动先在表上加 <strong>IX 锁</strong>。之后申请表级锁只需 O(1) 检查表头标记即可！</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -141,7 +154,8 @@
 <td align="left">冲突 ✗</td>
 </tr>
 </tbody></table></div>
-<p>注意一个极易搞错的细节：<strong>IS 与 IX、IX 与 IX 之间完全兼容！</strong> 两个事务同时修改第 1 行和第 2 行，都会在表上持有 IX 锁，彼此绝不互斥——真正的互斥发生在行级记录锁层面。</p>
+<p>注意一个极易搞错的细节：<strong>IS 与 IX、IX 与 IX 之间完全兼容！</strong> 两个事务同时修改第 1 行和第 2 行，都会在表上持有 IX 锁，彼此绝不互斥——真正的互斥发生在行级记录锁层面。意向锁只跟「表级 S/X 锁」冲突，它存在的意义是让「锁表」的人快速知道「表里有人锁了行，请排队」，而不是让行与行之间互相阻塞。</p>
+<p>除了行锁与意向锁，还有两类工程上极常遇到的锁：<strong>MDL（Metadata Lock，元数据锁）</strong> 由 Server 层管理，普通增删改查自动加 MDL 读锁，<code>ALTER TABLE</code>/<code>DROP TABLE</code> 申请 MDL 写锁；<strong>自增锁（AUTO-INC）</strong> 在插入自增列时短暂持有。MDL 不是 InnoDB 行锁，但它导致的阻塞往往比行锁更致命，后文单独讲。</p>
 <h2 id="快照读当前读与-2pl-两阶段封锁"><a class="heading-anchor" href="#快照读当前读与-2pl-两阶段封锁" aria-hidden="true">#</a>快照读、当前读与 2PL 两阶段封锁</h2>
 <p>并非所有 SQL 都会触发行锁：</p>
 <ul>
@@ -154,6 +168,7 @@
 </li>
 </ul>
 <p>并发事务必须遵守<strong>两阶段封锁协议（Two-Phase Locking, 2PL）</strong>：<strong>扩展阶段</strong>只加锁不放锁；<strong>收缩阶段</strong>只放锁不加锁。InnoDB 实现的是更严格的 <strong>Strict 2PL</strong>——所有行锁统一保留到事务 <code>COMMIT</code> 或 <code>ROLLBACK</code> 结束的那一瞬间才释放！这直接告诫我们：<strong>大事务中耗时最长的慢 SQL 或外部 HTTP RPC 绝对不能放在持锁事务内部！</strong></p>
+<p>从工程判断上，可以记一条简单原则：<strong>只有「读最新数据并阻止别人同时改」才需要当前读</strong>。普通展示、列表、详情尽量走快照读；必须「先检查再修改」的逻辑，要么用一条原子 SQL 把检查与修改合并，要么用 <code>FOR UPDATE</code> 明确锁住判断依据。最怕的是「我查的时候是对的，写的时候别人已经改了」——那正是第 6 章写偏斜与更新丢失的现场。</p>
 <h2 id="四种-innodb-行锁算法详解"><a class="heading-anchor" href="#四种-innodb-行锁算法详解" aria-hidden="true">#</a>四种 InnoDB 行锁算法详解</h2>
 <p>为了在 <code>REPEATABLE READ</code> 隔离级别下让<strong>当前读也能彻底防范幻读</strong>，InnoDB 设计了四种行锁（假设索引中有记录 <code>5, 10, 15, 20</code>，外加页最小/最大边界 <code>(-∞, +∞)</code>）：</p>
 <ol>
@@ -162,6 +177,7 @@
 <li><strong>Next-Key Lock（临键锁）</strong>：<strong>Record Lock + Gap Lock 的组合</strong>，锁住<strong>左开右闭区间 <code>(a, b]</code></strong>（例如 <code>(5, 10]</code> 表示既锁住间隙 <code>(5, 10)</code>，也锁住记录 <code>10</code> 本身）。它是 InnoDB <code>RR</code> 级别下扫描加锁的默认基本单位！</li>
 <li><strong>Insert Intention Lock（插入意向锁）</strong>：一种特殊的 Gap Lock。当事务执行 <code>INSERT</code> 发现目标位置落入另一个事务持有的 Gap Lock 内时，不会盲目覆写，而是<strong>挂起并登记一把插入意向锁等待</strong>。重点：<strong>多个事务分别往同一间隙插入不同主键时，插入意向锁彼此兼容，互不阻塞；但它与已持有的 Gap Lock 冲突！</strong>（这正是后文高频“插入意向锁死锁”的温床。）</li>
 </ol>
+<p>一句话串起来：<strong>Gap Lock 是「这块空地我先占着，别往里面插东西」；Insert Intention Lock 是「我要往这块空地放东西，请让一下」。</strong> 两个「占着空地」的人互不冲突，但任何一个「要放东西」的人都会被「占空地」的人挡住。</p>
 <h2 id="精确加锁范围手推mysql-80-rr-规则"><a class="heading-anchor" href="#精确加锁范围手推mysql-80-rr-规则" aria-hidden="true">#</a>精确加锁范围手推（MySQL 8.0 RR 规则）</h2>
 <p>以实际生产最常用的 <strong>MySQL 8.0（RR 级别）</strong> 为准，把握三条核心法则（由丁奇在 InnoDB 加锁实践总结并经源码验证）：</p>
 <ul>
@@ -304,6 +320,26 @@
 </tr>
 </tbody></table></div>
 <p>注意最后一行 <strong><code>LIMIT 1</code> 的隐秘威力</strong>：如果是 <code>DELETE FROM t WHERE c = 10 LIMIT 1</code>，一旦知道 <code>c</code> 在业务上至多有 1 条匹配行，加上 <code>LIMIT 1</code> 能让 InnoDB 拿到首条后立刻终止遍历，少锁右边整个间隙！</p>
+<details><summary>数学推导（可选看）：Next-Key 区间覆盖为什么能防幻读、唯一索引命中为何能退化为记录锁</summary><div class="details-body"><p><strong>1. 先把区间写清楚</strong></p>
+<p>设索引记录按 key 升序排列为 <code>r1 &lt; r2 &lt; ... &lt; rn</code>，再加页边界 <code>-∞</code> 与 <code>+∞</code>（<code>supremum</code>）。InnoDB 的 Next-Key Lock 锁的是左开右闭区间 <code>(prev, cur]</code>，等价于「间隙 <code>(prev, cur)</code> + 记录 <code>cur</code> 本身」。Gap Lock 只锁开区间 <code>(a, b)</code>，不锁两端记录。</p>
+<p><strong>2. 当前读为什么能防幻读：锁的是「可能插入的位置」</strong></p>
+<p>一次范围当前读要保证：在事务提交前，没有其他事务能插入、删除或修改会让结果集变化的记录。InnoDB 从扫描起点开始，对每个扫描到的记录加 Next-Key Lock，直到第一个不满足条件的记录为止。这些区间的并集覆盖了：</p>
+<ul>
+<li>所有满足条件的已有记录（防止被改/删）；</li>
+<li>这些记录之间、以及首尾两侧的间隙（防止新记录插入后落入结果集）。</li>
+</ul>
+<p>形式化地，若查询条件对应的键集合为 <code>S</code>，扫描加锁的区间并集为 <code>U</code>，则有 <code>U ⊇ S</code>，并且任何「插入后落入 <code>S</code> 的新键 <code>x</code>」都必然落在 <code>U</code> 的某个间隙内。插入时先申请插入意向锁，而插入意向锁与 Gap Lock 冲突，于是插入被阻塞。<strong>当前读防幻读的关键不是锁住已存在的行，而是锁住「可能插入的位置」。</strong></p>
+<p><strong>3. 唯一索引等值命中：为什么不用锁间隙</strong></p>
+<p>若 <code>id = 10</code> 命中唯一索引记录 <code>r = 10</code>：唯一性约束保证任何其他事务都不可能再插入第二条 <code>id = 10</code>；后续插入只可能落在 <code>(5, 10)</code> 或 <code>(10, 15)</code> 这些间隙，而它们不会让 <code>id = 10</code> 的结果集多出行。因此只需锁住记录 <code>10</code> 本身，不必锁两侧间隙，Next-Key Lock 退化为 Record Lock。</p>
+<p><strong>4. 唯一索引等值未命中：为什么退化为 Gap Lock</strong></p>
+<p>若 <code>id = 12</code> 未命中，InnoDB 会找到第一个大于 <code>12</code> 的记录 <code>15</code>，并锁住 <code>(10, 15]</code>；但记录 <code>15</code> 本身不满足 <code>id = 12</code>，没有理由锁它，于是退化为 Gap Lock <code>(10, 15)</code>。它要防的是另一个事务插入 <code>id = 12</code> → 插入意向锁与 Gap Lock 冲突 → 被阻塞。这正好解释了「查不存在的行却把插入挡住了」。</p>
+<p><strong>5. 普通二级索引为什么命中后还要向右多锁一个间隙</strong></p>
+<p>普通索引不唯一，<code>c = 10</code> 可能有多条记录。InnoDB 命中 <code>c = 10</code> 后必须继续向右扫描到第一个 <code>c &gt; 10</code> 的记录（例如 <code>c = 15</code>），锁住 <code>(5, 10]</code> 以及 <code>(10, 15)</code> 这个间隙；否则另一个事务可能插入一条 <code>c = 10</code> 的新记录，导致同一事务内第二次查询看到「多出来的行」。最后一个不满足条件的 Next-Key Lock（原本锁 <code>(10, 15]</code>）不需要锁记录 <code>15</code>，所以退化为 Gap <code>(10, 15)</code>。同时还要回到聚簇索引锁住命中的主键记录，因为更新/删除最终要改聚簇记录。</p>
+<p><strong>6. 为什么 Gap Lock 之间兼容，却会挡住插入意向锁</strong></p>
+<p>Gap 锁保护的是「禁止插入」，不是「读/改某行」；两个事务都声明「这个间隙别插新行」并不矛盾，因此彼此兼容。代价是：它们可以同时持有同一间隙的 Gap Lock，然后各自申请插入意向锁 → 互相等待 → 死锁。兼容性带来并发，也带来死锁概率，这是设计上的取舍。</p>
+<p><strong>7. 为什么范围上界会锁到 supremum</strong></p>
+<p>若 <code>id &gt;= 15</code> 且表最大记录是 <code>20</code>，InnoDB 扫描到 <code>20</code> 之后还需要继续找到「第一个不满足条件的记录」；到页尾仍没有，于是锁住 <code>(20, +∞)</code>，即 <code>supremum</code> 前的间隙。任何插入 <code>id &gt; 20</code> 的新行都会落入这个间隙，因此被阻塞。这也是 <code>SELECT ... WHERE id &gt;= 15 FOR UPDATE</code> 会阻止「插入更大的新主键」的原因。</p>
+</div></details>
 <h3 id="锁兼容矩阵进阶record-gap-insert-intention"><a class="heading-anchor" href="#锁兼容矩阵进阶record-gap-insert-intention" aria-hidden="true">#</a>锁兼容矩阵进阶：Record / Gap / Insert Intention</h3>
 <p>在行级锁内部，同样存在精妙的兼容关系（<code>X</code> 模式与 <code>S</code> 模式按相同规则对比，此处聚焦最常见的写场景 <code>X</code> 锁冲突）：</p>
 <div class="table-wrap"><table>
@@ -359,14 +395,33 @@
 | PRIMARY    | RECORD    | X,GAP     | GRANTED     | 15        |
 +------------+-----------+-----------+-------------+-----------+</code></pre></div>
 <p>读懂这 2 行即可一劳永逸：第 1 行是表级意向排他锁 <code>IX</code>；第 2 行 <code>LOCK_MODE = X,GAP</code> 且 <code>LOCK_DATA = 15</code>，表示锁住了 <strong><code>15</code> 之前的开区间间隙 <code>(10, 15)</code></strong>！若看到 <code>LOCK_MODE = X,REC_NOT_GAP</code> 则为纯 Record Lock，看到 <code>LOCK_MODE = X</code>（无后缀）即为完整的左开右闭 Next-Key Lock。</p>
+<p>补充几个实战里常用的 <code>LOCK_MODE</code> 读法：<code>X,GAP</code> 是间隙锁；<code>X,REC_NOT_GAP</code> 是记录锁；<code>X</code> 是 Next-Key；<code>X,GAP,INSERT_INTENTION</code> 是插入意向锁；<code>S</code> 或 <code>S,REC_NOT_GAP</code>/<code>S,GAP</code> 对应共享锁；表级出现 <code>IX</code>/<code>IS</code>/<code>MDL</code> 前缀则是意向锁或元数据锁（<code>LOCK_TYPE=TABLE</code> 时 <code>LOCK_DATA</code> 常为 <code>NULL</code>）。<code>LOCK_STATUS</code> 为 <code>WAITING</code> 的行就是当前被阻塞的请求，配合 <code>data_lock_waits</code> 可以直接连出「谁等谁」。</p>
 <h2 id="死锁检测wait-for-graph-与日志逐行精读"><a class="heading-anchor" href="#死锁检测wait-for-graph-与日志逐行精读" aria-hidden="true">#</a>死锁检测、Wait-For Graph 与日志逐行精读</h2>
 <p>当两个或多个事务各自持有对方等待的锁，就形成<strong>死锁（Deadlock）</strong>。InnoDB 处理死锁有两套机制：</p>
 <ol>
 <li><strong>锁等待超时</strong>（<code>innodb_lock_wait_timeout</code>，默认 50s）：太慢，仅作兜底。</li>
-<li><strong>主动死锁检测</strong>（<code>innodb_deadlock_detect = ON</code>，默认开启）：每次加锁等待时，遍历<strong>等待图（Wait-For Graph, WFG）</strong>做 DFS 找环，时间复杂度为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi mathvariant="normal">∣</mi><mi>V</mi><mi mathvariant="normal">∣</mi><mo>+</mo><mi mathvariant="normal">∣</mi><mi>E</mi><mi mathvariant="normal">∣</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(|V| + |E|)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">∣</span><span class="mord mathnormal" style="margin-right:0.2222em;">V</span><span class="mord">∣</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">∣</span><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="mord">∣</span><span class="mclose">)</span></span></span></span></span>（其中 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∣</mi><mi>V</mi><mi mathvariant="normal">∣</mi></mrow><annotation encoding="application/x-tex">|V|</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">∣</span><span class="mord mathnormal" style="margin-right:0.2222em;">V</span><span class="mord">∣</span></span></span></span></span> 为活跃事务数，<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∣</mi><mi>E</mi><mi mathvariant="normal">∣</mi></mrow><annotation encoding="application/x-tex">|E|</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">∣</span><span class="mord mathnormal" style="margin-right:0.0576em;">E</span><span class="mord">∣</span></span></span></span></span> 为等待边数）。一旦成环，立刻挑选<strong>回滚代价较小（修改行数/Undo 日志最少）的事务</strong>作为牺牲品回滚并抛出错误 <code>ERROR 1213 (40001): Deadlock found when trying to get lock</code>！在极端热点下若有 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.109em;">N</span></span></span></span></span> 个并发线程同时等待同一把行锁，每个新加入线程都要遍历一次图，总检测开销近似恶化为 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mi>N</mi></msubsup><mi>O</mi><mo stretchy="false">(</mo><mi>k</mi><mo stretchy="false">)</mo><mo>=</mo><mi>O</mi><mo stretchy="false">(</mo><msup><mi>N</mi><mn>2</mn></msup><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\sum_{k=1}^{N} O(k) = O(N^2)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.2809em;vertical-align:-0.2997em;"></span><span class="mop"><span class="mop op-symbol small-op" style="position:relative;top:0em;">∑</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.9812em;"><span style="top:-2.4003em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span><span class="mrel mtight">=</span><span class="mord mtight">1</span></span></span></span><span style="top:-3.2029em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.109em;">N</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2997em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span>。</li>
+<li><strong>主动死锁检测</strong>（<code>innodb_deadlock_detect = ON</code>，默认开启）：每次加锁等待时，遍历<strong>等待图（Wait-For Graph, WFG）</strong>做 DFS 找环。一旦成环，立刻挑选<strong>回滚代价较小（修改行数/Undo 日志最少）的事务</strong>作为牺牲品回滚并抛出错误 <code>ERROR 1213 (40001): Deadlock found when trying to get lock</code>！</li>
 </ol>
+<p>在极端热点下，死锁检测本身会变成 CPU 杀手：假设 N 个并发线程同时等待同一把行锁，每次新请求都要遍历一次等待图，总检测开销会退化为平方级。复杂度推导与缓解手段放在折叠块里，面试如果被问「为什么热点行会把 CPU 打满」可以直接展开。</p>
+<details><summary>数学推导（可选看）：死锁检测的 O(V+E) 与热点行下的 N² 探测风暴</summary><div class="details-body"><p><strong>1. 等待图的定义</strong></p>
+<p>把当前所有等待关系画成有向图 <code>G = (V, E)</code>：顶点 <code>V</code> 是活跃事务，边 <code>u → v</code> 表示「事务 <code>u</code> 正在等待 <code>v</code> 持有的锁」。图无环则无人死锁，等待最终会因持锁者提交而解除；图有环则环上所有事务互相等待，谁也无法前进，必须回滚至少一个。</p>
+<p><strong>2. 单次检测的代价</strong></p>
+<p>从请求加锁的事务出发做 DFS/BFS，沿等待边遍历。每个顶点至多访问一次、每条边至多检查一次，单次检测代价为 <code>O(V + E)</code>。正常 OLTP 中活跃事务只有几十个、等待边更少，所以每次检测很快。</p>
+<p><strong>3. 热点行为什么会到 N²</strong></p>
+<p>考虑 <code>N</code> 个事务同时等同一把行锁（秒杀扣一行库存）。设 <code>T0</code> 已持锁，其余 <code>N-1</code> 个等待者都有一条边指向 <code>T0</code>，等待图是一棵星形树，边数约 <code>N</code>。每个新请求到来时，InnoDB 都要做一次检测；第 <code>k</code> 个等待者加入时，检测需要扫过约 <code>k-1</code> 条等待边。总代价约为：</p>
+<div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mrow><mi>N</mi><mo>−</mo><mn>1</mn></mrow></munderover><mi>k</mi><mo>=</mo><mfrac><mrow><mi>N</mi><mo stretchy="false">(</mo><mi>N</mi><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><mn>2</mn></mfrac><mo>=</mo><mi>O</mi><mo stretchy="false">(</mo><msup><mi>N</mi><mn>2</mn></msup><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\sum_{k=1}^{N-1} k = \frac{N(N-1)}{2} = O(N^2)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:3.1304em;vertical-align:-1.3021em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.8283em;"><span style="top:-1.8479em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.0315em;">k</span><span class="mrel mtight">=</span><span class="mord mtight">1</span></span></span></span><span style="top:-3.05em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span><span style="top:-4.3em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.109em;">N</span><span class="mbin mtight">−</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.3021em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0315em;">k</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.113em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.427em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">2</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord">1</span><span class="mclose">)</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.1141em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8641em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span></div>
+<p>当 <code>N = 1000</code> 时，一轮就有约 50 万次边遍历；更糟的是这些检测发生在锁系统路径上，CPU 被死锁检测吃掉，QPS 反而下降，形成「线程越多越慢」的正反馈。</p>
+<p><strong>4. 工程对策的量化</strong></p>
+<ul>
+<li><strong>关闭检测</strong>（<code>innodb_deadlock_detect=OFF</code>）：每次检测变成 <code>O(1)</code>，但冲突只能靠 <code>innodb_lock_wait_timeout</code> 兜底，响应时间可能长达数十秒，只适合能接受「慢但不出错」的批处理。</li>
+<li><strong>分桶</strong>：把一行库存拆成 <code>M</code> 个槽位，每个请求按 hash 选一个槽；同一把锁的竞争从 <code>N</code> 降到约 <code>N/M</code>，总检测代价从约 <code>N²</code> 降到约 <code>N²/M</code>。<code>M = 10</code> 时理论下降一个数量级，代价是库存总量需要跨槽汇总、扣减要处理「某些槽空了」。</li>
+<li><strong>前置削峰</strong>：用 Redis 原子扣减、消息队列或单线程队列把并发收敛到数据库前，数据库只处理少量确定请求；这是秒杀系统最常见的做法。</li>
+</ul>
+<p><strong>5. 死锁与「等待超时」不是一回事</strong></p>
+<p>死锁是环，必须回滚；等待超时是无环但持锁者迟迟不提交（长事务、RPC、慢 SQL）。<code>ERROR 1213</code> 通常意味着访问顺序/锁范围有问题；<code>ERROR 1205 Lock wait timeout exceeded</code> 更多意味着持锁时间过长。排查方向不同：前者查锁顺序与索引，后者查长事务与业务调用链。</p>
+</div></details>
 <p>InnoDB 的行锁本身并不是“每行开辟一个结构体对象”存内存——那样锁 1000 万行会直接 OOM。它采用 <strong>锁哈希表 + 位图（Lock Bitmap）</strong> 压缩结构：以 <code>(space_id, page_no)</code> 作为哈希键挂接 <code>lock_t</code> 节点，节点尾部附着一个 <strong>Bitmap（每位对应页内记录的 <code>heap_no</code>！）</strong>，因此同时锁住同一页上的 200 条记录，在内存里可能只占用 <strong>1 个 <code>lock_t</code> 结构体加几十字节位图</strong>！而表级 DDL/元数据改动则由 Server 层的 <strong>MDL（Metadata Lock，元数据锁）</strong> 保护：普通增删改查自动加 <code>MDL 读锁</code>，<code>ALTER TABLE</code> 申请 <code>MDL 写锁</code>；只要前面有一个未提交长查询占住 <code>MDL 读锁</code>，后面 <code>ALTER TABLE</code> 就会阻塞并<strong>连带堵塞其后所有新到达的普通 <code>SELECT</code></strong>，这是生产环境造成整库雪崩的头号隐形杀手之一！</p>
-<aside class="callout callout-tip"><div class="callout-title">技巧</div><p><strong>热点行秒杀场景</strong>：如果 1000 个并发线程同时更新同一行库存，Wait-For Graph 每次检查都要扫描千级边，CPU 瞬间飙到 <strong>100%</strong>（<span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><msup><mi>N</mi><mn>2</mn></msup><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(N^2)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span> 探测风暴）。此时工程上有两种解法：把检测关闭改小超时时间，或者更优雅地把单行库存拆成多槽分段（或用中间件/队列串行化扣减）。</p>
+<aside class="callout callout-tip"><div class="callout-title">技巧</div><p><strong>热点行秒杀场景</strong>：如果 1000 个并发线程同时更新同一行库存，Wait-For Graph 每次检查都要扫描千级边，CPU 瞬间飙到 <strong>100%</strong>（N² 探测风暴）。此时工程上有两种解法：把检测关闭改小超时时间，或者更优雅地把单行库存拆成多槽分段（或用中间件/队列串行化扣减）。</p>
 </aside>
 <figure class="diagram"><svg viewBox="0 0 760 225" xmlns="http://www.w3.org/2000/svg" font-family="system-ui, -apple-system, sans-serif">
   <defs>
@@ -427,7 +482,27 @@
   <text x="565" y="182" text-anchor="middle" font-size="10" fill="var(--svg-green)">即可从数学上根除双账户交叉转账死锁！</text>
 </svg><figcaption>图 7-2：等待图（Wait-For Graph）死锁环检测（左）与按主键排序加锁消除环路（右）</figcaption></figure>
 <h3 id="实战精读show-engine-innodb-status-死锁日志"><a class="heading-anchor" href="#实战精读show-engine-innodb-status-死锁日志" aria-hidden="true">#</a>实战精读：<code>SHOW ENGINE INNODB STATUS</code> 死锁日志</h3>
-<p>线上最常见的一类诡异死锁并非交叉更新两行，而是<strong>两条 <code>INSERT</code> / <code>DELETE</code> 在同一个不存在的间隙上撞上了 Gap Lock + Insert Intention Lock</strong>。以下是节选后的典型日志：</p>
+<p>线上最常见的一类诡异死锁并非交叉更新两行，而是<strong>两条 <code>INSERT</code> / <code>DELETE</code> 在同一个不存在的间隙上撞上了 Gap Lock + Insert Intention Lock</strong>。先看怎么在自己的测试库里稳定复现它（开两个会话，按注释顺序执行）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">sql</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-sql"><span class="hljs-comment">-- 准备：表里已有 id=5 与 id=10 两行，中间间隙 (5,10) 为空</span>
+<span class="hljs-keyword">CREATE TABLE</span> orders (id <span class="hljs-type">INT</span> <span class="hljs-keyword">PRIMARY KEY</span>, user_id <span class="hljs-type">INT</span> <span class="hljs-keyword">NOT NULL</span>) ENGINE<span class="hljs-operator">=</span>InnoDB;
+<span class="hljs-keyword">INSERT INTO</span> orders <span class="hljs-keyword">VALUES</span> (<span class="hljs-number">5</span>, <span class="hljs-number">100</span>), (<span class="hljs-number">10</span>, <span class="hljs-number">101</span>);
+
+<span class="hljs-comment">-- 会话 A（默认 RR）</span>
+<span class="hljs-keyword">BEGIN</span>;
+<span class="hljs-keyword">SELECT</span> <span class="hljs-operator">*</span> <span class="hljs-keyword">FROM</span> orders <span class="hljs-keyword">WHERE</span> id <span class="hljs-operator">=</span> <span class="hljs-number">7</span> <span class="hljs-keyword">FOR</span> <span class="hljs-keyword">UPDATE</span>;      <span class="hljs-comment">-- 未命中 → 在 (5,10) 上加 Gap Lock</span>
+<span class="hljs-comment">-- 先别提交，等会话 B 也执行完它的 SELECT</span>
+
+<span class="hljs-comment">-- 会话 B（另开连接，默认 RR）</span>
+<span class="hljs-keyword">BEGIN</span>;
+<span class="hljs-keyword">SELECT</span> <span class="hljs-operator">*</span> <span class="hljs-keyword">FROM</span> orders <span class="hljs-keyword">WHERE</span> id <span class="hljs-operator">=</span> <span class="hljs-number">8</span> <span class="hljs-keyword">FOR</span> <span class="hljs-keyword">UPDATE</span>;      <span class="hljs-comment">-- 也命中 (5,10) 间隙；Gap Lock 之间兼容，不阻塞</span>
+
+<span class="hljs-comment">-- 回到会话 A：插入 id=7，需要插入意向锁，被 B 的 Gap Lock 挡住（此时 A 挂起）</span>
+<span class="hljs-keyword">INSERT INTO</span> orders (id, user_id) <span class="hljs-keyword">VALUES</span> (<span class="hljs-number">7</span>, <span class="hljs-number">100</span>);
+
+<span class="hljs-comment">-- 回到会话 B：插入 id=8，同样需要插入意向锁，被 A 的 Gap Lock 挡住</span>
+<span class="hljs-keyword">INSERT INTO</span> orders (id, user_id) <span class="hljs-keyword">VALUES</span> (<span class="hljs-number">8</span>, <span class="hljs-number">101</span>);
+<span class="hljs-comment">-- 此时 B 检测到等待成环：一边报 ERROR 1213 (40001): Deadlock found when trying to get lock，另一方继续执行</span></code></pre></div>
+<p>以下是节选后的典型日志：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">*** (1) TRANSACTION:
 TRANSACTION 421980, ACTIVE 3 sec inserting
 mysql tables in use 1, locked 1
@@ -456,6 +531,7 @@ lock_mode X locks gap before rec insert intention waiting
 <li>环路瞬间成型！InnoDB 选定修改量更少的 <code>T2</code> 回滚（<code>WE ROLL BACK TRANSACTION (2)</code>）。</li>
 </ol>
 <p><strong>修复</strong>：先查后插业务若非必要，切勿在 <code>RR</code> 下对不存在行 <code>SELECT ... FOR UPDATE</code>，改用 <strong><code>INSERT ... ON DUPLICATE KEY UPDATE</code></strong> 或唯一约束捕获冲突，或将隔离级别评估调至 <strong><code>READ COMMITTED</code></strong>（彻底关闭常规 Gap Lock）。</p>
+<p>读日志的方法论可以固定成四步：① 看 <code>*** (1) TRANSACTION</code> 与 <code>*** (2) TRANSACTION</code> 的 <code>ACTIVE ... sec</code> 与 SQL，判断两条事务在做什么；② 看 <code>HOLDS THE LOCK(S)</code>，知道双方手里各有什么；③ 看 <code>WAITING FOR THIS LOCK TO BE GRANTED</code>，找到等待的锁与 <code>index</code>；④ 把持有与等待对起来看是否成环，最后一行 <code>WE ROLL BACK TRANSACTION (n)</code> 告诉你谁是牺牲品。若日志里还有 <code>lock_mode X locks rec but not gap</code>、<code>locks gap before rec</code>、<code>insert intention waiting</code> 等关键词，对照上面的兼容矩阵就能还原因果。</p>
 <h2 id="乐观锁casvs-悲观锁"><a class="heading-anchor" href="#乐观锁casvs-悲观锁" aria-hidden="true">#</a>乐观锁（CAS）vs 悲观锁</h2>
 <ul>
 <li><strong>悲观锁</strong>：假设冲突大概率发生，读写前先用 <code>SELECT ... FOR UPDATE</code> 抢占数据库行锁。适合<strong>冲突高频、临界区极短</strong>的强一致写入（如库存扣减、账户转账）。</li>
@@ -467,6 +543,7 @@ lock_mode X locks gap before rec insert intention waiting
 <span class="hljs-keyword">UPDATE</span> product <span class="hljs-keyword">SET</span> stock <span class="hljs-operator">=</span> stock <span class="hljs-operator">-</span> <span class="hljs-number">1</span>, version <span class="hljs-operator">=</span> version <span class="hljs-operator">+</span> <span class="hljs-number">1</span>
 <span class="hljs-keyword">WHERE</span> id <span class="hljs-operator">=</span> <span class="hljs-number">101</span> <span class="hljs-keyword">AND</span> version <span class="hljs-operator">=</span> <span class="hljs-number">5</span> <span class="hljs-keyword">AND</span> stock <span class="hljs-operator">&gt;=</span> <span class="hljs-number">1</span>;</code></pre></div>
 <p>乐观锁适合<strong>读多写少、锁持有期间需跨越用户思考/外部调用</strong>的场景，但高争抢热点下会产生大量失败重试风暴；注意用单调递增 <code>version</code> 而非直接比较旧 <code>stock</code>，可顺带规避经典的 <strong>ABA 问题</strong>（库存从 10 变 9 再被退货变回 10）。</p>
+<p>工程选型可以记成一张小表：<strong>冲突少、重试代价低 → 乐观锁或直接原子条件更新；冲突高、临界区短 → 悲观锁或数据库原子更新；临界区长/有外部调用 → 根本不要把 RPC 放进事务，改用状态机 + 幂等 + 重试</strong>。另外，ORM 的「乐观锁插件」常常只在 <code>UPDATE</code> 时校验版本而不校验业务条件，遇到写偏斜仍然会漏，不要以为加了 <code>version</code> 就万事大吉。</p>
 <h2 id="完整可运行代码wait-for-graph-死锁环检测器"><a class="heading-anchor" href="#完整可运行代码wait-for-graph-死锁环检测器" aria-hidden="true">#</a>完整可运行代码：Wait-For Graph 死锁环检测器</h2>
 <p>以下纯 Python 代码实现了 InnoDB 风格的 <strong>Wait-For Graph DFS 三色标记环检测器</strong>（<code>0=未访问</code>, <code>1=递归栈中</code>, <code>2=已完成</code>），能够精准定位死锁环路，同时展示排序加锁方案无环退出。</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> <span class="hljs-type">Dict</span>, <span class="hljs-type">List</span>, <span class="hljs-type">Optional</span>
@@ -524,6 +601,35 @@ lock_mode X locks gap before rec insert intention waiting
 <p>预期输出：</p>
 <div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">场景1 环检测: ['T1', 'T2', 'T3', 'T1']
 场景2 环检测: None</code></pre></div>
+<h2 id="面试高频与速查"><a class="heading-anchor" href="#面试高频与速查" aria-hidden="true">#</a>面试高频与速查</h2>
+<p><strong>Q：InnoDB 的行锁到底加在什么上？为什么 <code>WHERE</code> 没走索引会「锁全表」？</strong>
+A：行锁加在<strong>索引记录</strong>上，不是抽象的行对象上。查询走聚簇索引就锁聚簇记录，走二级索引就锁二级索引记录（并在需要时回表锁聚簇记录）。如果 <code>WHERE</code> 条件没有可用索引，InnoDB 必须全表扫描聚簇索引，在 RR 下会给扫到的每条记录及其间隙加 Next-Key Lock——等价于锁住全表并阻止大多数插入。排查先看 <code>EXPLAIN</code> 是否 <code>type=ALL</code>，再补索引；<code>UPDATE</code>/<code>DELETE</code> 前务必确认走索引。</p>
+<p><strong>Q：为什么需要意向锁？IS 和 IX 为什么兼容？</strong>
+A：行锁是细粒度的，表级操作（<code>LOCK TABLES</code>、<code>ALTER TABLE</code> 或某些需要表锁的场景）需要知道表里有没有行锁；没有意向锁就得逐行检查。事务给行加 S 前先加 IS、加 X 前先加 IX，表级 X 只需检查表上的意向标记。IS 与 IX、IX 与 IX 兼容，是因为它们只表示「申请者打算在行上加锁」，真正的冲突在行级解决；两个不同行的事务都能拿 IX，不互相阻塞。</p>
+<p><strong>Q：Record Lock、Gap Lock、Next-Key Lock、Insert Intention Lock 有什么区别？</strong>
+A：Record 只锁一条已存在索引记录；Gap 只锁两记录之间的开区间，用来阻止插入；Next-Key 是「记录 + 前面的间隙」，即左开右闭 <code>(prev, cur]</code>，是 RR 下扫描加锁的默认单位；Insert Intention 是插入时申请的特殊间隙锁，多个插入意向锁在「不同键」时彼此兼容，但它与已持有的 Gap Lock 冲突，所以会被堵住。RC 下基本不用 Gap Lock（除唯一键/外键检查），RR 下大量使用。</p>
+<p><strong>Q：主键等值查询 <code>id = 10</code> 和 <code>id = 12</code>（表中只有 5、10、15、20）分别锁什么？普通二级索引 <code>c = 10</code> 呢？</strong>
+A：<code>id = 10</code> 命中唯一索引 → 退化为 Record Lock <code>[10]</code>，不阻塞 <code>(5,10)</code> 或 <code>(10,15)</code> 的插入；<code>id = 12</code> 未命中 → 退化为 Gap Lock <code>(10,15)</code>，会阻塞插入 12（以及任何落在该间隙的新键），但不锁 10 和 15 本身；普通二级索引 <code>c = 10</code> 命中后必须向右扫到第一个不满足条件的值（如 15），锁 <code>(5,10]</code> + <code>Gap(10,15)</code>，同时回表锁 <code>PK[10]</code>，这样才防得住别人插入新的 <code>c=10</code> 记录。若带 <code>LIMIT 1</code> 且业务保证最多一条，则命中后即停，不再锁右侧间隙。</p>
+<p><strong>Q：为什么 RR 下查不存在的行会挡住别人的插入？是什么锁？</strong>
+A：未命中的唯一索引等值查询会锁住目标位置所在的间隙（Gap Lock），例如 <code>id=12</code> 锁 <code>(10,15)</code>。插入时需要在同一间隙申请插入意向锁，而插入意向锁与 Gap Lock 冲突，于是被阻塞。这也是「先 <code>SELECT ... FOR UPDATE</code> 查不存在再 <code>INSERT</code>」并发时容易死锁的原因：双方都持有兼容的 Gap Lock，然后各自申请插入意向锁，互相等待。</p>
+<p><strong>Q：<code>SELECT ... FOR UPDATE</code>、<code>LOCK IN SHARE MODE</code>、普通 <code>SELECT</code> 有什么区别？</strong>
+A：普通 <code>SELECT</code> 是快照读，走 MVCC，不加锁；<code>FOR UPDATE</code> 是当前读，读最新已提交版本并加排他锁（X），阻塞其他当前读和修改；<code>LOCK IN SHARE MODE</code>（8.0 语法 <code>FOR SHARE</code>）也是当前读但加共享锁（S），多个共享锁可共存，但会阻塞 X 锁。前两者都走「当前读 + 索引加锁范围」的规则，区别只在 S/X 与兼容性。</p>
+<p><strong>Q：死锁怎么排查？<code>ERROR 1213</code> 和 <code>ERROR 1205</code> 有什么区别？</strong>
+A：<code>1213</code> 是死锁（等待图成环），InnoDB 主动检测并回滚牺牲品；<code>1205</code> 是锁等待超时（<code>innodb_lock_wait_timeout</code>），通常是无环但持锁者太久不提交。排查：① 应用日志/错误日志找报错时间点；② <code>SHOW ENGINE INNODB STATUS</code> 的 <code>LATEST DETECTED DEADLOCK</code> 看双方 SQL、持有与等待的锁；③ <code>performance_schema.data_locks</code>/<code>data_lock_waits</code> 或 <code>sys.innodb_lock_waits</code> 看当前等待链；④ <code>information_schema.innodb_trx</code> 找长事务；⑤ 开着 <code>innodb_print_all_deadlocks=ON</code> 把全部死锁打到错误日志。修复通常是统一加锁顺序、补索引缩小锁范围、拆短事务、改 <code>INSERT ... ON DUPLICATE KEY UPDATE</code>，而不是简单加重试（重试必须幂等）。</p>
+<p><strong>Q：死锁能完全避免吗？怎么预防？</strong>
+A：不能 100% 避免，但能大幅降低：① 多行/多表更新按固定顺序（如主键升序）加锁，破坏循环等待；② 避免 RR 下对不存在行先 <code>FOR UPDATE</code> 再 <code>INSERT</code>，用唯一约束 + <code>ON DUPLICATE KEY UPDATE</code> 或 <code>INSERT IGNORE</code>；③ 缩小事务与锁范围（走索引、<code>LIMIT</code>、只锁必要行）；④ 降低隔离级别到 RC 消除常规 Gap Lock（确认 Binlog 为 ROW）；⑤ 热点行分桶/队列串行化；⑥ 事务内不做 RPC、慢查询。预防的本质是减少「多个事务以不同顺序争抢多把锁」的场景。</p>
+<p><strong>Q：MDL 是什么？为什么 <code>ALTER TABLE</code> 会把线上查询堵死？</strong>
+A：MDL（Metadata Lock）是 Server 层的元数据锁。普通 DML 自动加 MDL 读锁、DDL 加 MDL 写锁；读锁之间兼容，写锁与读锁互斥，且写锁请求会阻塞后续新来的读锁（防止 DDL 永远拿不到锁）。如果 <code>ALTER TABLE</code> 前面有一个长查询/未提交事务持有 MDL 读锁，<code>ALTER</code> 会等待；此时它已进入写锁等待队列，后面所有新查询的 MDL 读锁都会排在它后面，整张表的访问就堵死了。排查：<code>performance_schema.metadata_locks</code> 看谁持有/等待 MDL，<code>information_schema.innodb_trx</code> 找长事务；处理：kill 长查询让 DDL 拿到锁，或取消 DDL 改低峰执行；DDL 用 <code>pt-online-schema-change</code>/<code>gh-ost</code> 或 <code>ALGORITHM=INPLACE</code> 要评估 MDL 等待。</p>
+<p><strong>Q：乐观锁和悲观锁怎么选？乐观锁的 ABA 怎么防？</strong>
+A：读多写少、冲突概率低、持锁期间可能跨网络或用户思考 → 乐观锁/CAS（版本号）；冲突频繁、临界区极短、强一致要求 → 悲观锁（<code>FOR UPDATE</code>）或数据库原子条件更新。乐观锁用单调递增 <code>version</code>（而不是比较旧业务值）能避免 ABA：库存 10→9→10 时，旧读到的 10 会把 CAS 误判为「没人改过」，版本号就能识别中间发生过修改。高竞争下 CAS 重试风暴严重时，应改悲观锁、队列串行化或分桶，而不是继续加重试。</p>
+<p><strong>一句话记住</strong></p>
+<ul>
+<li>行锁加在索引记录上，<code>WHERE</code> 没索引 = 全表记录 + 间隙一起锁；意向锁是表级「哨兵」，IS/IX 彼此兼容只挡表级 S/X；先 <code>EXPLAIN</code> 再更新。</li>
+<li>Record 锁记录，Gap 锁间隙，Next-Key 锁「记录 + 前间隙」；Gap 之间兼容，插入意向锁与 Gap 冲突。</li>
+<li>主键等值命中 → 记录锁；未命中 → 间隙锁；普通二级索引命中 → 右扫多锁一个间隙并回表。</li>
+<li>死锁 = 等待图成环；读 <code>LATEST DETECTED DEADLOCK</code> 的「持有/等待」四行，修锁顺序与索引，重试要幂等。</li>
+<li>热点行先分桶/队列，DDL 防 MDL 雪崩，事务里不调 RPC。</li>
+</ul>
 <h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -550,7 +656,7 @@ lock_mode X locks gap before rec insert intention waiting
 </tr>
 <tr>
 <td align="left">秒杀高并发下 MySQL CPU 100% 但 QPS 极低</td>
-<td align="left">大量线程同时争抢同一行引发 Wait-For Graph <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><msup><mi>N</mi><mn>2</mn></msup><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(N^2)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.109em;">N</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span> 死锁检测风暴</td>
+<td align="left">大量线程同时争抢同一行引发 Wait-For Graph 平方级死锁检测风暴</td>
 <td align="left">拆分子库存槽位（分桶减扣），或前置 Redis Lua/队列削峰</td>
 </tr>
 <tr>
@@ -558,10 +664,275 @@ lock_mode X locks gap before rec insert intention waiting
 <td align="left">Strict 2PL 直到提交才放锁，网络超时直接拖爆数据库连接池</td>
 <td align="left">把外部 RPC 移出数据库事务，改用状态机（<code>PENDING -&gt; PAID</code>）与幂等回调</td>
 </tr>
+<tr>
+<td align="left"><code>ALTER TABLE</code> 执行后所有查询都卡住，<code>SHOW PROCESSLIST</code> 大量 <code>Waiting for table metadata lock</code></td>
+<td align="left">MDL 写锁在排队，后续 MDL 读锁全部被挡</td>
+<td align="left">查 <code>performance_schema.metadata_locks</code> 找持锁长查询，必要时 kill；DDL 放低峰或走在线 DDL 工具；给 DDL 设 <code>lock_wait_timeout</code></td>
+</tr>
+<tr>
+<td align="left">加了 <code>version</code> 乐观锁仍然超卖</td>
+<td align="left"><code>UPDATE</code> 只校验 <code>version</code> 没校验库存，或业务条件（如「剩余名额 &gt;= 1」）没放进同一条件；也可能先查后算再更新，中途被改</td>
+<td align="left">把业务条件与版本校验写进同一条 <code>UPDATE ... WHERE version=? AND stock&gt;=?</code>；检查影响行数；高冲突时换悲观锁/分桶</td>
+</tr>
+<tr>
+<td align="left">死锁重试后出现重复扣款/重复入库</td>
+<td align="left">应用自动重试整个事务，但没做幂等（重试时前一次其实已提交）</td>
+<td align="left">用业务唯一键/去重表/幂等号；重试前先查状态；区分「确定失败」与「未知结果」</td>
+</tr>
+<tr>
+<td align="left">热点行更新在 RC 下也死锁</td>
+<td align="left">RC 去掉了常规 Gap Lock，但唯一键/外键冲突检查、<code>FOR UPDATE</code> 锁记录、事务内多行更新顺序仍可成环</td>
+<td align="left">仍要统一加锁顺序、拆短事务；用 <code>data_locks</code>/死锁日志确认是哪类锁，而不是假设 RC 免疫死锁</td>
+</tr>
 </tbody></table></div>
+<h3 id="排错命令与定位步骤"><a class="heading-anchor" href="#排错命令与定位步骤" aria-hidden="true">#</a>排错命令与定位步骤</h3>
+<ol>
+<li><strong>先看当前谁在等谁（MySQL 8.0）</strong></li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">sql</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-sql"><span class="hljs-comment">-- sys 库视图最省事（MySQL 8.0 默认安装 sys schema）</span>
+<span class="hljs-keyword">SELECT</span> wait_age, waiting_pid, waiting_query, blocking_pid, blocking_query
+<span class="hljs-keyword">FROM</span> sys.innodb_lock_waits\G
+
+<span class="hljs-comment">-- 没装 sys 或想自己关联时：data_lock_waits + innodb_trx</span>
+<span class="hljs-keyword">SELECT</span> w.REQUESTING_ENGINE_TRANSACTION_ID <span class="hljs-keyword">AS</span> waiting_trx,
+       rt.trx_mysql_thread_id <span class="hljs-keyword">AS</span> waiting_thread,
+       <span class="hljs-keyword">LEFT</span>(rt.trx_query, <span class="hljs-number">60</span>) <span class="hljs-keyword">AS</span> waiting_query,
+       w.BLOCKING_ENGINE_TRANSACTION_ID <span class="hljs-keyword">AS</span> blocking_trx,
+       bt.trx_mysql_thread_id <span class="hljs-keyword">AS</span> blocking_thread,
+       <span class="hljs-keyword">LEFT</span>(bt.trx_query, <span class="hljs-number">60</span>) <span class="hljs-keyword">AS</span> blocking_query
+<span class="hljs-keyword">FROM</span> performance_schema.data_lock_waits w
+<span class="hljs-keyword">JOIN</span> information_schema.innodb_trx rt <span class="hljs-keyword">ON</span> rt.trx_id <span class="hljs-operator">=</span> w.REQUESTING_ENGINE_TRANSACTION_ID
+<span class="hljs-keyword">JOIN</span> information_schema.innodb_trx bt <span class="hljs-keyword">ON</span> bt.trx_id <span class="hljs-operator">=</span> w.BLOCKING_ENGINE_TRANSACTION_ID;</code></pre></div>
+<p>   预期：<code>waiting_query</code> 是当前被卡的 SQL，<code>blocking_query</code> 是持有锁不放的 SQL；若无输出说明此刻没有锁等待。找到 <code>blocking_thread</code> 后结合第 2 步看它拿到了什么锁；确认是长事务/卡死会话再 <code>KILL &lt;thread_id&gt;</code>，不要上来就杀等待者。</p>
+<p>   如果团队用 PostgreSQL，对应查询是（<code>pg_blocking_pids</code> 返回阻塞它的 pid 数组；PG 没有 InnoDB 的 Gap Lock，锁语义不同，但「找阻塞链 → 找长事务 → 看 SQL」的路径一致）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">sql</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-sql"><span class="hljs-comment">-- 谁被谁阻塞</span>
+<span class="hljs-keyword">SELECT</span> pid, pg_blocking_pids(pid) <span class="hljs-keyword">AS</span> blockers, state, wait_event_type,
+       <span class="hljs-keyword">LEFT</span>(query, <span class="hljs-number">80</span>) <span class="hljs-keyword">AS</span> query_tail, now() <span class="hljs-operator">-</span> xact_start <span class="hljs-keyword">AS</span> xact_age
+<span class="hljs-keyword">FROM</span> pg_stat_activity
+<span class="hljs-keyword">WHERE</span> <span class="hljs-keyword">cardinality</span>(pg_blocking_pids(pid)) <span class="hljs-operator">&gt;</span> <span class="hljs-number">0</span>;
+
+<span class="hljs-comment">-- 未授予的锁</span>
+<span class="hljs-keyword">SELECT</span> locktype, relation::regclass, mode, granted, pid
+<span class="hljs-keyword">FROM</span> pg_locks <span class="hljs-keyword">WHERE</span> <span class="hljs-keyword">NOT</span> granted <span class="hljs-keyword">ORDER</span> <span class="hljs-keyword">BY</span> pid;</code></pre></div>
+<ol start="2">
+<li><strong>看某张表上到底有哪些锁、哪些在等待</strong></li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">sql</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-sql"><span class="hljs-comment">-- 重点看 LOCK_TYPE / LOCK_MODE / LOCK_STATUS / LOCK_DATA</span>
+<span class="hljs-keyword">SELECT</span> ENGINE_TRANSACTION_ID, OBJECT_NAME, INDEX_NAME, LOCK_TYPE, LOCK_MODE,
+       LOCK_STATUS, LOCK_DATA
+<span class="hljs-keyword">FROM</span> performance_schema.data_locks
+<span class="hljs-keyword">WHERE</span> OBJECT_NAME <span class="hljs-operator">=</span> <span class="hljs-string">&#x27;orders&#x27;</span>
+<span class="hljs-keyword">ORDER</span> <span class="hljs-keyword">BY</span> LOCK_STATUS <span class="hljs-keyword">DESC</span>, INDEX_NAME;
+
+<span class="hljs-comment">-- 同时看相关事务的状态与持锁行数，找“长事务”</span>
+<span class="hljs-keyword">SELECT</span> trx_id, trx_state, trx_started,
+       TIMESTAMPDIFF(<span class="hljs-keyword">SECOND</span>, trx_started, NOW()) <span class="hljs-keyword">AS</span> age_sec,
+       trx_rows_locked, trx_rows_modified, trx_mysql_thread_id
+<span class="hljs-keyword">FROM</span> information_schema.innodb_trx
+<span class="hljs-keyword">ORDER</span> <span class="hljs-keyword">BY</span> trx_started
+LIMIT <span class="hljs-number">10</span>;</code></pre></div>
+<p>   预期：<code>LOCK_STATUS=WAITING</code> 的行是等待中的锁；<code>LOCK_MODE</code> 里 <code>X,GAP</code>、<code>X,REC_NOT_GAP</code>、<code>X</code>、<code>INSERT_INTENTION</code> 对应不同锁类型；<code>LOCK_DATA</code> 是索引值或 <code>supremum pseudo-record</code>。<code>trx_rows_locked</code> 很大且 <code>age_sec</code> 高，说明该事务锁范围过广或迟迟不提交。</p>
+<ol start="3">
+<li><strong>拿死锁现场：最近一次看 <code>SHOW ENGINE INNODB STATUS</code>，全部看错误日志</strong></li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">sql</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-sql"><span class="hljs-comment">-- 最近一次死锁的两个事务、SQL、持有与等待的锁</span>
+<span class="hljs-keyword">SHOW</span> ENGINE INNODB STATUS\G
+<span class="hljs-comment">-- 把此后每次死锁都写入错误日志（动态全局变量，重启失效；按需长期配置）</span>
+<span class="hljs-keyword">SET</span> <span class="hljs-keyword">GLOBAL</span> innodb_print_all_deadlocks <span class="hljs-operator">=</span> <span class="hljs-keyword">ON</span>;</code></pre></div>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># 错误日志路径因系统/镜像而异，常见 /var/log/mysql/error.log</span>
+grep -A 60 <span class="hljs-string">&quot;LATEST DETECTED DEADLOCK&quot;</span> /var/log/mysql/error.log | <span class="hljs-built_in">tail</span> -n 80
+<span class="hljs-comment"># 若开了 innodb_print_all_deadlocks，每次死锁都会以 &quot;Deadlock&quot; 段落写入</span>
+grep -n <span class="hljs-string">&quot;TRANSACTION.*ACTIVE\|WE ROLL BACK&quot;</span> /var/log/mysql/error.log | <span class="hljs-built_in">tail</span> -n 20</code></pre></div>
+<p>   预期：找到两个 <code>TRANSACTION</code> 段落、<code>HOLDS THE LOCK(S)</code>、<code>WAITING FOR THIS LOCK TO BE GRANTED</code> 以及最后的 <code>WE ROLL BACK TRANSACTION</code>。把两边 SQL 拿出来对照业务代码：是更新顺序不一致、范围扫描过大，还是「先查不存在再插入」。</p>
+<ol start="4">
+<li><strong>确认是不是索引/执行计划问题</strong></li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">sql</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-sql">EXPLAIN <span class="hljs-keyword">SELECT</span> <span class="hljs-operator">*</span> <span class="hljs-keyword">FROM</span> orders <span class="hljs-keyword">WHERE</span> user_id <span class="hljs-operator">=</span> <span class="hljs-number">100</span> <span class="hljs-keyword">FOR</span> <span class="hljs-keyword">UPDATE</span>;
+<span class="hljs-comment">-- 预期 key 不为 NULL、type 不是 ALL；若 type=ALL 或 key=NULL，说明会扫全表并锁大量记录/间隙</span>
+<span class="hljs-keyword">SHOW</span> WARNINGS;
+<span class="hljs-comment">-- 看优化器是否把 FOR UPDATE 传给了索引条件；必要时用 FORCE INDEX 验证假设</span>
+EXPLAIN <span class="hljs-keyword">SELECT</span> <span class="hljs-operator">*</span> <span class="hljs-keyword">FROM</span> orders FORCE INDEX (idx_user) <span class="hljs-keyword">WHERE</span> user_id <span class="hljs-operator">=</span> <span class="hljs-number">100</span> <span class="hljs-keyword">FOR</span> <span class="hljs-keyword">UPDATE</span>;</code></pre></div>
+<p>   生产上「锁表」类事故的第一嫌疑永远是执行计划退化为全表扫描：统计信息过期、隐式类型转换（字符串列传数字）、函数包住索引列（<code>WHERE DATE(created_at)=...</code>）、<code>OR</code>/前导模糊 <code>LIKE</code> 等。先在从库/测试库用同样数据分布 <code>EXPLAIN</code>，不要线上直接试。</p>
+<ol start="5">
+<li><strong>定位 MDL 与 DDL 阻塞</strong></li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">sql</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-sql"><span class="hljs-comment">-- 谁持有/等待元数据锁（需 wait/lock/metadata/sql/mdl instrument 开启）</span>
+<span class="hljs-keyword">SELECT</span> OBJECT_TYPE, OBJECT_SCHEMA, OBJECT_NAME, LOCK_TYPE, LOCK_DURATION,
+       LOCK_STATUS, OWNER_THREAD_ID
+<span class="hljs-keyword">FROM</span> performance_schema.metadata_locks
+<span class="hljs-keyword">WHERE</span> OBJECT_NAME <span class="hljs-keyword">IN</span> (<span class="hljs-string">&#x27;orders&#x27;</span>)
+<span class="hljs-keyword">ORDER</span> <span class="hljs-keyword">BY</span> LOCK_STATUS <span class="hljs-keyword">DESC</span>;
+
+<span class="hljs-comment">-- 配合 processlist 找持有 MDL 读锁的长查询/未提交事务</span>
+<span class="hljs-keyword">SELECT</span> id, <span class="hljs-keyword">user</span>, host, db, command, <span class="hljs-type">time</span>, state, <span class="hljs-keyword">LEFT</span>(info, <span class="hljs-number">80</span>) <span class="hljs-keyword">AS</span> info_tail
+<span class="hljs-keyword">FROM</span> information_schema.processlist
+<span class="hljs-keyword">WHERE</span> command <span class="hljs-operator">&lt;&gt;</span> <span class="hljs-string">&#x27;Sleep&#x27;</span>
+<span class="hljs-keyword">ORDER</span> <span class="hljs-keyword">BY</span> <span class="hljs-type">time</span> <span class="hljs-keyword">DESC</span>
+LIMIT <span class="hljs-number">10</span>;</code></pre></div>
+<p>   预期：看到 <code>LOCK_STATUS=WAITING</code> 的 <code>SHARED_UPGRADABLE</code> 或 <code>EXCLUSIVE</code>（DDL），以及持有 <code>SHARED_READ</code> 的长查询；<code>OWNER_THREAD_ID</code> 能对应到 <code>processlist</code> 的 <code>id</code>（注意 thread id 与 processlist id 的映射：MySQL 8.0 <code>performance_schema.threads</code> 可查 <code>THREAD_ID → PROCESSLIST_ID</code>）。处理：先 <code>KILL</code> 长查询释放 MDL，或取消/重试 DDL；别用 <code>KILL</code> 去杀正在等的 DDL 之外随便操作，避免二次雪崩。</p>
+<h3 id="工程实践建议"><a class="heading-anchor" href="#工程实践建议" aria-hidden="true">#</a>工程实践建议</h3>
+<ul>
+<li><strong>所有写路径先过索引这一关</strong>：<code>UPDATE</code>/<code>DELETE</code>/<code>SELECT ... FOR UPDATE</code> 上线前必须 <code>EXPLAIN</code>；<code>WHERE</code> 列建合适索引；禁止在索引列上套函数/隐式转换。批量更新按主键区间分批，降低单事务锁范围。</li>
+<li><strong>统一加锁顺序</strong>：涉及多行/多表时按主键或业务 ID 升序加锁；转账场景先锁 <code>min(from,to)</code> 再锁 <code>max</code>；用代码规范/评审固化，而不是靠某个人记得。</li>
+<li><strong>事务短、锁外做慢事</strong>：事务内不做 HTTP/RPC、文件 IO、长计算、<code>sleep</code>；能先查后改的用原子 SQL，必须锁的尽量只锁判断依据与目标行；给事务和查询设超时。</li>
+<li><strong>先查后插改习惯</strong>：唯一冲突用 <code>INSERT ... ON DUPLICATE KEY UPDATE</code>、<code>INSERT IGNORE</code> 或捕获唯一键异常；RR 下避免对不存在行 <code>SELECT ... FOR UPDATE</code>；如果业务确实依赖 RR 的「事务内稳定快照」，不要盲目切 RC，先评估 Binlog 格式与业务语义。</li>
+<li><strong>热点行分层治理</strong>：单行热点用分桶/合并/队列/缓存前置；数据库只做最终确定扣减；不要靠加大连接池或盲目重试。</li>
+<li><strong>DDL 与在线变更</strong>：低峰执行；用 <code>pt-online-schema-change</code>/<code>gh-ost</code> 或 MySQL 8.0 的 <code>ALGORITHM=INPLACE</code>（仍需评估 MDL 等待）；给 DDL 设置合理的 <code>lock_wait_timeout</code>，失败就退避重试；上线前检查长事务与 <code>metadata_locks</code>。</li>
+<li><strong>监控与演练</strong>：监控 <code>Innodb_row_lock_waits</code>、<code>Innodb_row_lock_time_avg</code>/<code>max</code>、<code>Threads_running</code>、<code>performance_schema.data_lock_waits</code> 等待数、<code>sys.innodb_lock_waits</code> 最长等待、死锁日志计数；在测试环境做死锁演练，确认重试幂等。</li>
+</ul>
+<h2 id="实战小任务30-分钟写一个迷你行锁管理器复现死锁并用锁序修复"><a class="heading-anchor" href="#实战小任务30-分钟写一个迷你行锁管理器复现死锁并用锁序修复" aria-hidden="true">#</a>实战小任务：30 分钟写一个迷你行锁管理器，复现死锁并用锁序修复</h2>
+<p><strong>目标</strong>：把「两笔交叉转账为什么死锁、按主键排序为什么就不死锁」用 70 行 Python 跑出来，不依赖 MySQL。你会实现一个极简行锁管理器：锁只能被一个事务持有，拿不到就登记等待；每次等待后构建 Wait-For Graph，用三色 DFS 找环；一旦成环就选一个牺牲品回滚。最后对比「交叉加锁」和「按 A→B 顺序加锁」两种事务计划。</p>
+<p><strong>步骤</strong></p>
+<ol>
+<li>新建 <code>mini_lock.py</code>，粘贴下面的代码。<code>LockManager.acquire()</code> 返回 <code>True</code> 表示拿到锁，<code>False</code> 表示登记等待；<code>wait_for_graph()</code> 把「谁等谁」转成有向图；<code>find_deadlock_cycle()</code> 复用了本章的 DFS。</li>
+<li>运行 <code>python mini_lock.py</code>。第一段是交叉顺序（T1 先 A 后 B，T2 先 B 后 A），第二段是都按 A→B 顺序。</li>
+<li>对照输出解释：轮 2 中 T1 等 B、T2 等 A，为什么形成 <code>T1 -&gt; T2 -&gt; T1</code>；为什么回滚 T1 后 T2 能在轮 3 完成；以及为什么第二段里 T2 只是「等 A」，等待图没有环。</li>
+<li>把 <code>plans</code> 里的 <code>[&quot;A&quot;, &quot;B&quot;]</code> 改成三个资源 <code>[&quot;A&quot;, &quot;B&quot;, &quot;C&quot;]</code>，让 T1 按 A→B→C、T2 按 C→B→A 访问，观察是否仍能检测到环（应该会，且环可能包含中间资源）。</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">python</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-python"><span class="hljs-keyword">from</span> typing <span class="hljs-keyword">import</span> <span class="hljs-type">Dict</span>, <span class="hljs-type">List</span>, <span class="hljs-type">Optional</span>
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">find_deadlock_cycle</span>(<span class="hljs-params">wait_for: <span class="hljs-type">Dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-type">List</span>[<span class="hljs-built_in">str</span>]]</span>) -&gt; <span class="hljs-type">Optional</span>[<span class="hljs-type">List</span>[<span class="hljs-built_in">str</span>]]:
+    <span class="hljs-string">&quot;&quot;&quot;三色 DFS 找环：边 u -&gt; v 表示 u 正在等待 v 释放锁。&quot;&quot;&quot;</span>
+    color: <span class="hljs-type">Dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">int</span>] = {}
+    stack: <span class="hljs-type">List</span>[<span class="hljs-built_in">str</span>] = []
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">dfs</span>(<span class="hljs-params">u: <span class="hljs-built_in">str</span></span>) -&gt; <span class="hljs-type">Optional</span>[<span class="hljs-type">List</span>[<span class="hljs-built_in">str</span>]]:
+        color[u] = <span class="hljs-number">1</span>
+        stack.append(u)
+        <span class="hljs-keyword">for</span> v <span class="hljs-keyword">in</span> wait_for.get(u, []):
+            state = color.get(v, <span class="hljs-number">0</span>)
+            <span class="hljs-keyword">if</span> state == <span class="hljs-number">1</span>:
+                <span class="hljs-keyword">return</span> stack[stack.index(v):] + [v]
+            <span class="hljs-keyword">if</span> state == <span class="hljs-number">0</span>:
+                cycle = dfs(v)
+                <span class="hljs-keyword">if</span> cycle <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+                    <span class="hljs-keyword">return</span> cycle
+        stack.pop()
+        color[u] = <span class="hljs-number">2</span>
+        <span class="hljs-keyword">return</span> <span class="hljs-literal">None</span>
+
+    <span class="hljs-keyword">for</span> tx <span class="hljs-keyword">in</span> <span class="hljs-built_in">sorted</span>(wait_for):
+        <span class="hljs-keyword">if</span> color.get(tx, <span class="hljs-number">0</span>) == <span class="hljs-number">0</span>:
+            cycle = dfs(tx)
+            <span class="hljs-keyword">if</span> cycle <span class="hljs-keyword">is</span> <span class="hljs-keyword">not</span> <span class="hljs-literal">None</span>:
+                <span class="hljs-keyword">return</span> cycle
+    <span class="hljs-keyword">return</span> <span class="hljs-literal">None</span>
+
+
+<span class="hljs-keyword">class</span> <span class="hljs-title class_">LockManager</span>:
+    <span class="hljs-string">&quot;&quot;&quot;极简行锁管理器：一把锁只能被一个事务持有，拿不到就登记等待。&quot;&quot;&quot;</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">__init__</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-variable language_">self</span>.holder: <span class="hljs-type">Dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">str</span>] = {}   <span class="hljs-comment"># 锁 key -&gt; 持有它的事务</span>
+        <span class="hljs-variable language_">self</span>.waiting: <span class="hljs-type">Dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-built_in">str</span>] = {}  <span class="hljs-comment"># 事务 -&gt; 它正在等的锁 key</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">acquire</span>(<span class="hljs-params">self, tx: <span class="hljs-built_in">str</span>, key: <span class="hljs-built_in">str</span></span>) -&gt; <span class="hljs-built_in">bool</span>:
+        owner = <span class="hljs-variable language_">self</span>.holder.get(key)
+        <span class="hljs-keyword">if</span> owner <span class="hljs-keyword">is</span> <span class="hljs-literal">None</span> <span class="hljs-keyword">or</span> owner == tx:
+            <span class="hljs-variable language_">self</span>.holder[key] = tx
+            <span class="hljs-variable language_">self</span>.waiting.pop(tx, <span class="hljs-literal">None</span>)
+            <span class="hljs-keyword">return</span> <span class="hljs-literal">True</span>
+        <span class="hljs-variable language_">self</span>.waiting[tx] = key
+        <span class="hljs-keyword">return</span> <span class="hljs-literal">False</span>
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">wait_for_graph</span>(<span class="hljs-params">self</span>) -&gt; <span class="hljs-type">Dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-type">List</span>[<span class="hljs-built_in">str</span>]]:
+        <span class="hljs-string">&quot;&quot;&quot;按等待关系构造 Wait-For Graph：等待者 -&gt; 持有者。&quot;&quot;&quot;</span>
+        graph: <span class="hljs-type">Dict</span>[<span class="hljs-built_in">str</span>, <span class="hljs-type">List</span>[<span class="hljs-built_in">str</span>]] = {}
+        <span class="hljs-keyword">for</span> tx, key <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.waiting.items():
+            owner = <span class="hljs-variable language_">self</span>.holder.get(key)
+            <span class="hljs-keyword">if</span> owner <span class="hljs-keyword">and</span> owner != tx:
+                graph.setdefault(tx, []).append(owner)
+        <span class="hljs-keyword">return</span> graph
+
+    <span class="hljs-keyword">def</span> <span class="hljs-title function_">release</span>(<span class="hljs-params">self, tx: <span class="hljs-built_in">str</span></span>) -&gt; <span class="hljs-literal">None</span>:
+        <span class="hljs-keyword">for</span> key <span class="hljs-keyword">in</span> [k <span class="hljs-keyword">for</span> k, v <span class="hljs-keyword">in</span> <span class="hljs-variable language_">self</span>.holder.items() <span class="hljs-keyword">if</span> v == tx]:
+            <span class="hljs-keyword">del</span> <span class="hljs-variable language_">self</span>.holder[key]
+        <span class="hljs-variable language_">self</span>.waiting.pop(tx, <span class="hljs-literal">None</span>)
+
+
+<span class="hljs-keyword">def</span> <span class="hljs-title function_">run_transfer</span>(<span class="hljs-params">ordered: <span class="hljs-built_in">bool</span></span>) -&gt; <span class="hljs-literal">None</span>:
+    <span class="hljs-string">&quot;&quot;&quot;模拟两笔转账：T1 改 A-&gt;B，T2 改 B-&gt;A；ordered=True 时都按 A-&gt;B 顺序加锁。&quot;&quot;&quot;</span>
+    lm = LockManager()
+    plans = {<span class="hljs-string">&quot;T1&quot;</span>: [<span class="hljs-string">&quot;A&quot;</span>, <span class="hljs-string">&quot;B&quot;</span>], <span class="hljs-string">&quot;T2&quot;</span>: [<span class="hljs-string">&quot;A&quot;</span>, <span class="hljs-string">&quot;B&quot;</span>] <span class="hljs-keyword">if</span> ordered <span class="hljs-keyword">else</span> [<span class="hljs-string">&quot;B&quot;</span>, <span class="hljs-string">&quot;A&quot;</span>]}
+    pos = {<span class="hljs-string">&quot;T1&quot;</span>: <span class="hljs-number">0</span>, <span class="hljs-string">&quot;T2&quot;</span>: <span class="hljs-number">0</span>}
+    finished: <span class="hljs-built_in">set</span> = <span class="hljs-built_in">set</span>()
+    title = <span class="hljs-string">&quot;按主键顺序加锁（A 再 B）&quot;</span> <span class="hljs-keyword">if</span> ordered <span class="hljs-keyword">else</span> <span class="hljs-string">&quot;交叉顺序加锁（T1: A-&gt;B, T2: B-&gt;A）&quot;</span>
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;\n=== <span class="hljs-subst">{title}</span> ===&quot;</span>)
+
+    <span class="hljs-keyword">for</span> round_no <span class="hljs-keyword">in</span> <span class="hljs-built_in">range</span>(<span class="hljs-number">1</span>, <span class="hljs-number">8</span>):
+        <span class="hljs-keyword">for</span> tx <span class="hljs-keyword">in</span> [<span class="hljs-string">&quot;T1&quot;</span>, <span class="hljs-string">&quot;T2&quot;</span>]:
+            <span class="hljs-keyword">if</span> tx <span class="hljs-keyword">in</span> finished <span class="hljs-keyword">or</span> pos[tx] &gt;= <span class="hljs-built_in">len</span>(plans[tx]):
+                <span class="hljs-keyword">continue</span>
+            key = plans[tx][pos[tx]]
+            <span class="hljs-keyword">if</span> lm.acquire(tx, key):
+                pos[tx] += <span class="hljs-number">1</span>
+                <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;轮<span class="hljs-subst">{round_no}</span>: <span class="hljs-subst">{tx}</span> 拿到 <span class="hljs-subst">{key}</span>&quot;</span>)
+                <span class="hljs-keyword">if</span> pos[tx] == <span class="hljs-built_in">len</span>(plans[tx]):
+                    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;轮<span class="hljs-subst">{round_no}</span>: <span class="hljs-subst">{tx}</span> 提交，释放 <span class="hljs-subst">{plans[tx]}</span>&quot;</span>)
+                    lm.release(tx)
+                    finished.add(tx)
+            <span class="hljs-keyword">else</span>:
+                <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;轮<span class="hljs-subst">{round_no}</span>: <span class="hljs-subst">{tx}</span> 等 <span class="hljs-subst">{key}</span>（被 <span class="hljs-subst">{lm.holder[key]}</span> 持有）&quot;</span>)
+                cycle = find_deadlock_cycle(lm.wait_for_graph())
+                <span class="hljs-keyword">if</span> cycle:
+                    victim = cycle[<span class="hljs-number">0</span>]
+                    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;轮<span class="hljs-subst">{round_no}</span>: 检测到死锁环 <span class="hljs-subst">{<span class="hljs-string">&#x27; -&gt; &#x27;</span>.join(cycle)}</span>，回滚牺牲品 <span class="hljs-subst">{victim}</span>&quot;</span>)
+                    lm.release(victim)
+                    finished.add(victim)
+        <span class="hljs-keyword">if</span> <span class="hljs-built_in">len</span>(finished) == <span class="hljs-number">2</span>:
+            <span class="hljs-keyword">break</span>
+    <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;结束：持有关系 <span class="hljs-subst">{lm.holder}</span>，等待关系 <span class="hljs-subst">{lm.waiting}</span>&quot;</span>)
+
+
+<span class="hljs-keyword">if</span> __name__ == <span class="hljs-string">&quot;__main__&quot;</span>:
+    run_transfer(ordered=<span class="hljs-literal">False</span>)
+    run_transfer(ordered=<span class="hljs-literal">True</span>)</code></pre></div>
+<p>预期输出：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">=== 交叉顺序加锁（T1: A-&gt;B, T2: B-&gt;A） ===
+
+轮1: T1 拿到 A
+轮1: T2 拿到 B
+轮2: T1 等 B（被 T2 持有）
+轮2: T2 等 A（被 T1 持有）
+轮2: 检测到死锁环 T1 -&gt; T2 -&gt; T1，回滚牺牲品 T1
+轮3: T2 拿到 A
+轮3: T2 提交，释放 ['B', 'A']
+结束：持有关系 {}，等待关系 {}
+
+=== 按主键顺序加锁（A 再 B） ===
+
+轮1: T1 拿到 A
+轮1: T2 等 A（被 T1 持有）
+轮2: T1 拿到 B
+轮2: T1 提交，释放 ['A', 'B']
+轮2: T2 拿到 A
+轮3: T2 拿到 B
+轮3: T2 提交，释放 ['A', 'B']
+结束：持有关系 {}，等待关系 {}</code></pre></div>
+<p><strong>验收标准</strong></p>
+<ul>
+<li>交叉顺序场景中，输出必须出现 <code>检测到死锁环 T1 -&gt; T2 -&gt; T1</code>，且最终 T2 提交、T1 被回滚；按序场景中不能出现「死锁」字样，两事务都提交。</li>
+<li>你能不看代码口述 <code>wait_for_graph()</code> 如何从 <code>waiting</code> 与 <code>holder</code> 构造边：<code>T1</code> 等 <code>B</code>、<code>B</code> 被 <code>T2</code> 持有 → 边 <code>T1→T2</code>。</li>
+<li>能解释为什么 <code>find_deadlock_cycle()</code> 的 <code>color</code> 三色标记能在有环时返回环上的完整路径，而不是只返回一个布尔值。</li>
+<li>能把这套模型对应回 MySQL：<code>holder</code> ≈ 行锁持有者，<code>waiting</code> ≈ <code>data_lock_waits</code>，<code>回滚牺牲品</code> ≈ <code>WE ROLL BACK TRANSACTION</code>，<code>plans</code> 的顺序 ≈ 业务代码里的更新顺序。</li>
+</ul>
+<p><strong>可选扩展</strong></p>
+<ul>
+<li>给 <code>LockManager</code> 加 <code>innodb_deadlock_detect=False</code> 模式：检测关闭时不死锁回滚，改为等 3 轮后超时失败，模拟 <code>innodb_lock_wait_timeout</code>。</li>
+<li>加「多把锁一次申请」的原子性：要么全拿到，要么全部释放后重试，对比是否还会死锁。</li>
+<li>用 <code>threading.Thread</code> 与 <code>Condition</code>/<code>Lock</code> 实现真正的并发版本：两个线程按不同顺序加锁，观察操作系统调度下死锁是否稳定出现；再用 <code>sorted(keys)</code> 统一顺序消除它。</li>
+<li>把 <code>find_deadlock_cycle</code> 的牺牲品策略从「环上第一个」改成「已修改行数最少」，在事务结构里加 <code>rows_modified</code> 字段，观察回滚结果差异。</li>
+</ul>
 <h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
-<p>本章补全了单机并发控制的最后一块拼图：表级意向锁（IS/IX）以 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></span> 代价化解了表锁与行锁的冲突检测；Record Lock、Gap Lock、Next-Key Lock（左开右闭）与 Insert Intention Lock 精密协同，在 <code>RR</code> 下同时锁住已有记录与间隙以防范幻读。记住“唯一索引命中退化为记录锁、未命中退化为间隙锁、间隙锁互兼容但挡插入意向锁”三条铁律，再结合 <code>performance_schema.data_locks</code> 与死锁日志，即可排查线上 95% 的锁等待事故。</p>
-<p>至此，单机数据库内核（关系代数 → 页存储 → B+ 树 → 优化器 → WAL/ARIES → MVCC → 锁）已经全链路贯通！最后一章我们将视角抬升到<strong>集群与多数据中心</strong>：单机存不下、扛不住、挂了怎么办？深入主从复制、分片与一致性哈希、Snowflake ID、CAP/PACELC、分布式事务全景与 <strong>Raft 共识算法</strong>。</p>
+<ul>
+<li><strong>锁加在索引记录上</strong>：<code>WHERE</code> 没走索引会导致全表记录与间隙都被锁；写操作上线前先 <code>EXPLAIN</code>，补索引比调隔离级别更根本。</li>
+<li><strong>意向锁是表级哨兵</strong>：IS/IX 只表示「要在行上加锁」，彼此兼容，只与表级 S/X 冲突；它的价值是让锁表检查 O(1)。</li>
+<li><strong>四种行锁的分工</strong>：Record 锁记录；Gap 锁间隙、阻止插入；Next-Key = 记录 + 前间隙（左开右闭），是 RR 扫描加锁的基本单位；插入意向锁之间兼容，但与 Gap 冲突——这就是「间隙锁互不打架、专门挡插入」以及插入死锁的来源。</li>
+<li><strong>三类典型范围</strong>：唯一索引等值命中退化为记录锁；未命中退化为间隙锁；普通二级索引命中要向右多扫一个间隙并回表锁主键；范围扫描要小心 <code>supremum</code>。</li>
+<li><strong>死锁的通用解法</strong>：读 <code>LATEST DETECTED DEADLOCK</code> 的「持有/等待」四行与双方 SQL；按固定顺序加锁、缩小锁范围、拆短事务、改 <code>INSERT ... ON DUPLICATE KEY UPDATE</code>；重试必须幂等；<code>1213</code> 是环，<code>1205</code> 多是长事务。</li>
+<li><strong>排查入口</strong>：<code>performance_schema.data_locks</code> / <code>data_lock_waits</code> / <code>sys.innodb_lock_waits</code> 看当前锁与等待，<code>SHOW ENGINE INNODB STATUS</code> + <code>innodb_print_all_deadlocks</code> 看死锁历史，<code>information_schema.innodb_trx</code> 找长事务，<code>metadata_locks</code> 查 MDL 雪崩，<code>EXPLAIN</code> 确认索引。</li>
+</ul>
 <h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
 <ol>
 <li><strong>加锁范围精准手推</strong>：设表 <code>t(id INT PRIMARY KEY, k INT, KEY idx_k(k))</code>（MySQL 8.0，RR 级别）现有记录 <code>(1, 1), (5, 5), (10, 10), (15, 15)</code>。请分别写出下面两条语句在 <code>idx_k</code> 与 <code>PRIMARY</code> 上的加锁类型和精确区间：<ul>
@@ -592,6 +963,16 @@ lock_mode X locks gap before rec insert intention waiting
 </ol>
 <details><summary>参考答案与解题思路</summary><div class="details-body"><p><strong>存在死锁！</strong> 环路为 <strong><code>T2 → T3 → T4 → T2</code></strong>。<code>T2, T3, T4</code> 处于死锁环内，数据库必须从中选一个回滚；而 <strong><code>T1</code> 和 <code>T5</code> 不在环里</strong>，它们只是正常等待环释放锁（无辜牵连者），一旦环中牺牲品被回滚释放锁，<code>T1</code> 与 <code>T5</code> 就会自然继续执行。</p>
 </div></details>
+<ol start="4">
+<li><strong>热点行与锁序综合作战</strong>：某秒杀接口对 <code>stock(id=1, remain=100)</code> 做「<code>SELECT remain</code> 判断后再 <code>UPDATE remain=remain-1</code>」，峰值 5000 QPS 集中在同一行，监控显示 MySQL CPU 打满、死锁检测开销高、响应 P99 飙升。请给出至少三档改造方案，并说明各自代价与适用边界。</li>
+</ol>
+<details><summary>参考答案与解题思路</summary><div class="details-body"><ul>
+<li><strong>方案一：单条原子 SQL + 唯一索引</strong>：<code>UPDATE stock SET remain = remain - 1 WHERE id = 1 AND remain &gt; 0</code>，用影响行数判断是否成功。消除「先查后改」的丢失更新与写偏斜，把竞争收敛到一行记录锁；但 5000 QPS 仍抢同一行，锁等待与死锁检测队列依然很长，适合 QPS 中等（几百到一两千）的场景。</li>
+<li><strong>方案二：库存分桶</strong>：把 100 拆成 <code>M</code> 个槽位（如 10 个槽、每槽 10），请求按 <code>hash(user_id + 时间片) % M</code> 选槽，执行 <code>UPDATE stock_bucket SET remain = remain - 1 WHERE bucket = ? AND remain &gt; 0</code>。竞争从 <code>N</code> 降到约 <code>N/M</code>，死锁检测总代价从约 <code>N²</code> 降到约 <code>N²/M</code>；代价是「总库存」需要跨槽汇总，某槽空了要换槽重试，扣减与回滚逻辑更复杂，超卖要配合 Redis/预扣或对账兜底。</li>
+<li><strong>方案三：Redis 预扣 + 队列/异步落库</strong>：Redis Lua 原子扣减（或分段 token）做前置闸门，成功请求进 MQ 串行/按用户分片落库，数据库只处理通过闸门的少量请求。吞吐最高、数据库压力最小；代价是引入最终一致与补偿（Redis 扣了但落库失败要回滚、Redis 故障要降级），需要幂等与对账，适合大促秒杀。</li>
+<li><strong>配套</strong>：把 <code>innodb_deadlock_detect</code> 保留开启但评估热点下是否调整；监控 <code>data_lock_waits</code> 等待链与 <code>Innodb_row_lock_time_avg</code>；统一加锁顺序；重试必须幂等（业务单号/用户维度）。典型生产是「Redis 预扣 + 分桶库存 + 原子 SQL 落库」组合，而不是单点押注某一种。</li>
+</ul>
+</div></details>
 
       </div>
       <div class="mark-read-bar"><span>读完觉得透彻？记录本章学习进度（保存在本地浏览器）。</span><button type="button" class="mark-read-btn" id="markReadBtn" data-slug="databases-07-locks-concurrency">标记本章已学完</button></div>
@@ -605,6 +986,7 @@ lock_mode X locks gap before rec insert intention waiting
   <div class="toc-title">本页目录</div>
   <ul class="toc-list">
     <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#程序员视角这章用在哪">程序员视角：这章用在哪</a></li>
     <li class="toc-h2"><a href="#锁粒度兼容矩阵与意向锁is-ix">锁粒度、兼容矩阵与意向锁（IS / IX）</a></li>
     <li class="toc-h2"><a href="#快照读当前读与-2pl-两阶段封锁">快照读、当前读与 2PL 两阶段封锁</a></li>
     <li class="toc-h2"><a href="#四种-innodb-行锁算法详解">四种 InnoDB 行锁算法详解</a></li>
@@ -616,7 +998,11 @@ lock_mode X locks gap before rec insert intention waiting
     <li class="toc-h3"><a href="#实战精读show-engine-innodb-status-死锁日志">实战精读：SHOW ENGINE INNODB STATUS 死锁日志</a></li>
     <li class="toc-h2"><a href="#乐观锁casvs-悲观锁">乐观锁（CAS）vs 悲观锁</a></li>
     <li class="toc-h2"><a href="#完整可运行代码wait-for-graph-死锁环检测器">完整可运行代码：Wait-For Graph 死锁环检测器</a></li>
+    <li class="toc-h2"><a href="#面试高频与速查">面试高频与速查</a></li>
     <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h3"><a href="#排错命令与定位步骤">排错命令与定位步骤</a></li>
+    <li class="toc-h3"><a href="#工程实践建议">工程实践建议</a></li>
+    <li class="toc-h2"><a href="#实战小任务30-分钟写一个迷你行锁管理器复现死锁并用锁序修复">实战小任务：30 分钟写一个迷你行锁管理器，复现死锁并用锁序修复</a></li>
     <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
     <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
   </ul>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="以 ARM Cortex-M / STM32 为主线：穿透启动文件与链接脚本、寄存器级 GPIO、时钟树与 NVIC、PWM/输入捕获、ADC+DMA 乒乓缓冲、UART/I2C/SPI 时序解剖、FreeRTOS 调度与综合工程。">
+<meta name="description" content="Cortex-M/STM32 实战：启动与链接脚本、GPIO/时钟、中断/定时器、ADC/DMA、UART/I2C/SPI、FreeRTOS 与综合项目，配硬件排错方法。">
 <title>嵌入式 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -32,105 +32,106 @@
       <div class="course-badge" style="--course-color:#16a34a;width:52px;height:52px;font-size:1rem">MCU</div>
       <h1>嵌入式</h1>
     </div>
-    <p class="desc">以 ARM Cortex-M / STM32 为主线：穿透启动文件与链接脚本、寄存器级 GPIO、时钟树与 NVIC、PWM/输入捕获、ADC+DMA 乒乓缓冲、UART/I2C/SPI 时序解剖、FreeRTOS 调度与综合工程。</p>
+    <p class="desc">Cortex-M/STM32 实战：启动与链接脚本、GPIO/时钟、中断/定时器、ADC/DMA、UART/I2C/SPI、FreeRTOS 与综合项目，配硬件排错方法。</p>
     <div class="syllabus-meta">
       <span class="pill">0 → 实战</span>
       <span>前置知识：C 语言基础</span>
       <span>·</span>
       <span>8 章</span>
       <span>·</span>
-      <span>4.3 万字</span>
+      <span>7.5 万字</span>
       <span>·</span>
-      <span>约 257 分钟</span>
+      <span>约 388 分钟</span>
     </div>
     <a class="btn-primary" href="/posts/embedded-01-startup-linker/">从第 01 章开始学习 →</a>
   </section>
+  <p class="reading-hint">每章固定结构：程序员视角（用在哪）→ 正文与代码（数学推导折叠可选）→ 面试高频与速查 → 常见坑与排错 → 实战小任务 → 小结与练习。</p>
   <div class="chapter-list"><a class="chapter-item" href="/posts/embedded-01-startup-linker/" data-slug="embedded-01-startup-linker">
   <div class="chapter-num">01</div>
   <div class="chapter-body">
     <h3>嵌入式 01 · ARM Cortex-M 启动文件、链接脚本与内存布局</h3>
-    <p>穿透 Cortex-M 架构、向量表、启动文件与链接脚本，跟踪从上电复位到 main 的每一步，读懂 .map 文件与 Flash/SRAM 段布局。</p>
+    <p>从复位取向量到进入 main，讲清启动文件、链接脚本和 .map 各管什么。附可编译最小工程、OpenOCD/GDB 排错命令与 HardFault 定位，学完能查启动失败、段溢出和中断不进。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,415 字</span>
-    <span>约 30 min</span>
+    <span>8,337 字</span>
+    <span>约 41 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/embedded-02-gpio-clock-tree/" data-slug="embedded-02-gpio-clock-tree">
   <div class="chapter-num">02</div>
   <div class="chapter-body">
     <h3>嵌入式 02 · 寄存器级 GPIO 与时钟树配置</h3>
-    <p>从寄存器基地址与位操作出发，讲透 GPIO 八种模式、推挽/开漏与上下拉，手算 HSE/HSI/PLL 时钟树并实现帧率无关的 SysTick 延时与按键消抖。</p>
+    <p>从寄存器位操作与 GPIO 八种模式讲起，手算 F1/F4 时钟树到 SysTick 节拍与按键消抖。附可跑通的寄存器版工程、MCO/调试器排错步骤，学完能独立配时钟、点灯、读按键并排查引脚不动。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,490 字</span>
-    <span>约 31 min</span>
+    <span>8,746 字</span>
+    <span>约 43 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/embedded-03-nvic-timers-pwm/" data-slug="embedded-03-nvic-timers-pwm">
   <div class="chapter-num">03</div>
   <div class="chapter-body">
     <h3>嵌入式 03 · NVIC 中断系统与定时器/PWM</h3>
-    <p>剖析 NVIC 优先级分组与中断响应全过程，推导通用定时器 PSC/ARR/CNT 定时公式，实战 PWM 呼吸灯、舵机控制与输入捕获测频。</p>
+    <p>从 NVIC 优先级分组、EXTI 到定时器 PWM 与输入捕获，讲清中断嵌套与时间基准。附 3 个可跑寄存器程序、示波器/逻辑分析仪排错与舵机实战，学完能配中断、算 PWM、测频率。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,128 字</span>
-    <span>约 28 min</span>
+    <span>9,019 字</span>
+    <span>约 44 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/embedded-04-adc-dma/" data-slug="embedded-04-adc-dma">
   <div class="chapter-num">04</div>
   <div class="chapter-body">
     <h3>嵌入式 04 · ADC 采样、DMA 搬运与乒乓缓冲</h3>
-    <p>从逐次逼近 ADC 原理与采样时间取舍出发，讲透 DMA 通道与乒乓双缓冲，实现高速连续采集、电压换算、滑动滤波与 DAC 输出。</p>
+    <p>从 SAR ADC 采样时间、规则/注入组到 DMA 乒乓双缓冲，打通连续采集、滤波换算与 DAC 波形输出。附可跑工程、overrun 定位与示波器/GDB 排错，学完能搭稳定的数据采集流水线。</p>
   </div>
   <div class="chapter-stats">
-    <span>4,921 字</span>
-    <span>约 27 min</span>
+    <span>9,492 字</span>
+    <span>约 45 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/embedded-05-uart-protocol/" data-slug="embedded-05-uart-protocol">
   <div class="chapter-num">05</div>
   <div class="chapter-body">
     <h3>嵌入式 05 · UART 串口通信与自定义协议帧</h3>
-    <p>拆解 UART 帧格式与波特率误差，对比轮询/中断/DMA 收发，实现环形缓冲、printf 重定向与带 CRC16 的自定义协议帧解析状态机。</p>
+    <p>从串口乱码、丢字节、粘包这些现场问题出发，讲清 UART 帧格式与波特率误差，给出轮询/中断/DMA 取舍、环形缓冲、printf 重定向与 CRC16 协议状态机的代码，附排错步骤与面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,498 字</span>
-    <span>约 32 min</span>
+    <span>8,827 字</span>
+    <span>约 45 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/embedded-06-i2c-spi/" data-slug="embedded-06-i2c-spi">
   <div class="chapter-num">06</div>
   <div class="chapter-body">
     <h3>嵌入式 06 · I2C 与 SPI 总线时序解剖</h3>
-    <p>切开 I2C 开漏物理层与完整时序（起始/地址/ACK/重复起始），驱动 MPU6050；再对比 SPI 四种模式与全双工时序，掌握 Flash/TFT 屏幕驱动要点。</p>
+    <p>从 I2C 扫不到设备、SPI 读回全 FF、屏幕花屏等现场问题出发，讲清开漏总线与上拉、位时序、SPI 四种模式，给出三款常用器件的可运行驱动，附排错步骤与面试速查，帮读者少走弯路。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,491 字</span>
-    <span>约 36 min</span>
+    <span>9,666 字</span>
+    <span>约 52 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/embedded-07-freertos/" data-slug="embedded-07-freertos">
   <div class="chapter-num">07</div>
   <div class="chapter-body">
     <h3>嵌入式 07 · FreeRTOS 任务调度与同步机制</h3>
-    <p>对比裸机大循环与 RTOS，深入任务状态机、抢占/时间片调度，掌握队列、信号量、互斥量与事件组，并能处理优先级翻转与栈溢出。</p>
+    <p>从裸机大循环的阻塞痛点讲到 FreeRTOS 调度：任务状态、队列/信号量/互斥量/事件组怎么选，优先级翻转与栈溢出怎么复现和定位，附可运行多任务示例、排错手段与面试速查。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,510 字</span>
-    <span>约 33 min</span>
+    <span>9,656 字</span>
+    <span>约 48 min</span>
   </div>
 </a>
 <a class="chapter-item" href="/posts/embedded-08-capstone-engineering/" data-slug="embedded-08-capstone-engineering">
   <div class="chapter-num">08</div>
   <div class="chapter-body">
     <h3>嵌入式 08 · 综合项目：环境监测站与低功耗工程</h3>
-    <p>串联传感器采集、RTOS 多任务与串口上报构建环境监测站，并覆盖低功耗模式、看门狗、Bootloader/OTA 与软硬件联合调试方法论。</p>
+    <p>把前七章装成一台能长期运行的环境监测站：传感器采集、FreeRTOS 队列上报、低功耗与看门狗、A/B OTA 与 HardFault 定位，附项目结构、构建烧录与验收脚本。</p>
   </div>
   <div class="chapter-stats">
-    <span>5,514 字</span>
-    <span>约 40 min</span>
+    <span>11,719 字</span>
+    <span>约 70 min</span>
   </div>
 </a></div>
 </main>

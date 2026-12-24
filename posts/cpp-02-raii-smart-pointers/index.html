@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="从异常安全与资源泄漏出发建立 RAII 心智模型，拆解 unique_ptr/shared_ptr/weak_ptr 的所有权语义、控制块内存布局与引用计数开销，并手写一个简易 shared_ptr。">
+<meta name="description" content="从线上内存泄漏、句柄耗尽与重复释放出发，用程序员视角讲透 RAII、智能指针控制块、引用计数与 weak_ptr 破环；含手写 shared_ptr、ASan 排错、面试速查和实战。">
 <title>C++ 02 · RAII 与智能指针：控制块内存布局 — gyhh1024.github.io</title>
 <script>(function(){try{var t=localStorage.getItem("gyhh_theme");if(!t)t=window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",t)}catch(e){}})()</script>
 <link rel="stylesheet" href="/assets/katex/katex.min.css">
@@ -76,20 +76,21 @@
       <div class="breadcrumb"><a href="/">首页</a><span class="sep">/</span><a href="/tutorials/">全部课程</a><span class="sep">/</span><a href="/tutorials/cpp/">C++</a><span class="sep">/</span><span>第 02 章</span></div>
       <header class="post-header">
         <h1 class="post-title">C++ 02 · RAII 与智能指针：控制块内存布局</h1>
-        <p class="post-summary">从异常安全与资源泄漏出发建立 RAII 心智模型，拆解 unique_ptr/shared_ptr/weak_ptr 的所有权语义、控制块内存布局与引用计数开销，并手写一个简易 shared_ptr。</p>
+        <p class="post-summary">从线上内存泄漏、句柄耗尽与重复释放出发，用程序员视角讲透 RAII、智能指针控制块、引用计数与 weak_ptr 破环；含手写 shared_ptr、ASan 排错、面试速查和实战。</p>
         <div class="post-meta">
           <time datetime="2026-12-23">2026-12-23</time>
           <span>·</span>
-          <span>5,814 字</span>
+          <span>9,844 字</span>
           <span>·</span>
-          <span>约 30 min</span>
+          <span>约 45 min</span>
           <a href="/categories/dev-ai/" class="cat">系统开发与人工智能</a>
           <a href="/tags/C%2B%2B/" class="tag">C++</a><a href="/tags/%E7%8E%B0%E4%BB%A3C%2B%2B/" class="tag">现代C++</a><a href="/tags/%E7%B3%BB%E7%BB%9F%E7%BC%96%E7%A8%8B/" class="tag">系统编程</a>
         </div>
       </header>
+      <div class="reading-hint">程序员读法：先看「程序员视角：这章用在哪」，正文以结论、代码和排错为主；标有「数学推导（可选看）」的折叠块第一遍可以跳过；文末有面试速查、实战小任务与练习。</div>
       <div class="post-content">
 <h2 id="本章目标与前置知识"><a class="heading-anchor" href="#本章目标与前置知识" aria-hidden="true">#</a>本章目标与前置知识</h2>
-<p>C++ 把内存、文件描述符、互斥锁、网络连接统称为<strong>资源</strong>。手工管理资源最危险的地方不是忘记释放，而是“释放语句写对了，却执行不到”：函数提前 <code>return</code>、循环里 <code>break</code>、某次 <code>new</code> 抛 <code>bad_alloc</code>、异常穿过三层调用栈……任何一条路径漏掉 <code>delete</code>，资源就泄漏；任何一条路径多执行一次 <code>delete</code>，程序就崩溃。RAII（Resource Acquisition Is Initialization）把资源交给对象，让“作用域结束”自动触发析构，把正确性从程序员的自律变成语言规则的约束。</p>
+<p>C++ 把内存、文件描述符、互斥锁、网络连接统称为<strong>资源</strong>。手工管理资源最危险的地方不是忘记释放，而是“释放语句写对了，却执行不到”：函数提前 <code>return</code>、循环里 <code>break</code>、某次 <code>new</code> 抛 <code>bad_alloc</code>、异常穿过三层调用栈……任何一条路径漏掉 <code>delete</code>，资源就泄漏；任何一条路径多执行一次 <code>delete</code>，程序就崩溃。线上表现通常很直白：内存只涨不降、进程 fd 数打满、偶发 <code>double free</code>、服务在发布后几小时被 OOM kill。RAII（Resource Acquisition Is Initialization）把资源交给对象，让“作用域结束”自动触发析构，把正确性从程序员的自律变成语言规则的约束。</p>
 <p>读完本章你应当能够：</p>
 <ul>
 <li>用 RAII 重写裸资源管理，准确预测局部对象、成员、基类在正常返回与异常栈展开时的构造/析构顺序。</li>
@@ -97,8 +98,20 @@
 <li>掌握 <code>unique_ptr</code> 的独占语义、自定义删除器与数组特化，理解它为何通常是零开销的。</li>
 <li>画出 <code>shared_ptr</code> 的对象指针、控制块、强/弱计数与对象/控制块销毁时序，解释原子计数开销与 <code>make_shared</code> 的单次分配优势。</li>
 <li>用 <code>weak_ptr</code> 打破循环引用、正确处理 <code>enable_shared_from_this</code>，并独立实现一个带控制块的简易 <code>shared_ptr</code>。</li>
+<li>遇到泄漏、double free、<code>bad_weak_ptr</code> 或对象“该析构却不析构”时，能用 ASan、日志与 <code>use_count</code> 定位到所有权问题。</li>
 </ul>
 <p><strong>前置知识</strong>：本章第 1 章的翻译单元、链接与 ODR 概念；熟悉构造函数、析构函数、异常与 <code>noexcept</code> 基础语法。以下代码以 C++17 为准，<code>shared_ptr</code>/<code>weak_ptr</code> 均来自标准库。</p>
+<h2 id="程序员视角这章用在哪"><a class="heading-anchor" href="#程序员视角这章用在哪" aria-hidden="true">#</a>程序员视角：这章用在哪</h2>
+<p><strong>后端服务：资源泄漏几乎都长一个样。</strong> 一次请求里打开数据库连接、加分布式锁、写临时文件，中间任何一步抛异常或提前返回，只要清理逻辑写在函数末尾，就会漏。线上排查通常是：RSS 持续上涨、<code>ls /proc/&lt;pid&gt;/fd | wc -l</code> 只增不减、连接池打满、发布后几小时被 OOM kill。RAII 的写法（锁用 <code>lock_guard</code>，连接和句柄包成对象，事务析构时未提交就回滚）能把清理从“每条路径都记得写”变成“离开作用域自动执行”。这是 C++ 工程里最值钱的习惯之一。</p>
+<p><strong>共享所有权：<code>shared_ptr</code> 用错比不用更贵。</strong> 微服务里共享配置、缓存条目、异步任务的上下文，常需要多个持有者；但一旦对象图里出现双向强引用（会话与回调、父节点与子节点、缓存与被缓存对象），强计数永远降不到 0，表现为“对象怎么都不析构”。另一类事故是同一裸指针交给两个 <code>shared_ptr</code>，或对象内部用 <code>shared_ptr(this)</code> 取回自身，最终两次 <code>delete</code>，ASan 直接报 <code>double-free</code>。客户端/图形/音视频里还会遇到性能问题：<code>shared_ptr</code> 是 16 字节且拷贝要走原子操作，每帧传递几百万次就会在火焰图里显形；此时 <code>unique_ptr</code>、引用或 <code>intrusive_ptr</code> 更合适。</p>
+<p><strong>面试与取舍。</strong> <code>shared_ptr</code> 到底线程安全在哪、<code>make_shared</code> 省了什么、<code>weak_ptr</code> 怎么破环、<code>enable_shared_from_this</code> 为什么会在构造里抛 <code>bad_weak_ptr</code>、为什么 <code>unique_ptr</code> 零开销——这些是 C++ 岗从初级到高级都会问的题。能结合控制块结构、计数协议和一个真实故障讲清楚，比背定义有说服力。</p>
+<ul>
+<li><strong>后端/基础架构</strong>：连接、锁、事务、临时文件、socket 的 RAII 封装；缓存与异步任务的生命周期；用 ASan/LSan 在 CI 里兜底。</li>
+<li><strong>客户端/图形/音视频</strong>：场景图父子节点、渲染资源、事件回调常用 <code>shared_ptr</code> + <code>weak_ptr</code>；热路径尽量用 <code>unique_ptr</code> 或引用，避免原子计数争用。</li>
+<li><strong>嵌入式/实时</strong>：优先 <code>unique_ptr</code> 和自定义删除器，尽量不引入堆分配与原子操作；<code>shared_ptr</code> 的控制块分配与原子 RMW 在硬实时和内存受限场景要慎重。</li>
+<li><strong>面试</strong>：<code>shared_ptr</code> 线程安全边界、循环引用、<code>make_shared</code> 取舍、<code>weak_ptr::lock</code>、<code>enable_shared_from_this</code>、<code>unique_ptr</code> 自定义删除器是高频考点。</li>
+<li><strong>可以先跳过</strong>：严格内存序（<code>memory_order_acquire/release</code>）的证明式推导、标准库控制块的具体 ABI 布局、手写 <code>weak_ptr</code> 的无锁细节；先把 RAII 顺序、控制块生命周期与选型原则吃透。</li>
+</ul>
 <h2 id="raii把资源的生命周期交给作用域"><a class="heading-anchor" href="#raii把资源的生命周期交给作用域" aria-hidden="true">#</a>RAII：把资源的生命周期交给作用域</h2>
 <p>先看一段“认真写对”的裸资源代码：打开文件、读取、出错时关闭、成功后关闭、遇到异常还要关闭。每个 <code>return</code> 分支前都要补一次清理，一旦中间插入新逻辑，遗漏几乎不可避免。RAII 的做法是把资源封装进对象：</p>
 <ul>
@@ -197,6 +210,39 @@
 caught: disk full
 [done]</code></pre></div>
 <p>异常路径里没有执行 <code>commit()</code>，但 <code>Transaction</code> 析构时看到 <code>committed_ == false</code>，自动回滚；<code>tmp</code>、<code>file_</code>、<code>db_</code> 的释放顺序与构造顺序严格相反。真实工程中的事务、锁、连接池、临时文件都遵循这个模式：<strong>把“必须成对出现的操作”交给构造函数与析构函数，把“正常路径的提交”交给显式方法</strong>。</p>
+<p>工程里，RAII 已经沉淀成一批现成类型，不必每次都手写：</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>资源</th>
+<th>常见 RAII 封装</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>互斥锁</td>
+<td><code>std::lock_guard</code>、<code>std::unique_lock</code>、<code>std::scoped_lock</code></td>
+</tr>
+<tr>
+<td>堆对象</td>
+<td><code>std::unique_ptr</code>、<code>std::shared_ptr</code></td>
+</tr>
+<tr>
+<td>文件流</td>
+<td><code>std::ifstream</code>/<code>std::ofstream</code>/<code>std::fstream</code></td>
+</tr>
+<tr>
+<td>C 风格句柄（<code>FILE*</code>、<code>sqlite3*</code>、<code>curl*</code>）</td>
+<td><code>std::unique_ptr&lt;T, Deleter&gt;</code> 或库自带的 RAII 包装</td>
+</tr>
+<tr>
+<td>事务</td>
+<td>析构时未提交则回滚，提交走显式 <code>commit()</code>（如本例）</td>
+</tr>
+<tr>
+<td>临时目录/文件</td>
+<td>析构时删除的自定义 guard</td>
+</tr>
+</tbody></table></div>
 <h3 id="异常安全的三档承诺与-noexcept"><a class="heading-anchor" href="#异常安全的三档承诺与-noexcept" aria-hidden="true">#</a>异常安全的三档承诺与 <code>noexcept</code></h3>
 <p>异常安全不是“别抛异常”这么简单，而是函数抛出异常后，对象与资源处于什么状态：</p>
 <div class="table-wrap"><table>
@@ -257,9 +303,12 @@ std::unique_ptr&lt;Widget&gt; q = std::<span class="hljs-built_in">move</span>(p
 <li><strong>对象指针</strong>：<code>get()</code> 返回的地址，用于访问对象；支持别名构造时，它甚至可以不指向控制块所属对象的首地址。</li>
 <li><strong>控制块指针</strong>：指向堆上的控制块，里面有强计数、弱计数、删除器/分配器信息，以及对象指针（<code>make_shared</code> 时对象直接构造在控制块之后）。</li>
 </ol>
-<p>所以 <code>shared_ptr</code> 的尺寸满足一个简洁关系：</p>
+<p>所以 <code>shared_ptr</code> 通常是两个机器字；在 x86-64 上通常为 16 字节，<code>sizeof(std::weak_ptr&lt;T&gt;)</code> 也是 16 字节。前者多出的 8 字节不是“对象大小”，而是控制块指针；控制块本身通常为几十字节。为什么是两个机器字、弱计数为什么要额外加一，展开看下面的推导。</p>
+<details><summary>数学推导（可选看）：shared_ptr 为什么是两个机器字、弱计数为什么 +1</summary><div class="details-body"><p>典型实现中，<code>shared_ptr</code> 持有对象指针与控制块指针，因此尺寸满足一个简洁关系：</p>
 <div class="math-display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>S</mi><mtext>shared</mtext></msub><mo>=</mo><mn>2</mn><mo>×</mo><msub><mi>S</mi><mtext>ptr</mtext></msub></mrow><annotation encoding="application/x-tex">S_{\text{shared}} = 2 \times S_{\text{ptr}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">shared</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">ptr</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span></span></div>
-<p>在 x86-64 上 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>S</mi><mtext>ptr</mtext></msub><mo>=</mo><mn>8</mn></mrow><annotation encoding="application/x-tex">S_{\text{ptr}} = 8</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">ptr</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span></span></span></span></span>，于是 <code>sizeof(std::shared_ptr&lt;T&gt;)</code> 通常为 16 字节，<code>sizeof(std::weak_ptr&lt;T&gt;)</code> 也是 16 字节；前者多出的 8 字节不是“对象大小”，而是控制块指针。控制块本身至少包含两个原子计数，常见布局还包括类型擦除用的虚表指针或函数指针、删除器、对象指针，因此通常是几十字节。</p>
+<p>在 x86-64 上 <span class="math-inline"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>S</mi><mtext>ptr</mtext></msub><mo>=</mo><mn>8</mn></mrow><annotation encoding="application/x-tex">S_{\text{ptr}} = 8</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">ptr</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span></span></span></span></span>，于是 <code>sizeof(std::shared_ptr&lt;T&gt;)</code> 通常为 16 字节，<code>sizeof(std::weak_ptr&lt;T&gt;)</code> 也是 16 字节。控制块本身至少包含两个原子计数，常见布局还包括类型擦除用的虚表指针或函数指针、删除器、对象指针，因此通常是几十字节。</p>
+<p>为什么弱计数要额外 +1？只要还有 <code>shared_ptr</code> 持有对象，控制块就必须活着，否则最后一个强引用析构时无处可减，也无法完成“析构对象后释放控制块”。实现把“强引用存在期间的隐式弱引用”记进弱计数：初始时强计数为 1、弱计数为 1；最后一个强引用释放时先析构对象，再释放这份隐式弱引用；之后每个 <code>weak_ptr</code> 的销毁继续减弱计数，减到 0 才释放控制块。这样对象在强计数归零时销毁，控制块则等到所有 <code>weak_ptr</code> 消失才释放，两者生命周期解耦。<code>weak_ptr::lock()</code> 只有在强计数仍大于 0 时才能原子地把强计数加 1 并返回有效 <code>shared_ptr</code>；若强计数已归零，只能返回空。</p>
+</div></details>
 <figure class="diagram"><svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" font-family="var(--font-sans)">
   <rect x="0" y="0" width="800" height="360" rx="10" fill="var(--svg-bg)" stroke="var(--svg-border)" stroke-width="1"/>
   <text x="400" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="var(--svg-ink)">shared_ptr 的双指针结构与控制块（x86-64 典型布局）</text>
@@ -694,6 +743,33 @@ leaving main
 <li><strong><code>weak_ptr</code> 未判空</strong>：<code>lock()</code> 可能返回空，直接解引用会崩溃；<code>expired()</code> 只是瞬时判断，应先 <code>lock()</code> 再检查。</li>
 <li><strong>悬垂引用</strong>：<code>shared_ptr</code> 只保护被它拥有的对象；若它指向的对象内部又保存了指向其他对象的裸引用/引用，而那个对象先被销毁，访问仍会悬垂。智能指针不解决所有生命周期问题，所有权边界仍要设计。</li>
 </ul>
+<h2 id="面试高频与速查"><a class="heading-anchor" href="#面试高频与速查" aria-hidden="true">#</a>面试高频与速查</h2>
+<p><strong>Q：<code>shared_ptr</code> 是线程安全的吗？</strong></p>
+<p>A：要分三层。多个线程各自持有不同的 <code>shared_ptr</code> 副本，并发拷贝/销毁/<code>reset</code> 是安全的，因为强/弱计数是原子的；被指向的对象本身不是线程安全的，多线程读写 <code>*p</code> 仍需同步；同一个 <code>shared_ptr</code> 实例被多个线程同时读写（比如一个线程 <code>reset</code>、另一个线程拷贝）不是线程安全的，需要外部锁，C++20 可用 <code>std::atomic&lt;std::shared_ptr&lt;T&gt;&gt;</code>。<code>weak_ptr::lock()</code> 对计数是原子操作，但 <code>expired()</code> 之后再 <code>lock()</code> 仍可能失败，必须直接检查 <code>lock()</code> 的返回值。</p>
+<p><strong>Q：<code>make_shared</code> 和 <code>shared_ptr&lt;T&gt;(new T)</code> 怎么选？</strong></p>
+<p>A：优先 <code>make_shared</code>：控制块和对象一次分配，少一次 <code>malloc</code>/<code>free</code>，缓存局部性更好，也消除了“裸指针已分配但还没交给智能指针”的异常安全窗口。需要自定义删除器、数组（C++17 用 <code>shared_ptr&lt;T[]&gt;(new T[])</code>，C++20 可用 <code>make_shared&lt;T[]&gt;</code>）或希望对象内存在强计数归零时立刻归还时，用两次分配的版本，或 <code>allocate_shared</code> 配自定义分配器。<code>make_shared</code> 的代价是：只要有 <code>weak_ptr</code> 活着，整块内存（包括对象槽位）就不能释放。</p>
+<p><strong>Q：循环引用是怎么产生的？怎么排查和打破？</strong></p>
+<p>A：两个或多个对象通过 <code>shared_ptr</code> 互相强引用，外部引用消失后强计数仍至少为 1。典型是父节点持有子节点、子节点又强引用父节点，或对象把自己注册进回调/缓存后又被回调强持有。排查时画出强引用图，检查 <code>use_count</code> 是否长期大于预期；用弱引用打断回指方向（如 <code>prev</code> 用 <code>weak_ptr</code>、缓存用 <code>weak_ptr</code> 指向被缓存对象），或者在关闭/销毁时显式 <code>reset</code> 断链。<code>weak_ptr</code> 不参与强计数，访问前用 <code>lock()</code> 升级并判空。</p>
+<p><strong>Q：<code>shared_ptr(this)</code> 为什么危险？<code>shared_from_this()</code> 为什么会在构造函数里抛 <code>bad_weak_ptr</code>？</strong></p>
+<p>A：<code>shared_ptr(this)</code> 会新建一个控制块，而外部已经有一个 <code>shared_ptr</code> 管着同一对象，二者互不知情，各自计数归零时各删一次，导致 double free。<code>enable_shared_from_this</code> 在基类里埋了弱引用；只有对象被 <code>shared_ptr</code>/<code>make_shared</code> 接管后，标准库才把它绑定到正确的控制块。在构造函数执行期间对象还没交给 <code>shared_ptr</code>，弱引用未绑定，此时调用 <code>shared_from_this()</code> 就没有可升级的对象，于是抛 <code>bad_weak_ptr</code>。需要“从对象内部拿自身指针”时，应推迟到构造完成后的成员函数（如 <code>start()</code>）中调用，并确保创建方式是 <code>make_shared</code>/<code>shared_ptr</code>。</p>
+<p><strong>Q：<code>unique_ptr</code> 为什么被称为零开销？删除器怎么影响大小？</strong></p>
+<p>A：无状态删除器（默认 <code>default_delete</code>、无捕获 lambda、空函数对象）不占存储，配合空基类优化，<code>sizeof(unique_ptr&lt;T&gt;)</code> 通常等于裸指针大小；移动只是指针赋值，且所有操作可内联，编译期禁止拷贝。删除器若是函数指针会多占一个指针，有状态删除器则按其数据大小增加存储；数组要用 <code>unique_ptr&lt;T[]&gt;</code>，删除器必须匹配 <code>new[]</code>。<code>unique_ptr</code> 表达独占所有权，是工厂返回值和 RAII 成员的默认选择。</p>
+<p><strong>Q：异常安全的三档保证是什么？为什么移动/<code>swap</code>/析构要 <code>noexcept</code>？</strong></p>
+<p>A：基本保证保证不泄漏、不破坏不变量，但状态可能改变；强保证保证失败时回滚到调用前状态（copy-and-swap）；不抛异常保证承诺不抛异常。<code>vector</code> 扩容时用 <code>move_if_noexcept</code> 决策：元素的移动构造若不 <code>noexcept</code> 且可拷贝，为保证强保证会改用拷贝；<code>swap</code> 不抛异常，copy-and-swap 才能实现强保证；析构函数在栈展开期间抛出通常直接 <code>std::terminate</code>。所以移动构造/赋值、<code>swap</code> 应尽量标 <code>noexcept</code>，但前提是内部实现确实不抛——只加标签不改实现会让异常直接终止程序。</p>
+<p><strong>Q：手写一个 <code>shared_ptr</code>，控制块里要放什么？对象和控制块分别何时释放？</strong></p>
+<p>A：控制块至少要有强计数、弱计数、对象指针（或对象存储）以及释放对象/控制块的方式（常见是类型擦除的删除器或虚函数）。计数协议：初始强计数 1、弱计数 1（隐式弱引用）；拷贝强引用 atomic +1，销毁 atomic -1，强计数从 1 变 0 时析构对象并释放隐式弱引用（弱计数 -1）；每个 <code>weak_ptr</code> 构造时弱计数 +1、销毁时 -1，弱计数归零才释放控制块。<code>lock()</code> 要避免“读到强计数 &gt; 0 之后对象被销毁”的竞态，常见做法是用 <code>compare_exchange</code> 循环，在当前强计数仍大于 0 时尝试把它加 1，失败则重试或返回空；0 表示对象已析构，不允许再增加强引用。</p>
+<p><strong>Q：线上怀疑 <code>shared_ptr</code> 泄漏，你怎么定位？</strong></p>
+<p>A：先区分“对象没析构”与“对象析构了但内存没还”。<code>shared_ptr</code> 循环引用通常表现为析构函数/日志完全没触发；在调试构建里给关键类型加析构日志，或在检查点打印 <code>use_count()</code>，画出所有者关系图；Linux 上用 ASan 的 LSan（<code>-fsanitize=address</code> 配合 <code>ASAN_OPTIONS=detect_leaks=1</code>）或 <code>valgrind --leak-check=full</code> 找不可达分配；<code>make_shared</code> 的延迟释放则要检查是否还有 <code>weak_ptr</code> 存活。若计数操作成为热点，用 <code>perf</code>/火焰图看原子指令与缓存行争用，而不是只看堆内存。生产环境还可以监控进程 RSS、fd 数与连接池占用，作为泄漏的前置信号。</p>
+<p><strong>Q：<code>weak_ptr::expired()</code> 已经判断过了，为什么还要用 <code>lock()</code>？</strong></p>
+<p>A：<code>expired()</code> 是一次瞬时快照，多线程下另一个线程可能在你判断之后立刻销毁最后一个强引用；只有 <code>lock()</code> 是原子的“检查并加一”，返回的 <code>shared_ptr</code> 只要还在手上就能保证对象存活。正确写法是 <code>if (auto sp = wp.lock()) { sp-&gt;use(); }</code>，不要 <code>if (!wp.expired()) { auto sp = wp.lock(); sp-&gt;use(); }</code>。单线程里 <code>expired()</code> 可用于日志或调试，但访问对象仍应通过 <code>lock()</code> 的结果。</p>
+<h3 id="一句话记住"><a class="heading-anchor" href="#一句话记住" aria-hidden="true">#</a>一句话记住</h3>
+<ul>
+<li>RAII 的核心不是“记得释放”，而是“让析构函数替你释放”；异常栈展开也会执行析构。</li>
+<li>默认 <code>unique_ptr</code>；确实共享所有权的才用 <code>shared_ptr</code>；只观察的用 <code>weak_ptr</code>、<code>T*</code> 或引用。</li>
+<li><code>shared_ptr</code> 的计数线程安全，对象不线程安全，同一个 <code>shared_ptr</code> 实例的并发读写也不安全。</li>
+<li>循环引用 = 强计数永远不归零；把回指/观察方向改成 <code>weak_ptr</code>，访问前 <code>lock()</code> 并判空。</li>
+<li><code>shared_ptr(this)</code> 与同一裸指针造两个 <code>shared_ptr</code> 都会产生第二个控制块，最终 double free；用 <code>make_shared</code> + <code>enable_shared_from_this</code>。</li>
+</ul>
 <h2 id="常见坑与失效场景"><a class="heading-anchor" href="#常见坑与失效场景" aria-hidden="true">#</a>常见坑与失效场景</h2>
 <div class="table-wrap"><table>
 <thead>
@@ -743,14 +819,141 @@ leaving main
 <td><code>lock()</code> 返回空未检查，或缓存了裸指针</td>
 <td>每次用 <code>lock()</code> 取临时 <code>shared_ptr</code> 并判空；不要长期缓存 <code>get()</code></td>
 </tr>
+<tr>
+<td>析构函数里抛异常或释放动作失败，程序直接终止</td>
+<td>析构默认 <code>noexcept</code>，栈展开期间抛出触发 <code>std::terminate</code></td>
+<td>析构中记录日志并吞掉可恢复错误；把可能失败的清理设计成显式 <code>close()</code>；不要在析构里抛</td>
+</tr>
+<tr>
+<td>手写资源类只写了析构，没禁拷贝/移动</td>
+<td>默认拷贝是浅拷贝，两个对象析构同一资源</td>
+<td>删除拷贝或实现深拷贝/移动（五法则）；更优是零法则，把资源放进 <code>unique_ptr</code> 成员</td>
+</tr>
+<tr>
+<td>锁或事务在异常/提前返回路径未释放</td>
+<td>清理逻辑写在函数末尾，没走到的路径就漏</td>
+<td>用 <code>lock_guard</code>/<code>unique_lock</code>、事务析构回滚、scope guard；禁止裸 <code>lock()</code>/<code>unlock()</code> 配对</td>
+</tr>
+<tr>
+<td>释放后用 <code>get()</code> 保存的裸指针继续访问</td>
+<td><code>shared_ptr</code> 只延长“被持有对象”的寿命，不保护裸地址</td>
+<td>不长期保存 <code>get()</code>；观察者用 <code>weak_ptr</code>；跨线程传所有权时传 <code>shared_ptr</code> 副本</td>
+</tr>
 </tbody></table></div>
+<h3 id="排错命令与定位步骤"><a class="heading-anchor" href="#排错命令与定位步骤" aria-hidden="true">#</a>排错命令与定位步骤</h3>
+<ol>
+<li><strong>先用 ASan/UBSan 抓释放类错误</strong>：<code>double-free</code>、<code>heap-use-after-free</code>、<code>new-delete-type-mismatch</code> 这类问题，ASan 的报告通常直接给出两次释放的调用栈，比读代码快得多。Linux 上加 <code>ASAN_OPTIONS=detect_leaks=1</code> 同时开启泄漏检测。</li>
+<li><strong>区分“没析构”和“析构了但内存没还”</strong>：在关键类型的析构函数打日志，或在 <code>reset()</code> 前后打日志；若日志从不出现，优先怀疑循环引用或某个 <code>shared_ptr</code> 副本被长期持有；若析构出现但 <code>make_shared</code> 的内存没还，检查 <code>weak_ptr</code> 是否一直存活。</li>
+<li><strong>查看引用计数要选对时机</strong>：调试构建里在检查点打印 <code>use_count()</code>，只作为“谁还在持有”的线索；多线程下它只是瞬时值，不能用于正确性判断。<code>weak_ptr::use_count()</code> 同样只适合观察。</li>
+<li><strong>泄漏工具兜底</strong>：Linux 下 <code>valgrind --leak-check=full --show-leak-kinds=all ./app</code> 可看不可达分配与仍可达但未释放的块；<code>heaptrack</code>/<code>massif</code> 可看分配热点。macOS 的 ASan 对泄漏检测支持有限，以析构日志与 Instruments/<code>leaks</code> 为主。</li>
+<li><strong>资源句柄看操作系统指标</strong>：fd 泄漏用 <code>ls /proc/&lt;pid&gt;/fd | wc -l</code> 或 <code>lsof -p &lt;pid&gt; | wc -l</code>；连接泄漏看连接池活跃数、数据库 <code>pg_stat_activity</code>/<code>SHOW PROCESSLIST</code>；服务 RSS 与堆分配趋势结合看，避免把缓存增长误判为泄漏。</li>
+</ol>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># 1. 带 ASan/UBSan 构建（Linux / macOS 均可）</span>
+g++ -std=c++17 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer app.cpp -o app_asan
+./app_asan
+
+<span class="hljs-comment"># 2. 打开泄漏检测（Linux；ASan 内置 LSan）</span>
+ASAN_OPTIONS=detect_leaks=1 ./app_asan
+
+<span class="hljs-comment"># 3. 第三方工具对照（Linux）</span>
+valgrind --leak-check=full --show-leak-kinds=all ./app
+
+<span class="hljs-comment"># 4. 句柄/连接泄漏的现场指标</span>
+<span class="hljs-built_in">ls</span> /proc/&lt;pid&gt;/fd | <span class="hljs-built_in">wc</span> -l
+lsof -p &lt;pid&gt; | <span class="hljs-built_in">wc</span> -l</code></pre></div>
+<h3 id="工程实践建议"><a class="heading-anchor" href="#工程实践建议" aria-hidden="true">#</a>工程实践建议</h3>
+<ul>
+<li><strong>所有权先写清楚</strong>：接口参数用 <code>T&amp;</code>/<code>const T&amp;</code>/<code>T*</code>/<code>weak_ptr</code> 表达“不拥有”；返回值用 <code>unique_ptr</code> 表达“交给你了”；只有确实多方共享才用 <code>shared_ptr</code>，并在注释或类型别名里说明所有权方向。</li>
+<li><strong>RAII 封装 C 接口</strong>：<code>FILE*</code>、<code>sqlite3*</code>、<code>curl*</code>、<code>SDL_*</code> 句柄统一用 <code>unique_ptr&lt;T, Deleter&gt;</code> 包装，删除器只写一次；不要在各个函数里成对写 <code>open/close</code>。</li>
+<li><strong>对“只读共享”避免按值传 <code>shared_ptr</code></strong>：热点路径传 <code>const T&amp;</code>、<code>T*</code> 或 <code>const shared_ptr&lt;T&gt;&amp;</code>，减少原子计数与缓存行争用；确需延寿时再拷贝。</li>
+<li><strong>图结构先定方向</strong>：树/场景图/观察者/缓存，先决定哪条边是强所有权、哪条是观察；默认“父持有子、子弱回指父”“缓存弱指向被缓存对象”。销毁时如果要立即断链，显式 <code>reset</code>。</li>
+<li><strong>善用 <code>make_shared</code> 与工厂函数</strong>：把 <code>enable_shared_from_this</code> 类型限制为只能通过工厂（<code>create()</code> 返回 <code>shared_ptr</code>）构造，避免栈对象或 <code>new</code> 出来的对象误用 <code>shared_from_this()</code>。</li>
+<li><strong>CI 里跑 sanitizer</strong>：Debug/CI 至少跑 ASan+UBSan；有并发再加 TSan；把 <code>-fsanitize=address</code> 作为可开关选项，不要带进发布二进制。测试里断言析构次数/顺序，比只看内存数字更稳定。</li>
+<li><strong>不要依赖 <code>use_count()</code> 做业务控制</strong>：它只是快照；需要“对象是否还在”用 <code>weak_ptr::lock()</code>，需要“独占”用 <code>unique_ptr</code>，需要“共享计数”在业务层显式管理。</li>
+</ul>
+<h2 id="实战小任务"><a class="heading-anchor" href="#实战小任务" aria-hidden="true">#</a>实战小任务</h2>
+<p><strong>目标</strong>：20 分钟内用两个小文件复现“循环引用不析构”和“同一裸指针造两个 <code>shared_ptr</code>”，看懂 ASan 报告的关键行，并分别修好。</p>
+<p><strong>步骤 1：循环引用</strong>。新建 <code>cycle.cpp</code>：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;memory&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;string&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;utility&gt;</span></span>
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Node</span> {
+    std::string name;
+    std::shared_ptr&lt;Node&gt; next;
+    std::shared_ptr&lt;Node&gt; prev;   <span class="hljs-comment">// 待修：回指也用强引用，形成 A ⇄ B</span>
+    <span class="hljs-function"><span class="hljs-keyword">explicit</span> <span class="hljs-title">Node</span><span class="hljs-params">(std::string n)</span> : name(std::move(n)) {</span>}
+    ~<span class="hljs-built_in">Node</span>() { std::cout &lt;&lt; <span class="hljs-string">&quot;~Node(&quot;</span> &lt;&lt; name &lt;&lt; <span class="hljs-string">&quot;)\n&quot;</span>; }
+};
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    {
+        <span class="hljs-keyword">auto</span> a = std::<span class="hljs-built_in">make_shared</span>&lt;Node&gt;(<span class="hljs-string">&quot;A&quot;</span>);
+        <span class="hljs-keyword">auto</span> b = std::<span class="hljs-built_in">make_shared</span>&lt;Node&gt;(<span class="hljs-string">&quot;B&quot;</span>);
+        a-&gt;next = b;
+        b-&gt;prev = a;
+        std::cout &lt;&lt; <span class="hljs-string">&quot;a.use_count=&quot;</span> &lt;&lt; a.<span class="hljs-built_in">use_count</span>()
+                  &lt;&lt; <span class="hljs-string">&quot;, b.use_count=&quot;</span> &lt;&lt; b.<span class="hljs-built_in">use_count</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+    }
+    std::cout &lt;&lt; <span class="hljs-string">&quot;scope ended\n&quot;</span>;
+}</code></pre></div>
+<p>构建（Linux/macOS；Linux 上 ASan 默认带 LSan）：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">g++ -std=c++17 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer cycle.cpp -o cycle_asan
+./cycle_asan</code></pre></div>
+<p><strong>预期输出</strong>：先打印 <code>a.use_count=2, b.use_count=2</code>，再打印 <code>scope ended</code>，但<strong>没有任何 <code>~Node</code> 输出</strong>；Linux 上进程退出时 LSan 会报告两个泄漏的分配（<code>LeakSanitizer: detected memory leaks</code>），并给出 <code>make_shared</code> 的分配栈。如果没有 LSan 报告，只靠“析构没执行”也能确认循环。</p>
+<p><strong>步骤 2：修好循环引用</strong>。把 <code>prev</code> 改为 <code>std::weak_ptr&lt;Node&gt;</code>，重新构建运行：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash"><span class="hljs-comment"># 修改后重新编译</span>
+g++ -std=c++17 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer cycle.cpp -o cycle_asan
+./cycle_asan</code></pre></div>
+<p><strong>预期输出</strong>：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">text</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-text">a.use_count=1, b.use_count=2
+~Node(A)
+~Node(B)
+scope ended</code></pre></div>
+<p>解释：变量 <code>b</code> 先于 <code>a</code> 析构，<code>b</code> 释放后 B 的强计数从 2 降为 1（仍在 <code>a-&gt;next</code> 里）；<code>a</code> 析构后 A 的强计数归零，<code>~Node(A)</code> 释放 <code>next</code>，B 的强计数归零，<code>~Node(B)</code> 执行。<code>a.use_count</code> 是 1、<code>b.use_count</code> 是 2，符合“回指不增加强计数”的模型。</p>
+<p><strong>步骤 3：double free</strong>。新建 <code>double_free.cpp</code>：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;iostream&gt;</span></span>
+<span class="hljs-meta">#<span class="hljs-keyword">include</span> <span class="hljs-string">&lt;memory&gt;</span></span>
+
+<span class="hljs-keyword">struct</span> <span class="hljs-title class_">Node</span> {
+    ~<span class="hljs-built_in">Node</span>() { std::cout &lt;&lt; <span class="hljs-string">&quot;~Node()\n&quot;</span>; }
+};
+
+<span class="hljs-function"><span class="hljs-type">int</span> <span class="hljs-title">main</span><span class="hljs-params">()</span> </span>{
+    Node* raw = <span class="hljs-keyword">new</span> Node;
+    <span class="hljs-function">std::shared_ptr&lt;Node&gt; <span class="hljs-title">p1</span><span class="hljs-params">(raw)</span></span>;
+    <span class="hljs-function">std::shared_ptr&lt;Node&gt; <span class="hljs-title">p2</span><span class="hljs-params">(raw)</span></span>;   <span class="hljs-comment">// 第二个控制块，各自 delete 一次</span>
+    std::cout &lt;&lt; <span class="hljs-string">&quot;p1.use_count=&quot;</span> &lt;&lt; p<span class="hljs-number">1.</span><span class="hljs-built_in">use_count</span>()
+              &lt;&lt; <span class="hljs-string">&quot;, p2.use_count=&quot;</span> &lt;&lt; p<span class="hljs-number">2.</span><span class="hljs-built_in">use_count</span>() &lt;&lt; <span class="hljs-string">&#x27;\n&#x27;</span>;
+}</code></pre></div>
+<div class="code-block"><div class="code-header"><span class="code-lang">bash</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-bash">g++ -std=c++17 -g -O1 -fsanitize=address -fno-omit-frame-pointer double_free.cpp -o df_asan
+./df_asan</code></pre></div>
+<p><strong>预期输出</strong>：打印 <code>p1.use_count=1, p2.use_count=1</code>，随后 ASan 报 <code>attempting double-free</code> 或 <code>heap-use-after-free</code>（报告里通常能看到 <code>shared_ptr</code> 的析构与 <code>delete</code> 调用栈）；<code>~Node()</code> 可能打印一次或两次，取决于析构与释放检查的先后。无 sanitizer 时这类未定义行为<strong>可能看似正常退出</strong>（例如空析构函数恰好没被 malloc 检出），所以不能凭“程序没崩”判断没问题。修复版本改成共享同一个控制块：</p>
+<div class="code-block"><div class="code-header"><span class="code-lang">cpp</span><button type="button" class="copy-btn">复制</button></div><pre><code class="language-cpp"><span class="hljs-keyword">auto</span> p1 = std::<span class="hljs-built_in">make_shared</span>&lt;Node&gt;();
+<span class="hljs-keyword">auto</span> p2 = p1;                       <span class="hljs-comment">// 拷贝共享同一控制块</span></code></pre></div>
+<p>重新运行应输出 <code>p1.use_count=2, p2.use_count=2</code>，<code>~Node()</code> 只出现一次，进程正常退出，ASan 无报错。</p>
+<p><strong>验收标准</strong>：</p>
+<ul>
+<li>能说出循环引用版本中 <code>a.use_count</code> 与 <code>b.use_count</code> 的数值来源，以及为什么两个析构都不执行。</li>
+<li>能从 ASan 报告里读出 <code>double-free</code>/<code>heap-use-after-free</code> 的关键行，并解释两个 <code>shared_ptr</code> 各有一个控制块。</li>
+<li>修复后 <code>cycle.cpp</code> 输出 <code>~Node(A)</code>、<code>~Node(B)</code>，<code>double_free.cpp</code> 只析构一次，两个程序在 ASan 下均无错误。</li>
+<li>能口述“为什么 <code>shared_ptr(this)</code> 与同一裸指针造两个 <code>shared_ptr</code> 是同一类错误”。</li>
+</ul>
+<p><strong>可选扩展</strong>：</p>
+<ol>
+<li>写一个带 <code>enable_shared_from_this</code> 的类，在构造函数里调用 <code>shared_from_this()</code> 观察 <code>bad_weak_ptr</code>，再把调用移到 <code>start()</code> 成员函数中修好。</li>
+<li>观察者/缓存小练习：用 <code>weak_ptr</code> 保存回调上下文或缓存索引，在目标 <code>reset()</code> 后调用 <code>lock()</code>，验证返回空并安全跳过。</li>
+<li>写一个 20 行程序打印 <code>sizeof(unique_ptr&lt;Node&gt;)</code>、<code>sizeof(shared_ptr&lt;Node&gt;)</code>、<code>sizeof(weak_ptr&lt;Node&gt;)</code>，并用 <code>std::function</code>/函数指针/无捕获 lambda 三种删除器比较 <code>unique_ptr</code> 的大小。</li>
+</ol>
 <h2 id="本章小结"><a class="heading-anchor" href="#本章小结" aria-hidden="true">#</a>本章小结</h2>
 <ul>
-<li>RAII 将资源的获取绑定到构造、释放绑定到析构；C++ 保证已构造对象在正常返回与异常栈展开时逆序析构，这是异常安全的基础。</li>
-<li>区分基本保证、强保证与不抛异常保证；<code>copy-and-swap</code> 用 <code>noexcept</code> 的 <code>swap</code> 实现强保证；移动、交换、析构应尽量避免抛异常。</li>
+<li>RAII 将资源的获取绑定到构造、释放绑定到析构；C++ 保证已构造对象在正常返回与异常栈展开时逆序析构，这是异常安全的基础。构造函数失败时不会调用自身析构，已构造的成员/基类才会被清理。</li>
+<li>区分基本保证、强保证与不抛异常保证；copy-and-swap 用 <code>noexcept</code> 的 <code>swap</code> 实现强保证；移动、交换、析构应尽量避免抛异常，但给函数标 <code>noexcept</code> 前要确保实现真的不抛。</li>
 <li><code>unique_ptr</code> 是独占所有权、仅可移动、通常与裸指针同大小的零开销抽象；自定义删除器要匹配分配方式，数组用 <code>unique_ptr&lt;T[]&gt;</code>。</li>
 <li><code>shared_ptr</code> 由对象指针与控制块指针组成；控制块维护强/弱原子计数，对象在强计数归零时销毁，控制块在弱计数归零后释放；拷贝 <code>shared_ptr</code> 有原子 RMW 开销。</li>
 <li><code>make_shared</code> 合并控制块与对象为单次分配；<code>weak_ptr</code> 不增加强计数，用 <code>lock()</code> 安全升级，是打破循环引用与观察者模式的首选；<code>enable_shared_from_this</code> 解决“从对象内部取回正确 <code>shared_ptr</code>”。</li>
+<li>排查顺序：先用 ASan/UBSan 区分 double free 与泄漏，再用析构日志和 <code>use_count</code> 理清所有权图；<code>shared_ptr</code> 计数线程安全但对象和同一个 <code>shared_ptr</code> 实例的并发读写不安全。</li>
 </ul>
 <h2 id="动手练习与思考题"><a class="heading-anchor" href="#动手练习与思考题" aria-hidden="true">#</a>动手练习与思考题</h2>
 <p><strong>练习 1（析构顺序追踪）</strong>：下面程序在没有异常时输出什么？若 <code>work()</code> 在构造 <code>tmp</code> 之后抛出异常，输出又是什么？请解释 <code>Transaction</code> 的析构函数为何不会在构造 <code>db_</code> 抛异常时执行。</p>
@@ -845,6 +1048,7 @@ b.<span class="hljs-built_in">reset</span>();</code></pre></div>
   <div class="toc-title">本页目录</div>
   <ul class="toc-list">
     <li class="toc-h2"><a href="#本章目标与前置知识">本章目标与前置知识</a></li>
+    <li class="toc-h2"><a href="#程序员视角这章用在哪">程序员视角：这章用在哪</a></li>
     <li class="toc-h2"><a href="#raii把资源的生命周期交给作用域">RAII：把资源的生命周期交给作用域</a></li>
     <li class="toc-h3"><a href="#栈展开与顺序语言给出的确定性">栈展开与顺序：语言给出的确定性</a></li>
     <li class="toc-h3"><a href="#异常安全的三档承诺与-noexcept">异常安全的三档承诺与 noexcept</a></li>
@@ -860,7 +1064,12 @@ b.<span class="hljs-built_in">reset</span>();</code></pre></div>
     <li class="toc-h3"><a href="#一次分配与两次分配">一次分配与两次分配</a></li>
     <li class="toc-h3"><a href="#选型表与成本对照">选型表与成本对照</a></li>
     <li class="toc-h3"><a href="#常见泄漏与悬垂场景">常见泄漏与悬垂场景</a></li>
+    <li class="toc-h2"><a href="#面试高频与速查">面试高频与速查</a></li>
+    <li class="toc-h3"><a href="#一句话记住">一句话记住</a></li>
     <li class="toc-h2"><a href="#常见坑与失效场景">常见坑与失效场景</a></li>
+    <li class="toc-h3"><a href="#排错命令与定位步骤">排错命令与定位步骤</a></li>
+    <li class="toc-h3"><a href="#工程实践建议">工程实践建议</a></li>
+    <li class="toc-h2"><a href="#实战小任务">实战小任务</a></li>
     <li class="toc-h2"><a href="#本章小结">本章小结</a></li>
     <li class="toc-h2"><a href="#动手练习与思考题">动手练习与思考题</a></li>
   </ul>
